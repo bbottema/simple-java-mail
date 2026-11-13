@@ -20,6 +20,7 @@ import testutil.smtp.SmtpTestTls;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -136,6 +137,7 @@ class ReusedSessionPoolAuthenticationTest {
 
     private static Properties connectionProperties(final String protocol, final int port) throws Exception {
         final Properties properties = new Properties();
+        properties.setProperty("mail.host", "localhost");
         final String prefix = "mail." + protocol + ".";
         properties.setProperty("mail.transport.protocol", protocol);
         properties.setProperty(prefix + "host", "localhost");
@@ -181,7 +183,7 @@ class ReusedSessionPoolAuthenticationTest {
     }
 
     private static ConnectionPoolConfig poolSettings() {
-        return ConnectionPoolConfig.builder().withCoreSize(0).withMaxSize(1).build();
+        return ConnectionPoolConfig.builder().withCoreSize(0).withMaxSize(1).withExpireAfter(Duration.ofMinutes(1)).build();
     }
 
     private static SimpleJavaMail factory() {
