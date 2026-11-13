@@ -32,6 +32,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.simplejavamail.mailer.failover.FailoverContractSupport.*;
+import static org.simplejavamail.mailer.internal.ConnectionRecoveryTestSupport.awaitBackgroundFailure;
 
 
 
@@ -178,6 +179,7 @@ class FailoverPoolContractTest {
                 await(initialStarted);
                 releaseInitial.countDown();
                 await(failedConnectionClosed);
+                awaitBackgroundFailure(initiating);
                 for (int attempt = 0; attempt < 3; attempt++) {
                     initiating.sync().sendMail(email());
                 }
