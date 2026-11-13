@@ -28,6 +28,7 @@ import java.util.Properties;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -35,6 +36,29 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.simplejavamail.api.email.config.DeliveryStatusNotification.NotifyOption.*;
 
 class AngusPipeliningIntegrationTest {
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void callerOwnsTheTimeoutExecutorOnBothBackends(final boolean pipelining) throws Exception {
+        final ScheduledThreadPoolExecutor scheduler = new ScheduledThreadPoolExecutor(1);
+        scheduler.setRemoveOnCancelPolicy(true);
+        try (Peer peer = new Peer(pipelining)) {
+            final Session session = session(pipelining);
+            session.getProperties().setProperty("mail.smtp.writetimeout", "5000");
+            session.getProperties().put("mail.smtp.executor.writetimeout", scheduler);
+            try (ManagedAngusTransport transport = new ManagedAngusTransport(session, null)) {
+                transport.connect("127.0.0.1", peer.listener.getLocalPort(), null, null);
+                assertThat(scheduler.getPoolSize()).isEqualTo(pipelining ? 0 : 1);
+                assertThat(scheduler.getQueue()).isEmpty();
+            }
+            peer.exchange.get(7, TimeUnit.SECONDS);
+            assertThat(scheduler.isShutdown()).isFalse();
+            assertThat(scheduler.submit(() -> "still caller-owned").get(5, TimeUnit.SECONDS)).isEqualTo("still caller-owned");
+        } finally {
+            scheduler.shutdownNow();
+            assertThat(scheduler.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+        }
+    }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})

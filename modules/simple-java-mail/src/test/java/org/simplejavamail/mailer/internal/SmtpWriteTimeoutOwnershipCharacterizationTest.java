@@ -400,6 +400,8 @@ class SmtpWriteTimeoutOwnershipCharacterizationTest {
 
     private static MailerRegularBuilder<?> builder(final int port) {
         return SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder()
+                // These assertions describe the legacy WriteTimeoutSocket, not the opt-in NIO driver.
+                .withProperty("mail.smtp.pipelining", "false")
                 .withSMTPServer("localhost", port).withTransportStrategy(SMTP).withTlsConfig(TlsConfig.builder().withOpportunisticTLS(false).build())
                 .withConnectionConfig(ConnectionConfig.builder().withSmtpClientHostname("probe.example.test").build()).withConnectionPoolConfig(ConnectionPoolConfig.builder().withCoreSize(0).build());
     }

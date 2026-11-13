@@ -66,6 +66,7 @@ class AngusResolvedSocksEndpointTest {
     @Test
     void httpProxyStillTakesPrecedenceOverTheResolvedSocksRoute() throws Exception {
         final Properties properties = properties("::1", 1082);
+        properties.setProperty("mail.smtp.usesocketchannels", "false");
         final AngusSocketFactory factory = resolved(properties);
         properties.setProperty("mail.smtp.proxy.host", "http.example.test");
         final List<List<?>> arguments = new ArrayList<>();
@@ -74,6 +75,17 @@ class AngusResolvedSocksEndpointTest {
             factory.createSocket();
             assertThat(sockets.constructed()).hasSize(1);
             assertThat(arguments.get(0)).isEmpty();
+        }
+    }
+
+    @Test
+    void httpProxyKeepsTheChannelWhenPipeliningIsEnabled() throws Exception {
+        final Properties properties = properties("::1", 1082);
+        properties.setProperty("mail.smtp.proxy.host", "http.example.test");
+        properties.setProperty("mail.smtp.pipelining", "true");
+        try (Socket socket = resolved(properties).createSocket()) {
+            assertThat(socket.getChannel()).isNotNull();
+            assertThat(socket.isConnected()).isFalse();
         }
     }
 
