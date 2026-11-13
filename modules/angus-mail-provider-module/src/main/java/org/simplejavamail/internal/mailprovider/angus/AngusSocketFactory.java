@@ -82,7 +82,8 @@ final class AngusSocketFactory extends SocketFactory {
             final int port = resolveSocksPort(properties, socksHost, separator);
             return new Socket(new Proxy(Proxy.Type.SOCKS, new InetSocketAddress(host, port)));
         }
-        return PropUtil.getBooleanProperty(properties, prefix + ".usesocketchannels", false)
+        final boolean pipelining = PropUtil.getBooleanProperty(properties, prefix + ".pipelining", false);
+        return PropUtil.getBooleanProperty(properties, prefix + ".usesocketchannels", pipelining)
                 ? SocketChannel.open().socket() : new Socket();
     }
 
