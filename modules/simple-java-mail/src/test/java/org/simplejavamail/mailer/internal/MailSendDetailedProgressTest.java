@@ -105,7 +105,7 @@ class MailSendDetailedProgressTest {
         try (RecordingSmtpServer server = new RecordingSmtpServer((peer, connection) -> {
             if (connection.number() == 1) {
                 stages.await(WAITING_FOR_GREETING);
-                assertThat(peer.readLine()).isNull();
+                peer.expectClosed();
             } else {
                 connection.greet(peer, "250 localhost");
                 connection.acceptMessages(peer);

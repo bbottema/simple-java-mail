@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.net.Socket;
+import java.net.SocketException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import javax.net.ssl.SSLSocket;
@@ -101,7 +102,14 @@ public final class SmtpConversation implements AutoCloseable {
     }
 
     public void expectClosed() throws IOException {
-        assertThat(reader.readLine()).as("peer must close without sending mail").isNull();
+        try {
+            assertThat(reader.readLine()).as("peer must close without sending mail").isNull();
+        } catch (SocketException reset) {
+            if (socket.isClosed()) {
+                throw reset;
+            }
+            // Aborting setup can reset the peer rather than send an orderly EOF.
+        }
     }
 
     public void reply(final String response) {
