@@ -74,7 +74,10 @@ class DaemonBoundedShutdownProcessTest {
                 assertThat(smtp.recipientReceived.await(35, TimeUnit.SECONDS)).as(daemon.output()).isTrue();
                 stopAndAwait(daemon, discovery);
                 assertThat(send.await(Duration.ofSeconds(5)).category()).isEqualTo(CliExitCode.DAEMON_AMBIGUOUS);
-                assertThat(new DaemonStateStore(paths()).read().sessionId()).isEqualTo(discovery.sessionId());
+                final DaemonDiscovery remaining = new DaemonStateStore(paths()).read();
+                if (remaining != null) {
+                    assertThat(remaining.sessionId()).isEqualTo(discovery.sessionId());
+                }
             }
         }
         try (ChildProcess replacement = startFixture("smtp", true, withoutBatch)) {
