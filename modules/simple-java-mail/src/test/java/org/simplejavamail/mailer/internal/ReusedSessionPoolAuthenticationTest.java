@@ -137,9 +137,9 @@ class ReusedSessionPoolAuthenticationTest {
 
     private static Properties connectionProperties(final String protocol, final int port) throws Exception {
         final Properties properties = new Properties();
-        properties.setProperty("mail.host", "localhost");
         final String prefix = "mail." + protocol + ".";
         properties.setProperty("mail.transport.protocol", protocol);
+        properties.setProperty("mail.host", "localhost");
         properties.setProperty(prefix + "host", "localhost");
         properties.setProperty(prefix + "port", Integer.toString(port));
         properties.setProperty(prefix + "user", USER);
