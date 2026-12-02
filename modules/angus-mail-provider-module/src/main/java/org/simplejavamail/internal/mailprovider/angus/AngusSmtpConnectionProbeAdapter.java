@@ -24,10 +24,14 @@ public final class AngusSmtpConnectionProbeAdapter implements SmtpConnectionProb
     public SmtpConnectionReport probe(@NotNull final Session session, final boolean authenticate, @NotNull final Connector connector) {
         final String protocol = session.getProperty("mail.transport.protocol") == null ? "smtp" : session.getProperty("mail.transport.protocol");
         // The send factory refers to its original Session. Rebind only our own factory to the probe's private properties,
-        // including any ephemeral authenticated-proxy port; application factory configuration is retained.
+        // retaining its validated anonymous SOCKS endpoint or direct authenticated route and application factory configuration.
         final Object sendFactory = session.getProperties().get("mail." + protocol + ".socketFactory");
         if (sendFactory instanceof AngusSocketFactory) {
             session.getProperties().put("mail." + protocol + ".socketFactory", ((AngusSocketFactory) sendFactory).rebind(session.getProperties()));
+        }
+        final Object transportFactory = session.getProperties().get("mail." + protocol + ".socketFactory.transport");
+        if (transportFactory instanceof AngusSocketFactory) {
+            session.getProperties().put("mail." + protocol + ".socketFactory.transport", ((AngusSocketFactory) transportFactory).forProbe(session.getProperties()));
         }
         AngusWriteTimeoutScheduler.isolateProbe(session.getProperties(), "mail." + protocol);
         final AngusProbeTransport transport = new AngusProbeTransport(session, protocol, authenticate);

@@ -200,9 +200,8 @@ public interface CliMailerConfigurationBuilder {
 	 * retain their provider's address handling. Active remote ports must be from {@code 1} through {@code 65535}, checked at Mailer construction.
 	 * <p>
 	 * The remote route is resolved before authenticated routing is derived. Authentication needs the optional
-	 * {@value org.simplejavamail.internal.modules.AuthenticatedSocksModule#NAME}; Jakarta Mail then connects anonymously to a local loopback bridge,
-	 * which authenticates with the remote SOCKS proxy. The effective Session consequently reports the local bridge endpoint, while
-	 * {@link Mailer#getProxyConfig()} describes the remote proxy. Generated bridge addresses and ports are not competing user configuration.
+	 * {@value org.simplejavamail.internal.modules.AuthenticatedSocksModule#NAME} and an Angus provider with the independent transport socket hook.
+	 * The Mailer connects directly through the remote proxy. The effective Session and {@link Mailer#getProxyConfig()} both describe that endpoint.
 	 * For an active authenticated route, the effective username and password must each contain 1 through 255 UTF-8 octets. This is checked when
 	 * the Mailer is built, before connecting; collecting and inspecting supplied choices does not validate an incomplete configuration.
 	 *
@@ -235,11 +234,8 @@ public interface CliMailerConfigurationBuilder {
 	MailerGenericBuilder<?> withProxyPort(@Nullable @Cli.Optional Integer proxyPort);
 
 	/**
-	 * Sets the optional username to authenticate with the proxy. If set, Simple Java Mail will use its built in proxy bridge to
-	 * perform the SOCKS authentication, as the underlying JavaMail framework doesn't support this directly. The execution path
-	 * then will be:
-	 * <p>
-	 * {@code Simple Java Mail client -> JavaMail -> anonymous authentication with local proxy bridge -> full authentication with remote SOCKS proxy -> SMTP server}.
+	 * Sets the optional username to authenticate with the proxy. The authenticated SOCKS module performs the proxy login.
+	 * Angus uses a direct authenticated SOCKS socket before SMTP, preserving the selected TLS settings.
 	 * Replacing or removing an imported username follows the connection conflict policy described by {@link #withProxy(String, Integer, String, String)}.
 	 * An effective active username requires 1 through 255 UTF-8 octets when the Mailer is built; supplied-choice inspection remains passive.
 	 * @param proxyUsername Proxy username, or {@code null} to request removal of a captured username.
@@ -250,7 +246,7 @@ public interface CliMailerConfigurationBuilder {
 	/**
 	 * Sets the optional password to authenticate with the proxy.
 	 * <p>
-	 * <strong>Note:</strong> this is only works in combination with the {@value org.simplejavamail.internal.modules.AuthenticatedSocksModule#NAME}.
+	 * <strong>Note:</strong> this requires the {@value org.simplejavamail.internal.modules.AuthenticatedSocksModule#NAME}.
 	 * Replacing or removing an imported password follows the connection conflict policy described by {@link #withProxy(String, Integer, String, String)}.
 	 * An effective active password requires 1 through 255 UTF-8 octets when the Mailer is built; supplied-choice inspection remains passive.
 	 *
@@ -260,29 +256,6 @@ public interface CliMailerConfigurationBuilder {
 	@Cli.ExcludeApi(reason = "API is a subset of a more details API")
 	MailerGenericBuilder<?> withProxyPassword(@Nullable @Cli.Optional String proxyPassword);
 
-	/**
-	 * Relevant only when using username authentication with a proxy.
-	 * <p>
-	 * Overrides the port used by the temporary SOCKS5 relay between Jakarta Mail and the authenticated remote proxy. The relay binds to IPv4
-	 * loopback {@code 127.0.0.1} and owns this port while this Mailer has active proxy operations. Destination and remote-proxy connections can still use IPv6.
-	 * <p>
-	 * Port {@code 0} lets the operating system choose an available port every time the bridge starts. This avoids collisions between separate
-	 * authenticated-proxy Mailers. Use a port from {@code 1} through {@code 65535} when an application needs a fixed local port. The effective
-	 * {@code 0} through {@code 65535} range is checked at Mailer construction; collecting choices remains passive. Anonymous proxy connections do
-	 * not use a bridge port.
-	 * <p>
-	 * Defaults to automatic allocation ({@value MailerGenericBuilder#DEFAULT_PROXY_BRIDGE_PORT}) if no custom default property was configured.
-	 * A different explicitly configured bridge port follows
-	 * {@link MailerGenericBuilder#withConnectionConflictPolicy(org.simplejavamail.api.mailer.config.ConnectionConflictPolicy)}; configuration locks still apply.
-	 * <p>
-	 * <strong>Note:</strong> this only works in combination with the {@value org.simplejavamail.internal.modules.AuthenticatedSocksModule#NAME}.
-	 *
-	 * @param proxyBridgePort The loopback port to use, or {@code 0} to allocate an available port automatically.
-	 *
-	 * @see org.simplejavamail.api.mailer.config.SocksProxyConfig.Builder#withBridgePort(Integer)
-	 * @see org.simplejavamail.api.mailer.config.SocksProxyConfig.Builder#withUsername(String)
-	 */
-	MailerGenericBuilder<?> withProxyBridgePort(@NotNull Integer proxyBridgePort);
 
 	/**
 	 * Controls whether client-side validation findings block sending or are reported as warnings.
@@ -448,8 +421,7 @@ public interface CliMailerConfigurationBuilder {
 	 * an advanced setting and can cause conflicts if another connection already uses that port.
 	 * <p>
 	 * If a remote SOCKS proxy is used, the SMTP server usually sees the proxy's outgoing IP address. With Simple Java
-	 * Mail's authenticated SOCKS bridge, this setting binds Jakarta Mail's socket to the local bridge/proxy path, not
-	 * the proxy server's own outbound socket.
+	 * Mail's authenticated SOCKS socket, it binds the client connection to the remote proxy rather than the proxy server's own outbound socket.
 	 * <p>
 	 * A caller-supplied Session keeps its local binding when these members are untouched. Replacement or removal follows
 	 * {@link MailerGenericBuilder#withConnectionConflictPolicy(org.simplejavamail.api.mailer.config.ConnectionConflictPolicy)}:
@@ -967,7 +939,7 @@ public interface CliMailerConfigurationBuilder {
 	MailerGenericBuilder<?> resetConnectionPoolLoadBalancingStrategy();
 
 	/**
-	 * Removes the supplied remote proxy host, port and credentials, including captured choices, and restores automatic bridge-port allocation.
+	 * Removes the supplied remote proxy host, port and credentials, including captured choices.
 	 * This requests removal rather than restoring captured configuration. Conflicts with imported proxy values follow
 	 * {@link MailerGenericBuilder#withConnectionConflictPolicy(org.simplejavamail.api.mailer.config.ConnectionConflictPolicy)}; locks still apply.
 	 * @see #withProxy(String, Integer, String, String)
@@ -1048,11 +1020,6 @@ public interface CliMailerConfigurationBuilder {
 	@Nullable
 	String getProxyPassword();
 
-	/**
-	 * @see org.simplejavamail.api.mailer.config.SocksProxyConfig.Builder#withBridgePort(Integer)
-	 */
-	@Nullable
-	Integer getProxyBridgePort();
 
 	/**
 	 * @see org.simplejavamail.api.mailer.config.ValidationConfig.Builder#withClientValidationWarningsOnly(boolean)

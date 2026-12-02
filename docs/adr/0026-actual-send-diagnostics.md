@@ -33,7 +33,7 @@ Keep acceptance facts and failures in [the existing receipt/outcome model](0011-
 Use monotonic differences for elapsed time. The total ends before observer handoff and includes orchestration overhead, so measurements need not sum to total.
 These are elapsed boundaries, not CPU measurements or deadline accounting. Preserve the established callback, cancellation and cleanup contracts.
 
-Acquisition includes proxy startup and obtaining a usable direct/pooled transport; it cannot portably distinguish pool waiting from connection creation.
+Acquisition covers obtaining a usable transport or lease, including proxy negotiation during connection setup. It cannot portably distinguish pool waiting from connection creation.
 Submission includes provider preparation, serialization and protocol work; it is not pure network time. Shared-scope setup and teardown remain outside
 per-email measurements. CustomMailer is opaque and logging-only has no submission. Untouched batch entries have no event.
 

@@ -70,7 +70,7 @@ The authentication flag does not control send-pool warm-up. Building a Mailer wi
 ## Validation
 
 `sjm validate` applies the selected defaults, overrides and locks, performs client-side checks, renders MIME, processes configured security
-and checks the final encoded size. It starts no SMTP connections, sending workers, proxy bridges or connection pools, including when a
+and checks the final encoded size. It starts no SMTP connections, sending workers or connection pools, including when a
 nonzero pool core size is configured. Ordinary content and key reads keep their existing behavior.
 
 The daemon can lease an already ready, compatible Mailer for validation. Otherwise the command prepares transiently without adding a

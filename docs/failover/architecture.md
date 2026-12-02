@@ -15,7 +15,7 @@ The responsibilities have five distinct owners:
 1. **Policy:** immutable rules describing permitted connection attempts and reconsideration intervals.
 2. **Recovery:** factory-local observations about a configured destination, shared across operations.
 3. **Routing:** an execution-local traversal that returns an acquired destination scope, under one deadline and cancellation control.
-4. **Resources:** a common scope owns transport, proxy use and participating Mailer lifetimes.
+4. **Resources:** a common scope owns the transport and participating Mailer lifetimes.
 5. **Per-email work:** `ReadyMailSend` owns one governed Email and reservation; retained connections prepare and reserve for each Email separately. Submission runs after routing returns.
 
 The router's continuation catch surrounds only the final connection-acquisition method. Preparation occurs before that catch; MIME conversion and provider or CustomMailer invocation occur after the route returns. The call structure enforces connection-only failover even when application or provider code throws a similarly typed exception. No mutable submission-started flag is needed.
@@ -34,7 +34,7 @@ The [Inside a mail send infographic](../concurrency/assets/inside-a-mail-send.pn
 | --- | --- | --- |
 | **01 — Entry and supervision** | Admits the operation before destination-specific preparation, tracks use of delegated Mailers, and distinguishes borrowed from privately constructed failover Mailers. | `MailerImpl`, builders, `MailSendOperations` |
 | **02 — Execution and control** | Runs selection, governance and validation inside the operation. All candidate visits share its cancellation and total deadline; delegated work stays on its executor. | `MailSendOperation`, `MailSendControl`, `MailSendAttempt` |
-| **03 — Per-email send** | Returns an acquired scope before submission; separates per-email preparation/reservation from common connection, proxy and participant ownership. | `MailConnectionRoute`, `ReadyMailSend`, `RoutedConnectionScope`, `RoutedMailConnection`, `AcquiredMailTransport` |
+| **03 — Per-email send** | Returns an acquired scope before submission; separates per-email preparation/reservation from common connection and participant ownership. | `MailConnectionRoute`, `ReadyMailSend`, `RoutedConnectionScope`, `RoutedMailConnection`, `AcquiredMailTransport` |
 | **04 — Connection pool** | Exposes finite candidate selection without borrowing; carries claim identity and its observer through acquisition, preserving setup evidence and background-replenishment permission. | `SelectedPoolTransport`, `BatchSupport`, `BatchTransportEngine`, upstream `AllocationContext` |
 | **05 — SMTP and network** | Preserves narrowly typed setup evidence for SMTP `421` and empty EOF while Angus is connecting; owns SMTP submission and receipt production. | `ManagedAngusTransport`, `SmtpServiceUnavailableException` |
 | **Outcome reporting across the rings** | Records connection attempts and cached skips inside one terminal email outcome and accumulates preparation across candidates. | `MailSendAttempt`, `MailSendDiagnosticsRecorder`, `MailSendConnectionStep` |
@@ -136,7 +136,7 @@ Mandatory message locks are a separate concern. The selected Mailer applies its 
 | Shared pool settings | Existing first-registration owner of the cluster |
 | Recovery observations | Configured definition in its factory/runtime context |
 | Governed Email and ordinary-send reservation | `ReadyMailSend`; retained sends prepare and reserve per Email |
-| Proxy use and participating Mailer lifetimes | `RoutedConnectionScope` |
+| Transport acquisition and participating Mailer lifetimes | `RoutedConnectionScope` |
 | Physical transport or pooled lease | `AcquiredMailTransport` |
 
 Consequently, async preparation failures complete the returned handle exceptionally during execution. Simple argument checks occur at entry, and admission may wait according to queue policy. A direct or caller-runs executor can execute preparation on the caller, but preparation belongs to operation execution rather than the pre-scheduling phase.
@@ -162,8 +162,7 @@ Routing, recovery and resource ownership live in `modules/simple-java-mail`. `co
 | `AllocationContext` claim identity and batch observer association | One started upstream claim, through settlement | Preserve one opaque identity and remaining budget through narrowed contexts; bind foreground setup to its explicit observer and remove the association in `finally`. Background work retains an independent lifetime. |
 | `SmtpServiceUnavailableException` | Internal provider evidence | Represent setup-time SMTP `421` without teaching the router Angus-specific reply parsing. |
 | `AcquiredMailTransport` | One acquired transport/lease | Own send access, abort registration, release/invalidation or physical close, and cleanup failure handling. Execution-confined. |
-| `SmtpProxyScope` | Connection/proxy-use scope | Reference-count the selected destination's authenticated proxy use through ordinary and retained paths. |
-| `RoutedConnectionScope` | Execution-confined resource scope | Final acquisition boundary and common cleanup for transport, proxy and delegated lifetimes; cannot submit. |
+| `RoutedConnectionScope` | Execution-confined resource scope | Final acquisition boundary and common cleanup for transport and delegated lifetimes; cannot submit. |
 | `ReadyMailSend` | One ordinary send | Governs from the original Email and reserves allowance before acquisition; submits only after routing returns. |
 | `RoutedMailConnection` | Retained batch/open-connection scope | Uses the common resource scope, with separate per-email governance and allowance. |
 | `FailoverSharedSends` | Batch or open-connection invocation | Adapt routing to a lazy iterator or a callback that runs once on a pinned connection. |
@@ -297,7 +296,7 @@ These are separate state machines with separate owners: route traversal decides 
 
 There is no new health executor. Once coordinated failover applies, recorded failure blocks background creation until an operation obtains usable-connection evidence. Expiry of the recheck interval alone does not let pool maintenance probe the destination. Existing healthy leases remain usable, and a successful borrowed lease can also clear the failure observation. An allocation already underway is not synchronously revoked by the gate.
 
-Background setup also needs independent resource ownership. Authenticated SOCKS uses an operation-owned local bridge; the destination's immutable gate therefore disables background allocation, even while a foreground operation has the bridge running. A transient `isRunning()` check would race that operation's teardown. Foreground acquisition starts the bridge normally and can reuse healthy leases. Anonymous proxies/direct SMTP retain normal background behavior subject to recovery eligibility; logging-only and CustomMailer start no background SMTP work. The gate defers without reserving capacity or publishing a false server incident. This restriction is independent of whether failover is configured.
+Authenticated SOCKS retains foreground-only setup after removal of the local bridge. The destination's immutable gate disables background allocation so Mailer construction does not begin proxy authentication or invoke application factories. Foreground acquisition owns its direct socket and can reuse healthy leases. Anonymous proxies/direct SMTP retain normal background behavior subject to recovery eligibility; logging-only and CustomMailer start no background SMTP work. The gate defers without reserving capacity or publishing a false server incident. This restriction is independent of whether failover is configured.
 
 Source anchors: [ConnectionRecovery](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/ConnectionRecovery.java), [DestinationConnectionObserver](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/DestinationConnectionObserver.java).
 
@@ -351,7 +350,7 @@ Source anchors: [BatchModule](../../modules/core-module/src/main/java/org/simple
 
 ## 7. Resource and retained-scope behavior
 
-`RoutedConnectionScope` owns transport, proxy and participating lifetimes. `ReadyMailSend` additionally owns the governed email and its allowance reservation; `RoutedMailConnection` instead prepares and reserves separately for each retained-scope email. `AcquiredMailTransport` owns the physical transport or lease. That owner holds either a direct transport with its abort registration or a pooled lease. Closing a successful pooled connection means **release for reuse**, while a send failure normally invalidates it; direct connections are physically closed. Cleanup preserves the primary exception and existing acceptance/receipt handling. Failed acquisition must finish disposal before the router starts a replacement.
+`RoutedConnectionScope` owns the transport and participating lifetimes. `ReadyMailSend` additionally owns the governed email and its allowance reservation; `RoutedMailConnection` instead prepares and reserves separately for each retained-scope email. `AcquiredMailTransport` owns the physical transport or lease. That owner holds either a direct transport with its abort registration or a pooled lease. Closing a successful pooled connection means **release for reuse**, while a send failure normally invalidates it; direct connections are physically closed. Cleanup preserves the primary exception and existing acceptance/receipt handling. Failed acquisition must finish disposal before the router starts a replacement.
 
 Delegation also participates in Mailer lifecycle admission. `MailSendOperations` tracks a stack of executing owners, so a callback cannot synchronously wait for a participating Mailer to close its own operation. Privately built named failover Mailers are owned and closed by their initiating object; supplied Mailers are borrowed. Construction validates the graph and known lock conflicts before allocating private resources, with rollback for failed construction.
 
@@ -377,7 +376,6 @@ classDiagram
         close()
     }
     class AcquiredMailTransport
-    class SmtpProxyScope
     class SendingReservation {
         <<SendingAllowance.Reservation>>
     }
@@ -392,7 +390,6 @@ classDiagram
     ReadyMailSend --|> RoutedConnectionScope
     RoutedMailConnection --|> RoutedConnectionScope
     RoutedConnectionScope *-- "0..1" AcquiredMailTransport : transport or lease
-    RoutedConnectionScope *-- "0..1" SmtpProxyScope : proxy use
     RoutedConnectionScope *-- "0..*" ParticipantScope : delegated lifetimes
     ReadyMailSend *-- "0..1" SendingReservation : one email
     RoutedMailConnection ..> SendingReservation : reserves for each email
@@ -455,7 +452,7 @@ The coverage map below is a maintenance guide, not a claim that a suite was reru
 | No replay, strict failure classification, capacity waits, disposal, locks and delegated lifecycle | `ConnectionFailoverTest`, public `FailoverProviderContractTest`, `FailoverSmtpContractTest`, `FailoverTlsContractTest`, `FailoverPoolContractTest` |
 | Generations, one due recheck, visit backoff, policy isolation and independent observation ownership | `ConnectionRecoveryTest`, `ConnectionRecoveryOwnershipTest`, public `FailoverRecoveryContractTest` and pool-free direct recovery scenarios |
 | Pooled usable handoff, healthy reuse, abandonment and claim observer association retirement | `AcquiredConnectionObservationTest`, batch `ClaimObservationOwnershipTest`, upstream claim-context/observation tests |
-| Authenticated-proxy prerequisites and background setup | `FailoverProxyContractTest` uses real loopback SMTP/SOCKS for nonzero-core sync/async sends, healthy lease reuse and a genuine setup outage. `DestinationConnectionObserverTest` pins the gate, including a currently running bridge and non-SMTP modes. |
+| Authenticated-proxy prerequisites and background setup | `FailoverProxyContractTest` uses real loopback SMTP/SOCKS for nonzero-core sync/async sends, healthy lease reuse and a genuine setup outage. `DestinationConnectionObserverTest` pins the foreground-only gate and non-SMTP modes. |
 | Cancellation while failed setup cleanup is still running | `FailoverProviderContractTest.cancellationDuringFailedSetupCleanupRetainsItsEvidenceWithoutUsingFailover` uses a supported fault provider and the public handle, with/without observation or a cleanup error. The same suite also runs without pool artifacts. |
 | Greeting EOF, setup `421` and required-STARTTLS stopping on real loopback sockets | `SmtpConnectionFailoverWireTest` |
 | Bounded history, accumulated preparation and terminal outcome/exception identity | Diagnostics/attempt tests and public provider contracts, including observation-disabled scenarios |
@@ -495,7 +492,7 @@ The current implementation preserves the connection-only design and makes the su
 | --- | --- | --- |
 | 1 | Claim context → explicit observation → usable handoff: [BatchTransportEngine](../../modules/batch-module/src/main/java/org/simplejavamail/internal/batchsupport/BatchTransportEngine.java), [AcquiredMailTransport](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/util/AcquiredMailTransport.java) | Preserve claim identity and remaining budget through generic, clustered and SMTP pools; retire associations after settlement. Cancel after physical setup but before handoff: the observation must abandon, the lease must settle once, and independent/background work must retain its own owner. |
 | 2 | Observation generation → visit cancellation → recovery transition: [ConnectionRecovery](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/ConnectionRecovery.java), [DestinationConnectionObserver](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/DestinationConnectionObserver.java) | Exercise concurrent success/failure in both completion orders, cancellation during immediate retries and replacement rechecks. A failed connection cannot discard its concurrent peer's success; a retired visit cannot publish or retire independent work. Backoff advances once per failed recheck visit. |
-| 3 | Common scope → transport/proxy/reservation/participant cleanup: [RoutedConnectionScope](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/RoutedConnectionScope.java), [ReadyMailSend](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/ReadyMailSend.java) | Trace partial preparation, cancellation after acquisition, accepted submission followed by cleanup failure, and graceful participant shutdown. Preserve the exact escaping failure, attach disposal failures to it, settle reservations and resources once, and keep setup cleanup complete before continuation. A callback-handled send failure must not swallow a later cleanup error. |
+| 3 | Common scope → transport/reservation/participant cleanup: [RoutedConnectionScope](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/RoutedConnectionScope.java), [ReadyMailSend](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/ReadyMailSend.java) | Trace partial preparation, cancellation after acquisition, accepted submission followed by cleanup failure, and graceful participant shutdown. Preserve the exact escaping failure, attach disposal failures to it, settle reservations and resources once, and keep setup cleanup complete before continuation. A callback-handled send failure must not swallow a later cleanup error. |
 | 4 | Preparation → acquisition-only routing → submission: [MailConnectionRoute](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailConnectionRoute.java), [TransportRunner](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/util/TransportRunner.java) | Keep preparation outside the setup catch and submission after route return. Trace validator/token-provider/provider failures, including a similarly typed setup exception, with diagnostics enabled and disabled. Preserve conservative setup classification, independent security opt-ins and the public `MailException`/observer identity contract. |
 | 5 | Selected registration → Email governance and allowance: [MailerImpl](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailerImpl.java), [ReadyMailSend](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/ReadyMailSend.java) | For A → B → C and ordinary cluster selection, start each preparation from the original Email. Apply selected templates/security/validation and traversed mandatory locks; carry the same destination into Session use and allowance charging. Exercise Session ownership mutation and registration retirement without substituting another owner. |
 | 6 | Ordinary scope → retained batch/callback lifetime: [FailoverSharedSends](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/FailoverSharedSends.java), [RoutedMailConnection](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/RoutedMailConnection.java) | Switch recovered destinations only between untouched batch emails; invoke pinned callbacks once. Use the current email's control and release per-email reservations while retaining the connection. Check callback confinement, inline observer reentry, pool capacity occupied by application work, and exception propagation when replacing a retained connection. |

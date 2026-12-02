@@ -23,7 +23,7 @@ Configuration validation stays passive about transports and authentication callb
 
 A ready profile-compatible daemon Mailer may supply that preparation through its existing validation operation. A cold, pending, failed or
 retiring profile instead uses transient preparation without publishing a sending entry or waiting for SMTP startup. Neither case starts
-sending workers, proxy bridges, allowance registrations or connection pools for validation. Existing daemon pool activity remains independent.
+sending workers, SMTP connections, allowance registrations or connection pools for validation. Existing daemon pool activity remains independent.
 The later send path still constructs its normal owned route and activates configured resources.
 
 Keep batch support available to the process. The exception is scoped to CLI validation's preparation path, without changing configured pool

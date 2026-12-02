@@ -21,7 +21,6 @@ import org.simplejavamail.api.mailer.config.EmailGovernance;
 import org.simplejavamail.api.mailer.config.OperationalConfig;
 import org.simplejavamail.api.mailer.config.SocksProxyConfig;
 import org.simplejavamail.api.mailer.config.TlsConfig;
-import org.simplejavamail.api.internal.authenticatedsockssupport.socks5server.AnonymousSocks5Server;
 import org.simplejavamail.config.ConfigLoader;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
 import org.simplejavamail.internal.modules.BatchModule;
@@ -220,14 +219,13 @@ class SessionApplicationContractTest {
         final Properties replacements = new Properties();
         replacements.put("application.hidden", new OpaqueValue());
         replacements.setProperty("application.new", "removed after failure");
-        final AnonymousSocks5Server bridge = mock(AnonymousSocks5Server.class);
         try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
             final BatchModule batch = mock(BatchModule.class);
             final AuthenticatedSocksModule socks = mock(AuthenticatedSocksModule.class);
             modules.when(ModuleLoader::loadBatchModule).thenReturn(batch);
             modules.when(ModuleLoader::batchModuleAvailable).thenReturn(true);
             modules.when(ModuleLoader::loadAuthenticatedSocksModule).thenReturn(socks);
-            when(socks.createAnonymousSocks5Server(any())).thenReturn(bridge);
+            when(socks.createSocketProvider(any())).thenReturn(raw -> raw);
             doThrow(failure).when(batch).registerToCluster(any(), any(), any(), any(), any(), any());
             when(batch.shutdownConnectionPools(session)).thenReturn(CompletableFuture.completedFuture(null));
             assertThatThrownBy(() -> SimpleJavaMail.withConfig(ConfigLoader.builder().load()).mailerBuilder(session)
@@ -252,7 +250,7 @@ class SessionApplicationContractTest {
         assertThat(session.getDebug()).isFalse();
         assertThat(session.getDebugOut()).isSameAs(originalOutput);
         assertThat(tokenCalls).hasValue(0);
-        verify(bridge).stop();
+        assertThat(properties).doesNotContainKey("mail.smtp.socketFactory.transport");
     }
 
     @Test

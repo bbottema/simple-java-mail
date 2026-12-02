@@ -6,11 +6,11 @@ This adapter keeps a socket handle where cancellation can reach it even while An
 
 ## Why `Transport.close()` is not the stop signal
 
-In the selected **Angus 2.0.5** implementation, `SMTPTransport.protocolConnect()`, `sendMessage()` and `close()` synchronize on the transport. If one thread is waiting for a server reply inside `sendMessage()`, a different thread calling ordinary `close()` first has to acquire that same monitor. It cannot be relied upon to break that wait.
+In Angus, `SMTPTransport.protocolConnect()`, `sendMessage()` and `close()` synchronize on the transport. If one thread is waiting for a server reply inside `sendMessage()`, a different thread calling ordinary `close()` first has to acquire that same monitor. It cannot be relied upon to break that wait.
 
 SJM still lets Angus implement SMTP. `ManagedAngusTransport` adds a separate, atomic reference to the physical socket and a latched abort bit. `abortConnection()` closes that socket **without acquiring the SMTP monitor**. The send/connect thread then encounters the resulting I/O failure, unwinds its own protocol state, and constructs the normal caller-facing result.
 
-This is provider integration, not behavior guaranteed by the Jakarta Mail API. The [root POM](../../pom.xml) pins Angus 2.0.5; its [SMTPTransport source][upstream-transport] and [SocketFetcher source][upstream-sockets] are the upstream baseline for these hooks. Recheck the hooks and regression tests when upgrading it.
+This is provider-specific behavior. The original implementation review used the Angus 2.0.5 [SMTPTransport source][upstream-transport] and [SocketFetcher source][upstream-sockets]. See the [development guide](../DEVELOPMENT.md#angus-development-dependency-for-1000) for the current dependency. Recheck the provider hooks when upgrading Angus.
 
 ## Source trail and capability selection
 
@@ -23,7 +23,7 @@ This is provider integration, not behavior guaranteed by the Jakarta Mail API. T
 | Abort and record this attempt's protocol boundaries | [ManagedAngusTransport][managed]: `protocolConnect()`, `trackSocket()`, `abortConnection()`, `sendMessage()`, `sendCommand()`, `readServerResponse()` |
 | Keep sending and response capture atomic | [AngusMailTransportAdapter][adapter]: `sendMessage()`, `sendWithRecipientReporting()` |
 | Interpret captured facts | [AngusSubmissionResult][submission]: `classifySubmission()`, `describeRecipients()`, `retryDisposition()` |
-| Coordinate ordinary-send cleanup | [AcquiredMailTransport][acquired]: `acquireDirect()`, `acquirePooled()`, `close()`; [RoutedConnectionScope][scope] owns transport, proxy and participant cleanup. Release/invalidation failures still await required disposal; see the [lease page](06-pool-claims-and-leases.md). |
+| Coordinate ordinary-send cleanup | [AcquiredMailTransport][acquired]: `acquireDirect()`, `acquirePooled()`, `close()`; [RoutedConnectionScope][scope] owns transport and participant cleanup. Release/invalidation failures still await required disposal; see the [lease page](06-pool-claims-and-leases.md). |
 
 `ServiceLoader` discovers the lifecycle adapter through the module's [service registration](../../modules/angus-mail-provider-module/src/main/resources/META-INF/services/org.simplejavamail.api.mailer.spi.MailTransportLifecycleAdapter). The resolver rejects multiple matching lifecycle adapters; finding a capability must not connect or acquire a resource.
 
@@ -70,6 +70,16 @@ published socket still closes immediately. An aborted instance is not reset for 
 | Provider cleanup after abort | Normal synchronized `close()` clears Angus state; the expected socket-caused close failure is suppressed only on the explicitly aborted route | Send worker/caller or pool deallocator |
 
 The atomic handshake covers both orders: either abort finds the published socket, or publication sees the previously set abort flag. TLS normally wraps the tracked underlying socket; closing that underlying handle also breaks the TLS operation. The implementation preserves Angus's SOCKS-versus-HTTP-proxy choice, and Angus retains responsibility for connection timeouts, binding, TLS and SMTP negotiation.
+
+## Direct authenticated SOCKS
+
+[ADR 0043](../adr/0043-direct-authenticated-socks-sockets.md) uses direct authenticated sockets through the Angus transport hook and removes the old bridge. Provider capability is checked before connection; an unsupported authenticated combination fails without network effects. Authentication, connection or TLS failure cannot skip the selected proxy.
+
+The tracked factory occupies `socketFactory.transport` and captures the unconnected upstream socket before the SOCKS facade connects it. Angus still layers its write-timeout and TLS sockets and performs SMTP. Closing the captured handle releases supported blocked upstream I/O without waiting for a relay reader. Probes get a fresh factory/tracker and never borrow a send's registration.
+
+Only the recognized default/internal physical creator retains the managed abort/deadline capability. Application raw, transport or TLS factories remain opaque for that promise, even though direct connectivity can use them. Supplied Sessions keep their selected provider and existing support limits. Proxy-specific decoration is allowed only because authenticated proxying was explicitly requested; cancellation state remains outside Session properties.
+
+There is no relay reader whose blocked write delays local disposal. Closing the physical socket does not establish that the remote peer has already observed EOF. SMTP acceptance and duplicate-risk interpretation are unchanged.
 
 ## Submission state is a separate machine
 
@@ -127,8 +137,8 @@ The [shared infographic](inside-a-mail-send.md) therefore remains accurate; this
 | `AtomicBoolean aborted` | Permanent abort latch | Set before reading/closing the socket. Socket publication checks it after storing the socket. |
 | Per-`AngusSocketFactory` `ThreadLocal<SocketTracker>` | Which managed transport or dedicated probe owns socket creation on this thread | Set only around `protocolConnect()` and restored in `finally`; identifies ownership absent from `SocketFactory.createSocket()` arguments. It is not a per-email global map. |
 | Internal write-timeout controller monitor | Active scheduler generation, physical-connection references and permanent shutdown flag | Bookkeeping only. Scheduling, socket closure, shutdown and termination waits happen outside this monitor. See below. |
-| SSL guard's synchronized weak-key map | Original factory selected for each socket until Angus's post-handshake trust check | Only registration/removal is synchronized. Factory creation, handshake and original trust callbacks run outside the map monitor. A completed check removes the entry; failed-handshake sockets are weakly held. Missing entries reject trust rather than bypassing the check. |
-| Session properties | Pre-publication factory configuration | Do not mutate caller-owned Sessions or put cancellation state here. `hasTrackedSocketConfiguration()` verifies the expected factory identity, disabled fallback and lack of SSL factory override when advertising capability. |
+| Legacy custom-TLS cleanup guard's synchronized weak-key map | Original factory selected for each socket until Angus's post-handshake trust check | Only registration/removal is synchronized. Factory creation, handshake and original trust callbacks run outside the map monitor. A completed check removes the entry; failed-handshake sockets are weakly held. Missing entries reject trust rather than bypassing the check. |
+| Session properties | Pre-publication factory configuration | Caller-owned changes are limited to explicitly requested proxy-route decoration; never put cancellation state here. `hasTrackedSocketConfiguration()` verifies the route-specific factory identity and recognized physical ownership, excluding opaque application factories. |
 | Upstream lease CAS and SJM registration fence | Authority to invoke abort while this generation owns the transport | See [pool claims and leases](06-pool-claims-and-leases.md). Atomic socket access alone would not stop a stale callback from hurting a new borrower. |
 
 ### Blocking points and lock order

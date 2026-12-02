@@ -16,7 +16,7 @@ The explicit internal ownership used for connection recovery provides a useful p
 
 ## Resolved proxy validation before effects (accepted 2 November 2026)
 
-Active proxy port bounds are feature constraints on the resolved completed Mailer, not eager setter validation. Remote ports require 1..65535; authenticated bridge ports permit 0..65535, retaining automatic zero. Preserve inactive/overridden value semantics and apply before owned allocation. ADRs 0010/0038 and #955 own the correction.
+Validate active remote SOCKS ports in 1..65535 on the resolved Mailer before allocating resources. Setters remain passive and inactive or overridden inputs retain their original resolution semantics. [ADR 0038](0038-connection-configuration-conflicts.md) and #955 own the port validation boundary. [ADR 0043](0043-direct-authenticated-socks-sockets.md) removes the local port setting.
 
 ## Decision
 
@@ -51,7 +51,7 @@ capture inputs -> resolve complete choices -> validate requirements -> immutable
 
 `CapturedConnectionInputs` retains final choices, source facts and Session property views. `ResolvedConnection` retains the selected logical configuration and its declarations. Only successful validation creates `ValidatedConnectionPlan`.
 
-The plan supplies the accepted property patch, logical inspection facts, remote proxy and factory decisions, and reusable requirements. Application does not perform another precedence pass or silently overwrite conflicting input with locks. Runtime bridge ports and provider-owned helpers remain derived application facts. Post-initialization and selected-pool checks verify actual requirements using the same interpretation rules.
+The plan supplies the accepted property patch, logical inspection facts, remote proxy and factory decisions, and reusable requirements. Application does not perform another precedence pass or silently overwrite conflicting input with locks. Provider-owned helpers remain derived application facts; authenticated SOCKS inspection names the remote proxy under ADR 0043. Post-initialization and selected-pool checks verify actual requirements using the same interpretation rules.
 
 Prepare each privately constructed named-failover node once per build, preserving cycle checks and ancestor restrictions before allocating owned resources. Do not cache prepared plans across separate builds. Borrowed Mailers retain their existing ownership.
 

@@ -28,8 +28,8 @@ final class ConnectionPropertyValues {
                 "auth.login.disable", "auth.plain.disable", "auth.digest-md5.disable", "auth.ntlm.disable", "auth.xoauth2.disable");
         register(members, Kind.TRUST, "ssl.trust");
         register(members, Kind.TEXT, "host", "user", "socks.host", "localaddress", "localhost", "ssl.socketFactory.class",
-                "socketFactory.class", "auth.mechanisms", "class");
-        register(members, Kind.OBJECT, "ssl.socketFactory", "socketFactory");
+                "socketFactory.class", "socketFactory.transport.class", "auth.mechanisms", "class");
+        register(members, Kind.OBJECT, "ssl.socketFactory", "socketFactory", "socketFactory.transport");
         return Collections.unmodifiableMap(members);
     }
 
@@ -91,7 +91,6 @@ final class ConnectionPropertyValues {
                 || key.equals("simplejavamail.proxy.password")) {
             return Kind.TEXT;
         }
-        if (key.equals("simplejavamail.proxy.socks5bridge.port")) { return Kind.INTEGER; }
         if (key.equals(TransportStrategy.OAUTH2_TOKEN_PROVIDER_PROPERTY)) { return Kind.OBJECT; }
         final String prefix = key.startsWith("mail.smtp.") ? "mail.smtp." : key.startsWith("mail.smtps.") ? "mail.smtps." : null;
         return prefix == null ? Kind.UNKNOWN : MEMBERS.getOrDefault(key.substring(prefix.length()), Kind.UNKNOWN);

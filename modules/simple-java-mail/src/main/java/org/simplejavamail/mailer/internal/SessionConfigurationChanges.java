@@ -2,6 +2,8 @@ package org.simplejavamail.mailer.internal;
 
 import jakarta.mail.Session;
 import org.jetbrains.annotations.Nullable;
+import org.simplejavamail.internal.moduleloader.ModuleLoader;
+import org.simplejavamail.internal.util.MailTransportLifecycleResolver;
 import org.simplejavamail.api.mailer.config.ProxyConfig;
 import org.simplejavamail.api.mailer.config.SessionDebugConfig;
 import org.simplejavamail.api.mailer.config.TransportStrategy;
@@ -13,7 +15,6 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.function.Supplier;
 
-import static org.simplejavamail.api.internal.authenticatedsockssupport.common.Socks5Bridge.LOOPBACK_HOST;
 import static org.simplejavamail.api.mailer.config.TransportStrategy.OAUTH2_TOKEN_PROVIDER_PROPERTY;
 import static org.simplejavamail.api.mailer.config.TransportStrategy.SMTP;
 
@@ -23,39 +24,46 @@ final class SessionConfigurationChanges {
     private final Map<Object, Object> properties;
     private final boolean applyDebugOutput;
     private final boolean applyDebugEnabled;
+    @Nullable private final ProxyConfig authenticatedProxy;
 
-    private SessionConfigurationChanges(final Map<Object, Object> properties, final MailerSessionSettings settings) {
+    private SessionConfigurationChanges(final Map<Object, Object> properties, final MailerSessionSettings settings, final ProxyConfig proxy) {
         this.properties = Collections.unmodifiableMap(properties);
         this.applyDebugOutput = settings.shouldApplyDebugOutput();
         this.applyDebugEnabled = settings.shouldApplyDebugEnabled();
+        this.authenticatedProxy = settings.getCustomMailer() == null && proxy.requiresProxy() && proxy.requiresAuthentication() ? proxy : null;
     }
 
     /**
      * Describes initial proxy properties in the resolved SMTP/SMTPS namespace; internal calls without a strategy keep the SMTP fallback.
-     * Authenticated routing uses loopback and the configured bridge port initially. After the operation starts that bridge,
-     * {@link SmtpProxyScope} writes its actual bound port immediately before the transport connects.
+     * Authenticated routing retains the remote endpoint. Its transport factory participates in the same captured change set,
+     * so a late construction failure restores the application's delegate and opaque property identities.
      */
     static SessionConfigurationChanges describe(final MailerSessionSettings settings, final Properties additional,
-            final ProxyConfig proxy, @Nullable final Supplier<String> provider) {
+            final ProxyConfig proxy, @Nullable final Supplier<String> provider, final Properties effective) {
         final Map<Object, Object> properties = new LinkedHashMap<>();
         properties.putAll(additional);
         properties.putAll(settings.getConnectionOverrides());
         if (settings.getShadowedFactoryClassProperty() != null) { properties.put(settings.getShadowedFactoryClassProperty(), null); }
         if (settings.getCustomMailer() == null && proxy.requiresProxy()) {
-            final TransportStrategy strategy = settings.getTransportStrategy() == null ? SMTP : settings.getTransportStrategy();
+            final TransportStrategy strategy = proxy.requiresAuthentication()
+                    ? ("smtps".equals(effective.getProperty("mail.transport.protocol")) ? TransportStrategy.SMTPS : SMTP)
+                    : settings.getTransportStrategy() == null ? SMTP : settings.getTransportStrategy();
             if (settings.getProxyConfig() == null) {
                 properties.put(strategy.propertyNameSocksHost(), proxy.getRemoteProxyHost());
                 properties.put(strategy.propertyNameSocksPort(), String.valueOf(proxy.getRemoteProxyPort()));
             }
             if (proxy.requiresAuthentication()) {
-                properties.put(strategy.propertyNameSocksHost(), LOOPBACK_HOST);
-                properties.put(strategy.propertyNameSocksPort(), String.valueOf(proxy.getProxyBridgePort()));
+                properties.put(strategy.propertyNameSocksHost(), proxy.getRemoteProxyHost());
+                properties.put(strategy.propertyNameSocksPort(), String.valueOf(proxy.getRemoteProxyPort()));
+                final String transportFactory = strategy.propertyNameSocksHost().replace(".socks.host", ".socketFactory.transport");
+                // Record the delegate slot even when absent: the direct decorator writes it later in this same application.
+                properties.putIfAbsent(transportFactory, MailerSessionSettings.propertyValue(effective, transportFactory));
             }
         }
         if (provider != null) { properties.put(OAUTH2_TOKEN_PROVIDER_PROPERTY, provider); }
         // The context value is assembled from this attempt's completed runtime facts before application.
         properties.put(SessionBasedEmailToMimeMessageConverter.MIMEMESSAGE_CONVERTER_KEY, null);
-        return new SessionConfigurationChanges(properties, settings);
+        return new SessionConfigurationChanges(properties, settings, proxy);
     }
 
     Applied capture(final Session session, final boolean restoreCallerState) {
@@ -113,6 +121,10 @@ final class SessionConfigurationChanges {
                 else if (value == null) { target.remove(key); }
                 else { target.put(key, value); }
             });
+            if (authenticatedProxy != null) {
+                MailTransportLifecycleResolver.configureAuthenticatedSocks(session,
+                        ModuleLoader.loadAuthenticatedSocksModule().createSocketProvider(authenticatedProxy));
+            }
         }
 
         boolean restore(final Throwable failure) {

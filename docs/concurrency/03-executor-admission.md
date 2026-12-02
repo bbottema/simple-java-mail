@@ -138,7 +138,7 @@ If no offer succeeds, 50 ms polling gives the caller another chance to see shutd
 ## Invariants and boundaries
 
 - Queue capacity excludes running workers. Capacity zero means “no stored waiting work,” not “no concurrency.”
-- Admission owns no transport/proxy resources; ordinary send closure construction is deferred until execution.
+- Ordinary send closure construction and transport acquisition belong to execution.
 - Successful handoff means accepted work may already be running; shutdown must not turn a consumed task into an unrelated rejection.
 - Cancelling an accepted queued operation uses its state CAS before queue removal; a dequeue race cannot execute a retired wrapper.
 - The rejected call does not perform SMTP itself. Synchronous mail APIs still run on their callers as designed.

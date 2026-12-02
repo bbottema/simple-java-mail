@@ -1,5 +1,6 @@
 package org.simplejavamail.internal.authenticatedsockssupport.socks5client;
 
+import jakarta.mail.AuthenticationFailedException;
 import org.simplejavamail.internal.authenticatedsockssupport.common.SocksException;
 import org.simplejavamail.internal.util.MiscUtil;
 import org.slf4j.Logger;
@@ -11,13 +12,13 @@ import java.io.OutputStream;
 import java.net.Socket;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static java.util.Objects.requireNonNull;
 
 final class SocksAuthenticationHelper {
 	private static final Logger LOGGER = LoggerFactory.getLogger(SocksAuthenticationHelper.class);
 
 	private static final byte SOCKS_VERSION = 0x05;
 	private static final byte USERNAME_PASSWORD_VERSION = 0x01;
+	private static final byte AUTHENTICATION_SUCCEEDED = 0x00;
 	private static final int ACCEPTABLE_METHODS = 2; // anonymous & user / password
 
 	private static final int NO_AUTHENTICATION_REQUIRED_METHOD = 0x00;
@@ -56,18 +57,15 @@ final class SocksAuthenticationHelper {
 		return command == USERNAME_PASSWORD_METHOD;
 	}
 
-	public static void performUserPasswordAuthentication(final Socks5 socksProxy)
-			throws IOException {
-        requireNonNull(socksProxy, "Argument [socksProxy] may not be null");
-        final ProxyCredentials credentials = socksProxy.getCredentials();
+    static void performUserPasswordAuthentication(final Socket socket, final ProxyCredentials credentials) throws IOException {
 		if (credentials == null) {
 			throw new SocksException("Need Username/Password authentication");
 		}
 
 		final byte[] bytesOfUsername = credentialBytes(credentials.getUsername(), "username");
 		final byte[] bytesOfPassword = credentialBytes(credentials.getPassword(), "password");
-		final InputStream inputStream = socksProxy.getInputStream();
-		final OutputStream outputStream = socksProxy.getOutputStream();
+		final InputStream inputStream = socket.getInputStream();
+		final OutputStream outputStream = socket.getOutputStream();
 
 		final int USERNAME_LENGTH = bytesOfUsername.length;
 		final int PASSWORD_LENGTH = bytesOfPassword.length;
@@ -88,12 +86,13 @@ final class SocksAuthenticationHelper {
 			if (authenticationResult[0] != USERNAME_PASSWORD_VERSION) {
 				throw new SocksException("Unsupported SOCKS username/password authentication version: " + (authenticationResult[0] & 0xff));
 			}
-			if (authenticationResult[1] != Socks5.AUTHENTICATION_SUCCEEDED) {
-				throw new SocksException("Username or password error");
+			if (authenticationResult[1] != AUTHENTICATION_SUCCEEDED) {
+				throw new SocksException("Username or password error",
+                        new AuthenticationFailedException("SOCKS proxy rejected username/password authentication"));
 			}
 		} catch (IOException | SocksException failure) {
 			try {
-				socksProxy.getProxySocket().close();
+				socket.close();
 			} catch (IOException | RuntimeException | Error cleanupFailure) {
 				if (cleanupFailure != failure) {
 					failure.addSuppressed(cleanupFailure);
@@ -102,6 +101,11 @@ final class SocksAuthenticationHelper {
 			throw failure;
 		}
 	}
+
+    static void validateCredentials(final String username, final String password) {
+        credentialBytes(username, "username");
+        credentialBytes(password, "password");
+    }
 
 	private static byte[] credentialBytes(final String value, final String member) {
 		final byte[] bytes = value == null ? new byte[0] : value.getBytes(UTF_8);

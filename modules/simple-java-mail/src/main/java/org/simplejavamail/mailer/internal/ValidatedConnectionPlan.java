@@ -11,6 +11,7 @@ import org.simplejavamail.api.mailer.config.OperationalConfig;
 import org.simplejavamail.api.mailer.config.SessionDebugConfig;
 import org.simplejavamail.config.SimpleJavaMailConfig;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
+import org.simplejavamail.internal.util.MailTransportLifecycleResolver;
 
 import java.util.Properties;
 import java.util.Map;
@@ -27,6 +28,8 @@ final class ValidatedConnectionPlan {
     private final SessionConfigurationChanges changes;
     private final Properties baseline;
     private final SessionDebugConfig debugBaseline;
+    private final boolean authenticatedSocks;
+    private final Properties effectiveProperties;
 
     static ValidatedConnectionPlan validate(final ResolvedConnection resolved, final MailerSessionSettings settings,
             @Nullable final MailerRegularBuilderImpl regularBuilder) {
@@ -94,9 +97,35 @@ final class ValidatedConnectionPlan {
     private static ValidatedConnectionPlan create(@Nullable final Session target, final Properties additional,
             final MailerSessionSettings settings, @Nullable final ServerConfig server, final ProxyConfig proxy,
             @Nullable final Supplier<String> provider, final Properties baseline, final SessionDebugConfig debug) {
+        final Properties effective = settings.finalProperties(baseline, additional);
+        final boolean authenticated = settings.getCustomMailer() == null && proxy.requiresProxy() && proxy.requiresAuthentication();
+        if (authenticated) {
+            requireSocksProtocol(effective);
+            if (target != null) { verifyAuthenticatedSocksProvider(target, effective); }
+        }
         return ValidatedConnectionPlan.builder().targetSession(target).settings(settings).serverConfig(server)
-                .changes(SessionConfigurationChanges.describe(settings, additional, proxy, provider))
-                .baseline(baseline).debugBaseline(debug).build();
+                .changes(SessionConfigurationChanges.describe(settings, additional, proxy, provider, effective))
+                .baseline(baseline).debugBaseline(debug).authenticatedSocks(authenticated).effectiveProperties(effective).build();
+    }
+
+    /** Inspect the one real owned Session only after it exists; planning never constructs a disposable Session. */
+    void verifyAuthenticatedSocksProvider(final Session session) {
+        if (authenticatedSocks) { verifyAuthenticatedSocksProvider(session, effectiveProperties); }
+    }
+
+    private static void requireSocksProtocol(final Properties effective) {
+        final String protocol = effective.getProperty("mail.transport.protocol");
+        if (!"smtp".equals(protocol) && !"smtps".equals(protocol)) {
+            throw new IllegalArgumentException("Authenticated SOCKS requires an explicit mail.transport.protocol of smtp or smtps. "
+                    + "Declare the protocol on the supplied Session or through withProperty(...).");
+        }
+    }
+
+    private static void verifyAuthenticatedSocksProvider(final Session session, final Properties effective) {
+        if (!MailTransportLifecycleResolver.supportsDirectAuthenticatedSocks(session, effective)) {
+            throw new IllegalArgumentException("Authenticated SOCKS requires an Angus mail provider with transport socket support. "
+                    + "Use a compatible Angus version and its lifecycle adapter; this provider cannot authenticate the configured SOCKS proxy.");
+        }
     }
 
     /** Refuse a stale candidate without re-resolving choices or comparing opaque application values. */

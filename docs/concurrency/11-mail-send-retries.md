@@ -44,7 +44,7 @@ sequenceDiagram
     participant D as Retry dispatcher
     W->>C: invoke provider once
     C-->>W: safely refused temporary result
-    W->>C: release lease/proxy/reservation
+    W->>C: release lease and reservation
     W->>O: reserve bounded ticket and publish WAITING_FOR_RETRY
     Note over W,O: The execution action returns before its timer is activated
     O->>T: arm short signal

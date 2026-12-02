@@ -31,9 +31,11 @@ import org.simplejavamail.internal.moduleloader.ModuleLoader;
 import org.simplejavamail.mailer.internal.MailerException;
 import org.simplejavamail.mailer.internal.ConnectionSetupFailure;
 import org.simplejavamail.batch.BatchTransportException;
-import org.simplejavamail.internal.authenticatedsockssupport.common.SocksException;
 import org.simplejavamail.recipient.internal.RecipientBuilderImpl;
 import testutil.retry.RetryProviderTransport;
+import testutil.socks.AuthenticatedSocksTestPeer;
+import org.simplejavamail.api.mailer.config.ConnectionConfig;
+import org.simplejavamail.api.mailer.config.TransportStrategy;
 
 import java.time.Duration;
 import java.util.List;
@@ -41,10 +43,6 @@ import java.util.Arrays;
 import java.io.File;
 import java.nio.file.Path;
 import java.nio.file.Files;
-import java.net.ServerSocket;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.BindException;
 import java.util.regex.Pattern;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -262,44 +260,42 @@ class RetryProviderBoundaryContractTest {
     }
 
     @Test
-    void failedBridgeRestartKeepsTheRefusalOnTheProxyFailure() throws Exception {
-        final RetryProviderTransport.State state = new RetryProviderTransport.State();
+    void failedDirectProxyReconnectKeepsThePreviousRefusal() throws Exception {
         final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
         final CountDownLatch retryWaiting = new CountDownLatch(1);
-        final InetAddress loopback = InetAddress.getByName("127.0.0.1");
-        final int bridgePort;
-        try (ServerSocket available = new ServerSocket(0, 1, loopback)) { bridgePort = available.getLocalPort(); }
-        final Session session = RetryProviderTransport.session(state);
-        session.getProperties().setProperty("mail.transport.protocol", "smtp");
-        session.getProperties().setProperty("mail.smtp.host", "localhost");
-        session.setProvider(new Provider(Provider.Type.TRANSPORT, "smtp", RetryProviderTransport.class.getName(), "fixture", "1"));
-        // The independent provider does not dial the remote proxy; this case exercises actual local bridge startup and binding.
-        try (Mailer mailer = mail.mailerBuilder(session)
-                .withProxyConfig(SocksProxyConfig.builder().withHost("127.0.0.1").withPort(1080)
-                        .withUsername("fixture-user").withPassword("fixture-password").withBridgePort(bridgePort).build())
-                .withMailSendRetryPolicy(MailSendRetryPolicy.builder().withMaximumAttempts(2)
-                        .withRetryDelay(Duration.ofSeconds(3)).build())
-                .withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add)
-                        .withProgressObserver(progress -> {
-                            if (progress.getStage() == MailSendProgressStage.WAITING_TO_RETRY) { retryWaiting.countDown(); }
-                        }).build()).buildMailer()) {
+        try (AuthenticatedSocksTestPeer proxy = new AuthenticatedSocksTestPeer(AuthenticatedSocksTestPeer.Protocol.SMTP, "451 retry later");
+             Mailer mailer = mail.mailerBuilder().withSMTPServer("localhost", 2525).withTransportStrategy(TransportStrategy.SMTP)
+                     .withProperty("mail.host", "localhost")
+                     .withConnectionConfig(ConnectionConfig.builder().withConnectTimeout(Duration.ofSeconds(5))
+                             .withReadTimeout(Duration.ofSeconds(5)).withSmtpClientHostname("localhost").build())
+                     .withConnectionPoolConfig(ConnectionPoolConfig.builder().withCoreSize(0).withMaxSize(1).build())
+                     .withProxyConfig(SocksProxyConfig.builder().withHost("127.0.0.1").withPort(proxy.port())
+                             .withUsername("proxy-user").withPassword("proxy-secret").build())
+                     .withMailSendRetryPolicy(MailSendRetryPolicy.builder().withMaximumAttempts(2)
+                             .withRetryDelay(Duration.ofSeconds(3)).build())
+                     .withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add)
+                             .withProgressObserver(progress -> {
+                                 if (progress.getStage() == MailSendProgressStage.WAITING_TO_RETRY) { retryWaiting.countDown(); }
+                             }).build()).buildMailer()) {
             final var send = mailer.async().sendMail(email());
             assertThat(retryWaiting.await(10, SECONDS))
                     .as("first send reached backoff; terminal failure: %s", send.getCompletion().handle((value, failure) -> failure).getNow(null)).isTrue();
-            assertThat(state.invocations).hasValue(1);
-            try (ServerSocket blocker = new ServerSocket()) {
-                blocker.bind(new InetSocketAddress(loopback, bridgePort));
-                final Throwable failure = send.getCompletion().handle((value, cause) -> cause).get(10, SECONDS);
-                assertThat(failure).isInstanceOf(SocksException.class).hasCauseInstanceOf(BindException.class);
-                assertThat(((MailException) failure).getKind()).isEqualTo(MailFailureKind.CONNECTION);
-                assertThat(state.invocations).hasValue(1);
-                assertThat(outcomes).hasSize(1);
-                final var receipt = outcomes.get(0).getSubmissionReceipt().orElseThrow();
-                assertThat(receipt.getStatus()).isEqualTo(MailSubmissionStatus.REJECTED);
-                assertThat(((MailException) failure).getSubmissionReceipt()).containsSame(receipt);
-                assertThat(outcomes.get(0).getFailure()).containsSame(failure);
-                assertThat(outcomes.get(0).getDiagnostics().orElseThrow().getSubmissionHistory()).hasSize(1);
-            }
+            assertThat(proxy.accepted()).isEqualTo(1);
+            assertThat(proxy.authenticated()).isEqualTo(1);
+            assertThat(proxy.messages()).isEqualTo(1);
+            proxy.assertHealthy();
+            proxy.stopAcceptingNewConnections();
+            final Throwable failure = send.getCompletion().handle((value, cause) -> cause).get(10, SECONDS);
+            assertThat(failure).isInstanceOf(MailException.class).hasStackTraceContaining("ConnectException");
+            assertThat(((MailException) failure).getKind()).isEqualTo(MailFailureKind.CONNECTION);
+            assertThat(proxy.accepted()).isEqualTo(1);
+            assertThat(proxy.messages()).isEqualTo(1);
+            assertThat(outcomes).hasSize(1);
+            final var receipt = outcomes.get(0).getSubmissionReceipt().orElseThrow();
+            assertThat(receipt.getStatus()).isEqualTo(MailSubmissionStatus.REJECTED);
+            assertThat(((MailException) failure).getSubmissionReceipt()).containsSame(receipt);
+            assertThat(outcomes.get(0).getFailure()).containsSame(failure);
+            assertThat(outcomes.get(0).getDiagnostics().orElseThrow().getSubmissionHistory()).hasSize(1);
         }
     }
     @Test

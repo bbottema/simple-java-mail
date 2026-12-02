@@ -14,7 +14,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.MailException;
 import org.simplejavamail.api.email.Email;
-import org.simplejavamail.api.internal.authenticatedsockssupport.socks5server.AnonymousSocks5Server;
 import org.simplejavamail.api.internal.batchsupport.SelectedPoolTransport;
 import org.simplejavamail.api.internal.batchsupport.SendingAllowance;
 import org.simplejavamail.api.mailer.AsyncQueueRejectionReason;
@@ -65,7 +64,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import static java.lang.String.format;
@@ -97,19 +95,6 @@ public class MailerImpl implements Mailer {
 	@NotNull
 	private final OperationalConfig operationalConfig;
 
-	/**
-	 * Intermediary SOCKS5 relay server that acts as bridge between JavaMail and remote proxy (since JavaMail only supports anonymous SOCKS proxies).
-	 * Only set when {@link ProxyConfig} is provided with authentication details.
-	 */
-	@Nullable
-	private final AnonymousSocks5Server proxyServer;
-
-	/**
-	 * Used to keep track of running SMTP requests, so that we know when to close down the proxy bridging server (if used).
-	 */
-	@NotNull
-	private final AtomicInteger smtpConnectionCounter = new AtomicInteger();
-	
 	/**
 	 * @see org.simplejavamail.api.mailer.MailerGenericBuilder#withEmailValidator(EmailValidator)
 	 */
@@ -262,10 +247,10 @@ public class MailerImpl implements Mailer {
 			allowance.ownsSession = ownsSession;
 			claimSessionOwnership();
 			applicationPlan.verifyClaimedBaseline(session);
+			applicationPlan.verifyAuthenticatedSocksProvider(session);
 			allowance.applied = applicationPlan.changes().capture(session, !ownsSession);
 			allowance.applied.apply(operationalConfig.getDebugConfig(),
 					new SessionBasedEmailToMimeMessageConverter(session, operationalConfig, emailGovernance, lockedSmtpConfiguration));
-			this.proxyServer = createProxy(proxyConfig, operationalConfig);
 			finishSendingSessionConfiguration(lockedSmtpConfiguration, ownsSession);
 			allowance.poolRegistrationBegun = true;
 			initCluster(session, operationalConfig, sendingLimits);
@@ -438,8 +423,6 @@ public class MailerImpl implements Mailer {
 		try { if (poolRegistrationBegun) { closeConnectionPools().get(); } }
 		catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); suppress(failure, interrupted); retired = false; }
 		catch (ExecutionException | RuntimeException | Error cleanup) { suppress(failure, cleanup); retired = false; }
-		try { if (proxyServer != null) { proxyServer.stop(); } }
-		catch (RuntimeException | Error cleanup) { suppress(failure, cleanup); retired = false; }
 		return retired;
 	}
 
@@ -557,12 +540,6 @@ public class MailerImpl implements Mailer {
 		}
 	}
 
-	/** Allocate the authenticated bridge without starting it; initial routing is declared by the validated Session changes. */
-	@Nullable
-	private static AnonymousSocks5Server createProxy(final ProxyConfig proxy, final OperationalConfig operational) {
-		return operational.getCustomMailer() == null && proxy.requiresProxy() && proxy.requiresAuthentication()
-				? ModuleLoader.loadAuthenticatedSocksModule().createAnonymousSocks5Server(proxy) : null;
-	}
 
 	private void initCluster(@NotNull final Session session, @NotNull final OperationalConfig operationalConfig, final SendingAllowance allowance) {
 		if (operationalConfig.getCustomMailer() == null && ModuleLoader.batchModuleAvailable()) {
@@ -589,7 +566,7 @@ public class MailerImpl implements Mailer {
 	private synchronized void testConnectionSynchronously() {
 		ensureConnectionTestAllowed();
 		SessionBasedEmailToMimeMessageConverter.verifySelectedSession(session, session);
-		new TestConnectionClosure(operationalConfig, session, proxyServer, smtpConnectionCounter).run();
+		new TestConnectionClosure(operationalConfig, session).run();
 	}
 
 	/** @see Mailer.Async#testConnection() */
@@ -611,12 +588,12 @@ public class MailerImpl implements Mailer {
 
 	/** @see Mailer.Sync#probeConnection(boolean) */
 	private synchronized SmtpConnectionReport probeConnectionSynchronously(final boolean authenticate) {
-		// Lock the owning Mailer, not its view, so shutdown cannot close the shared proxy during this connection.
+		// Lock the owning Mailer so shutdown cannot retire its resources while a probe is running.
 		if (shutdownFuture != null) {
 			throw new IllegalStateException("This Mailer is shutting down. Build a new Mailer before probing another connection.");
 		}
 		SessionBasedEmailToMimeMessageConverter.verifySelectedSession(session, session);
-		return SmtpConnectionProbe.probe(session, operationalConfig, authenticate, proxyServer, smtpConnectionCounter);
+		return SmtpConnectionProbe.probe(session, operationalConfig, authenticate);
 	}
 
 	/** @see Mailer.Async#probeConnection(boolean) */
@@ -827,24 +804,7 @@ public class MailerImpl implements Mailer {
 		SessionBasedEmailToMimeMessageConverter.verifySelectedSession(session, session);
 	}
 
-	SmtpProxyScope openProxy() {
-		final SmtpProxyScope scope = new SmtpProxyScope(smtpConnectionCounter, proxyServer, session);
-		try {
-			scope.start();
-			return scope;
-		} catch (RuntimeException | Error failure) {
-			try {
-				scope.close();
-			} catch (RuntimeException | Error cleanupFailure) {
-				failure.addSuppressed(cleanupFailure);
-			}
-			throw failure;
-		}
-	}
 
-	RuntimeException retainProxyFailureReceipt(final RuntimeException failure, final MailSubmissionReceipt receipt) {
-		return proxyServer == null ? failure : proxyServer.retainSubmissionReceipt(failure, receipt);
-	}
 
 	@Nullable
 	MailerImpl failoverMailer() {
@@ -856,7 +816,7 @@ public class MailerImpl implements Mailer {
 	}
 
 	private boolean supportsBackgroundConnectionSetup() {
-		// Authenticated SOCKS uses an operation-owned local bridge. Background allocation cannot keep that bridge alive or restart it safely.
+		// Authenticated setup remains foreground-only so building or inspecting a Mailer cannot start proxy connections.
 		return usesSmtpConnection() && !(proxyConfig.requiresProxy() && proxyConfig.requiresAuthentication());
 	}
 
@@ -909,7 +869,7 @@ public class MailerImpl implements Mailer {
 			}
 			SessionBasedEmailToMimeMessageConverter.verifySelectedSession(session, session);
 			new SendMailsWithOpenConnectionClosure<>(operationalConfig, session, checkedOpenConnectionCallback, this::prepareEmailForSending,
-					mailSendObserverNotifier, proxyServer, operationalConfig.isTransportModeLoggingOnly(), smtpConnectionCounter, mailSendOperations, sendingLimits)
+					mailSendObserverNotifier, operationalConfig.isTransportModeLoggingOnly(), mailSendOperations, sendingLimits)
 					.runOpenConnectionCallback();
 		}
 	}
@@ -952,7 +912,7 @@ public class MailerImpl implements Mailer {
 		validateDeadlineSupport();
 		SessionBasedEmailToMimeMessageConverter.verifySelectedSession(session, session);
 		new SendMailsInSimpleBatchClosure(operationalConfig, session, emails, this::prepareEmailForSending, mailSendObserverNotifier,
-				proxyServer, operationalConfig.isTransportModeLoggingOnly(), smtpConnectionCounter, control, sendingLimits)
+				operationalConfig.isTransportModeLoggingOnly(), control, sendingLimits)
 				.run();
 	}
 
