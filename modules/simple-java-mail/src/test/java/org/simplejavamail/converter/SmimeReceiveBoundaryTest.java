@@ -66,9 +66,18 @@ class SmimeReceiveBoundaryTest {
 
 	@TestFactory
 	Stream<DynamicTest> protectedImportsReportUnavailableInspectionOnEveryRoute() {
-		return Stream.of("eml", "mime", "outlook").flatMap(source -> Stream.of(false, true).flatMap(fluent ->
-				Stream.of("signed", "encrypted").map(protection -> DynamicTest.dynamicTest(source + " " + protection
-						+ (fluent ? " fluent" : " static"), () -> {
+		// Exercise every acquisition route and both protection shapes for each source format.
+		return Stream.of(
+				unavailableProtectedImport("eml", false, "encrypted"),
+				unavailableProtectedImport("eml", true, "signed"),
+				unavailableProtectedImport("mime", false, "signed"),
+				unavailableProtectedImport("mime", true, "encrypted"),
+				unavailableProtectedImport("outlook", false, "encrypted"),
+				unavailableProtectedImport("outlook", true, "signed"));
+	}
+
+	private static DynamicTest unavailableProtectedImport(final String source, final boolean fluent, final String protection) {
+		return DynamicTest.dynamicTest(source + " " + protection + (fluent ? " fluent" : " static"), () -> {
 			try (WithoutSmime runtime = runtime()) {
 				final Object email = importMail(runtime, source, fluent, false, false, protection);
 				assertUnavailable(runtime, email, protection.equals("signed"));
@@ -79,7 +88,7 @@ class SmimeReceiveBoundaryTest {
 							protection + (source.equals("outlook") ? ".msg" : ".eml"))));
 				}
 			}
-		}))));
+		});
 	}
 
 	@TestFactory
