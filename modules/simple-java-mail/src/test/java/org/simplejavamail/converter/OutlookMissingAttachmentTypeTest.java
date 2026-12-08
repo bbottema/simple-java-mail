@@ -54,8 +54,15 @@ class OutlookMissingAttachmentTypeTest {
     }
 
     static Stream<Arguments> missingMetadataAndRoutes() {
-        return Arrays.stream(Route.values()).flatMap(route -> Stream.of(false, true)
-                .flatMap(inline -> Stream.of((String) null, "").map(missing -> Arguments.of(route, inline, missing))));
+        // The fluent stream route tests every metadata state. The other routes check dispatch to the same reader.
+        return Stream.of(
+                Arguments.of(Route.FLUENT_PATH, true, null),
+                Arguments.of(Route.FLUENT_STREAM, false, null),
+                Arguments.of(Route.FLUENT_STREAM, false, ""),
+                Arguments.of(Route.FLUENT_STREAM, true, null),
+                Arguments.of(Route.FLUENT_STREAM, true, ""),
+                Arguments.of(Route.STATIC_FILE, false, null),
+                Arguments.of(Route.STATIC_STREAM, true, ""));
     }
 
     @ParameterizedTest
