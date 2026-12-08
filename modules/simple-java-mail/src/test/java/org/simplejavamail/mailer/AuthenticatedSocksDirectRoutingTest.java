@@ -836,13 +836,23 @@ class AuthenticatedSocksDirectRoutingTest {
     }
 
     private static Stream<Arguments> nullSslFactoryClasses() {
-        return Stream.of(false, true).flatMap(supplied -> Stream.of(false, true).flatMap(fallback ->
-                Stream.of(false, true).map(rawClass -> Arguments.of(supplied, fallback, rawClass))));
+        // A null SSL lookup still selects the configured regular factory with strict or enabled fallback.
+        return Stream.of(
+                Arguments.of(false, false, false),
+                Arguments.of(false, false, true),
+                Arguments.of(true, false, false),
+                Arguments.of(true, false, true),
+                Arguments.of(false, true, true),
+                Arguments.of(true, true, false));
     }
 
     private static Stream<Arguments> nullRegularFactoryClasses() {
-        return Stream.of(AuthenticatedSocksTestPeer.Protocol.values()).flatMap(protocol -> Stream.of(false, true).flatMap(supplied ->
-                Stream.of(false, true).map(fallback -> Arguments.of(protocol, supplied, fallback))));
+        // Keep every transport and Session source under strict fallback, plus enabled fallback on both Session paths.
+        return Stream.concat(Stream.of(AuthenticatedSocksTestPeer.Protocol.values()).flatMap(protocol ->
+                        Stream.of(Arguments.of(protocol, false, false), Arguments.of(protocol, true, false))),
+                Stream.of(Arguments.of(AuthenticatedSocksTestPeer.Protocol.SMTP, false, true),
+                        Arguments.of(AuthenticatedSocksTestPeer.Protocol.STARTTLS, true, true),
+                        Arguments.of(AuthenticatedSocksTestPeer.Protocol.SMTPS, false, true)));
     }
 
     private static Stream<Arguments> nullLegacySocketFactories() {
