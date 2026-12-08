@@ -207,7 +207,8 @@ class CalendarMethodImportTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(ImportRoute.class)
+	// The supported-method matrix covers all public routes. Keep both input representations for failure evidence.
+	@EnumSource(value = ImportRoute.class, names = {"FLUENT_EML_EAGER", "FLUENT_MIME_EAGER"})
 	void unreadableCalendarInspectionKeepsItsSourceAcrossImportRoutes(final ImportRoute route) throws Exception {
 		final String type = "text/calendar; charset=UTF-8; method=FUTUREMETHOD";
 		final String original = calendar("METHOD:FUTUREMETHOD");

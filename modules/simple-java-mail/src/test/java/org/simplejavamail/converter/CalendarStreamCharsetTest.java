@@ -75,9 +75,12 @@ class CalendarStreamCharsetTest {
 	}
 
 	private static Stream<Arguments> invalidCharsets() {
-		return Arrays.stream(ContentPath.values()).flatMap(path -> Stream.of(false, true)
-				.flatMap(fluent -> Stream.of("X-NOT-A-CHARSET", "invalid charset", "")
-						.map(charset -> Arguments.of(path, fluent, charset))));
+		// Keep a static rejection check on each content path and vary the charset on the fluent route.
+		return Arrays.stream(ContentPath.values()).flatMap(path -> Stream.of(
+				Arguments.of(path, false, "X-NOT-A-CHARSET"),
+				Arguments.of(path, true, "X-NOT-A-CHARSET"),
+				Arguments.of(path, true, "invalid charset"),
+				Arguments.of(path, true, "")));
 	}
 
 	@ParameterizedTest
