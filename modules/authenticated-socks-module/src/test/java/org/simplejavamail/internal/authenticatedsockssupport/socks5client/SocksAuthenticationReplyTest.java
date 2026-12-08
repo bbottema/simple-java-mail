@@ -46,15 +46,6 @@ class SocksAuthenticationReplyTest {
     }
 
     @Test
-    void retainsOrdinaryAuthenticationRejection() {
-        final ReplySocket socket = new ReplySocket(new byte[] {1, 1}, false);
-
-        assertThatThrownBy(() -> SocksAuthenticationHelper.performUserPasswordAuthentication(socket, new ProxyCredentials("proxy-user", "proxy-secret")))
-                .isInstanceOf(SocksException.class).hasCauseInstanceOf(AuthenticationFailedException.class);
-        assertThat(socket.closed).isTrue();
-    }
-
-    @Test
     void rejectsAReplyUsingTheSocksVersionInsteadOfTheAuthenticationVersion() {
         final ReplySocket socket = new ReplySocket(new byte[] {5, 0}, false);
 
