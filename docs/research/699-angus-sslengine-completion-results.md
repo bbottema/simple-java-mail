@@ -1,7 +1,7 @@
 # SSLEngine SMTP PIPELINING verification
 
 This report records checks for the accepted SSLEngine implementation. [#699 status note](../plans/699-angus-pipelining-prototype.md) · [Angus PR #220](https://github.com/eclipse-ee4j/angus-mail/pull/220)
-Results below belong to their listed source revisions. The archived runs live under `.local/angus-pipelining/` on the original workstation.
+Results below belong to their listed source revisions.
 Use the configured Maven local repository and JDK 17 for focused local checks. [SJM verification guidance](../TESTING.md)
 
 ## Angus checks at the pending PR head
@@ -25,7 +25,6 @@ mvn @angusMavenArgs "-Dtest=$angusFocusedTests" clean package
 ```
 
 Confirm that all eight classes ran in `providers/angus-mail/target/surefire-reports`.
-The saved log and XML are in `220-maintainer-merges-20261205/`.
 The upstream instructions cover the broader transport contract, optional Conscrypt tests and STARTTLS checks. [Angus test README at this revision](https://github.com/eclipse-ee4j/angus-mail/blob/c6e639bb93f76737ca76eb6d92002a21e208d1e0/providers/angus-mail/src/test/resources/org/eclipse/angus/mail/smtp/README.md)
 
 ## TLS pressure and fragmentation
@@ -47,8 +46,6 @@ mvn @angusMavenArgs "-Dtest=$angusPressureTests" '-Dangus.pipelining.tls.pressur
 ```
 
 Save each run's reports before the next `clean`. Repeat the pressure command with `-Dangus.pipelining.tls.enabled=false`.
-The archive in `220-tls-c9fb65b-results/` retains both matrix runs, the targeted retry and the enabled and disabled pressure reports.
-Use `disabled-verified.xml` for the disabled result. Its JVM properties confirm PIPELINING was disabled.
 
 ## Platform and repeated-send checks
 
@@ -61,9 +58,7 @@ Each PIPELINING setting delivered 740 messages over 50 connections using the act
 The workload combined a scripted TLS peer with Postfix and Exim over STARTTLS and implicit TLS.
 Engine creation counts verified the enabled MTA path. The delivery checks verified content and metadata for all 2,800 MTA recipient deliveries across both settings.
 
-The `sslengine-completion-20261113/` archive records the platform steps in `run-linux-final.ps1`, `run-windows-focused.ps1` and `run-android-final.ps1`.
-For the repeated-send workload, see `run-fixture-workload.ps1`, `run-mta.ps1`, `FixtureRepeat.java`, `MtaCheck.java` and `VerifyMtaCaptures.java` in the same archive.
-The MTA results and `capture-check.log` are under `mta-final-v8/`.
+The published isolation update describes the Linux and Android checks and the implementation they exercised. [Angus PR update](https://github.com/eclipse-ee4j/angus-mail/pull/220#issuecomment-6894386087)
 
 ## SJM downstream verification
 
@@ -71,12 +66,10 @@ The 14 November 2026 full Windows JDK 17 runs used SJM integration commit `12699
 Both PIPELINING settings reported 9,060 cases each, with 9,056 passes, four identical skips and zero failures or errors.
 Both passed the library and full-reactor configuration gates. Their case inventories, outcomes and external dependency JARs matched.
 
-The `full-sjm-20261114/` archive documents the private test harness and provider build in `README.md`, `harness-correction.md` and `build-provider.ps1`.
-Use the same instrumented Angus artifact in both settings and align the test-only default in both Angus `SMTPTransport` and SJM `AngusSocketFactory`.
-The direct factory probe verifies socket selection and the precedence of explicit settings.
-Use the archived `off/inputs.json` and `on-verified/inputs.json` for the source, dependencies and arguments to `clean verify -Ppublish-cli,parallel-cli-tests`.
+Both runs used `clean verify -Ppublish-cli,parallel-cli-tests` with the same instrumented Angus artifact.
+The test harness aligned the default in Angus `SMTPTransport` and SJM `AngusSocketFactory` through `ANGUS_SUITE_PIPELINING`.
+A direct factory probe verified socket selection and the precedence of explicit settings.
 For a new local provider installation, use a distinct Maven version for each candidate and the configured local repository.
 
-Compare the XML results and backend counters with `comparison.json` and `final-verification.json`.
-The accepted runs are `off/` and `on-verified/`. The `on/` directory records the initial harness control with SJM's factory default disabled.
+The initial enabled attempt left the SJM factory default disabled. The accepted enabled run used the corrected harness.
 The accepted enabled run recorded 1,107 NIO connections. The gated SMTP tests separately proved command grouping.
