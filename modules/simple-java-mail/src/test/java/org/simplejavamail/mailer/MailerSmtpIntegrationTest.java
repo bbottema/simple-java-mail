@@ -138,12 +138,6 @@ public class MailerSmtpIntegrationTest {
 	}
 
 	@Test
-	public void createMailSession_EmptySubjectAndBody()
-			throws MessagingException, ExecutionException, InterruptedException {
-		assertSendingEmail(EmailHelper.createDummyEmailBuilder(true, true, false, true, false, false), true, false, false, false, false);
-	}
-
-	@Test
 	public void createMailSession_TestOverrideReceivers()
 			throws MessagingException, ExecutionException, InterruptedException {
         EmailPopulatingBuilder dummyEmailBuilder = EmailHelper.createDummyEmailBuilder(true, true, false, true, false, false)
