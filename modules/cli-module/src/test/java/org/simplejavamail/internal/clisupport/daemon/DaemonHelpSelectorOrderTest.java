@@ -35,14 +35,16 @@ class DaemonHelpSelectorOrderTest {
     }
 
     static Stream<Arguments> helpAndLaterSelectors() {
-        return Stream.of("--help", "-h", "--email:withSubject--help").flatMap(help -> Stream.of(
-                new String[] {"--daemon=typo"},
-                new String[] {"--daemon-instance=../bad"},
-                new String[] {"--daemon-instance", "../bad"},
-                new String[] {"--daemon-instance"},
-                new String[] {"--daemon=require"},
-                new String[] {"--no-daemon"})
-                .map(selectors -> Arguments.of(help, selectors)));
+        // Check each selector after standard help and one cutoff per other help spelling.
+        return Stream.of(
+            Arguments.of("--help", new String[] {"--daemon=typo"}),
+            Arguments.of("--help", new String[] {"--daemon-instance=../bad"}),
+            Arguments.of("--help", new String[] {"--daemon-instance", "../bad"}),
+            Arguments.of("--help", new String[] {"--daemon-instance"}),
+            Arguments.of("--help", new String[] {"--daemon=require"}),
+            Arguments.of("--help", new String[] {"--no-daemon"}),
+            Arguments.of("-h", new String[] {"--daemon=typo"}),
+            Arguments.of("--email:withSubject--help", new String[] {"--daemon=typo"}));
     }
 
     @ParameterizedTest

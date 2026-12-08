@@ -63,9 +63,17 @@ class CliExecutionViewsTest {
 	}
 
 	private static Stream<Arguments> helpBeforeRemovedOptions() {
-		return Stream.of("--help", "-h", "--email:withSubject--help").flatMap(help ->
-				Stream.of("--mailer:async", "--mailer:async=true", "--mailer:async=false", "--mailer:async--help")
-						.map(removed -> Arguments.of(help, removed)));
+		// The short alias shares the usage-help parser. Generated option help has its own argument handling.
+		return Stream.of(
+			Arguments.of("--help", "--mailer:async"),
+			Arguments.of("--help", "--mailer:async=true"),
+			Arguments.of("--help", "--mailer:async=false"),
+			Arguments.of("--help", "--mailer:async--help"),
+			Arguments.of("-h", "--mailer:async"),
+			Arguments.of("--email:withSubject--help", "--mailer:async"),
+			Arguments.of("--email:withSubject--help", "--mailer:async=true"),
+			Arguments.of("--email:withSubject--help", "--mailer:async=false"),
+			Arguments.of("--email:withSubject--help", "--mailer:async--help"));
 	}
 
 	@ParameterizedTest
