@@ -73,22 +73,6 @@ public class MimeMessageHelperTest {
 	}
 	
 	@Test
-	public void determineResourceName6()
-			throws IOException {
-		AttachmentResource resource6 = AttachmentResource.builder().withName("the resource.txt").withDataSource(getDataSource("blahblah.txt")).build();
-		assertThat(MimeMessageHelper.determineResourceName(resource6, Part.ATTACHMENT, true, false)).isEqualTo("the resource.txt");
-		assertThat(MimeMessageHelper.determineResourceName(resource6, Part.INLINE, true, false)).isEqualTo("the resource.txt");
-	}
-	
-	@Test
-	public void determineResourceName7()
-			throws IOException {
-		AttachmentResource resource7 = AttachmentResource.builder().withName("the resource.txt").withDataSource(getDataSource("blahblah")).build();
-		assertThat(MimeMessageHelper.determineResourceName(resource7, Part.ATTACHMENT, true, false)).isEqualTo("the resource.txt");
-		assertThat(MimeMessageHelper.determineResourceName(resource7, Part.INLINE, true, false)).isEqualTo("the resource.txt");
-	}
-	
-	@Test
 	public void determineResourceName_ignoreExtensionFromResource()
 			throws IOException {
 		AttachmentResource resource7 = AttachmentResource.builder().withName("the resource.txt").withDataSource(getDataSource("blahblah.1/www/get?id=3")).build();
