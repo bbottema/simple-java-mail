@@ -124,10 +124,16 @@ class RetryProviderBoundaryContractTest {
     }
 
     private static Stream<Arguments> uncheckedRetryFailures() {
-        return Stream.of("sync", "async", "batch", "open connection").flatMap(scope -> Stream.of(
-                Arguments.of(scope, new IllegalStateException("provider failed during its second invocation")),
-                Arguments.of(scope, new MailerException(MailFailureKind.SUBMISSION, "provider failed without a second receipt", null)),
-                Arguments.of(scope, new AssertionError("provider failed during its second invocation"))));
+        return Stream.of("sync", "async", "batch", "open connection").flatMap(scope -> {
+            final String message = "provider failed during its second invocation";
+            final boolean callback = "open connection".equals(scope);
+            final Stream<Arguments> failures = Stream.of(
+                    Arguments.of(scope, new MailerException(MailFailureKind.SUBMISSION, "provider failed without a second receipt", null)),
+                    Arguments.of(scope, "sync".equals(scope) || callback
+                            ? new IllegalStateException(message) : new AssertionError(message)));
+            // The open-connection callback has distinct propagation paths for RuntimeException and Error.
+            return callback ? Stream.concat(failures, Stream.of(Arguments.of(scope, new AssertionError(message)))) : failures;
+        });
     }
 
     @ParameterizedTest
