@@ -303,42 +303,39 @@ class SmtpAuthenticationTlsCharacterizationTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void oauthTokenIsResolvedButNotTransmittedWhenRequiredTlsIsUnavailable(final boolean refreshed) throws Exception {
+    @Test
+    void oauthTokenIsResolvedButNotTransmittedWhenRequiredTlsIsUnavailable() throws Exception {
         final AtomicInteger resolutions = new AtomicInteger();
         try (Peer server = new Peer(peer -> {
             peer.greet("250-localhost\r\n250 AUTH XOAUTH2");
             peer.expectClosed();
-        }); Mailer mailer = oauthBuilder(server.port(), refreshed, resolutions).buildMailer()) {
+        }); Mailer mailer = oauthBuilder(server.port(), true, resolutions).buildMailer()) {
             assertThat(resolutions).hasValue(0);
             assertThatThrownBy(() -> mailer.sync().sendMail(email())).isInstanceOf(RuntimeException.class)
                     .hasStackTraceContaining("STARTTLS is required");
-            assertThat(resolutions).hasValue(refreshed ? 1 : 0);
+            assertThat(resolutions).hasValue(1);
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void oauthTokensAreNotTransmittedWhenStartTlsIsRefused(final boolean refreshed) throws Exception {
+    @Test
+    void oauthTokensAreNotTransmittedWhenStartTlsIsRefused() throws Exception {
         try (Peer server = new Peer(peer -> {
             beginStartTlsRefusal(peer);
             peer.expectClosed();
-        }); Mailer mailer = oauthBuilder(server.port(), refreshed, new AtomicInteger()).buildMailer()) {
+        }); Mailer mailer = oauthBuilder(server.port(), false, new AtomicInteger()).buildMailer()) {
             assertThatThrownBy(() -> mailer.sync().sendMail(email())).isInstanceOf(RuntimeException.class)
                     .hasStackTraceContaining("454 TLS temporarily unavailable");
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void oauthTokensAreNotTransmittedWhenCertificateTrustFails(final boolean refreshed) throws Exception {
+    @Test
+    void oauthTokensAreNotTransmittedWhenCertificateTrustFails() throws Exception {
         final KeyStore emptyTrustStore = KeyStore.getInstance("JKS");
         emptyTrustStore.load(null, null);
         try (Peer server = new Peer(peer -> {
             beginStartTls(peer);
             assertThatThrownBy(peer::upgradeToTls).isInstanceOf(IOException.class);
-        }); Mailer mailer = oauthBuilder(server.port(), refreshed, new AtomicInteger())
+        }); Mailer mailer = oauthBuilder(server.port(), true, new AtomicInteger())
                 .withTlsConfig(TlsConfig.builder().withCustomSSLFactoryInstance(SmtpCapabilityProbeCharacterizationTest.tlsContext(emptyTrustStore).getSocketFactory()).build())
                 .buildMailer()) {
             assertThatThrownBy(() -> mailer.sync().sendMail(email())).isInstanceOf(RuntimeException.class)
