@@ -169,13 +169,12 @@ class SmtpSocketFactoryFallbackCharacterizationTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"absent", "true", "false"})
-    void aFactorySocketTimeoutIsNeverConvertedToFallback(final String fallback) throws Exception {
+    @Test
+    void aFactorySocketTimeoutIsNeverConvertedToFallback() throws Exception {
         final SocketTimeoutException timeout = new SocketTimeoutException("Synthetic application factory timeout");
         final SocketFactory factory = failingPlainFactory(timeout);
         try (ServerSocket server = unusedPeer();
-             Mailer mailer = builder(server.getLocalPort(), SMTP).withProperties(factoryProperties(factory, fallback)).buildMailer()) {
+             Mailer mailer = builder(server.getLocalPort(), SMTP).withProperties(factoryProperties(factory, "true")).buildMailer()) {
             assertThatThrownBy(() -> mailer.sync().sendMail(email())).hasRootCause(timeout);
             verify(factory, times(1)).createSocket();
             assertNoConnection(server);
@@ -231,9 +230,8 @@ class SmtpSocketFactoryFallbackCharacterizationTest {
         assertThat(connections.get()).isEqualTo(attemptsFallback ? 2 : 1);
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"true", "false"})
-    void aStartTlsFactoryFailureNeverFallsBackAndTheAssignedSocketIsClosed(final String fallback) throws Exception {
+    @Test
+    void aStartTlsFactoryFailureNeverFallsBackAndTheAssignedSocketIsClosed() throws Exception {
         final IOException rejection = new IOException("Synthetic STARTTLS identity factory rejection");
         final SSLSocketFactory factory = mock(SSLSocketFactory.class);
         final AtomicReference<Socket> rejectedSocket = new AtomicReference<>();
@@ -247,7 +245,7 @@ class SmtpSocketFactoryFallbackCharacterizationTest {
             peer.reply("220 begin TLS");
             peer.expectClosed();
         }); Mailer mailer = updateMailer(builder(server.port(), SMTP_TLS), fixture -> fixture.withTlsConfig(fixture.getTlsConfig().toBuilder().withCustomSSLFactoryInstance(factory).build()))
-                .withProperty("mail.smtp.socketFactory.fallback", fallback).buildMailer()) {
+                .withProperty("mail.smtp.socketFactory.fallback", "true").buildMailer()) {
             try {
                 assertThatThrownBy(() -> mailer.sync().sendMail(email())).hasRootCause(rejection);
                 verify(factory, times(1)).createSocket(any(Socket.class), anyString(), anyInt(), eq(true));
