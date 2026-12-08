@@ -1,5 +1,7 @@
 package org.simplejavamail.internal.clisupport.therapijavadoc;
 
+import com.github.therapi.runtimejavadoc.Comment;
+import com.github.therapi.runtimejavadoc.InlineTag;
 import com.github.therapi.runtimejavadoc.MethodJavadoc;
 import com.github.therapi.runtimejavadoc.RuntimeJavadoc;
 import org.junit.jupiter.api.Test;
@@ -47,6 +49,22 @@ class TherapiJavadocCacheTest {
 		assertThat(restoredJavadoc.getParams()).extracting(param -> param.getName()).containsExactly("subject");
 		assertThat(restoredJavadoc.getParams().get(0).getComment().toString())
 				.isEqualTo(original.getParams().get(0).getComment().toString());
+	}
+
+	@Test
+	void persistedEmptyInlineTagsRemainNonNullAndRenderWithoutNullText() throws Exception {
+		Comment comment = new Comment(java.util.Arrays.asList(new InlineTag("code", null), new InlineTag("literal", null)));
+		MethodJavadoc javadoc = new MethodJavadoc("emptyTags", Collections.emptyList(), comment,
+				Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), Comment.createEmpty(), Collections.emptyList());
+		File cacheFile = new File(temporaryDirectory, "empty-tags.data");
+		TherapiJavadocHelper.persistCache(cacheFile, Collections.singletonMap("emptyTags", javadoc));
+
+		Map<String, MethodJavadoc> restored = TherapiJavadocHelper.loadTherapiCache(cacheFile);
+		assertThat(restored).containsOnlyKeys("emptyTags");
+		Comment restoredComment = restored.get("emptyTags").getComment();
+		assertThat(restoredComment.getElements()).extracting(element -> ((InlineTag) element).getValue()).containsExactly("", "");
+		assertThat(restoredComment.toString()).doesNotContain("null");
+		assertThat(new JavadocForCliFormatter().format(restoredComment)).doesNotContain("null", "{@");
 	}
 
 	@Test

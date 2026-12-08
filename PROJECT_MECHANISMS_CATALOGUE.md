@@ -69,7 +69,9 @@ The two files deliberately use separate codecs. `cli.data` retains the existing 
 `JavadocCacheSerialization`, a versioned codec that rebuilds Therapi's unmodifiable lists and maps through public collection APIs.
 Each cache read/write uses a fresh Kryo instance. Old, corrupt, or unreadable Javadoc caches fall back to embedded Javadocs with a
 warning; valid bundled caches must load without that fallback. Regression coverage checks full Javadoc content, file round trips,
-separate-JVM reads, and the generated cache itself. Regenerate and commit `therapi.data` when this codec changes, using JDK 8.
+separate-JVM reads, and the generated cache itself. Regenerate and commit the metadata pair when the codec or Therapi version changes.
+The root `therapi.version` property keeps the runtime and annotation processor aligned. Move both previous cache files aside before
+regeneration so the generator cannot reuse stale entries; the JDK 8 CI gate must read the fresh pair.
 
 The Javadoc part is unusual: the build uses Therapi's annotation processor to bake selected Javadoc into runtime-readable classes, then the CLI module reflects over builder methods, resolves those baked Javadocs, formats links and examples for terminal output, and stores the resulting CLI model in `cli.data` for faster startup. The result is clever and convenient, but brittle: Java version changes, bridge/synthetic methods, incomplete `@param` tags, method overload ambiguity, or stale binary metadata can all produce surprising CLI behavior.
 
@@ -83,7 +85,7 @@ The `publish-cli` profile runs `demo.CliListAllSupportedOptionsDemoApp`, which c
 
 Constraints:
 
-- Use JDK 8 for CLI data regeneration. [DEVELOPMENT.md](DEVELOPMENT.md) documents why Java 12+ breaks this path.
+- Use the normal local JDK for focused CLI packaging; the Java 8 compatibility gate belongs in CI. See [DEVELOPMENT.md](DEVELOPMENT.md).
 - Every CLI-exposed method needs complete Javadoc, including `@param` text for every parameter. A parameter count mismatch becomes an assertion error in `TherapiJavadocHelper.getParamDescriptions(...)`.
 - Optional CLI arguments must be annotated with `@Cli.Optional`. Keep `@Nullable` as the Java/API nullability contract; do not use it as CLI metadata.
 - Methods using complex Java-only objects, collection/map parameters, ambiguous overloads, or APIs that are only a subset of a better option should be excluded with `@Cli.ExcludeApi(reason = "...")`.
