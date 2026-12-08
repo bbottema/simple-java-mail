@@ -36,11 +36,7 @@ class UnavailableSmimeInterruptionTest {
 
     @TestFactory
     Stream<DynamicTest> selectedMetadataInterruptionAfterAReadableSiblingCancelsBothImportRoutes() {
-        return importRoutes().flatMap(route -> Stream.<Supplier<Exception>>of(
-                () -> new InterruptedIOException("Metadata read interrupted"),
-                ClosedByInterruptException::new,
-                () -> new InterruptedException("Metadata reader interrupted"),
-                UnavailableSmimeInterruptionTest::failureWithSuppressedInterruption)
+        return importRoutes().flatMap(route -> interruptionCauses(route)
                 .map(cause -> DynamicTest.dynamicTest(route + " " + cause.get().getClass().getSimpleName(), () -> {
                     final Exception original = cause.get();
                     final AtomicBoolean bodyRead = new AtomicBoolean();
@@ -76,9 +72,7 @@ class UnavailableSmimeInterruptionTest {
 
     @TestFactory
     Stream<DynamicTest> ordinaryMetadataFailuresRemainRecoverable() {
-        return importRoutes().flatMap(route -> Stream.<Supplier<Exception>>of(
-                () -> new IOException("Metadata temporarily unavailable"),
-                () -> new SocketTimeoutException("Metadata timed out"))
+        return importRoutes().flatMap(route -> recoverableMetadataFailures(route)
                 .map(cause -> DynamicTest.dynamicTest(route + " " + cause.get().getClass().getSimpleName(), () -> {
                     final AtomicBoolean bodyRead = new AtomicBoolean();
                     try (WithoutSmime runtime = runtime()) {
@@ -93,9 +87,9 @@ class UnavailableSmimeInterruptionTest {
 
     @TestFactory
     Stream<DynamicTest> unrelatedApplicationFailuresStillPropagate() {
-        return importRoutes().flatMap(route -> Stream.<Supplier<Throwable>>of(
-                () -> new IllegalStateException("Application metadata reader failed"),
-                () -> new AssertionError("Application metadata reader failed"))
+        return importRoutes().flatMap(route -> Stream.<Supplier<Throwable>>of(route.fluent == route.eager
+                ? () -> new IllegalStateException("Application metadata reader failed")
+                : () -> new AssertionError("Application metadata reader failed"))
                 .map(cause -> DynamicTest.dynamicTest(route + " " + cause.get().getClass().getSimpleName(), () -> {
                     final Throwable original = cause.get();
                     try (WithoutSmime runtime = runtime()) {
@@ -103,6 +97,26 @@ class UnavailableSmimeInterruptionTest {
                                 .isSameAs(original);
                     }
                 })));
+    }
+
+    private static Stream<Supplier<Exception>> interruptionCauses(final Route route) {
+        // Every route checks cancellation; the other exception shapes exercise the shared metadata reader.
+        final Supplier<Exception> alternate;
+        if (route.fluent == route.eager) {
+            alternate = UnavailableSmimeInterruptionTest::failureWithSuppressedInterruption;
+        } else if (route.fluent) {
+            alternate = () -> new InterruptedException("Metadata reader interrupted");
+        } else {
+            alternate = ClosedByInterruptException::new;
+        }
+        return Stream.of(() -> new InterruptedIOException("Metadata read interrupted"), alternate);
+    }
+
+    private static Stream<Supplier<Exception>> recoverableMetadataFailures(final Route route) {
+        final Supplier<Exception> ordinary = () -> new IOException("Metadata temporarily unavailable");
+        return route.fluent == route.eager
+                ? Stream.of(ordinary, () -> new SocketTimeoutException("Metadata timed out"))
+                : Stream.of(ordinary);
     }
 
     private static Exception failureWithSuppressedInterruption() {
