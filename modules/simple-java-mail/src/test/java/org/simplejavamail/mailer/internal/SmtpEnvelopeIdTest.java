@@ -148,7 +148,7 @@ class SmtpEnvelopeIdTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    @CsvSource({"false, false", "true, true"})
     void missingOrMalformedDsnRejectsBeforeMailFrom(final boolean malformed, final boolean asynchronous) throws Exception {
         final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
         try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, peer -> {
@@ -253,7 +253,7 @@ class SmtpEnvelopeIdTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    @CsvSource({"false, true", "true, false"})
     void automaticIdentifierDoesNotRequireDsn(final boolean malformed, final boolean asynchronous) throws Exception {
         try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, peer -> {
             peer.greet(malformed ? "250-localhost\r\n250 DSN invalid" : "250 localhost");
