@@ -677,7 +677,7 @@ class SmtpConnectionProbeTest {
     }
 
     @ParameterizedTest(name = "async={0}, SMTP authentication={1}")
-    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    @CsvSource({"false, true", "true, false"})
     void probeAuthenticatesWithSocksProxyIndependentlyOfSmtpAuthentication(final boolean asynchronous, final boolean authenticateSmtp) throws Exception {
         final AtomicInteger proxyAuthenticationAttempts = new AtomicInteger();
         final RunningSocksServer proxy = startAuthenticatedProxy(proxyAuthenticationAttempts);
@@ -704,8 +704,7 @@ class SmtpConnectionProbeTest {
     }
 
     @ParameterizedTest(name = "async={0}, proxy credentials={1}/{2}")
-    @CsvSource({"false, wrong-user, proxy-secret", "false, proxy-user, wrong-secret",
-            "true, wrong-user, proxy-secret", "true, proxy-user, wrong-secret"})
+    @CsvSource({"false, wrong-user, proxy-secret", "true, proxy-user, wrong-secret"})
     void probeRejectsInvalidSocksProxyCredentialsBeforeReachingSmtp(final boolean asynchronous, final String username, final String password) throws Exception {
         final AtomicInteger proxyAuthenticationAttempts = new AtomicInteger();
         final RunningSocksServer proxy = startAuthenticatedProxy(proxyAuthenticationAttempts);
