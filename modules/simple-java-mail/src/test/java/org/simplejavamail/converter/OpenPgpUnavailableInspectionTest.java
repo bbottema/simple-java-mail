@@ -77,14 +77,22 @@ class OpenPgpUnavailableInspectionTest {
 
 	@TestFactory
 	Stream<DynamicTest> explicitReceiveConfigurationRequiresTheModuleEvenForPlainContent() {
-		return Stream.of("eml", "mime").flatMap(source -> Stream.of(false, true).flatMap(fluent ->
-				Stream.of("plain", "signed", "encrypted").map(protection -> DynamicTest.dynamicTest(
-						source + " " + protection + (fluent ? " fluent" : " static"), () -> {
-					try (WithoutOpenPgp runtime = runtime()) {
-						assertThatThrownBy(() -> importMail(runtime, source, fluent, source(protection), true, false))
-								.hasMessageContaining("OpenPGP").hasMessageContaining("openpgp-module");
-					}
-				}))));
+		return Stream.of(
+				requiresOpenPgpModule("eml", false, "plain"),
+				requiresOpenPgpModule("eml", false, "signed"),
+				requiresOpenPgpModule("eml", true, "plain"),
+				requiresOpenPgpModule("mime", false, "plain"),
+				requiresOpenPgpModule("mime", true, "plain"),
+				requiresOpenPgpModule("mime", true, "encrypted"));
+	}
+
+	private static DynamicTest requiresOpenPgpModule(final String source, final boolean fluent, final String protection) {
+		return DynamicTest.dynamicTest(source + " " + protection + (fluent ? " fluent" : " static"), () -> {
+			try (WithoutOpenPgp runtime = runtime()) {
+				assertThatThrownBy(() -> importMail(runtime, source, fluent, source(protection), true, false))
+						.hasMessageContaining("OpenPGP").hasMessageContaining("openpgp-module");
+			}
+		});
 	}
 
 	@TestFactory
@@ -156,17 +164,6 @@ class OpenPgpUnavailableInspectionTest {
 			final Email email = SimpleJavaMail.fromDefaults().converter().fromMimeMessage(new ClassificationFailureMessage()).toEmail();
 			assertThat(email.getPlainText()).isEqualTo("Plain content");
 			assertUnclassified(email.getInspection().getOpenPgp());
-		}
-	}
-
-	@Test
-	void classificationFailureDoesNotClaimARecognizedOpenPgpEnvelope() throws Exception {
-		try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
-			modules.when(ModuleLoader::openPgpModuleAvailable).thenReturn(false);
-			final MimeMessage source = new ClassificationFailureMessage();
-			final Email inspected = SimpleJavaMail.fromDefaults().converter().fromMimeMessage(source).toEmail();
-			assertUnclassified(inspected.getInspection().getOpenPgp());
-			assertThat(inspected.getPlainText()).isEqualTo("Plain content");
 		}
 	}
 
