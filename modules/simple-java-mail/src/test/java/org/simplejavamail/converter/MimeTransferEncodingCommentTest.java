@@ -54,12 +54,12 @@ class MimeTransferEncodingCommentTest {
 
 	@ParameterizedTest
 	@EnumSource(ImportRoute.class)
+	// The grammar cases cover the same fluent EML import.
 	void interpretsCommentsAcrossTheExistingImportRoutes(final ImportRoute route) throws Exception {
 		final String eml = body("base64 (encoded for transport)", "SGVsbG8h");
 		final Email email;
 		switch (route) {
 			case STATIC_EML: email = EmailConverter.emlToEmail(eml); break;
-			case FLUENT_EML: email = MAIL.converter().fromEml(eml).toEmail(); break;
 			default:
 				final MimeMessage message = mimeMessage(eml);
 				email = route == ImportRoute.STATIC_MIME ? EmailConverter.mimeMessageToEmail(message)
@@ -277,5 +277,5 @@ class MimeTransferEncodingCommentTest {
 		return message;
 	}
 
-	private enum ImportRoute { STATIC_EML, FLUENT_EML, STATIC_MIME, FLUENT_MIME }
+	private enum ImportRoute { STATIC_EML, STATIC_MIME, FLUENT_MIME }
 }
