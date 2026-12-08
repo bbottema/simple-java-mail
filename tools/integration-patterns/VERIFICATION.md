@@ -146,7 +146,7 @@ Rendered desktop/390-pixel checks verify the hub, reference badge, reciprocal na
 All keys, identities, tokens, documents and local feedback fixtures are synthetic. The archive AES key is intentionally public demo material. Production
 deployments need trusted ingress, identity/key management, immutable document references/retention, quota decisions, monitoring and reconciliation.
 No library benchmark, new library-wide reactor pass, ARM runtime validation or general AWS/server conformance claim is made by these application tests.
-Raw extension logs/manifests live in ignored `.local/strategic-extension/`. Generated state, credentials, keys and build outputs are excluded from the ZIP.
+The source ZIP excludes generated state, credentials, keys and build outputs.
 
 ## Review and teaching pass
 
@@ -197,8 +197,7 @@ Docker build context; the published SJM reactor still gains no framework, applic
 - Final Compose-label readback found zero containers, volumes or networks for every owned verification project. The unrelated Remark42 service
   remained running; the temporary website preview was also stopped.
 
-Current raw logs are ignored `.local/strategic-extension/review-original-*`, `review-extended-*` and `review-website-*`. An early Custom Rabbit run
-exposed the readiness bug described above; the successful final rerun replaces it as the current result, without erasing the failure log. A temporary
+An early Custom Rabbit run exposed the readiness bug described above. The final rerun passed with the corrected readiness checks. A temporary
 verification-port collision was cleaned and the remaining extension runs were executed sequentially. No real AWS resources were created or modified
 during this review pass. The previous actual-cloud evidence above remains separate; this is not another hosted CI, library-wide reactor or AWS deployment pass.
 
@@ -218,8 +217,7 @@ tests**. The two rebuilt Polar configurations passed, along with their eight dis
 six logical completions and six duration samples across two application instances; logical-send and submission spans were present. The ordinary
 configuration was repeated with the final concurrency-safe assertion too. No additional AWS infrastructure was provisioned or modified.
 
-The source download and ownership explanations are refreshed together. Current raw evidence is ignored `.local/strategic-extension/fix-*`; earlier
-failed diagnostic/test runs remain distinguishable from the successful final results. These focused checks do not replace or expand the earlier
+The source download and ownership explanations are refreshed together. These focused checks do not replace or expand the earlier
 library-wide verification, actual-cloud evidence or complete 14-configuration application matrix. All changes remain uncommitted.
 
 ## Remaining application responsibility
