@@ -11,3 +11,7 @@ Use one local JDK, normally JDK 17. The pipeline owns full-reactor verification 
 Repeat checks when relevant inputs change, a failure appears, or a new concern arises. Reuse results only when the relevant sources, tests, build, dependencies, environment, and scope match. For performance changes, start with one focused before/after measurement and repeat only if the result is noisy or inconclusive. Keep release and compatibility gates in CI.
 
 For ongoing optimization work, a validated batch is a progress checkpoint, not a stopping condition. Continue through the ranked remaining candidates while supported, coverage-preserving improvements remain. Stop only on the user's instruction, a genuine external decision/blocker, or documented exhaustion of justified opportunities in the measured hotspots. Keep pending candidates and exclusion reasons recorded; waiting for CI's whole-build measurement does not by itself block further local work.
+
+# Local Maven repository
+
+Use the existing Maven local repository at `~/.m2/repository` for local builds, verification runs, and worktrees on this workstation. Let Maven use its configured repository and avoid overrides that point to per-run repositories or copies. For Docker-based verification that needs the same artifacts, mount the host repository at the Maven user's local repository path inside the container. Use distinct Maven versions for locally installed baseline and candidate artifacts when both need to coexist.
