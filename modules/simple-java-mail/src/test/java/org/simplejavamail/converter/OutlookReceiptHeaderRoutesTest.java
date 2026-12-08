@@ -105,8 +105,10 @@ class OutlookReceiptHeaderRoutesTest {
     }
 
     static Stream<Arguments> routesAndCaseVariants() {
-        return Arrays.stream(Source.values()).flatMap(source -> Arrays.stream(NAMES)
-                .map(names -> Arguments.of(source, names[0], names[1])));
+        // The stream route varies native header case. Each file route checks the same receipt reader.
+        return Arrays.stream(Source.values()).flatMap(source ->
+                (source == Source.STREAM ? Arrays.stream(NAMES) : Stream.<String[]>of(NAMES[0]))
+                        .map(names -> Arguments.of(source, names[0], names[1])));
     }
 
     @Test
