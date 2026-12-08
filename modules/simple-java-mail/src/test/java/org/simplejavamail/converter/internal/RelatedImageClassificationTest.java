@@ -77,17 +77,6 @@ class RelatedImageClassificationTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void unreferencedRelatedImagesPreserveTheirSourceOrder(final boolean eager) {
-        final Email imported = importEmail(message("related", "<p>No image references</p>",
-                image("z@example.org", "") + image("a@example.org", "")), eager);
-
-        assertThat(imported.getEmbeddedImages()).isEmpty();
-        assertThat(imported.getAttachments()).extracting(AttachmentResource::getContentId)
-                .containsExactly("z@example.org", "a@example.org");
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
     void unreferencedRelatedImagesKeepTheirSlotsAroundOrdinaryAttachments(final boolean eager) {
         final Email imported = importEmail(message("related", "<p>No image references</p>",
                 image("z@example.org", "") + ordinaryAttachment() + image("a@example.org", "")), eager);
