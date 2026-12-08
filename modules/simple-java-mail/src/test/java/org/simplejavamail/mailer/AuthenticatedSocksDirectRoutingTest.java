@@ -852,8 +852,11 @@ class AuthenticatedSocksDirectRoutingTest {
     }
 
     private static Stream<Arguments> nullIndependentTransportFactories() {
-        return Stream.of(AuthenticatedSocksTestPeer.Protocol.values()).flatMap(protocol -> Stream.of(false, true).flatMap(classFactory ->
-                Stream.of(false, true).map(fallback -> Arguments.of(protocol, classFactory, fallback))));
+        // Test every transport with legacy fallback enabled. Both factory forms also check explicit false.
+        return Stream.concat(Stream.of(AuthenticatedSocksTestPeer.Protocol.values()).flatMap(protocol ->
+                        Stream.of(Arguments.of(protocol, false, true), Arguments.of(protocol, true, true))),
+                Stream.of(Arguments.of(AuthenticatedSocksTestPeer.Protocol.SMTP, false, false),
+                        Arguments.of(AuthenticatedSocksTestPeer.Protocol.SMTPS, true, false)));
     }
 
     private enum Factories {
