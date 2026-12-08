@@ -20,6 +20,7 @@ class HtmlCharacterReferenceCidTest {
 
     @ParameterizedTest
     @EnumSource(ImportRoute.class)
+    // The grammar cases also check the same fluent EML input in both read modes.
     void characterReferencesIdentifyTheImageAcrossImportRoutes(final ImportRoute route) {
         final String html = "<img src=\"cid:logo&#64;example.org\">";
         final String source = message("logo@example.org", html);
@@ -108,8 +109,6 @@ class HtmlCharacterReferenceCidTest {
     private Email convert(final ImportRoute route, final String eml) {
         switch (route) {
             case STATIC: return EmailConverter.emlToEmail(eml);
-            case FLUENT_EAGER: return mail.converter().fromEml(eml).withFetchAttachmentData(true).toEmail();
-            case FLUENT_LAZY: return mail.converter().fromEml(eml).withFetchAttachmentData(false).toEmail();
             case EXACT: return mail.emailBuilder().startingFromExactEml(eml.getBytes(UTF_8)).withEnvelopeRecipients("reader@example.org").buildEmail();
             default: throw new AssertionError(route);
         }
@@ -125,5 +124,5 @@ class HtmlCharacterReferenceCidTest {
                 + "--cid-parts--\r\n";
     }
 
-    private enum ImportRoute { STATIC, FLUENT_EAGER, FLUENT_LAZY, EXACT }
+    private enum ImportRoute { STATIC, EXACT }
 }

@@ -25,6 +25,7 @@ class SrcsetCidReferenceTest {
 
     @ParameterizedTest
     @EnumSource(ImportRoute.class)
+    // The grammar cases also check the same fluent EML input in both read modes.
     void encodedCandidatesStayEmbeddedAcrossPublicImportRoutes(final ImportRoute route) throws Exception {
         final String html = "<img srcset=\"cid:logo&#64;example.org 1x, cid:large&#64;example.org 2x\">";
         final String source = message(html, "logo@example.org", "large@example.org");
@@ -116,8 +117,6 @@ class SrcsetCidReferenceTest {
     private Email convert(final ImportRoute route, final String eml) throws Exception {
         switch (route) {
             case STATIC_EML: return EmailConverter.emlToEmail(eml);
-            case FLUENT_EML_EAGER: return mail.converter().fromEml(eml).withFetchAttachmentData(true).toEmail();
-            case FLUENT_EML_LAZY: return mail.converter().fromEml(eml).withFetchAttachmentData(false).toEmail();
             case EXACT: return mail.emailBuilder().startingFromExactEml(eml.getBytes(UTF_8))
                     .withEnvelopeRecipients("reader@example.org").buildEmail();
             default:
@@ -148,7 +147,6 @@ class SrcsetCidReferenceTest {
     }
 
     private enum ImportRoute {
-        STATIC_EML, FLUENT_EML_EAGER, FLUENT_EML_LAZY, STATIC_MIME_EAGER, STATIC_MIME_LAZY,
-        FLUENT_MIME_EAGER, FLUENT_MIME_LAZY, EXACT
+        STATIC_EML, STATIC_MIME_EAGER, STATIC_MIME_LAZY, FLUENT_MIME_EAGER, FLUENT_MIME_LAZY, EXACT
     }
 }

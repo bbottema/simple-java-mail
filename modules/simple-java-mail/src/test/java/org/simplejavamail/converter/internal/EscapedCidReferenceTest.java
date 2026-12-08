@@ -26,6 +26,7 @@ class EscapedCidReferenceTest {
 
     @ParameterizedTest
     @EnumSource(ImportRoute.class)
+    // The grammar cases also check the same fluent EML input in both read modes.
     void escapedReferencesUseTheSameResourceAcrossPublicImportRoutes(final ImportRoute route) throws Exception {
         final String html = "<img src=\"cid:logo%2F1@example.org\">";
         final String source = message("logo/1@example.org", html);
@@ -125,8 +126,6 @@ class EscapedCidReferenceTest {
     private Email convert(final ImportRoute route, final String eml) throws Exception {
         switch (route) {
             case STATIC_EML: return EmailConverter.emlToEmail(eml);
-            case FLUENT_EML_EAGER: return mail.converter().fromEml(eml).withFetchAttachmentData(true).toEmail();
-            case FLUENT_EML_LAZY: return mail.converter().fromEml(eml).withFetchAttachmentData(false).toEmail();
             case EXACT: return mail.emailBuilder().startingFromExactEml(eml.getBytes(UTF_8)).withEnvelopeRecipients("reader@example.org").buildEmail();
             default:
                 final MimeMessage message = new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(eml.getBytes(UTF_8)));
@@ -152,6 +151,6 @@ class EscapedCidReferenceTest {
     }
 
     private enum ImportRoute {
-        STATIC_EML, FLUENT_EML_EAGER, FLUENT_EML_LAZY, STATIC_MIME_EAGER, STATIC_MIME_LAZY, FLUENT_MIME_EAGER, FLUENT_MIME_LAZY, EXACT
+        STATIC_EML, STATIC_MIME_EAGER, STATIC_MIME_LAZY, FLUENT_MIME_EAGER, FLUENT_MIME_LAZY, EXACT
     }
 }
