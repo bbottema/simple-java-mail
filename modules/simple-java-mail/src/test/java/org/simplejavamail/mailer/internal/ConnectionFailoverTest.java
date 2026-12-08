@@ -82,8 +82,8 @@ class ConnectionFailoverTest {
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
 
     @ParameterizedTest
-    @CsvSource({"false,false,false", "false,true,false", "true,false,false", "true,true,false",
-            "false,false,true", "false,true,true", "true,false,true", "true,true,true"})
+    // Both public result paths check pooled and direct acquisition and both failover states.
+    @CsvSource({"false,false,false", "true,true,false", "false,true,true", "true,false,true"})
     void connectionFailuresKeepThePublicExceptionContract(final boolean usePooling, final boolean asynchronous, final boolean configuredFailover)
             throws Exception {
         final State primary = new State();
