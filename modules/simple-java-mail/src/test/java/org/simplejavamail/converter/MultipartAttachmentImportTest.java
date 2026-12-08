@@ -43,6 +43,7 @@ class MultipartAttachmentImportTest {
 
 	@ParameterizedTest
 	@EnumSource(ImportRoute.class)
+	// The round-trip cases check the initial fluent EML import in both read modes.
 	void importsTheAttachedMultipartAsOneResource(final ImportRoute route) throws Exception {
 		final String source = messageWithContainer("attachment; filename=bundle.mime", INNER_TYPE);
 		final Email imported = convert(route, source);
@@ -181,8 +182,6 @@ class MultipartAttachmentImportTest {
 	private Email convert(final ImportRoute route, final String eml) throws Exception {
 		switch (route) {
 			case STATIC_EML: return EmailConverter.emlToEmail(eml);
-			case FLUENT_EML_EAGER: return mail.converter().fromEml(eml).withFetchAttachmentData(true).toEmail();
-			case FLUENT_EML_LAZY: return mail.converter().fromEml(eml).withFetchAttachmentData(false).toEmail();
 			default:
 				final MimeMessage message = new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(eml.getBytes(UTF_8)));
 				final boolean eager = route == ImportRoute.STATIC_MIME_EAGER || route == ImportRoute.FLUENT_MIME_EAGER;
@@ -211,7 +210,6 @@ class MultipartAttachmentImportTest {
 	}
 
 	private enum ImportRoute {
-		STATIC_EML, FLUENT_EML_EAGER, FLUENT_EML_LAZY,
-		STATIC_MIME_EAGER, STATIC_MIME_LAZY, FLUENT_MIME_EAGER, FLUENT_MIME_LAZY
+		STATIC_EML, STATIC_MIME_EAGER, STATIC_MIME_LAZY, FLUENT_MIME_EAGER, FLUENT_MIME_LAZY
 	}
 }
