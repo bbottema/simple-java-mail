@@ -3,11 +3,14 @@ https://www.simplejavamail.org
 <dependency>
     <groupId>org.simplejavamail</groupId>
     <artifactId>simple-java-mail</artifactId>
-    <version>9.3.10</version>
+    <version>9.3.11</version>
 </dependency>
 
-v9.3.0 - v9.3.10
+v9.3.0 - v9.3.11
 
+- **v9.3.11:** #962: updated the Therapi runtime and annotation processor together to 0.16.0, improving empty-tag and formatted-parameter handling, and refreshed the bundled CLI documentation metadata.
+- **v9.3.11:** #879: updated utils-mail-dkim to 3.4.0, retaining the existing signing API, defaults, and Java 8 support.
+- **v9.3.11:** Updated Maven Surefire to 3.6.1 (#880), Maven Enforcer to 3.7.0 (#963), and JaCoCo to 0.8.16 (#964), retaining Java 8 compatibility.
 - **v9.3.10:** #979: expose native HTML and reader-decoded RTF through OutlookMessageData from the same MSG conversion. The existing HTML fallback stays enabled, and these source values remain independent of S/MIME content selection.
 - **v9.3.9:** #869: preserve the original embedded-image filename when importing Outlook MSG files, keeping the Content-ID separate so HTML image references still work.
 - **v9.3.9:** #868: correct inherited module project URLs in published Maven metadata to point to the existing documentation pages.
