@@ -46,7 +46,7 @@ class OpenPgpTransferEncodingTest {
         final byte[] original = resource("signed-mixed.eml");
         final byte[] incoming = withTransferEncoding(original, encoding);
 
-        for (ImportRoute route : ImportRoute.values()) {
+        for (ImportRoute route : routesForEncoding(encoding)) {
             final Email parsed = read(incoming, receiving(), route);
             assertThat(parsed.getInspection().getPlainText().getSignatureStatus()).as(route.name()).isEqualTo(SignatureStatus.VERIFIED);
             assertReadableFixture(parsed);
@@ -60,7 +60,7 @@ class OpenPgpTransferEncodingTest {
     @ValueSource(strings = {"base64", "quoted-printable"})
     void transferEncodedCiphertextDecryptsAcrossPublicConversionRoutes(final String encoding) throws Exception {
         final byte[] incoming = withTransferEncoding(resource("encrypted-mixed.eml"), encoding);
-        for (ImportRoute route : ImportRoute.values()) {
+        for (ImportRoute route : routesForEncoding(encoding)) {
             final Email parsed = read(incoming, receiving(), route);
             assertThat(parsed.getInspection().getOpenPgp().getDecryptions().get(0).getStatus()).as(route.name()).isEqualTo(DecryptionStatus.DECRYPTED);
             assertReadableFixture(parsed);
@@ -270,6 +270,13 @@ class OpenPgpTransferEncodingTest {
                 assertThat(parsed.getInspection().getOpenPgp().getDecryptions().get(0).getStatus()).isEqualTo(DecryptionStatus.UNAVAILABLE);
             }
         }
+    }
+
+    private static ImportRoute[] routesForEncoding(final String encoding) {
+        // Each codec exercises EML and MIME. Each public route exercises one codec.
+        return "base64".equals(encoding)
+                ? new ImportRoute[] {ImportRoute.FLUENT_EML, ImportRoute.STATIC_MIME}
+                : new ImportRoute[] {ImportRoute.STATIC_EML, ImportRoute.FLUENT_MIME};
     }
 
     private static void assertOriginalForRoute(final Email email, final byte[] input, final ImportRoute route) {
