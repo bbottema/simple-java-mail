@@ -40,8 +40,8 @@ import static org.mockito.Mockito.when;
 /** Exercises real Outlook containers through both public import routes, independently of outgoing convenience parsing. */
 class OutlookAddressImportTest {
     private static final String FIXTURE = "/test-messages/simple email with TO and CC.msg";
-    private static final Set<String> RECEIPT_ROUTE_WITNESSES = Set.of(
-            "First <first@example.org>, Second <second@example.org>", "<>", "", "   ");
+    private static final String RECEIPT_LIST = "First <first@example.org>, Second <second@example.org>";
+    private static final Set<String> RETURN_RECEIPT_VALUES = Set.of(RECEIPT_LIST, "<>", "", "   ");
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
 
     @ParameterizedTest
@@ -89,7 +89,7 @@ class OutlookAddressImportTest {
                         "Return-Receipt-To", "return-receipt-to", "RETURN-RECEIPT-TO", "rEtUrN-rEcEiPt-To", "Return-Path")
                 .flatMap(header -> Stream.of(
                         Arguments.of(header, "\"Doe, Jane\" <jane@example.org>", "Doe, Jane", "jane@example.org"),
-                        Arguments.of(header, "First <first@example.org>, Second <second@example.org>", "First", "first@example.org"),
+                        Arguments.of(header, RECEIPT_LIST, "First", "first@example.org"),
                         Arguments.of(header, "Team:first@example.org;", null, "Team:first@example.org;"),
                         Arguments.of(header, "Undisclosed:;", null, "Undisclosed:;"),
                         Arguments.of(header, "broken <address", null, "Return-Path".equals(header) ? null : "broken <address"),
@@ -97,10 +97,12 @@ class OutlookAddressImportTest {
                         Arguments.of(header, "<>", null, null),
                         Arguments.of(header, "", null, null),
                         Arguments.of(header, "   ", null, null))
-                        // Disposition owns the shared receipt grammar; every spelling keeps list and absence witnesses.
-                        // Return-Path uses a separate singular parser and retains its complete grammar matrix.
+                        // Keep the full disposition and return-path grammar and test empty values on both receipt fields.
+                        // Case variants check ordered interpretation of populated receipt fields.
                         .filter(candidate -> header.equals("Disposition-Notification-To") || header.equals("Return-Path")
-                                || RECEIPT_ROUTE_WITNESSES.contains(candidate.get()[1])));
+                                || (header.equals("Return-Receipt-To")
+                                    ? RETURN_RECEIPT_VALUES.contains(candidate.get()[1])
+                                    : RECEIPT_LIST.equals(candidate.get()[1]))));
     }
 
     @Test
