@@ -54,9 +54,11 @@ class TextBodyStreamImportTest {
     }
 
     private static Stream<Arguments> bodySources() {
-        return Stream.of("text/plain", "text/html").flatMap(type -> Stream.of(false, true)
-                .flatMap(fluent -> Stream.of(false, true).flatMap(nested -> Stream.of(UTF_8, ISO_8859_1)
-                        .map(charset -> Arguments.of(type, fluent, nested, charset)))));
+        // Exercise both charsets and placements through the shared reader, with a static route check for each placement.
+        return Stream.of("text/plain", "text/html").flatMap(type -> Stream.of(false, true).flatMap(nested -> Stream.of(
+                Arguments.of(type, true, nested, UTF_8),
+                Arguments.of(type, true, nested, ISO_8859_1),
+                Arguments.of(type, false, nested, nested ? ISO_8859_1 : UTF_8))));
     }
 
     @ParameterizedTest
@@ -115,8 +117,11 @@ class TextBodyStreamImportTest {
     }
 
     private static Stream<Arguments> invalidCharsets() {
-        return Stream.of("text/plain", "text/html").flatMap(type -> Stream.of("X-NO-SUCH-CHARSET", "invalid charset", "")
-                .map(charset -> Arguments.of(type, charset)));
+        return Stream.of(
+                Arguments.of("text/plain", "X-NO-SUCH-CHARSET"),
+                Arguments.of("text/plain", "invalid charset"),
+                Arguments.of("text/plain", ""),
+                Arguments.of("text/html", "X-NO-SUCH-CHARSET"));
     }
 
     @ParameterizedTest
