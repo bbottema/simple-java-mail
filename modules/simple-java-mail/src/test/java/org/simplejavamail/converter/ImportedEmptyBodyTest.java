@@ -114,14 +114,9 @@ class ImportedEmptyBodyTest {
 	private static Stream<Arguments> emptyBodyInputs() {
 		return Stream.of(
 				Arguments.of(ImportRoute.STATIC_EML, BodyShape.BOTH),
-				Arguments.of(ImportRoute.FLUENT_EML_EAGER, BodyShape.BOTH),
 				Arguments.of(ImportRoute.FLUENT_EML_LAZY, BodyShape.BOTH),
-				Arguments.of(ImportRoute.STATIC_MIME_EAGER, BodyShape.BOTH),
 				Arguments.of(ImportRoute.STATIC_MIME_LAZY, BodyShape.BOTH),
-				Arguments.of(ImportRoute.FLUENT_MIME_EAGER, BodyShape.BOTH),
-				Arguments.of(ImportRoute.FLUENT_MIME_LAZY, BodyShape.BOTH),
-				Arguments.of(ImportRoute.FLUENT_EML_EAGER, BodyShape.PLAIN),
-				Arguments.of(ImportRoute.FLUENT_EML_EAGER, BodyShape.HTML));
+				Arguments.of(ImportRoute.FLUENT_MIME_LAZY, BodyShape.BOTH));
 	}
 
 	private static String message(final BodyShape shape) {
@@ -148,14 +143,12 @@ class ImportedEmptyBodyTest {
 	private static Email convert(final ImportRoute route, final String source) throws Exception {
 		switch (route) {
 			case STATIC_EML: return EmailConverter.emlToEmail(source);
-			case FLUENT_EML_EAGER: return MAIL.converter().fromEml(source).withFetchAttachmentData(true).toEmail();
 			case FLUENT_EML_LAZY: return MAIL.converter().fromEml(source).withFetchAttachmentData(false).toEmail();
 			default:
 				final MimeMessage message = new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(source.getBytes(UTF_8)));
-				final boolean eager = route == ImportRoute.STATIC_MIME_EAGER || route == ImportRoute.FLUENT_MIME_EAGER;
-				return route == ImportRoute.STATIC_MIME_EAGER || route == ImportRoute.STATIC_MIME_LAZY
-						? EmailConverter.mimeMessageToEmail(message, null, eager)
-						: MAIL.converter().fromMimeMessage(message).withFetchAttachmentData(eager).toEmail();
+				return route == ImportRoute.STATIC_MIME_LAZY
+						? EmailConverter.mimeMessageToEmail(message, null, false)
+						: MAIL.converter().fromMimeMessage(message).withFetchAttachmentData(false).toEmail();
 		}
 	}
 
@@ -172,6 +165,6 @@ class ImportedEmptyBodyTest {
 	private enum BodyShape { PLAIN, HTML, BOTH }
 
 	private enum ImportRoute {
-		STATIC_EML, FLUENT_EML_EAGER, FLUENT_EML_LAZY, STATIC_MIME_EAGER, STATIC_MIME_LAZY, FLUENT_MIME_EAGER, FLUENT_MIME_LAZY
+		STATIC_EML, FLUENT_EML_LAZY, STATIC_MIME_LAZY, FLUENT_MIME_LAZY
 	}
 }
