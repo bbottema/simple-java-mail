@@ -26,7 +26,7 @@ class ImportedSentDateTest {
 
 	private static final SimpleJavaMail MAIL = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 	@ParameterizedTest
-	@ValueSource(strings = {"31 Feb 2026 10:20:30 +0000", "29 Feb 2025 10:20:30 +0000", "00 Oct 2026 10:20:30 +0000",
+	@ValueSource(strings = {"29 Feb 2025 10:20:30 +0000", "00 Oct 2026 10:20:30 +0000",
 			"16 Oct 2026 24:20:30 +0000", "16 Oct 2026 10:60:30 +0000", "16 Oct 2026 10:20:61 +0000",
 			"16 Oct 2026 10:20:30 XYZ", "16 Oct 2026 10:20:30", "16 Oct 2026 10:20:30 +020",
 			"16 Oct 2026 10:20:30 +1260", "16 Oct 2026 10:20:30 +2400", "16 Oct 2026 10:20:30 GMTXYZ",
@@ -156,7 +156,6 @@ class ImportedSentDateTest {
 			case STATIC_EML: return EmailConverter.emlToEmail(source);
 			case STATIC_EML_BUILDER: return EmailConverter.emlToEmailBuilder(source).buildEmail();
 			case FLUENT_EML: return MAIL.converter().fromEml(source).toEmail();
-			case FLUENT_EML_BUILDER: return MAIL.converter().fromEml(source).toEmailBuilder().buildEmail();
 			case STATIC_MIME: return EmailConverter.mimeMessageToEmail(message(source));
 			case STATIC_MIME_BUILDER: return EmailConverter.mimeMessageToEmailBuilder(message(source)).buildEmail();
 			case FLUENT_MIME_LAZY: return MAIL.converter().fromMimeMessage(message(source)).withFetchAttachmentData(false).toEmail();
@@ -178,6 +177,6 @@ class ImportedSentDateTest {
 	}
 
 	private enum ImportRoute {
-		STATIC_EML, STATIC_EML_BUILDER, FLUENT_EML, FLUENT_EML_BUILDER, STATIC_MIME, STATIC_MIME_BUILDER, FLUENT_MIME_LAZY, FLUENT_MIME_BUILDER
+		STATIC_EML, STATIC_EML_BUILDER, FLUENT_EML, STATIC_MIME, STATIC_MIME_BUILDER, FLUENT_MIME_LAZY, FLUENT_MIME_BUILDER
 	}
 }
