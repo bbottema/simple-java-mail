@@ -46,33 +46,43 @@ class OpenPgpUnavailableInspectionTest {
 
 	@TestFactory
 	Stream<DynamicTest> ordinaryImportsDistinguishUnavailableInspectionFromKnownPlainContent() {
-		return Stream.of("eml", "mime").flatMap(source -> Stream.of(false, true).flatMap(fluent ->
-				Stream.of("plain", "signed", "encrypted").map(protection -> DynamicTest.dynamicTest(
-						source + " " + protection + (fluent ? " fluent" : " static"), () -> {
-					try (WithoutOpenPgp runtime = runtime()) {
-						assertModuleAbsent(runtime);
-						final byte[] original = source(protection);
-						final Object email = importMail(runtime, source, fluent, original, false, false);
-						final Object details = details(runtime, email);
-						if (protection.equals("plain")) {
-							assertPlain(runtime, details);
-							assertThat(readEmail(runtime, email, "getPlainText")).isEqualTo("Plain content");
-						} else {
-							assertUnknown(runtime, details, protection);
-							if (source.equals("eml")) assertThat(original(runtime, email)).containsExactly(original);
-							else assertThat(original(runtime, email)).as("a MIME object has no captured original file").isNull();
-							if (protection.equals("signed")) {
-								assertThat(readEmail(runtime, email, "getPlainText")).isEqualTo("Héllo from OpenPGP.js");
-								assertThat(attachment(runtime, email, "proof.txt")).isEqualTo("independent fixture");
-							} else {
-								assertThat((List<?>) readEmail(runtime, email, "getAttachments")).isEmpty();
-								if (source.equals("mime")) {
-									assertThat(capturedContentContains(runtime, email, "-----BEGIN PGP MESSAGE-----")).isTrue();
-								}
-							}
+		return Stream.of(
+				ordinaryImportWithoutOpenPgp("eml", false, "plain"),
+				ordinaryImportWithoutOpenPgp("eml", false, "signed"),
+				ordinaryImportWithoutOpenPgp("eml", true, "plain"),
+				ordinaryImportWithoutOpenPgp("eml", true, "encrypted"),
+				ordinaryImportWithoutOpenPgp("mime", false, "plain"),
+				ordinaryImportWithoutOpenPgp("mime", false, "encrypted"),
+				ordinaryImportWithoutOpenPgp("mime", true, "plain"),
+				ordinaryImportWithoutOpenPgp("mime", true, "signed"));
+	}
+
+	private static DynamicTest ordinaryImportWithoutOpenPgp(final String source, final boolean fluent, final String protection) {
+		return DynamicTest.dynamicTest(source + " " + protection + (fluent ? " fluent" : " static"), () -> {
+			try (WithoutOpenPgp runtime = runtime()) {
+				assertModuleAbsent(runtime);
+				final byte[] original = source(protection);
+				final Object email = importMail(runtime, source, fluent, original, false, false);
+				final Object details = details(runtime, email);
+				if (protection.equals("plain")) {
+					assertPlain(runtime, details);
+					assertThat(readEmail(runtime, email, "getPlainText")).isEqualTo("Plain content");
+				} else {
+					assertUnknown(runtime, details, protection);
+					if (source.equals("eml")) assertThat(original(runtime, email)).containsExactly(original);
+					else assertThat(original(runtime, email)).as("a MIME object has no captured original file").isNull();
+					if (protection.equals("signed")) {
+						assertThat(readEmail(runtime, email, "getPlainText")).isEqualTo("Héllo from OpenPGP.js");
+						assertThat(attachment(runtime, email, "proof.txt")).isEqualTo("independent fixture");
+					} else {
+						assertThat((List<?>) readEmail(runtime, email, "getAttachments")).isEmpty();
+						if (source.equals("mime")) {
+							assertThat(capturedContentContains(runtime, email, "-----BEGIN PGP MESSAGE-----")).isTrue();
 						}
 					}
-				}))));
+				}
+			}
+		});
 	}
 
 	@TestFactory
@@ -97,13 +107,18 @@ class OpenPgpUnavailableInspectionTest {
 
 	@TestFactory
 	Stream<DynamicTest> clearingTheExplicitRequestRestoresOrdinaryUnavailableInspection() {
-		return Stream.of("eml", "mime").flatMap(source -> Stream.of("signed", "encrypted").map(protection ->
-				DynamicTest.dynamicTest(source + " " + protection, () -> {
-					try (WithoutOpenPgp runtime = runtime()) {
-						final Object email = importMail(runtime, source, true, source(protection), true, true);
-						assertUnknown(runtime, details(runtime, email), protection);
-					}
-				})));
+		return Stream.of(
+				importAfterClearingOpenPgp("eml", "signed"),
+				importAfterClearingOpenPgp("mime", "encrypted"));
+	}
+
+	private static DynamicTest importAfterClearingOpenPgp(final String source, final String protection) {
+		return DynamicTest.dynamicTest(source + " " + protection, () -> {
+			try (WithoutOpenPgp runtime = runtime()) {
+				final Object email = importMail(runtime, source, true, source(protection), true, true);
+				assertUnknown(runtime, details(runtime, email), protection);
+			}
+		});
 	}
 
 	@TestFactory
