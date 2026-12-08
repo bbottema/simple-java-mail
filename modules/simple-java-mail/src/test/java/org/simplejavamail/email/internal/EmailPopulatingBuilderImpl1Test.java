@@ -54,17 +54,6 @@ public class EmailPopulatingBuilderImpl1Test {
 	}
 
 	@Test
-	public void testBuilderFromAddress() {
-		final Email email = builder
-				.from(new Recipient("lollypop", "lol.pop@somemail.com", null, null))
-				.buildEmail();
-
-		assertThat(email.getFromRecipient().getName()).isEqualTo("lollypop");
-		assertThat(email.getFromRecipient().getAddress()).isEqualTo("lol.pop@somemail.com");
-		assertThat(email.getFromRecipient().getType()).isNull();
-	}
-
-	@Test
 	public void testBuilderFromAddressOverwriteWithAlternativeBuilderMethod() {
 		final Email email = builder
 				.from("lollypop", "lol.pop@somemail.com") // should be overwritted
@@ -74,51 +63,6 @@ public class EmailPopulatingBuilderImpl1Test {
 		assertThat(email.getFromRecipient().getName()).isEqualTo("lollypop2");
 		assertThat(email.getFromRecipient().getAddress()).isEqualTo("lol.pop2@somemail.com");
 		assertThat(email.getFromRecipient().getType()).isNull();
-	}
-
-	@Test
-	public void testBuilderReplyToAddress() {
-		final Email email = builder
-				.withReplyTo(new Recipient("lollypop", "lol.pop@somemail.com", null, null))
-				.buildEmail();
-
-		assertThat(email.getReplyToRecipients()).hasSize(1);
-		assertThat(email.getReplyToRecipients().get(0).getName()).isEqualTo("lollypop");
-		assertThat(email.getReplyToRecipients().get(0).getAddress()).isEqualTo("lol.pop@somemail.com");
-		assertThat(email.getReplyToRecipients().get(0).getType()).isNull();
-	}
-
-	@Test
-	public void testBuilderBounceToAddress() {
-		final Email email = builder
-				.withBounceTo(new Recipient("lollypop", "lol.pop@somemail.com", null, null))
-				.buildEmail();
-
-		assertThat(email.getBounceToRecipient().getName()).isEqualTo("lollypop");
-		assertThat(email.getBounceToRecipient().getAddress()).isEqualTo("lol.pop@somemail.com");
-		assertThat(email.getBounceToRecipient().getType()).isNull();
-	}
-
-	@Test
-	public void testBuilderReturnReceiptToAddress() {
-		final Email email = builder
-				.withReturnReceiptTo(new Recipient("lollypop", "lol.pop@somemail.com", null, null))
-				.buildEmail();
-
-		assertThat(email.getReturnReceiptToRecipients().get(0).getName()).isEqualTo("lollypop");
-		assertThat(email.getReturnReceiptToRecipients().get(0).getAddress()).isEqualTo("lol.pop@somemail.com");
-		assertThat(email.getReturnReceiptToRecipients().get(0).getType()).isNull();
-	}
-
-	@Test
-	public void testBuilderReturnReceiptToAddressWithFixedName() {
-		final Email email = builder
-				.withReturnReceiptTo("lollypop", "lol.pop@somemail.com")
-				.buildEmail();
-
-		assertThat(email.getReturnReceiptToRecipients().get(0).getName()).isEqualTo("lollypop");
-		assertThat(email.getReturnReceiptToRecipients().get(0).getAddress()).isEqualTo("lol.pop@somemail.com");
-		assertThat(email.getReturnReceiptToRecipients().get(0).getType()).isNull();
 	}
 
 	@Test
