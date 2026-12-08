@@ -9,12 +9,14 @@ executors:
       - image: cimg/openjdk:21.0
 
 mvn-build-test-command: &mvn-build-test-command
-  mvn-build-test-command: mvn verify -Ppublish-cli -DexcludeLiveServerTests=true -Dmaven.javadoc.skip=true -Djacoco.skip=true -Dlicense.skip=true
+  mvn-build-test-command: mvn clean verify -Ppublish-cli -DexcludeLiveServerTests=true
 
 mvn-collect-artifacts-command: &mvn-collect-artifacts-command
   mvn-collect-artifacts-command: |
-    mkdir -p artifacts/cli
+    mkdir -p artifacts/cli artifacts/junit
     cp modules/cli-module/target/*standalone* artifacts/cli/
+    find modules -path '*/target/surefire-reports/TEST-*.xml' -exec cp --parents {} artifacts/junit/ \;
+    cp -R modules/jacoco-aggregator-module/target/site/jacoco-aggregate artifacts/coverage
 
 mvn-deploy-command: &mvn-deploy-command
   mvn-deploy-command:  |
@@ -23,6 +25,15 @@ mvn-deploy-command: &mvn-deploy-command
   context: RELEASE_PROFILE_BBOTTEMA
 
 workflows:
+  maintenance-verification:
+    jobs:
+      - github-maven-deploy/build-and-test:
+          <<: *mvn-build-test-command
+          <<: *mvn-collect-artifacts-command
+          filters:
+            branches:
+              only: develop
+
   workflow:
     jobs:
       - github-maven-deploy/build-and-test:

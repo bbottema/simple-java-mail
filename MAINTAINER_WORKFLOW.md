@@ -61,13 +61,14 @@ $gh = if ($env:SJM_GH) { $env:SJM_GH } else { "gh" }
 & $gh auth status
 ```
 
-Local verification should use JDK 8:
+Use one local JDK, normally JDK 17, for focused development checks. Published 9.x artifacts must remain Java 8-compatible;
+the pipeline owns the complete verification on a real JDK 8. Do not duplicate the full suite locally unless explicitly requested.
 
 ```powershell
 if (-not $env:JAVA_HOME) {
-    throw "Load .maintainer-env.ps1 or set JAVA_HOME to a Java 8 JDK first."
+    throw "Load .maintainer-env.ps1 or set JAVA_HOME first."
 }
-java -version   # should report 1.8.x
+java -version   # normally JDK 17 for focused local checks
 ```
 
 Do not work around Maven Central or TLS failures with insecure SSL flags until the Windows trust-store option above has been tried.
@@ -208,9 +209,9 @@ For public API or config changes:
 For CLI-related changes:
 
 - CLI generation depends on Javadocs and builder reflection.
-- Regenerate and commit `modules/cli-module/src/main/resources/cli.data` and `modules/cli-module/src/main/resources/therapi.data` when the CLI surface changes.
+- Regenerate and commit `modules/cli-module/src/main/resources/cli.data` and `modules/cli-module/src/main/resources/therapi.data` when the CLI surface or Therapi version changes. Move the old pair aside first so the generator cannot reuse stale metadata.
 - Use `-Ppublish-cli` when verifying release packaging.
-- Avoid Java 12+ for local CLI metadata regeneration; use JDK 8.
+- Keep Therapi's runtime and annotation processor aligned through the root `therapi.version` property. The JDK 8 pipeline must read the resulting caches and pass the cold-process regressions.
 
 For dependency PRs:
 
@@ -222,20 +223,25 @@ For dependency PRs:
 
 ## 6. Verify
 
-Use focused tests first, then full verification before release.
+Use focused tests and their nearest integration boundaries locally, building required reactor dependencies with `-am`.
+Confirm every selected class ran nonzero cases. Keep full-suite and compatibility gates in CI.
 
 Useful focused commands:
 
 ```powershell
-mvn -pl modules/simple-java-mail -Dtest=SomeTest test
+mvn -pl modules/simple-java-mail -am -Dtest=SomeTest -Dsurefire.failIfNoSpecifiedTests=false test
 mvn -pl modules/cli-module -am -Ppublish-cli -DskipTests package
 ```
 
-Before merging to `master` for a release, run a full JDK 8 verification:
+Before merging to `master` for a release, confirm the `maintenance-verification` workflow passed on `develop` with the exact
+release candidate. It runs the following full check on a real JDK 8, including Javadocs and JaCoCo coverage:
 
 ```powershell
 mvn clean verify -Ppublish-cli -DexcludeLiveServerTests=true
 ```
+
+The master release workflow repeats this gate before exposing its deployment approvals. Keep the 9.x Java 8 gate in CI;
+a focused local pass does not replace it. The pipeline retains Surefire reports, the aggregate coverage report, and CLI archives.
 
 If Norton or local certificate interception breaks Maven, retry with:
 
@@ -372,7 +378,7 @@ Before release:
 
 1. Perform the defensive Dependabot sweep below against the current `develop` branch.
 2. Merge every safe, release-ready patch-level library update selected by the sweep into `develop`.
-3. Run the full JDK 8 verification on the final release candidate, including the lifted dependency patches.
+3. Confirm the pipeline's full JDK 8 verification passed on the final release candidate, including the lifted dependency patches.
 4. Confirm the README's current version and release links match the release candidate, and confirm `RELEASE.txt` and `RELEASE_HISTORY.md` include a compact dependency-maintenance note when patches were lifted.
 5. Create or reuse the exact-version GitHub milestone, without a `v` prefix, set its due date to the planned release date, and keep it open during the release.
 6. Assign all release issues and PRs to it, including applicable closed Dependabot PRs and maintenance roll-ups.
@@ -472,7 +478,7 @@ Dependabot PR handling follows the same workflow with extra Java 8 caution:
 2. Check each proposed dependency for Java 8 bytecode/runtime compatibility.
 3. Update or add `.github/dependabot.yml` ignores for impossible upgrade lines.
 4. Merge compatible PRs into `develop`.
-5. Run full JDK 8 verification.
+5. Confirm the pipeline's full JDK 8 verification passed.
 6. Once the release version is selected, create or reuse its exact-version milestone without a `v` prefix.
 7. Assign every Dependabot PR accounted for by the release, including closed PRs consolidated into a maintainer roll-up.
 8. Add a compact dependency-maintenance release-note entry.
