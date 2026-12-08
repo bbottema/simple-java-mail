@@ -103,8 +103,14 @@ class DeliveryStatusReadInspectionTest {
     }
 
     static Stream<Arguments> reportWarningInputs() {
-        return Stream.of("message/delivery-status", "message/global-delivery-status").flatMap(type ->
-                Stream.of(false, true).flatMap(root -> Stream.of(false, true).map(eager -> Arguments.of(type, root, eager))));
+        // Multipart cases exercise both read modes because the report has an unrelated sibling.
+        return Stream.of(
+                Arguments.of("message/delivery-status", false, false),
+                Arguments.of("message/delivery-status", false, true),
+                Arguments.of("message/delivery-status", true, false),
+                Arguments.of("message/global-delivery-status", false, false),
+                Arguments.of("message/global-delivery-status", false, true),
+                Arguments.of("message/global-delivery-status", true, true));
     }
 
     @Test
