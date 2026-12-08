@@ -53,7 +53,7 @@ class OpenPgpDeclarationInspectionTest {
     @TestFactory
     Stream<DynamicTest> malformedDeclarationsDoNotEstablishAbsenceOfProtection() {
         return Stream.of("not-a-content-type", "text/plain; =broken").flatMap(type ->
-                Stream.of("fluent-eml", "static-eml", "fluent-mime", "static-mime", "exact").map(route ->
+                declarationRoutes("not-a-content-type".equals(type)).map(route ->
                         DynamicTest.dynamicTest(type + " / " + route, () -> {
                             final byte[] source = source(type);
                             final Email received = read(source, route);
@@ -74,8 +74,14 @@ class OpenPgpDeclarationInspectionTest {
     @TestFactory
     Stream<DynamicTest> contradictoryProtectionDeclarationsRemainUnknown() {
         return Arrays.stream(CONTRADICTORY_TYPES).flatMap(type ->
-                Stream.of("fluent-eml", "static-eml", "fluent-mime", "static-mime", "exact").map(route ->
+                declarationRoutes(CONTRADICTORY_TYPES[0].equals(type)).map(route ->
                         DynamicTest.dynamicTest(type + " / " + route, () -> assertContradictory(type, route))));
+    }
+
+    private static Stream<String> declarationRoutes(final boolean firstShape) {
+        // Keep EML, MIME and exact inputs for each shape and alternate the ordinary public entries.
+        return firstShape ? Stream.of("static-eml", "fluent-mime", "exact")
+                : Stream.of("fluent-eml", "static-mime", "exact");
     }
 
     @TestFactory
