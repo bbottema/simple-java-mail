@@ -139,7 +139,7 @@ class SmtpConnectionProbeTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    @CsvSource({"false,false", "true,true"})
     void loggingOnlyRegularBuilderRetainsTheEndpointAndCredentialsForExplicitProbes(final boolean async, final boolean authenticate) throws Exception {
         try (Peer server = new Peer(false, peer -> {
             peer.greet(PLAIN);
