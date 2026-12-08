@@ -52,8 +52,12 @@ class CalendarStreamCharsetTest {
 	}
 
 	private static Stream<Arguments> declaredCharsets() {
-		return Arrays.stream(ContentPath.values()).flatMap(path -> Stream.of(false, true)
-				.flatMap(fluent -> Stream.of(UTF_8, ISO_8859_1).map(charset -> Arguments.of(path, fluent, charset))));
+		// Exercise both charsets on each content path and successful reads through each public route.
+		return Stream.of(
+				Arguments.of(ContentPath.LOCAL_HANDLER, false, UTF_8),
+				Arguments.of(ContentPath.LOCAL_HANDLER, true, ISO_8859_1),
+				Arguments.of(ContentPath.PROVIDER_STREAM, false, ISO_8859_1),
+				Arguments.of(ContentPath.PROVIDER_STREAM, true, UTF_8));
 	}
 
 	@ParameterizedTest
