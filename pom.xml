@@ -27,6 +27,7 @@
         <log4j.version>2.26.1</log4j.version>
         <mockito.version>4.11.0</mockito.version>
         <therapi.version>0.16.0</therapi.version>
+        <test.forkCount>8</test.forkCount>
         <se.eris.notnull.instrument>false</se.eris.notnull.instrument>
     </properties>
 

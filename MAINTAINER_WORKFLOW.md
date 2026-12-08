@@ -237,9 +237,11 @@ Before merging to `master` for a release, confirm the `maintenance-verification`
 release candidate. It runs the following full check on a real JDK 8, including Javadocs and JaCoCo coverage:
 
 ```powershell
-mvn clean verify -Ppublish-cli -DexcludeLiveServerTests=true
+mvn clean verify -Ppublish-cli -DexcludeLiveServerTests=true -Dtest.forkCount=2
 ```
 
+CI limits the main module to two concurrent test JVMs while preserving its fresh-JVM-per-class boundary and every test case.
+The workstation default remains eight; `test.forkCount` can override it for the available runner capacity.
 The master release workflow repeats this gate before exposing its deployment approvals. Keep the 9.x Java 8 gate in CI;
 a focused local pass does not replace it. The pipeline retains Surefire reports, the aggregate coverage report, and CLI archives.
 

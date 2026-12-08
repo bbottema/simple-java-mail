@@ -9,7 +9,7 @@ executors:
       - image: cimg/openjdk:21.0
 
 mvn-build-test-command: &mvn-build-test-command
-  mvn-build-test-command: mvn clean verify -Ppublish-cli -DexcludeLiveServerTests=true
+  mvn-build-test-command: mvn clean verify -Ppublish-cli -DexcludeLiveServerTests=true -Dtest.forkCount=2
 
 mvn-collect-artifacts-command: &mvn-collect-artifacts-command
   mvn-collect-artifacts-command: |
