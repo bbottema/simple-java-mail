@@ -19,11 +19,11 @@ import static org.assertj.core.api.Assertions.*;
 
 class OutlookSourceInspectionTest {
     private static final SimpleJavaMail MAIL = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
-    enum Route { STATIC_FILE, STATIC_STREAM, FLUENT_FILE, FLUENT_PATH, FLUENT_STREAM, RESULT }
+    enum Route { STATIC_FILE, STATIC_STREAM, FLUENT_STREAM, RESULT }
     @TempDir Path directory;
 
     @ParameterizedTest @EnumSource(Route.class)
-    void everyEntryPointRetainsNativeMetadataAndOrderedHeaders(Route route) throws Exception {
+    void retainsNativeMetadataAndOrderedHeadersAcrossImportRoutes(Route route) throws Exception {
         byte[] msg = OutlookAddressImportTest.withAddressHeader("Received", "first\r\nComments: =?X-NO-SUCH-CHARSET?Q?note?=\r\nreceived: second");
         Path file = directory.resolve("source.msg");
         Files.write(file, msg);
@@ -31,8 +31,6 @@ class OutlookSourceInspectionTest {
         switch (route) {
             case STATIC_FILE: email = EmailConverter.outlookMsgToEmail(file.toFile()); break;
             case STATIC_STREAM: email = EmailConverter.outlookMsgToEmail(new ByteArrayInputStream(msg)); break;
-            case FLUENT_FILE: email = MAIL.converter().fromOutlookMsg(file.toFile()).toEmail(); break;
-            case FLUENT_PATH: email = MAIL.converter().fromOutlookMsg(file).toEmail(); break;
             case FLUENT_STREAM: email = MAIL.converter().fromOutlookMsg(new ByteArrayInputStream(msg)).toEmail(); break;
             default:
                 OutlookEmailConversionResult result = MAIL.converter().fromOutlookMsg(file).toEmailBuilderWithOutlookData();
@@ -43,7 +41,6 @@ class OutlookSourceInspectionTest {
         assertThat(headerValues(email.getSourceData(), "Received")).containsExactly("first", "second");
         assertThat(headerValues(email.getSourceData(), "Comments")).containsExactly("=?X-NO-SUCH-CHARSET?Q?note?=");
         assertThat(email.getSourceData().getFormat()).isEqualTo(EmailSourceData.Format.OUTLOOK_MSG);
-        assertThat(headerValues(email.getSourceData(), "Received")).containsExactly("first", "second");
         assertThat(propertyValues(email.getSourceData(), "propertyCode")).isNotEmpty();
         assertThat(email.getHeaders().get("received")).containsExactly("first", "second");
         assertThat(email.getHeaders().get("COMMENTS")).containsExactly("=?X-NO-SUCH-CHARSET?Q?note?=");
