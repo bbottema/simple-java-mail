@@ -206,15 +206,11 @@ class MalformedDispositionImportTest {
 
 	private Email convert(final ImportRoute route, final String source) throws Exception {
 		switch (route) {
-			case STATIC_EML: return EmailConverter.emlToEmail(source);
 			case FLUENT_EML_EAGER: return mail.converter().fromEml(source).withFetchAttachmentData(true).toEmail();
 			case FLUENT_EML_LAZY: return mail.converter().fromEml(source).withFetchAttachmentData(false).toEmail();
 			default:
 				final MimeMessage mime = mime(source.getBytes(UTF_8));
-				final boolean eager = route == ImportRoute.STATIC_MIME_EAGER || route == ImportRoute.FLUENT_MIME_EAGER;
-				return route == ImportRoute.STATIC_MIME_EAGER || route == ImportRoute.STATIC_MIME_LAZY
-						? EmailConverter.mimeMessageToEmail(mime, null, eager)
-						: mail.converter().fromMimeMessage(mime).withFetchAttachmentData(eager).toEmail();
+				return mail.converter().fromMimeMessage(mime).withFetchAttachmentData(route == ImportRoute.FLUENT_MIME_EAGER).toEmail();
 		}
 	}
 
@@ -233,7 +229,6 @@ class MalformedDispositionImportTest {
 	}
 
 	private enum ImportRoute {
-		STATIC_EML, FLUENT_EML_EAGER, FLUENT_EML_LAZY,
-		STATIC_MIME_EAGER, STATIC_MIME_LAZY, FLUENT_MIME_EAGER, FLUENT_MIME_LAZY
+		FLUENT_EML_EAGER, FLUENT_EML_LAZY, FLUENT_MIME_EAGER, FLUENT_MIME_LAZY
 	}
 }

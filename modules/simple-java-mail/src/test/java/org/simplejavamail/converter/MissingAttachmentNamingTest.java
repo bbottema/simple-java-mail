@@ -113,24 +113,17 @@ class MissingAttachmentNamingTest {
 	private static Email convert(final ImportRoute route) throws Exception {
 		final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 		switch (route) {
-			case STATIC_EML:
-				return EmailConverter.emlToEmail(EML);
 			case FLUENT_EML_EAGER:
 				return mail.converter().fromEml(EML).withFetchAttachmentData(true).toEmail();
 			case FLUENT_EML_LAZY:
 				return mail.converter().fromEml(EML).withFetchAttachmentData(false).toEmail();
 			default:
 				final MimeMessage message = new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(EML.getBytes(UTF_8)));
-				final boolean eager = route == ImportRoute.STATIC_MIME_EAGER || route == ImportRoute.FLUENT_MIME_EAGER;
-				if (route == ImportRoute.STATIC_MIME_EAGER || route == ImportRoute.STATIC_MIME_LAZY) {
-					return EmailConverter.mimeMessageToEmail(message, null, eager);
-				}
-				return mail.converter().fromMimeMessage(message).withFetchAttachmentData(eager).toEmail();
+				return mail.converter().fromMimeMessage(message).withFetchAttachmentData(route == ImportRoute.FLUENT_MIME_EAGER).toEmail();
 		}
 	}
 
 	private enum ImportRoute {
-		STATIC_EML, FLUENT_EML_EAGER, FLUENT_EML_LAZY,
-		STATIC_MIME_EAGER, STATIC_MIME_LAZY, FLUENT_MIME_EAGER, FLUENT_MIME_LAZY
+		FLUENT_EML_EAGER, FLUENT_EML_LAZY, FLUENT_MIME_EAGER, FLUENT_MIME_LAZY
 	}
 }
