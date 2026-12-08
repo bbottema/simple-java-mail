@@ -846,9 +846,15 @@ class AuthenticatedSocksDirectRoutingTest {
     }
 
     private static Stream<Arguments> nullLegacySocketFactories() {
-        return Stream.of(AuthenticatedSocksTestPeer.Protocol.SMTP, AuthenticatedSocksTestPeer.Protocol.SMTPS).flatMap(protocol ->
-                Stream.of(false, true).flatMap(supplied -> Stream.of(false, true).flatMap(classFactory ->
-                        Stream.of(false, true).map(fallback -> Arguments.of(protocol, supplied, classFactory, fallback)))));
+        // Null creation is successful even with strict fallback. Check enabled fallback across both acquisition paths and factory forms.
+        return Stream.concat(
+                Stream.of(AuthenticatedSocksTestPeer.Protocol.SMTP, AuthenticatedSocksTestPeer.Protocol.SMTPS).flatMap(protocol ->
+                        Stream.of(false, true).flatMap(supplied -> Stream.of(
+                                Arguments.of(protocol, supplied, false, false), Arguments.of(protocol, supplied, true, false)))),
+                Stream.of(Arguments.of(AuthenticatedSocksTestPeer.Protocol.SMTP, false, false, true),
+                        Arguments.of(AuthenticatedSocksTestPeer.Protocol.SMTP, true, true, true),
+                        Arguments.of(AuthenticatedSocksTestPeer.Protocol.SMTPS, false, true, true),
+                        Arguments.of(AuthenticatedSocksTestPeer.Protocol.SMTPS, true, false, true)));
     }
 
     private static Stream<Arguments> nullIndependentTransportFactories() {
