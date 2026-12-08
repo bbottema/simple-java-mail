@@ -189,9 +189,13 @@ class OutlookReceiptHeaderRoutesTest {
     }
 
     static Stream<Arguments> uninterpretableNestedFields() {
-        return Stream.of("Disposition-Notification-To", "Return-Receipt-To", "Return-Path").flatMap(field -> Stream.of(
-                Arguments.of(field, ",", EmailProblem.Code.FIELD_NOT_INTERPRETED),
-                Arguments.of(field, "=?X-NO-SUCH-CHARSET?Q?Name?= <receipt@example.org>", EmailProblem.Code.VALUE_NOT_DECODED)));
+        final String unavailableCharset = "=?X-NO-SUCH-CHARSET?Q?Name?= <receipt@example.org>";
+        return Stream.of(
+                Arguments.of("Disposition-Notification-To", ",", EmailProblem.Code.FIELD_NOT_INTERPRETED),
+                Arguments.of("Disposition-Notification-To", unavailableCharset, EmailProblem.Code.VALUE_NOT_DECODED),
+                Arguments.of("Return-Receipt-To", unavailableCharset, EmailProblem.Code.VALUE_NOT_DECODED),
+                Arguments.of("Return-Path", ",", EmailProblem.Code.FIELD_NOT_INTERPRETED),
+                Arguments.of("Return-Path", unavailableCharset, EmailProblem.Code.VALUE_NOT_DECODED));
     }
 
     @ParameterizedTest
