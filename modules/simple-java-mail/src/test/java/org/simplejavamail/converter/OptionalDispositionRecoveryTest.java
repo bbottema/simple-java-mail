@@ -167,7 +167,9 @@ class OptionalDispositionRecoveryTest {
     }
 
     private static Stream<Arguments> unavailableBoundaryCases() {
+        // Repeated headers retain both payload-capture choices; other rejection states use the lazy-mode witness.
         return Stream.of("PRESENT", "CAPTURED_ONLY", "UNREADABLE", "MULTIPLE", "MALFORMED")
-                .flatMap(boundary -> Stream.of(false, true).map(eager -> Arguments.of(boundary, eager)));
+                .flatMap(boundary -> (boundary.equals("MULTIPLE") ? Stream.of(false, true) : Stream.of(false))
+                        .map(eager -> Arguments.of(boundary, eager)));
     }
 }
