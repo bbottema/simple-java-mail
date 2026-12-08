@@ -49,6 +49,22 @@ and would still duplicate additive override entries.
 Every ordinary completion pass can further complete the supplied Email, including when another Mailer supplies the templates. Completion
 does not freeze the Email, retain its original draft, remember a previous Mailer, or introduce an exemption from later governance.
 
+Completion materializes template contributions as ordinary values of the returned Email. A later Mailer receives those values as supplied
+message data and applies its own governance to them. The effective Email returned by rehearsal has the same meaning. Keep and submit the
+original draft when each selected Mailer should apply its own policy afresh.
+
+For example, suppose the original Email addresses Alice, Mailer A defaults to Bcc `archive-a@example.com`, and Mailer B defaults to Bcc
+`archive-b@example.com`:
+
+```java
+Email completed = mailerA.getEmailGovernance()
+    .produceEmailApplyingDefaultsAndOverrides(original);
+mailerB.sync().sendMail(completed);
+```
+
+This sends to Alice and both archives: A's contribution is already part of the supplied Email, and B adds its own missing contribution.
+Sending `original` through B instead applies B's defaults to that original draft and sends to Alice and archive B.
+
 The clarification accepted on 21 October 2026 also keeps completion focused on outgoing data. Outgoing protection configurations and
 delivery-notification requests participate normally; historical input results do not become part of the completed outgoing view.
 [ADR 0002](0002-email-defaults-and-overrides.md#completion-resolves-outgoing-data-clarified-21-october-2026) defines the distinction from
