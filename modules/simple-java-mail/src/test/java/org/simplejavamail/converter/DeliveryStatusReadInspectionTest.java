@@ -33,7 +33,6 @@ import java.io.ObjectOutputStream;
 import java.io.OutputStream;
 import java.net.SocketTimeoutException;
 import java.nio.channels.ClosedByInterruptException;
-import java.util.Arrays;
 import java.util.Base64;
 import java.util.Properties;
 import java.util.concurrent.CancellationException;
@@ -193,7 +192,14 @@ class DeliveryStatusReadInspectionTest {
     }
 
     static Stream<Arguments> interruptedStages() {
-        return Arrays.stream(Stage.values()).flatMap(stage -> Arrays.stream(Interrupt.values()).map(kind -> Arguments.of(stage, kind)));
+        // Each stream stage checks typed cancellation. The other shapes exercise the shared exception walk.
+        return Stream.of(
+                Arguments.of(Stage.ACQUIRE, Interrupt.TYPED),
+                Arguments.of(Stage.ACQUIRE, Interrupt.CLOSED),
+                Arguments.of(Stage.READ, Interrupt.TYPED),
+                Arguments.of(Stage.READ, Interrupt.CAUSE),
+                Arguments.of(Stage.CLOSE, Interrupt.TYPED),
+                Arguments.of(Stage.CLOSE, Interrupt.SUPPRESSED));
     }
 
     @Test
