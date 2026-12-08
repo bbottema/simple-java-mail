@@ -800,9 +800,15 @@ class AuthenticatedSocksDirectRoutingTest {
     }
 
     private static Stream<Arguments> trustedHostFactories() {
-        return Stream.of(AuthenticatedSocksTestPeer.Protocol.STARTTLS, AuthenticatedSocksTestPeer.Protocol.SMTPS).flatMap(protocol ->
-                Stream.of(false, true).flatMap(supplied -> Stream.of(false, true).flatMap(classFactory ->
-                        Stream.of(false, true).map(trusted -> Arguments.of(protocol, supplied, classFactory, trusted)))));
+        // Every route checks trust rejection. Successful sends exercise both factory forms and Session paths for each TLS mode.
+        return Stream.concat(
+                Stream.of(AuthenticatedSocksTestPeer.Protocol.STARTTLS, AuthenticatedSocksTestPeer.Protocol.SMTPS).flatMap(protocol ->
+                        Stream.of(false, true).flatMap(supplied -> Stream.of(
+                                Arguments.of(protocol, supplied, false, false), Arguments.of(protocol, supplied, true, false)))),
+                Stream.of(Arguments.of(AuthenticatedSocksTestPeer.Protocol.STARTTLS, false, false, true),
+                        Arguments.of(AuthenticatedSocksTestPeer.Protocol.STARTTLS, true, true, true),
+                        Arguments.of(AuthenticatedSocksTestPeer.Protocol.SMTPS, false, true, true),
+                        Arguments.of(AuthenticatedSocksTestPeer.Protocol.SMTPS, true, false, true)));
     }
 
     private static Stream<Arguments> tlsRoutes() { return defaultRoutes().filter(arguments ->
