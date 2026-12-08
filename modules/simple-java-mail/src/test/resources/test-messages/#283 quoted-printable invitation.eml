@@ -1,0 +1,30 @@
+From: author@example.test
+To: reader@example.test
+Subject: Planning invitation
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="invite-parts"
+
+--invite-parts
+Content-Type: text/plain; charset=UTF-8
+
+Planning invitation
+--invite-parts
+Content-Type: text/calendar; charset=UTF-8; method=REQUEST; name="invite.ics"
+Content-Transfer-Encoding: quoted-printable
+
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Simple Java Mail//Test//EN
+METHOD:REQUEST
+BEGIN:VEVENT
+UID:invite@example.test
+DTSTAMP:20260101T090000Z
+DTSTART:20260102T090000Z
+DTEND:20260102T093000Z
+ORGANIZER:mailto:author@example.test
+ATTENDEE:mailto:reader@example.test
+SUMMARY:Caf=C3=A9 plan=
+ning
+END:VEVENT
+END:VCALENDAR
+--invite-parts--

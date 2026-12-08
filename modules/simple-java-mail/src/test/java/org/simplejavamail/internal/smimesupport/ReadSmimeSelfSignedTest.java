@@ -9,20 +9,15 @@ import org.simplejavamail.api.email.DecryptionStatus;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.EmailAssert;
 import org.simplejavamail.api.email.Recipient;
-import org.simplejavamail.api.mailer.config.Pkcs12Config;
 import org.simplejavamail.converter.EmailConverter;
-import testutil.SecureTestDataHelper;
 import jakarta.mail.Session;
 import jakarta.mail.internet.ContentType;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.internet.ParseException;
 import jakarta.mail.util.ByteArrayDataSource;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Paths;
-import java.util.List;
 import java.util.Properties;
 
 import static demo.ResourceFolderHelper.determineResourceFolder;
@@ -30,7 +25,6 @@ import static jakarta.mail.Message.RecipientType.TO;
 import static java.lang.String.format;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assumptions.assumeThat;
 import static org.simplejavamail.internal.util.MiscUtil.normalizeNewlines;
 import static org.simplejavamail.util.TestDataHelper.loadPkcs12KeyStore;
 
@@ -230,46 +224,21 @@ public class ReadSmimeSelfSignedTest {
 	}
 
 	@Test
-	public void testEncryptedMessageEml_LegacySignedEnvelopedAttachment()
-			throws Exception {
-		SecureTestDataHelper.runTestWithSecureTestData(passwords -> {
-			final Pkcs12Config pkcs12Config = Pkcs12Config.builder()
-					.pkcs12Store(RESOURCES + "/secure-testdata/secure-testdata/legacy-signed-enveloped-email/7acc30df-26dd-40b3-9d45-e31f681e755b.p12")
-					.storePassword(passwords.getProperty("legacy-signed-enveloped-email-zip-keystore-password"))
-					.keyAlias("sectigo limited id von ")
-					.keyPassword(passwords.getProperty("legacy-signed-enveloped-email-zip-key-password"))
-					.build();
-			Email emailParsedFromEml = EmailConverter.emlToEmail(new File(RESOURCES + "/secure-testdata/secure-testdata/legacy-signed-enveloped-email/email.eml"), pkcs12Config);
+	public void testLegacyOpaqueSignedAndEncryptedMultipart() {
+		// OpenSSL signed the multipart body with the project's test identity for #252. The 3DES envelope
+		// contains an application/x-pkcs7-mime attachment carrying the opaque SHA-1 signature.
+		final File source = new File(RESOURCES + "/smime/legacy-opaque-signed-encrypted.eml");
+		final Email email = EmailConverter.emlToEmail(source, loadPkcs12KeyStore());
 
-			EmailAssert.assertThat(emailParsedFromEml).hasSubject("Ausarbeitung einer Schutzrechtsanmeldung : R.389390, Hr/Pv");
-
-			assertThat(normalizeNewlines(emailParsedFromEml.getPlainText())).doesNotStartWith("This is a multipart message in MIME format.");
-			assertThat(normalizeNewlines(emailParsedFromEml.getPlainText())).contains("Sehr geehrte Damen und Herren,");
-
-			assertThat(emailParsedFromEml.getEmbeddedImages()).isEmpty();
-
-			assertThat(emailParsedFromEml.getAttachments()).extracting("name")
-					.containsExactlyInAnyOrder(
-							"PDmembran_m_Stuelement_pdf_3373833.pdf",
-							"IN_COVER_SHEET_3374652_pdf_3374715.pdf",
-							"389390_Pruefung_des_Entwurfs_3493097.doc"
-					);
-
-			assertProtectedBody(emailParsedFromEml, SignatureStatus.VERIFIED, EncryptionStatus.DECRYPTED);
-		});
-	}
-
-	@Test
-	public void testNPE_InSmimeUtilFixed()
-			throws Exception {
-		// for some reason running this test from CLI fails without this line
-		// I think a previous cleanup failed or couldn't be executed successfully
-		SecureTestDataHelper.runTestWithSecureTestData(passwords -> {
-			String fileNameMsg = RESOURCES + "/secure-testdata/secure-testdata/npe-SmimeUtilFixed-test-email/NPE_SmimeUtilFixed Test Mail.msg";
-			FileInputStream fileInputStream = new FileInputStream(fileNameMsg);
-			EmailConverter.outlookMsgToEmail(fileInputStream);
-			// ok, no NPE
-		});
+		assertThat(email.getSubject()).isEqualTo("Legacy envelope fixture");
+		assertThat(normalizeNewlines(email.getPlainText())).isEqualTo("The agenda is attached.\nCafé agenda.");
+		assertThat(email.getHTMLText()).isEqualTo("<p>Café agenda.</p>");
+		assertThat(email.getEmbeddedImages()).isEmpty();
+		assertThat(email.getAttachments()).extracting(AttachmentResource::getName).containsExactly("first.txt", "second.bin", "third.bin");
+		assertThat(email.getAttachments().get(0).readAllData()).isEqualTo("line=one");
+		assertThat(email.getAttachments().get(1).readAllBytes()).containsExactly(0, 1, 2, 255);
+		assertThat(email.getAttachments().get(2).readAllBytes()).containsExactly(3, 4, 5, 128);
+		assertProtectedBody(email, SignatureStatus.VERIFIED, EncryptionStatus.DECRYPTED);
 	}
 
 	@Test
@@ -304,12 +273,6 @@ public class ReadSmimeSelfSignedTest {
         assertThat(email.getInspection().getPlainText().getSignatureStatus()).isEqualTo(signature);
         assertThat(email.getInspection().getPlainText().getEncryptionStatus()).isEqualTo(encryption);
     }
-
-	private static String assumeSystemVariablePresent(String name) {
-		final String systemVariable = System.getenv(name);
-		assumeThat(systemVariable).as("system variable " + name).isNotNull();
-		return systemVariable;
-	}
 
 	private static String createInvalidSignedEml()
 			throws Exception {

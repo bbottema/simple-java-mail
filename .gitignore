@@ -5,7 +5,6 @@
 /modules/jacoco-aggregator-module/*.iml
 *.iml
 *.log
-/modules/simple-java-mail/src/test/resources/secure-testdata/secure-testdata/
 .atlasarc/
 /.maintainer-env.ps1
 /tmp/

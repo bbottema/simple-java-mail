@@ -25,4 +25,3 @@ modules/**/src/test/resources
 **/*.tfvars.json
 **/*.tfplan
 **/*.log
-**/secure-testdata-passwords.properties

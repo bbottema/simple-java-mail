@@ -35,4 +35,3 @@
 **/*.tfplan
 **/*.log
 **/.env*
-**/secure-testdata-passwords.properties
