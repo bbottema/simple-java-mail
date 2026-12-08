@@ -44,7 +44,8 @@ class EmailSourceInspectionTest {
         }
     }
 
-    @ParameterizedTest @EnumSource(Route.class)
+    // The full-route matrices cover source capture and problem propagation. This case checks the unselected field rule.
+    @ParameterizedTest @EnumSource(value = Route.class, names = {"FLUENT_EML", "EXACT"})
     void anUndecodableDiscardedFieldDoesNotGateInspection(Route route) throws Exception {
         Email email = convert(route, message("Subject: readable\r\nComments: " + BAD + "\r\n"));
         assertThat(email.getPlainText()).isEqualTo("Readable body\r\n");

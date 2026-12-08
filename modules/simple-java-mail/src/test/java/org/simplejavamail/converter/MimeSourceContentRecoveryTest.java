@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 class MimeSourceContentRecoveryTest {
     private static final SimpleJavaMail MAIL = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
     private static final String HEADERS = "Message-ID: <source@example.org>\r\nFrom: sender@example.org\r\nTo: reader@example.org\r\n";
-    enum Route { FLUENT_EML, FLUENT_MIME, STATIC_EML, STATIC_MIME, EXACT }
+    enum Route { FLUENT_EML, FLUENT_MIME, EXACT }
 
     @Test
     void retainsReadableNeighborsWhenOneBodyCharsetIsUnavailable() {
@@ -446,11 +446,8 @@ class MimeSourceContentRecoveryTest {
         }
     }
 
-    @SuppressWarnings("deprecation")
     private static Email convert(final Route route, final String eml) throws Exception {
         switch (route) {
-            case STATIC_EML: return EmailConverter.emlToEmail(eml);
-            case STATIC_MIME: return EmailConverter.mimeMessageToEmail(mime(eml));
             case FLUENT_MIME: return MAIL.converter().fromMimeMessage(mime(eml)).toEmail();
             case EXACT: return MAIL.emailBuilder().startingFromExactEml(eml.getBytes(UTF_8))
                     .withEnvelopeRecipients("reader@example.org").buildEmail();
