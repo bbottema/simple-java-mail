@@ -247,12 +247,13 @@ class DaemonExecutionAdmissionTest {
         final String output = "result-" + "x".repeat(199_993);
         final AtomicInteger originalExecutions = new AtomicInteger();
         final CountDownLatch release = new CountDownLatch(1);
+        final RequestLedger ledger = new RequestLedger();
         try (ServerFixture fixture = new ServerFixture(stateRoot, request -> {
             final String command = request.arguments().get(0);
             if (command.equals("original")) { originalExecutions.incrementAndGet(); }
             if (command.startsWith("held-")) { awaitRelease(release); }
             return CliExecutionResult.success(output, "");
-        }, release::countDown)) {
+        }, release::countDown, ledger)) {
             final UUID id = UUID.randomUUID();
             try (PendingReply original = fixture.execute(id, "original")) {
                 assertThat(original.await().stdout()).hasSize(200_000);
@@ -286,6 +287,8 @@ class DaemonExecutionAdmissionTest {
                 assertThat(retiredOutput.stderr()).contains("not executed again");
             }
             assertThat(originalExecutions).hasValue(1);
+            assertThat(ledger.pruneExpiredEntriesAndCount()).isEqualTo(49);
+            assertThat(ledger.retainedResultBytes()).isLessThanOrEqualTo(8L * 1024 * 1024);
         }
     }
 

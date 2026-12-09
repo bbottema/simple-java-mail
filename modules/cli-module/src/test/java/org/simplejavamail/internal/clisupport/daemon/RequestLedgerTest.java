@@ -37,26 +37,6 @@ class RequestLedgerTest {
 	}
 
 	@Test
-	void resultBytePressureKeepsAReplayTombstoneInsteadOfReexecuting() {
-		final RequestLedger ledger = new RequestLedger();
-		final DaemonRequest firstRequest = request(UUID.randomUUID(), "first");
-		final RequestLedger.Registration first = ledger.register(firstRequest);
-		final String retainedOutput = "x".repeat(300_000);
-		first.result().complete(CliExecutionResult.success(retainedOutput, ""));
-		for (int i = 0; i < 39; i++) {
-			ledger.register(request(UUID.randomUUID(), "request-" + i)).result()
-					.complete(CliExecutionResult.success(retainedOutput, ""));
-		}
-
-		final RequestLedger.Registration replay = ledger.register(firstRequest);
-		assertThat(replay.newlyRegistered()).isFalse();
-		assertThat(replay.result().join().category()).isEqualTo(CliExitCode.DAEMON_AMBIGUOUS);
-		assertThat(replay.result().join().stderr()).contains("not executed again");
-		assertThat(ledger.pruneExpiredEntriesAndCount()).isEqualTo(40);
-		assertThat(ledger.retainedResultBytes()).isLessThanOrEqualTo(8L * 1024 * 1024);
-	}
-
-	@Test
 	void capacityEvictionCoversBothSidesOfTheAcceptedTimestampWindow() {
 		final AtomicLong nanoTime = new AtomicLong(1);
 		final RequestLedger ledger = new RequestLedger(nanoTime::get);
