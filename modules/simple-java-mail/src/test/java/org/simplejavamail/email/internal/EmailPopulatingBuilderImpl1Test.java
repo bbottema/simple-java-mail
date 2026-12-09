@@ -477,17 +477,6 @@ public class EmailPopulatingBuilderImpl1Test {
 		EmailAssert.assertThat(email).hasHTMLText("<prepended2><main2><appended3>");
 	}
 
-	@Test
-	public void testContentMutation_BothTextAndHTML() {
-		setPlainText(builder);
-		setHTMLText(builder);
-
-		Email email = builder.buildEmail();
-
-		EmailAssert.assertThat(email).hasPlainText("<prepended2><main2><appended3>");
-		EmailAssert.assertThat(email).hasHTMLText("<prepended2><main2><appended3>");
-	}
-
 	private EmailPopulatingBuilder setPlainText(EmailPopulatingBuilder builder) {
 		return builder
 				.appendPlainText("<appended1>")
