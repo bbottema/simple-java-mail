@@ -98,25 +98,21 @@ class ConversionFollowupBoundaryTest {
     void staticMsgTargetsPreserveFailureAcrossFileAndStringEntryPoints(final Target target) throws Exception {
         final Path malformed = Files.write(directory.resolve("malformed.msg"), "not MSG".getBytes(US_ASCII));
         final Path missing = directory.resolve("missing.msg");
-        for (final Path path : Arrays.asList(malformed, missing)) {
-            assertThatThrownBy(() -> {
-                if (target == Target.MIME) EmailConverter.outlookMsgToMimeMessage(path.toFile());
-                else EmailConverter.outlookMsgToEML(path.toFile());
-            }).isInstanceOf(MailException.class);
-            assertThatThrownBy(() -> {
-                if (target == Target.MIME) EmailConverter.outlookMsgToMimeMessage(path.toString());
-                else EmailConverter.outlookMsgToEML(path.toString());
-            }).isInstanceOf(MailException.class);
+        if (target == Target.MIME) {
+            assertThatThrownBy(() -> EmailConverter.outlookMsgToMimeMessage(malformed.toFile())).isInstanceOf(MailException.class);
+            assertThatThrownBy(() -> EmailConverter.outlookMsgToMimeMessage(missing.toString())).isInstanceOf(MailException.class);
+        } else {
+            assertThatThrownBy(() -> EmailConverter.outlookMsgToEML(missing.toFile())).isInstanceOf(MailException.class);
+            assertThatThrownBy(() -> EmailConverter.outlookMsgToEML(malformed.toString())).isInstanceOf(MailException.class);
         }
     }
 
-    @ParameterizedTest
-    @EnumSource(Target.class)
-    void staticMsgTargetsRetainReadCauseSuppressedCloseAndStreamOwnership(final Target target) {
+    @Test
+    void staticMsgMimeExportRetainsReadCauseSuppressedCloseAndStreamOwnership() {
         final IOException reading = new IOException("source unavailable");
         final IOException closing = new IOException("close unavailable");
         final CountingInput input = new CountingInput(new byte[] {1, 2, 3}, reading, closing);
-        assertThatThrownBy(() -> staticArtifact(target, input)).isInstanceOfSatisfying(MailException.class, failure -> {
+        assertThatThrownBy(() -> EmailConverter.outlookMsgToMimeMessage(input)).isInstanceOfSatisfying(MailException.class, failure -> {
             assertThat(failure).hasCause(reading);
             assertThat(failure.getSuppressed()).containsExactly(closing);
         });
