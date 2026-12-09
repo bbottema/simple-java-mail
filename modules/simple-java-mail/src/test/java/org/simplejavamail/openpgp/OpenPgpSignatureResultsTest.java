@@ -144,17 +144,6 @@ class OpenPgpSignatureResultsTest {
     }
 
     @Test
-    void integrityFailureDoesNotBecomeKnownDecryptionOrSignatureAbsence() throws Exception {
-        final byte[] input = OpenPgpSignatureFixtures.corruptIntegrity(SingleSignerInput.BYTES.clone());
-        final Email parsed = read(input, OpenPgpSignatureFixtures.receiving(OpenPgpSignatureFixtures.first), true);
-        assertThat(parsed.getInspection().getOpenPgp().getDecryptions()).singleElement()
-                .satisfies(attempt -> assertThat(attempt.getStatus()).isEqualTo(DecryptionStatus.FAILED));
-        assertThat(parsed.getInspection().getPlainText().getSignatureStatus()).isEqualTo(SignatureStatus.UNKNOWN);
-        assertThat(parsed.getInspection().getOpenPgp().getSignatures()).isEmpty();
-        assertOriginal(parsed, input, ImportRoute.FLUENT_EML);
-    }
-
-    @Test
     void anActualNativeSignatureErrorIsDifferentFromEstablishedCiphertextIntegrityFailure() throws Exception {
         final byte[] input = OpenPgpSignatureFixtures.combinedWithMalformedSignature();
         final Email parsed = read(input, OpenPgpSignatureFixtures.receiving(OpenPgpSignatureFixtures.first), true);
@@ -294,12 +283,21 @@ class OpenPgpSignatureResultsTest {
     @Test
     void borrowedInputStreamsRemainOpenForValidAndFailedCombinedInput() throws Exception {
         final byte[] valid = SingleSignerInput.BYTES.clone();
-        for (byte[] bytes : List.of(valid, OpenPgpSignatureFixtures.corruptIntegrity(valid))) {
-            try (TrackingInputStream source = new TrackingInputStream(bytes)) {
-                final Email parsed = SimpleJavaMail.fromDefaults().converter().fromEml(source)
-                        .withOpenPgpReceiveConfig(OpenPgpSignatureFixtures.receiving(OpenPgpSignatureFixtures.first)).toEmail();
-                assertThat(source.closed).isFalse(); assertOriginal(parsed, bytes, ImportRoute.FLUENT_EML);
-            }
+        readBorrowedCombinedPacket(valid);
+        final Email parsed = readBorrowedCombinedPacket(OpenPgpSignatureFixtures.corruptIntegrity(valid));
+        assertThat(parsed.getInspection().getOpenPgp().getDecryptions()).singleElement()
+                .satisfies(attempt -> assertThat(attempt.getStatus()).isEqualTo(DecryptionStatus.FAILED));
+        assertThat(parsed.getInspection().getPlainText().getSignatureStatus()).isEqualTo(SignatureStatus.UNKNOWN);
+        assertThat(parsed.getInspection().getOpenPgp().getSignatures()).isEmpty();
+    }
+
+    private static Email readBorrowedCombinedPacket(final byte[] bytes) throws Exception {
+        try (TrackingInputStream source = new TrackingInputStream(bytes)) {
+            final Email parsed = SimpleJavaMail.fromDefaults().converter().fromEml(source)
+                    .withOpenPgpReceiveConfig(OpenPgpSignatureFixtures.receiving(OpenPgpSignatureFixtures.first)).toEmail();
+            assertThat(source.closed).isFalse();
+            assertOriginal(parsed, bytes, ImportRoute.FLUENT_EML);
+            return parsed;
         }
     }
 
