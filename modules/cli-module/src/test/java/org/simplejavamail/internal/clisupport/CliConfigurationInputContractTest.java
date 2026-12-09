@@ -3,6 +3,7 @@ package org.simplejavamail.internal.clisupport;
 import jakarta.activation.DataSource;
 import jakarta.mail.Message;
 import jakarta.mail.internet.MimeMessage;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -30,6 +31,7 @@ import testutil.configcontracts.ConfigurationContractCoverage;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.lang.reflect.InvocationTargetException;
@@ -64,7 +66,7 @@ class CliConfigurationInputContractTest {
             + "Subject: CLI source\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nCLI source body\r\n").getBytes(StandardCharsets.US_ASCII);
     static final String FILE_BODY = "CLI file body";
     static final UUID SELECTED_UUID = UUID.fromString("aa960e7f-3122-4fe4-8df8-d742fdd6a86d");
-    @TempDir Path directory;
+    private static FilesFixture routeFiles;
 
     public static Set<String> requiredRoutes() {
         final Set<String> result = new LinkedHashSet<>();
@@ -92,7 +94,7 @@ class CliConfigurationInputContractTest {
     void eachGeneratedOptionParsesConvertsAndBindsItsActualBuilderChoice(final String id) throws Exception {
         final CliDeclaredOptionSpec option = OPTIONS_BY_ID.get(id);
         assertThat(option).as(id).isNotNull();
-        final FilesFixture files = files();
+        final FilesFixture files = routeFiles;
         final Arguments arguments = sample(option, files);
         final List<String> tokens = new ArrayList<>(List.of("send"));
         final boolean mailer = option.getName().startsWith("--mailer:");
@@ -129,7 +131,7 @@ class CliConfigurationInputContractTest {
 
     @ParameterizedTest
     @EnumSource(MessageRepresentation.class)
-    void messageContentSelectsTheRealConverterBeforeTheCopyingAdapter(final MessageRepresentation representation) throws Exception {
+    void messageContentSelectsTheRealConverterBeforeTheCopyingAdapter(final MessageRepresentation representation, @TempDir final Path directory) throws Exception {
         final Path msg = mainTestResource("test-messages/simple email with TO and CC.msg");
         final Path input;
         final String expectedSubject;
@@ -153,14 +155,8 @@ class CliConfigurationInputContractTest {
     }
 
     @Test
-    void clearForwardedMessageHasASeededGeneratedRouteReadback() throws Exception {
-        eachGeneratedOptionParsesConvertsAndBindsItsActualBuilderChoice(
-                "--email:clearEmailToForward|org.simplejavamail.api.email.EmailPopulatingBuilder#clearEmailToForward():org.simplejavamail.api.email.EmailPopulatingBuilder");
-    }
-
-    @Test
     void clearingAfterTheForwardingStarterKeepsTheSubjectAndRemovesTheForwardedSource() throws Exception {
-        final FilesFixture files = files();
+        final FilesFixture files = routeFiles;
         final CommandLine parser = CliCommandLineProducer.configurePicoCli(OPTIONS, 120);
         final CliReceivedCommand command = CliCommandLineConsumer.consumeCommandLineInput(
                 parser.parseArgs("send", "--email:forwarding", files.eml.toString(), "--email:clearEmailToForward"), OPTIONS);
@@ -184,12 +180,14 @@ class CliConfigurationInputContractTest {
         }
     }
 
-    private FilesFixture files() throws Exception {
+    // The route tests read these inputs. File-format tests keep their own directories.
+    @BeforeAll
+    static void prepareRouteInputs(@TempDir final Path directory) throws IOException {
         final Path text = Files.writeString(directory.resolve("input.txt"), FILE_BODY, StandardCharsets.UTF_8);
         final Path eml = Files.write(directory.resolve("input.eml"), EML);
         final Path store = Files.write(directory.resolve("store.p12"), new byte[] {1, 2, 3});
         final Path certificate = Files.copy(mainTestResource("pkcs12/smime_test_user.pem.standard.crt"), directory.resolve("recipient.crt"));
-        return new FilesFixture(text, eml, store, certificate, directory);
+        routeFiles = new FilesFixture(text, eml, store, certificate, directory);
     }
 
     /** Reactor tests run from the CLI module; isolated contract probes also run from the repository root. */
