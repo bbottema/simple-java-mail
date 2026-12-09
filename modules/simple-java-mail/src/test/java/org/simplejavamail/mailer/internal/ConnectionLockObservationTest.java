@@ -116,10 +116,13 @@ class ConnectionLockObservationTest {
         final Properties defaults = new Properties();
         defaults.setProperty(key, "not-a-factory-instance");
         final Properties properties = sessionProperties(TransportStrategy.SMTP, defaults);
+        final Object metadata = opaqueValue();
+        properties.put("application.metadata", metadata);
         try (MockedStatic<ModuleLoader> modules = withoutBatch();
              Mailer mailer = identityLockedFactory().mailerBuilder(Session.getInstance(properties)).buildMailer()) {
             assertThat(mailer.getSession().getProperties().get(key)).isNull();
             assertThat(mailer.getSession().getProperty(key)).isEqualTo("not-a-factory-instance");
+            assertThat(mailer.getSession().getProperties().get("application.metadata")).isSameAs(metadata);
         }
     }
 
@@ -133,17 +136,6 @@ class ConnectionLockObservationTest {
                     // Presence of a borrowed instance still requires its existing ownership restriction.
                 }
             }).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("caller-supplied socket factory");
-        }
-    }
-
-    @Test
-    void unrelatedOpaqueProviderPropertiesRetainIdentityWithoutBeingInterpreted() throws Exception {
-        final Properties properties = sessionProperties(TransportStrategy.SMTP, new Properties());
-        final Object metadata = opaqueValue();
-        properties.put("application.metadata", metadata);
-        try (MockedStatic<ModuleLoader> modules = withoutBatch();
-             Mailer mailer = identityLockedFactory().mailerBuilder(Session.getInstance(properties)).buildMailer()) {
-            assertThat(mailer.getSession().getProperties().get("application.metadata")).isSameAs(metadata);
         }
     }
 
