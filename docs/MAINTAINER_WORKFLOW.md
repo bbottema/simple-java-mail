@@ -423,6 +423,10 @@ Do not merge to `master` or approve CircleCI release gates.
 Only release when the user asked for it. An earlier request or approval for a patch or minor release remains sufficient authorization
 throughout the task; do not require a second confirmation after implementation or issue follow-up.
 
+For 10.0.0, freeze the API and behavior first. Finish the OpenRewrite recipes and migration-report companion against those exact
+candidate artifacts. Complete the migration guide and make the tooling and instructions available before approving publication.
+The release-readiness checklist tracks this step. [OpenRewrite #766](https://github.com/bbottema/simple-java-mail/issues/766) · [Readiness #767](https://github.com/bbottema/simple-java-mail/issues/767)
+
 Before release:
 
 1. Perform the defensive Dependabot sweep below against the current `develop` branch.
