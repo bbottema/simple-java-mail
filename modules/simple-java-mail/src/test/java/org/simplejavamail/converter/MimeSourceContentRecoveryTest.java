@@ -213,29 +213,27 @@ class MimeSourceContentRecoveryTest {
     }
 
     @Test
-    void anAddressOccurrenceProblemLinksOnlyItsOriginalOccurrence() {
+    void indexedAndLiteralBracketedHeadersKeepSeparateProblemSources() {
         final String bad = ",";
+        final String value = "=?X-NO-SUCH-CHARSET?Q?original?=";
         final String input = "Message-ID: <source@example.org>\r\nFrom: sender@example.org\r\n"
-                + "To: good@example.org\r\nTo: " + bad + "\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nbody";
+                + "To: good@example.org\r\nTo: " + bad + "\r\nX-Field[12]: " + value
+                + "\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nbody";
 
         final Email email = MAIL.converter().fromEml(input).toEmail();
 
-        assertThat(email.getProblems()).singleElement().satisfies(problem -> {
+        final List<EmailProblem> problems = email.getProblems();
+        assertThat(problems).hasSize(2);
+        assertThat(problems).filteredOn(problem -> "To[1]".equals(problem.getLocation())).singleElement().satisfies(problem -> {
             assertThat(problem.getLocation()).isEqualTo("To[1]");
             assertThat(problem.getSources()).singleElement().satisfies(source -> {
                 assertThat(source).isInstanceOf(EmailSourceHeader.class);
                 assertThat(((EmailSourceHeader) source).getRawValue()).isEqualTo(bad);
             });
         });
-    }
 
-    @Test
-    void literalHeaderNamesWithBracketsDoNotBecomeAnInventedOccurrenceIndex() {
-        final String value = "=?X-NO-SUCH-CHARSET?Q?original?=";
-        final Email email = MAIL.converter().fromEml(HEADERS + "X-Field[12]: " + value
-                + "\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nbody").toEmail();
-
-        assertThat(email.getProblems()).singleElement().satisfies(problem ->
+        assertThat(problems).filteredOn(problem -> "X-Field[12]".equalsIgnoreCase(problem.getLocation()))
+                .singleElement().satisfies(problem ->
                 assertThat(problem.getSources()).singleElement().satisfies(source -> {
                     assertThat(source).isInstanceOf(EmailSourceHeader.class);
                     assertThat(((EmailSourceHeader) source).getName()).isEqualTo("X-Field[12]");
