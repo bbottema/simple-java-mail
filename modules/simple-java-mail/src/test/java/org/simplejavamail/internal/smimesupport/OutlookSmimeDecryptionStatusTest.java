@@ -33,17 +33,14 @@ import static org.simplejavamail.util.TestDataHelper.loadPkcs12KeyStore;
 class OutlookSmimeDecryptionStatusTest {
 
 	@Test
-	void outlookMessageEnvelopeReportsSuccessfulDecryptionLikeItsEmlCounterpart() {
+	void outlookMessageEnvelopeReportsSuccessfulDecryption() {
 		final Pkcs12Config keys = loadPkcs12KeyStore();
 		final Email outlook = SimpleJavaMail.fromDefaults().converter().fromOutlookMsg(fixture("encrypted.msg"))
 				.withSmimeDecryption(keys).toEmail();
-		final Email eml = EmailConverter.emlToEmail(fixture("encrypted.eml").toFile(), keys);
 
 		assertThat(outlook.getPlainText()).contains("For testing purposes");
 		assertThat(outlook.getInspection().getPlainText().getEncryptionStatus()).isEqualTo(EncryptionStatus.DECRYPTED);
-		assertThat(eml.getInspection().getPlainText().getEncryptionStatus()).isEqualTo(EncryptionStatus.DECRYPTED);
 		assertDecryptionObservation(outlook, DecryptionStatus.DECRYPTED);
-		assertDecryptionObservation(eml, DecryptionStatus.DECRYPTED);
 	}
 
 	@Test

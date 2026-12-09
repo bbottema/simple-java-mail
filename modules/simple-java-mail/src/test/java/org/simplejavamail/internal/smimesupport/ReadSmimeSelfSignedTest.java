@@ -221,6 +221,7 @@ public class ReadSmimeSelfSignedTest {
 
 		assertProtectedBody(emailParsedFromEml, SignatureStatus.UNSIGNED, EncryptionStatus.DECRYPTED);
 		assertThat(emailParsedFromEml.getInspection().getPlainText().getEncryptionStatus()).isEqualTo(EncryptionStatus.DECRYPTED);
+		SmimeInspectionAssertions.assertDecryptionObservation(emailParsedFromEml, DecryptionStatus.DECRYPTED);
 	}
 
 	@Test

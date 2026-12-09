@@ -34,7 +34,6 @@ import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailProblem;
 import org.simplejavamail.api.email.config.OpenPgpReceiveConfig;
 import org.simplejavamail.api.email.EncryptionStatus;
-import org.simplejavamail.api.email.DecryptionStatus;
 import org.simplejavamail.api.mailer.config.Pkcs12Config;
 import org.simplejavamail.api.outlook.OutlookEmailConversionResult;
 import org.simplejavamail.config.ConfigLoader;
@@ -199,19 +198,16 @@ class FluentEmailConversionTest {
 	}
 
 	@Test
-	void fluentReceiveConfigurationDecryptsSmimeForEmlMimeAndOutlook() {
+	void fluentReceiveConfigurationDecryptsSmimeForEmlAndMime() {
 		final Pkcs12Config keys = org.simplejavamail.util.TestDataHelper.loadPkcs12KeyStore();
 		final Path fixtures = Path.of(determineResourceFolder("simple-java-mail"), "test/resources/pkcs12/test messages");
 		final Path eml = fixtures.resolve("S_MIME test message encrypted.eml");
 		final Email fromEml = converter.fromEml(eml).withSmimeDecryption(keys).toEmail();
 		final Email fromMime = converter.fromMimeMessage(EmailConverter.emlToMimeMessage(eml)).withSmimeDecryption(keys).toEmail();
-		final Email fromOutlook = converter.fromOutlookMsg(fixtures.resolve("S_MIME test message encrypted.msg"))
-				.withSmimeDecryption(keys).toEmail();
-		for (final Email result : new Email[] {fromEml, fromMime, fromOutlook}) {
+		for (final Email result : new Email[] {fromEml, fromMime}) {
 			assertThat(result.getInspection().getPlainText().getEncryptionStatus()).isEqualTo(EncryptionStatus.DECRYPTED);
 			assertThat(result.getPlainText()).contains("For testing purposes");
 		}
-		assertThat(fromOutlook.getInspection().getSmime().getDecryptions()).extracting("status").contains(DecryptionStatus.DECRYPTED);
 	}
 
 	@Test
