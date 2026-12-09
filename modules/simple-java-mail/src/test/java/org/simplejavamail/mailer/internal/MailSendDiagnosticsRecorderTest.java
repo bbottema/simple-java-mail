@@ -149,6 +149,7 @@ class MailSendDiagnosticsRecorderTest {
 		final MailSendDiagnostics report = recorder.finish(true);
 		clock.set(1000000); // Application observer work cannot change the frozen report.
 		assertThat(report.getElapsed()).isEqualTo(Duration.ofNanos(234));
+		assertThat(recorder.telemetryReport(true, false, null, null).getElapsed()).isEqualTo(report.getElapsed());
 		assertThat(report.getPreparation().getElapsed()).isEqualTo(Duration.ofNanos(20));
 		assertThat(report.getScheduling().getElapsed()).isEqualTo(Duration.ofNanos(10));
 		assertThat(report.getConnectionAcquisition().getElapsed()).isEqualTo(Duration.ofNanos(40));

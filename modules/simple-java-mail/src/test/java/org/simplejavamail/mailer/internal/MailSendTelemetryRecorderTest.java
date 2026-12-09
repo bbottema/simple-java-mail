@@ -17,7 +17,6 @@ import java.lang.reflect.Field;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -200,18 +199,6 @@ class MailSendTelemetryRecorderTest {
         assertThat(field(diagnostics, "connectionHistory")).isNull();
         assertThat(field(diagnostics, "submissionHistory")).isNull();
         assertThat(field(diagnostics, "progress")).isNull();
-    }
-
-    @Test
-    void publicAndTelemetryReportsFreezeTheSameMonotonicTerminalTime() {
-        final AtomicLong clock = new AtomicLong();
-        final MailSendDiagnosticsRecorder diagnostics = new MailSendDiagnosticsRecorder(clock::get);
-        diagnostics.startPreparation();
-        clock.set(17);
-        diagnostics.prepared();
-        final Duration elapsed = diagnostics.finish(true).getElapsed();
-        clock.set(100000);
-        assertThat(diagnostics.telemetryReport(true, false, null, null).getElapsed()).isEqualTo(elapsed).isEqualTo(Duration.ofNanos(17));
     }
 
     private static Object field(final Object owner, final String name) throws Exception {
