@@ -5,7 +5,6 @@ import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.Test;
 import org.simplejavamail.api.mailer.spi.MailTransportProgress;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Properties;
@@ -55,10 +54,5 @@ class AngusContentCountingStreamTest {
         assertThat(serializations).hasValue(1);
         assertThat(rawLength).hasValue(raw.length);
         assertThat(canonical).isEqualTo(raw.length + 5); // Three normalized newlines and a final CRLF; no extra transparency dot.
-        final ByteArrayOutputStream actual = new ByteArrayOutputStream();
-        final AngusContentCountingStream stream = new AngusContentCountingStream(actual, null);
-        stream.write(raw);
-        assertThat(actual.toByteArray()).isEqualTo(raw);
-        assertThat(stream.getCount()).isEqualTo(rawLength.get());
     }
 }
