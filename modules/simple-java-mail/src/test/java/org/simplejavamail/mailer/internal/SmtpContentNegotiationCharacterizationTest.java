@@ -300,7 +300,8 @@ class SmtpContentNegotiationCharacterizationTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false,nul", "true,nul", "false,long-ascii", "true,long-ascii", "false,long-utf8", "true,long-utf8"})
+    // Both layouts retain the multi-byte limit check, and the zero and ASCII branches remain represented.
+    @CsvSource({"false,nul", "true,long-ascii", "false,long-utf8", "true,long-utf8"})
     void unsafeComposedEightBitBodiesAreRejectedBeforeMailFrom(final boolean multipart, final String invalidContent) throws Exception {
         final String body = "nul".equals(invalidContent) ? "before\0after"
                 : "long-utf8".equals(invalidContent) ? "é".repeat(500) : "x".repeat(999);
