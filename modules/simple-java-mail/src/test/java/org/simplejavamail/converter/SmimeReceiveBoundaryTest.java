@@ -61,16 +61,6 @@ class SmimeReceiveBoundaryTest {
 		});
 	}
 
-	@Test
-	void encryptedEmlWithoutTheModuleRetainsUnavailableProcessingAndExactOriginal() throws Exception {
-		final byte[] bytes = Files.readAllBytes(protectedFixture("encrypted.eml"));
-		try (WithoutSmime runtime = runtime()) {
-			final Object email = importProtectedEml(runtime, bytes);
-			assertUnavailable(runtime, email, false);
-			assertThat(original(runtime, email)).containsExactly(bytes);
-		}
-	}
-
 	@TestFactory
 	Stream<DynamicTest> protectedImportsReportUnavailableInspectionOnEveryRoute() {
 		// Exercise every acquisition route and both protection shapes for each source format.
@@ -132,6 +122,7 @@ class SmimeReceiveBoundaryTest {
 		final byte[] bytes = Files.readAllBytes(protectedFixture("encrypted.eml"));
 		try (WithoutSmime runtime = runtime()) {
 			final Object email = importProtectedEml(runtime, bytes);
+			assertUnavailable(runtime, email, false);
 			final byte[] firstRead = original(runtime, email);
 			firstRead[0] ^= 1;
 			assertThat(original(runtime, email)).containsExactly(bytes);
