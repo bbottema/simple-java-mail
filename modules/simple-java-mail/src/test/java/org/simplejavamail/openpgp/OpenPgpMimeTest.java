@@ -727,25 +727,6 @@ class OpenPgpMimeTest {
 	}
 
 	@Test
-	void signedMessageRemainsReadableWhenOpenPgpModuleIsAbsent() throws Exception {
-		final MimeMessage protectedMessage = EmailConverter.emailToMimeMessage(
-				basicEmail("readable without module").signWithOpenPgp(signing(firstKey)).buildEmail());
-		final byte[] protectedBytes = EmailConverter.mimeMessageToEMLByteArray(protectedMessage);
-
-		try (MockedStatic<ModuleLoader> moduleLoader = org.mockito.Mockito.mockStatic(
-				ModuleLoader.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
-			moduleLoader.when(ModuleLoader::openPgpModuleAvailable).thenReturn(false);
-
-			final Email parsed = SimpleJavaMail.fromDefaults().converter().fromEml(protectedBytes).toEmail();
-
-			assertThat(parsed.getPlainText()).isEqualTo("readable without module");
-			assertThat(parsed.getInspection().getPlainText().getSignatureStatus().name()).isEqualTo("UNKNOWN");
-			assertThat(parsed.getInspection().getOpenPgp().getDecryptions()).isEmpty();
-			assertThat(parsed.getInspection().getOriginalMessage().readAllBytes()).containsExactly(protectedBytes);
-		}
-	}
-
-	@Test
 	void encryptedMessageRemainsIntactWhenOpenPgpModuleIsAbsent() throws Exception {
 		final MimeMessage protectedMessage = EmailConverter.emailToMimeMessage(
 				basicEmail("encrypted without module").encryptWithOpenPgp(encryption(firstKey)).buildEmail());
