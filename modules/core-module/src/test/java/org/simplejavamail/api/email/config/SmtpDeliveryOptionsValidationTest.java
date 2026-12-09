@@ -41,14 +41,12 @@ class SmtpDeliveryOptionsValidationTest {
         assertThat(corrected.getSendingToAcceptedRecipients()).isFalse();
     }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("componentEventSetters")
-    void componentEventSettersCollectInvalidChoicesUntilBuild(final String name,
-            final BiConsumer<SmtpDeliveryOptions.Builder, NotifyOption[]> setter) {
+    @Test
+    void componentEventSetterCollectsInvalidChoicesUntilBuild() {
         final NotifyOption[] events = {NEVER, FAILURE};
         final SmtpDeliveryOptions.Builder builder = SmtpDeliveryOptions.builder()
                 .withDeliveryStatusNotificationReturnOption(HEADERS_ONLY).fixingEnvelopeId("fixed");
-        setter.accept(builder, events);
+        builder.withDeliveryStatusNotificationNotifyOptions(events);
         events[0] = DELAY;
         final Set<NotifyOption> inspected = builder.getDeliveryStatusNotificationNotifyOptions();
         assertThat(inspected).containsExactly(NEVER, FAILURE);
@@ -58,7 +56,7 @@ class SmtpDeliveryOptionsValidationTest {
         assertThat(builder.getEnvelopeId()).isEqualTo("fixed");
         assertThatThrownBy(builder::build).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("NEVER");
 
-        setter.accept(builder, new NotifyOption[] {FAILURE, DELAY, FAILURE});
+        builder.withDeliveryStatusNotificationNotifyOptions(new NotifyOption[] {FAILURE, DELAY, FAILURE});
         final DeliveryStatusNotification corrected = builder.build().getDeliveryStatusNotification();
         assertThat(corrected.getNotifyOptions()).containsExactly(FAILURE, DELAY);
         assertThat(corrected.getReturnOption()).isEqualTo(HEADERS_ONLY);
@@ -127,6 +125,11 @@ class SmtpDeliveryOptionsValidationTest {
         assertThat(builder.getDeliveryStatusNotificationNotifyOptions()).containsExactly(FAILURE);
         assertThat(builder.getDeliveryStatusNotificationReturnOption()).isEqualTo(HEADERS_ONLY);
         assertThat(builder.getEnvelopeId()).isEqualTo("fixed");
+
+        final DeliveryStatusNotification selected = builder.withDeliveryStatusNotification(FAILURE, DELAY).build().getDeliveryStatusNotification();
+        assertThat(selected.getNotifyOptions()).containsExactly(FAILURE, DELAY);
+        assertThat(selected.getReturnOption()).isEqualTo(HEADERS_ONLY);
+        assertThat(selected.getEnvelopeId()).isEqualTo("fixed");
     }
 
     @Test
