@@ -8,9 +8,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
-import org.simplejavamail.api.email.SignatureVerification;
-import org.simplejavamail.api.email.config.SmimeSigningConfig;
-import org.simplejavamail.internal.moduleloader.ModuleLoader;
 import testutil.ConfigLoaderTestHelper;
 
 import java.io.ByteArrayInputStream;
@@ -20,7 +17,6 @@ import java.util.stream.Stream;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.simplejavamail.util.TestDataHelper.loadPkcs12KeyStore;
 
 class ReceiptHeaderImportTest {
 
@@ -117,32 +113,6 @@ class ReceiptHeaderImportTest {
 		final Email attached = MAIL.converter().fromEml(parent.getAttachments().get(0).readAllBytes()).toEmail();
 		assertThat(attached.getDispositionNotificationToRecipients()).extracting("address").containsExactly("nested@example.org");
 		assertThat(attached.getReturnReceiptToRecipients()).extracting("address").containsExactly("nested-return@example.org");
-	}
-
-	@Test
-	void exactInspectionRecognizesHeaderNamesWithoutChangingAuthoritativeBytes() {
-		final byte[] source = parentSource().getBytes(UTF_8);
-		final Email exact = MAIL.emailBuilder().startingFromExactEml(source).withEnvelopeRecipients("reader@example.org").buildEmail();
-		assertParentDestinations(exact);
-		assertThat(MAIL.converter().fromEmail(exact).toEmlBytes()).isEqualTo(source);
-	}
-
-	@Test
-	void signedImportUsesEffectiveRootAndKeepsOriginalSignatureBytes() throws Exception {
-		final Session session = Session.getInstance(new Properties());
-		final MimeMessage plain = new MimeMessage(session, new ByteArrayInputStream(parentSource().getBytes(UTF_8)));
-		final Email sender = MAIL.emailBuilder().startingBlank().from("sender@example.org").to("reader@example.org").buildEmail();
-		final MimeMessage signed = ModuleLoader.loadSmimeModule().createRuntime(org.simplejavamail.config.ConfigLoader.DEFAULT_SMIME_KEY_CACHE_CAPACITY).signMessageWithSmime(session, sender, plain,
-				SmimeSigningConfig.builder().pkcs12Config(loadPkcs12KeyStore()).build());
-		final byte[] source = EmailConverter.mimeMessageToEMLByteArray(signed);
-		final Email email = MAIL.converter().fromEml(source).toEmail();
-		assertParentDestinations(email);
-		assertThat(email.getInspection().getSmime().getSignatures()).extracting("status").containsOnly(SignatureVerification.VERIFIED);
-		assertThat(email.getInspection().getOriginalMessage().readAllBytes()).isEqualTo(source);
-	}
-
-	private static String parentSource() {
-		return multipart("disposition-notification-to: parent@example.org\r\nRETURN-RECEIPT-TO: parent-return@example.org\r\n");
 	}
 
 	private static void assertParentDestinations(final Email email) {

@@ -37,6 +37,8 @@ class ImportedHeaderScopeTest {
 			+ "Subject: Invoice\r\nX-Context: parent first\r\nX-Context: parent second\r\n";
 	private static final String ROOT_CHOICES = "Return-Path: <bounces@shop.example>\r\n"
 			+ "Disposition-Notification-To: receipt@shop.example\r\nReturn-Receipt-To: return@shop.example\r\n";
+	private static final String NONCANONICAL_ROOT_CHOICES = "Return-Path: <bounces@shop.example>\r\n"
+			+ "disposition-notification-to: receipt@shop.example\r\nRETURN-RECEIPT-TO: return@shop.example\r\n";
 	private static final String CHILD_CHOICES = "Return-Path: <attachment@other.example>\r\n"
 			+ "Disposition-Notification-To: receipt@other.example\r\nReturn-Receipt-To: return@other.example\r\n"
 			+ "X-Context: child\r\nX-Child-Only: attachment fact\r\n";
@@ -176,13 +178,15 @@ class ImportedHeaderScopeTest {
 	@Test
 	void protectedImportUsesTheEffectiveRootAndPreservesOriginalSignedBytes() throws Exception {
 		final Session session = Session.getInstance(new Properties());
-		final MimeMessage plain = new MimeMessage(session, new ByteArrayInputStream(multipart(ROOT_CHOICES, CHILD_CHOICES).getBytes(UTF_8)));
+		final MimeMessage plain = new MimeMessage(session, new ByteArrayInputStream(multipart(NONCANONICAL_ROOT_CHOICES, CHILD_CHOICES).getBytes(UTF_8)));
 		final Email sender = MAIL.emailBuilder().startingBlank().from("sender@shop.example").to("reader@example.org").buildEmail();
 		final MimeMessage signed = ModuleLoader.loadSmimeModule().createRuntime(org.simplejavamail.config.ConfigLoader.DEFAULT_SMIME_KEY_CACHE_CAPACITY).signMessageWithSmime(session, sender, plain,
 				SmimeSigningConfig.builder().pkcs12Config(loadPkcs12KeyStore()).build());
 		final byte[] source = EmailConverter.mimeMessageToEMLByteArray(signed);
 		final Email email = MAIL.converter().fromEml(source).toEmail();
 		assertRootFacts(email);
+		assertThat(email.getUseDispositionNotificationTo()).isTrue();
+		assertThat(email.getUseReturnReceiptTo()).isTrue();
 		assertThat(email.getPlainText()).isEqualTo("Invoice body");
 		assertThat(email.getAttachments()).extracting("name").contains("payload.bin");
 		assertThat(email.getInspection().getSmime().getSignatures()).extracting("status").containsOnly(SignatureVerification.VERIFIED);
@@ -191,13 +195,15 @@ class ImportedHeaderScopeTest {
 
 	@Test
 	void exactInspectionUsesRootFactsWithoutChangingAuthoritativeBytes() {
-		final byte[] source = multipart(ROOT_CHOICES, CHILD_CHOICES).getBytes(UTF_8);
+		final byte[] source = multipart(NONCANONICAL_ROOT_CHOICES, CHILD_CHOICES).getBytes(UTF_8);
 		final Email email = MAIL.emailBuilder().startingFromExactEml(source).withEnvelopeRecipients("reader@example.org").buildEmail();
 		// Exact submission deliberately keeps its envelope sender separate from the historical Return-Path header.
 		assertThat(email.getBounceToRecipient()).isNull();
 		assertThat(email.getDispositionNotificationToRecipients()).extracting("address").containsExactly("receipt@shop.example");
 		assertThat(email.getReturnReceiptToRecipients()).extracting("address").containsExactly("return@shop.example");
 		assertRootHeaders(email);
+		assertThat(email.getUseDispositionNotificationTo()).isTrue();
+		assertThat(email.getUseReturnReceiptTo()).isTrue();
 		assertThat(MAIL.converter().fromEmail(email).toEmlBytes()).isEqualTo(source);
 	}
 
