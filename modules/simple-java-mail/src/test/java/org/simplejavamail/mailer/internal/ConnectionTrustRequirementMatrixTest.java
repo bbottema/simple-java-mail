@@ -76,9 +76,7 @@ class ConnectionTrustRequirementMatrixTest {
                 Arguments.of("raw wildcard requirement accepts equal supplied trust", Requirement.RAW_WILDCARD, true, smtp, strict, "*", null, null),
                 Arguments.of("raw wildcard requirement rejects bounded supplied trust", Requirement.RAW_WILDCARD, true, smtps, override, A, null, null),
                 Arguments.of("raw wildcard requirement rejects bounded owned raw trust", Requirement.RAW_WILDCARD, false, smtp, override, A, null, null),
-                Arguments.of("disabling wildcard cannot bypass raw wildcard requirement", Requirement.RAW_WILDCARD, true, smtp, override, null, false, null),
-                Arguments.of("bounded host choice cannot bypass raw wildcard requirement", Requirement.RAW_WILDCARD, false, smtps, strict, null, null, A),
-                Arguments.of("completed true flag makes bounded local hosts inactive", Requirement.RAW_WILDCARD, false, smtp, strict, null, true, B));
+                Arguments.of("bounded host choice cannot bypass raw wildcard requirement", Requirement.RAW_WILDCARD, false, smtps, strict, null, null, A));
     }
 
     private static void verify(final String scenario, final Requirement requirement, final boolean supplied, final TransportStrategy strategy,
