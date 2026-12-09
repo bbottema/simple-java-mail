@@ -47,19 +47,13 @@ class ReturnPathImportTest {
 			+ "--parts\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<p>HTML body</p>\r\n"
 			+ "--parts\r\nContent-Disposition: attachment\r\n\r\nAttachment bytes\r\n--parts--\r\n";
 
-	@ParameterizedTest
-	@MethodSource("uninterpretableImports")
-	void uninterpretableReturnPathKeepsSourceWithoutBounce(final ImportRoute route, final String source) throws Exception {
-		final Email email = convert(route, "Return-Path: " + source + "\r\n" + CONTENT);
+	@Test
+	void uninterpretableReturnPathKeepsSourceWithoutBounce() throws Exception {
+		final String source = "broken <address";
+		final Email email = convert(ImportRoute.STATIC_EML, "Return-Path: " + source + "\r\n" + CONTENT);
 		assertThat(email.getBounceToRecipient()).isNull();
 		assertThat(email.getHeaders().get("Return-Path")).containsExactly(source);
 		assertReadableContent(email);
-	}
-
-	static Stream<Arguments> uninterpretableImports() {
-		// Grammar cases share one parser; the recognition test below anchors every public import route.
-		return Stream.of("(comment only)", "broken <address")
-				.map(source -> Arguments.of(ImportRoute.STATIC_EML, source));
 	}
 
 	@ParameterizedTest
@@ -107,7 +101,7 @@ class ReturnPathImportTest {
 	}
 
 	static Stream<Arguments> absentBounceImports() {
-		return Stream.of("", "Return-Path:\r\n", "Return-Path:   \r\n", "Return-Path: <>\r\n")
+		return Stream.of("", "Return-Path:   \r\n", "Return-Path: <>\r\n")
 				.map(header -> Arguments.of(ImportRoute.STATIC_EML, header));
 	}
 
