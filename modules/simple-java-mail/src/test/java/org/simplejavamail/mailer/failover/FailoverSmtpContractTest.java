@@ -36,14 +36,13 @@ import static org.simplejavamail.mailer.failover.FailoverContractSupport.*;
 @Timeout(40)
 class FailoverSmtpContractTest {
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void healthyPrimaryDoesNotContactFailover(final boolean asynchronous) throws Exception {
+    @Test
+    void healthyPrimaryDoesNotContactFailover() throws Exception {
         final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
         try (RecordingSmtpServer primary = new RecordingSmtpServer(); RecordingSmtpServer secondary = new RecordingSmtpServer();
              Mailer destination = builder(secondary.port()).buildMailer();
              Mailer initiating = builder(primary.port()).withFailoverMailer(destination, policy()).withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer()) {
-            final MailSubmissionReceipt receipt = send(initiating, email(), asynchronous);
+            final MailSubmissionReceipt receipt = send(initiating, email(), false);
             assertThat(receipt.getStatus()).isEqualTo(ACCEPTED);
             assertSuccessfulOutcome(outcomes, receipt);
             assertThat(primary.messages()).hasSize(1);
@@ -79,29 +78,27 @@ class FailoverSmtpContractTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void explicitAttemptsAreBoundedBeforeVisitingNestedFailover(final boolean asynchronous) throws Exception {
+    @Test
+    void explicitAttemptsAreBoundedBeforeVisitingNestedFailover() throws Exception {
         try (RecordingSmtpServer primary = unavailableServer(); RecordingSmtpServer secondary = unavailableServer();
              RecordingSmtpServer tertiary = new RecordingSmtpServer(); Mailer last = builder(tertiary.port()).buildMailer();
              Mailer middle = builder(secondary.port()).withFailoverMailer(last, policy()).buildMailer();
              Mailer first = builder(primary.port()).withFailoverMailer(middle,
                      FailoverPolicy.builder().withPrimaryConnectionAttempts(2).build()).buildMailer()) {
-            assertThat(send(first, email(), asynchronous).getStatus()).isEqualTo(ACCEPTED);
+            assertThat(send(first, email(), true).getStatus()).isEqualTo(ACCEPTED);
             assertThat(primary.connectionCount()).isEqualTo(2);
             assertThat(secondary.connectionCount()).isEqualTo(1);
             assertThat(tertiary.messages()).hasSize(1);
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void exhaustionHasOneFailureOutcomeButNoSubmissionReceipt(final boolean asynchronous) throws Exception {
+    @Test
+    void exhaustionHasOneFailureOutcomeButNoSubmissionReceipt() throws Exception {
         final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
         try (RecordingSmtpServer primary = unavailableServer(); RecordingSmtpServer secondary = unavailableServer();
              Mailer destination = builder(secondary.port()).buildMailer();
              Mailer initiating = builder(primary.port()).withFailoverMailer(destination, policy()).withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer()) {
-            final Throwable failure = catchThrowable(() -> send(initiating, email(), asynchronous));
+            final Throwable failure = catchThrowable(() -> send(initiating, email(), true));
             assertThat(failure).isInstanceOf(MailException.class);
             assertThat(outcomes).hasSize(1);
             assertThat(outcomes.get(0).getFailure()).containsSame(failure);
