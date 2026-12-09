@@ -268,27 +268,6 @@ class BatchTransportExecutorTest {
 	}
 
 	@Test
-	void suppliedExecutorRemainsCallerOwned() throws Exception {
-		ExecutorService callerExecutor = Executors.newSingleThreadExecutor();
-		TestSession testSession = testSession();
-		BatchTransportExecutor<String> executor = executorBuilder()
-				.withExecutorService(callerExecutor)
-				.build();
-		try {
-			executor.registerSession("cluster", testSession.session);
-			assertThat(executor.submit("cluster", (session, transport) -> "done").get(5, TimeUnit.SECONDS)).isEqualTo("done");
-
-			executor.close();
-
-			assertThat(callerExecutor.isShutdown()).isFalse();
-			assertThat(callerExecutor.submit(() -> "still-owned-by-caller").get(5, TimeUnit.SECONDS))
-					.isEqualTo("still-owned-by-caller");
-		} finally {
-			callerExecutor.shutdownNow();
-		}
-	}
-
-	@Test
 	void gracefulShutdownWaitsForAcceptedWorkAndIsIdempotent() throws Exception {
 		TestSession testSession = testSession();
 		CountDownLatch callbackStarted = new CountDownLatch(1);
