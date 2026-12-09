@@ -21,11 +21,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CliIntegerInputTest {
 
     static Stream<Arguments> invalidIntegerOptions() {
-        return Stream.of("false", "true", "1.5", "2147483648", "-2147483649", "4294967321")
-                .flatMap(value -> Stream.of(
-                        Arguments.of("--mailer:withSessionTimeout", value, "Integer"),
-                        Arguments.of("--mailer:withMaximumEmailSize", value, "int"),
-                        Arguments.of("--mailer:withSMTPServer", value, "Integer")));
+        // The shared Integer parser gets every value through session timeout. Also exercise the primitive and optional bindings.
+        return Stream.concat(
+                Stream.of("false", "true", "1.5", "2147483648", "-2147483649", "4294967321")
+                        .map(value -> Arguments.of("--mailer:withSessionTimeout", value, "Integer")),
+                Stream.of(
+                        Arguments.of("--mailer:withMaximumEmailSize", "true", "int"),
+                        Arguments.of("--mailer:withMaximumEmailSize", "-2147483649", "int"),
+                        Arguments.of("--mailer:withMaximumEmailSize", "4294967321", "int"),
+                        Arguments.of("--mailer:withSMTPServer", "false", "Integer"),
+                        Arguments.of("--mailer:withSMTPServer", "1.5", "Integer"),
+                        Arguments.of("--mailer:withSMTPServer", "4294967321", "Integer")));
     }
 
     @ParameterizedTest(name = "{0} rejects {1}")
