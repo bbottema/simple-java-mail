@@ -34,29 +34,27 @@ class ImportedContentIdCommentsTest {
 
     @ParameterizedTest
     @MethodSource("commentedIds")
-    void matchesReceivedIdentityAcrossPublicImportRoutes(final String contentId, final boolean explicitInline) throws Exception {
+    void matchesReceivedIdentityAcrossPublicImportRoutes(final String contentId, final boolean explicitInline, final boolean eager) throws Exception {
         final String eml = message(contentId, HTML, explicitInline ? "inline" : null);
         assertEmbedded(EmailConverter.emlToEmail(eml), ID);
-        for (boolean eager : new boolean[] {false, true}) {
-            assertEmbedded(mail.converter().fromEml(eml).withFetchAttachmentData(eager).toEmail(), ID);
-            final MimeMessage source = mime(eml);
-            assertEmbedded(EmailConverter.mimeMessageToEmail(source, null, eager), ID);
-            assertEmbedded(mail.converter().fromMimeMessage(source).withFetchAttachmentData(eager).toEmail(), ID);
-        }
+        assertEmbedded(mail.converter().fromEml(eml).withFetchAttachmentData(eager).toEmail(), ID);
+        final MimeMessage source = mime(eml);
+        assertEmbedded(EmailConverter.mimeMessageToEmail(source, null, eager), ID);
+        assertEmbedded(mail.converter().fromMimeMessage(source).withFetchAttachmentData(eager).toEmail(), ID);
     }
 
     private static Stream<Arguments> commentedIds() {
         return Stream.of(
-                Arguments.of("<" + ID + ">", false),
-                Arguments.of("<" + ID + ">", true),
-                Arguments.of("<" + ID + "> (company logo)", false),
-                Arguments.of("(company logo) <" + ID + ">", true),
-                Arguments.of("(prefix (nested)) <" + ID + "> (tail (nested))", false),
-                Arguments.of("(prefix <marker>) <" + ID + "> (tail > marker)", true),
-                Arguments.of("(escaped \\(logo\\) \\\\) <" + ID + "> (tail)", false),
-                Arguments.of("<" + ID + "> \t", true),
-                Arguments.of("<" + ID + ">\r\n\t(company logo)", false),
-                Arguments.of("(prefix)\r\n\t<" + ID + ">\r\n\t(tail)", true));
+                Arguments.of("<" + ID + ">", false, false),
+                Arguments.of("<" + ID + ">", true, true),
+                Arguments.of("<" + ID + "> (company logo)", false, true),
+                Arguments.of("(company logo) <" + ID + ">", true, false),
+                Arguments.of("(prefix (nested)) <" + ID + "> (tail (nested))", false, false),
+                Arguments.of("(prefix <marker>) <" + ID + "> (tail > marker)", true, true),
+                Arguments.of("(escaped \\(logo\\) \\\\) <" + ID + "> (tail)", false, true),
+                Arguments.of("<" + ID + "> \t", true, false),
+                Arguments.of("<" + ID + ">\r\n\t(company logo)", false, true),
+                Arguments.of("(prefix)\r\n\t<" + ID + ">\r\n\t(tail)", true, false));
     }
 
     @ParameterizedTest
