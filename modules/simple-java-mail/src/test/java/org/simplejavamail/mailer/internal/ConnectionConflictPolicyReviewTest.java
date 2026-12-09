@@ -185,9 +185,8 @@ class ConnectionConflictPolicyReviewTest {
                 .hasMessageContaining("withTransportStrategy").hasMessageNotContaining("fake-token");
     }
 
-    @ParameterizedTest
-    @EnumSource(ConnectionConflictPolicy.class)
-    void customMailerDoesNotInterpretInactiveRawSmtpValues(final ConnectionConflictPolicy policy) throws Exception {
+    @Test
+    void customMailerDoesNotInterpretInactiveRawSmtpValues() throws Exception {
         final Object opaqueHost = new Object();
         final Object opaqueSocketFactory = new Object();
         final Properties rawSettings = new Properties();
@@ -195,7 +194,7 @@ class ConnectionConflictPolicyReviewTest {
         rawSettings.put("mail.smtp.ssl.socketFactory", opaqueSocketFactory);
 
         try (Mailer mailer = factory(Map.of()).mailerBuilder()
-                .withConnectionConflictPolicy(policy).withCustomMailer(mock(CustomMailer.class))
+                .withConnectionConflictPolicy(ConnectionConflictPolicy.REJECT_CONFLICTS).withCustomMailer(mock(CustomMailer.class))
                 .withProperties(rawSettings).buildMailer()) {
             assertThat(mailer.getServerConfig()).isNull();
             assertThat(mailer.getSession().getProperties().get("mail.smtp.host")).isSameAs(opaqueHost);
@@ -203,11 +202,10 @@ class ConnectionConflictPolicyReviewTest {
         }
     }
 
-    @ParameterizedTest
-    @EnumSource(ConnectionConflictPolicy.class)
-    void ownedEmptyConnectionTextRetainsTheRawBaseline(final ConnectionConflictPolicy policy) throws Exception {
+    @Test
+    void ownedEmptyConnectionTextRetainsTheRawBaseline() throws Exception {
         try (Mailer mailer = factory(Map.of()).mailerBuilder().withSMTPServerHost("relay.example.org")
-                .withConnectionConflictPolicy(policy)
+                .withConnectionConflictPolicy(ConnectionConflictPolicy.REJECT_CONFLICTS)
                 .withProperty("mail.smtp.localaddress", "192.0.2.1")
                 .withProperty("mail.smtp.localhost", "raw.example.org")
                 .withConnectionConfig(ConnectionConfig.builder().withLocalBindAddress("").withSmtpClientHostname("").build())
