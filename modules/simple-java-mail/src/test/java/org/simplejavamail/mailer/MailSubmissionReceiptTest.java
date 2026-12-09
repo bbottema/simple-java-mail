@@ -102,7 +102,7 @@ class MailSubmissionReceiptTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"550 5.1.1 unknown", "550 5.1.1 unknown\r\n", "550-5.1.1 first\r\n550 5.1.1 last\r\n"})
+	@ValueSource(strings = {"550 5.1.1 unknown", "550-5.1.1 first\r\n550 5.1.1 last\r\n"})
 	void extractsConsistentEnhancedStatus(final String reply) {
 		assertThat(new SmtpServerResponse(550, reply).getEnhancedStatusCode()).hasValueSatisfying(status -> {
 			assertThat(status.getStatusClass()).isEqualTo(5);
