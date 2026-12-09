@@ -8,7 +8,6 @@ import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
@@ -164,8 +163,8 @@ class DeliveryStatusNotificationEnvelopeIdTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false, false", "false, true", "true, true"})
-    void customMailerReceivesFixedIdentifierButDoesNotReportAnUnverifiedEffectiveIdentifier(final boolean loggingOnly, final boolean fixed) throws Exception {
+    @ValueSource(booleans = {false, true})
+    void customMailerReceivesFixedIdentifierButDoesNotReportAnUnverifiedEffectiveIdentifier(final boolean loggingOnly) throws Exception {
         final AtomicReference<Email> delivered = new AtomicReference<>();
         final CustomMailer customMailer = new CustomMailer() {
             @Override
@@ -185,7 +184,7 @@ class DeliveryStatusNotificationEnvelopeIdTest {
         };
         final Email email = mail.emailBuilder().startingBlank().from("sender@example.test")
                 .withRecipients(new Recipient(null, "receiver@example.test", Message.RecipientType.TO, null))
-                .withPlainText("Synthetic custom send").withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().fixingEnvelopeId(fixed ? "custom+42" : null).build()).buildEmail();
+                .withPlainText("Synthetic custom send").withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().fixingEnvelopeId("custom+42").build()).buildEmail();
         try (Mailer mailer = mail.mailerBuilder().withCustomMailer(customMailer).withTransportModeLoggingOnly(loggingOnly).buildMailer()) {
             final MailSubmissionReceipt receipt = mailer.sync().sendMail(email);
             assertThat(receipt.getStatus()).isEqualTo(MailSubmissionStatus.UNKNOWN);
@@ -193,10 +192,8 @@ class DeliveryStatusNotificationEnvelopeIdTest {
         }
         if (loggingOnly) {
             assertThat(delivered.get()).isNull();
-        } else if (fixed) {
-            assertThat(delivered.get().getDeliveryStatusNotification().getEnvelopeId()).isEqualTo("custom+42");
         } else {
-            assertThat(delivered.get().getDeliveryStatusNotification()).isNull();
+            assertThat(delivered.get().getDeliveryStatusNotification().getEnvelopeId()).isEqualTo("custom+42");
         }
     }
 }

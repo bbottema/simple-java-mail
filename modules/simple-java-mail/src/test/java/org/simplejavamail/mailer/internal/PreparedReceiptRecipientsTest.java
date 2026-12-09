@@ -259,7 +259,13 @@ public class PreparedReceiptRecipientsTest {
     @Test
     void customMailerCannotRewriteTheAlreadyCapturedPreparedIntent() throws Exception {
         final RecordingCustomMailer custom = new RecordingCustomMailer() {
+            @Override public void sendMessage(final OperationalConfig config, final Session session, final Email email, final MimeMessage message) {
+                assertThat(email.getDeliveryStatusNotification()).isNull();
+                super.sendMessage(config, session, email, message);
+            }
+
             @Override protected void receive(final MimeMessage message) throws MessagingException {
+                assertThat(message.getHeader("Original-Envelope-ID")).isNull();
                 message.setRecipients(TO, "callback-owned@example.org");
                 message.removeHeader("Cc");
                 message.setHeader("Message-ID", "<callback-owned@example.org>");
