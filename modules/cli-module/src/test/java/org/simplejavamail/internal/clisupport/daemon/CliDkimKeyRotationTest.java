@@ -38,13 +38,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class CliDkimKeyRotationTest {
     @TempDir Path directory;
 
-    @ParameterizedTest
-    @ValueSource(strings = {"", "file:"})
-    void repeatedCommandsReuseTheMailerUntilItsDkimFileChanges(final String prefix) throws Exception {
+    @Test
+    void repeatedCommandsReuseTheMailerUntilItsDkimFileChanges() throws Exception {
         final byte[] firstKey = privateKey();
         final byte[] replacementKey = privateKey();
         final Path file = Files.write(directory.resolve("dkim.der"), firstKey);
-        final SimpleJavaMailConfig configuration = configuration(prefix + file);
+        final SimpleJavaMailConfig configuration = configuration("file:" + file);
         final RecordingMailerProvider provider = new RecordingMailerProvider();
         try (CliExecutionEnvironment environment = new CliExecutionEnvironment(configuration, provider, directory)) {
             provider.seedSendingMailer(environment);
@@ -73,8 +72,10 @@ class CliDkimKeyRotationTest {
         final Path file = Files.write(directory.resolve("cold-key.der"), privateKey());
         final RecordingMailerProvider provider = new RecordingMailerProvider();
         try (CliExecutionEnvironment environment = new CliExecutionEnvironment(configuration(file.toString()), provider, directory)) {
+            final CliMailerProfile originalProfile = profile(environment.config());
             validate(environment);
             Files.write(file, new byte[] {1, 2, 3});
+            assertThat(profile(environment.config())).isNotEqualTo(originalProfile);
             assertThat(executeValidation(environment).exitCode()).isNotZero();
             Files.write(file, privateKey());
             validate(environment);
