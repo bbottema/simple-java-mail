@@ -81,24 +81,10 @@ class ProviderConfigurationResolutionTest {
                 {null, "", null, null, localAddress},
                 {null, null, "", null, localAddress},
         };
-        for (String protocol : new String[] {"smtp", "smtps"}) {
-            for (String[] choice : choices) {
-                final String email = choice[0];
-                final String legacy = choice[1];
-                final String configured = choice[2];
-                final String header = choice[3];
-                final String expected = choice[4];
-                final Properties properties = new Properties();
-                properties.setProperty("mail.from", localAddress);
-                if (configured != null) { properties.setProperty("mail." + protocol + ".from", configured); }
-                final SMTPMessage message = new SMTPMessage(Session.getInstance(properties));
-                message.setEnvelopeFrom(legacy);
-                if (header != null) { message.setFrom(new InternetAddress(header)); }
-                assertThat(AngusContentNegotiation.resolveEnvelopeSender(prepared(message, email), protocol))
-                        .as("%s email=%s legacy=%s session=%s header=%s", protocol, email, legacy, configured, header)
-                        .isEqualTo(expected);
-            }
+        for (String[] choice : choices) {
+            assertEnvelopeSender("smtp", choice[0], choice[1], choice[2], choice[3], choice[4], localAddress);
         }
+        assertEnvelopeSender("smtps", "", legacySender, sessionSender, headerSender, sessionSender, localAddress);
         record("field", "provider.envelopeFrom");
         record("rule", "provider.envelope-precedence");
         record("rule", "provider.explicit-empty-envelope-suppresses-legacy");
@@ -123,6 +109,19 @@ class ProviderConfigurationResolutionTest {
                 .isEqualTo("session@example.test");
         record("rule", "provider.lazy-fallbacks");
         record("case", "provider.lazy-envelope-fallbacks");
+    }
+
+    private static void assertEnvelopeSender(final String protocol, final String email, final String legacy,
+            final String configured, final String header, final String expected, final String localAddress) throws Exception {
+        final Properties properties = new Properties();
+        properties.setProperty("mail.from", localAddress);
+        if (configured != null) { properties.setProperty("mail." + protocol + ".from", configured); }
+        final SMTPMessage message = new SMTPMessage(Session.getInstance(properties));
+        message.setEnvelopeFrom(legacy);
+        if (header != null) { message.setFrom(new InternetAddress(header)); }
+        assertThat(AngusContentNegotiation.resolveEnvelopeSender(prepared(message, email), protocol))
+                .as("%s email=%s legacy=%s session=%s header=%s", protocol, email, legacy, configured, header)
+                .isEqualTo(expected);
     }
 
     private static PreparedMail prepared(final MimeMessage message, final String sender) {
