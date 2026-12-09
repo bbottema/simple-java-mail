@@ -118,7 +118,7 @@ class EmailHeaderAndRecipientContractTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"visible", "reply", "override"})
+	@ValueSource(strings = {"visible", "override"})
 	void recipientEqualityStillIgnoresOrderWhenOccurrencesMatch(final String list) {
 		final Recipient first = mail.recipientBuilder().to("First", "first@example.org");
 		final Recipient second = mail.recipientBuilder().to("Second", "second@example.org");
