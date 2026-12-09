@@ -21,12 +21,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class MailTransportResultTest {
 
 	@Test
-	void sizeFactsSurviveEveryImmutableCopyAndRemainAbsentFromTheOriginal() throws Exception {
+	void sizeAndEnvelopeIdFactsSurviveImmutableEnrichment() throws Exception {
 		final Address[] envelope = {new InternetAddress("recipient@example.org")};
 		final MailTransportResult original = MailTransportResult.failed(new MessagingException("not submitted"), null);
 		final MailTransportResult sized = original.withMessageSizeFacts(4_000_000_000L, 3_000_000_000L);
-		for (final MailTransportResult copy : List.of(sized, sized.withEnvelopeId("id"), sized.withRequireTlsUsed(true),
-				sized.withEnvelopeRecipients(envelope), sized.withRecipientResults(sized.getRecipientResults(), sized.getRetryDisposition()))) {
+		final MailTransportResult identified = sized.withEnvelopeId("attempt-1");
+		final MailTransportResult ordered = identified.withEnvelopeRecipients(envelope);
+		final MailTransportResult detailed = ordered.withRecipientResults(ordered.getRecipientResults(), ordered.getRetryDisposition());
+
+		for (final MailTransportResult copy : List.of(sized, identified, sized.withRequireTlsUsed(true), ordered, detailed)) {
 			assertThat(copy.getMessageSize()).isEqualTo(4_000_000_000L);
 			assertThat(copy.getServerMaximumMessageSize()).isEqualTo(3_000_000_000L);
 			assertThat(copy.getFailure()).containsSame(original.getFailure().orElseThrow());
@@ -36,19 +39,10 @@ class MailTransportResultTest {
 		assertThat(sized.withMessageSizeFacts(null, null).getMessageSize()).isNull();
 		assertThatThrownBy(() -> original.withMessageSizeFacts(-1L, null)).isInstanceOf(IllegalArgumentException.class);
 		assertThatThrownBy(() -> original.withMessageSizeFacts(null, 0L)).isInstanceOf(IllegalArgumentException.class);
-	}
 
-	@Test
-	void envelopeIdentifierSurvivesRecipientEnrichmentWithoutMutatingOtherResults() throws Exception {
-		final Address[] envelope = {new InternetAddress("recipient@example.org")};
-		final MessagingException failure = new MessagingException("connection lost");
-		final MailTransportResult original = MailTransportResult.failed(failure, null);
-		final MailTransportResult identified = original.withEnvelopeId("attempt-1");
-		final MailTransportResult ordered = identified.withEnvelopeRecipients(envelope);
 		assertThat(original.getEnvelopeId()).isNull();
 		assertThat(ordered.getEnvelopeId()).isEqualTo("attempt-1");
-		assertThat(ordered.getFailure()).containsSame(failure);
-		assertThat(ordered.withRecipientResults(ordered.getRecipientResults(), ordered.getRetryDisposition()).getEnvelopeId()).isEqualTo("attempt-1");
+		assertThat(detailed.getEnvelopeId()).isEqualTo("attempt-1");
 		assertThat(ordered.withEnvelopeId(null).getEnvelopeId()).isNull();
 		assertThat(ordered.getEnvelopeId()).isEqualTo("attempt-1");
 	}
