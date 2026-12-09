@@ -23,20 +23,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class DkimSnapshotRestorationTest {
 
     @Test
-    void legacyExclusionsAreImmutableWithoutChangingTheirEntriesOrOtherPreferences() throws Exception {
-        final DkimConfig restored = (DkimConfig) legacyGraph()[0];
+    void legacyExternalSetAliasCannotChangeRestoredConfigurationOrEmailsUsingIt() throws Exception {
+        final Object[] graph = legacyGraph();
+        final DkimConfig restored = (DkimConfig) graph[0];
 
         assertPreferences(restored);
         assertThat(restored.getExcludedHeadersFromDkimDefaultSigningList())
                 .containsExactlyInAnyOrder("Subject", " Date ", null, "From", "");
         assertThatThrownBy(() -> restored.getExcludedHeadersFromDkimDefaultSigningList().add("Message-ID"))
                 .isInstanceOf(UnsupportedOperationException.class);
-    }
 
-    @Test
-    void legacyExternalSetAliasCannotChangeRestoredConfigurationOrEmailsUsingIt() throws Exception {
-        final Object[] graph = legacyGraph();
-        final DkimConfig restored = (DkimConfig) graph[0];
         @SuppressWarnings("unchecked")
         final Set<String> alias = (Set<String>) graph[1];
         final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
