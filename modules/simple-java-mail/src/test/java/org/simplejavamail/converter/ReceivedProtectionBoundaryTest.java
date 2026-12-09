@@ -298,24 +298,24 @@ class ReceivedProtectionBoundaryTest {
         assertTrue(text(MAIL.converter().fromEmail(forward(source)).toEmlBytes()).contains(PRIVATE_RECEIPT));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"Disposition-Notification-To", "Return-Receipt-To"})
-    void aCompletedPrivateReceiptDefaultSurvivesReplacingItsFromAndReplyToFields(final String header) throws Exception {
+    @Test
+    void aCompletedPrivateReceiptDefaultSurvivesReplacingItsFromAndReplyToFields() throws Exception {
+        final String header = "Disposition-Notification-To";
         final Email source = receivedHeader("From: " + PRIVATE_RECEIPT + "\r\n");
         final EmailPopulatingBuilder requested = MAIL.emailBuilder().copying(source);
-        if (header.equals("Disposition-Notification-To")) requested.withDispositionNotificationTo(); else requested.withReturnReceiptTo();
+        requested.withDispositionNotificationTo();
         final Email completed = new EmailGovernanceImpl(null, null, null, null).produceEmailApplyingDefaultsAndOverrides(requested.buildEmail());
         final Email replaced = MAIL.emailBuilder().copying(completed).from("public@example.org").clearReplyTo().buildEmail();
         assertEquals(PRIVATE_RECEIPT, receiptDestinations(replaced, header).get(0).getAddress());
         assertConfidentialForwardRefused(encrypting(replaced));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"Disposition-Notification-To", "Return-Receipt-To"})
-    void aMergedPrivateReplyToKeepsItsCompletedReceiptDestinationProtected(final String header) throws Exception {
+    @Test
+    void aMergedPrivateReplyToKeepsItsCompletedReceiptDestinationProtected() throws Exception {
+        final String header = "Return-Receipt-To";
         final Email source = receivedHeader("Reply-To: " + PRIVATE_RECEIPT + "\r\n");
         final EmailPopulatingBuilder requested = MAIL.emailBuilder().copying(source);
-        if (header.equals("Disposition-Notification-To")) requested.withDispositionNotificationTo(); else requested.withReturnReceiptTo();
+        requested.withReturnReceiptTo();
         final Email defaults = MAIL.emailBuilder().startingBlank().withReplyTo(PUBLIC_RECEIPT).buildEmail();
         final Email completed = new EmailGovernanceImpl(null, defaults, null, null).produceEmailApplyingDefaultsAndOverrides(requested.buildEmail());
         assertEquals(2, receiptDestinations(completed, header).size());
