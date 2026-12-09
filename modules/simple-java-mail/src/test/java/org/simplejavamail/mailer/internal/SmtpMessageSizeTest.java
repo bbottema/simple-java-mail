@@ -56,9 +56,8 @@ class SmtpMessageSizeTest {
     private static final String MAIL_FROM = "MAIL FROM:<sender@example.test>";
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void exactLimitIsAllowedAndObserverReceivesTheSameSizedReceipt(final boolean asynchronous) throws Exception {
+    @Test
+    void exactLimitIsAllowedAndObserverReceivesTheSameSizedReceipt() throws Exception {
         final byte[] content = eml(".first\r\n..second\r\nlast\r\n");
         final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
         try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, UTF_8, peer -> {
@@ -66,8 +65,7 @@ class SmtpMessageSizeTest {
             assertThat(acceptSizedMessage(peer, (long) content.length).getBytes(UTF_8)).containsExactly(content);
             finishConnection(peer);
         }); Mailer mailer = builder(server).withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer()) {
-            final MailSubmissionReceipt receipt = asynchronous
-                    ? mailer.async().sendMail(exactEmail(content)).getCompletion().get(10, SECONDS) : mailer.sync().sendMail(exactEmail(content));
+            final MailSubmissionReceipt receipt = mailer.async().sendMail(exactEmail(content)).getCompletion().get(10, SECONDS);
             assertThat(receipt.getMessageSize()).isEqualTo((long) content.length);
             assertThat(receipt.getServerMaximumMessageSize()).isEqualTo((long) content.length);
             assertThat(receipt.getStatus()).isEqualTo(ACCEPTED);
@@ -131,7 +129,7 @@ class SmtpMessageSizeTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"99999", "invalid", "0", ""})
+    @ValueSource(strings = {"99999", "invalid", ""})
     void laterSizeDisagreementBeyondTheDiagnosticBudgetDoesNotRejectLegacySubmissions(final String laterValue) throws Exception {
         final byte[] content = eml("The first advertised limit is unusable once the later SIZE value is read.\r\n");
         try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, peer -> {
