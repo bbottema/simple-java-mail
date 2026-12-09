@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailerGenericBuilder;
+import org.simplejavamail.api.mailer.MailerRegularBuilder;
 import org.simplejavamail.api.mailer.config.MailSendRetryPolicy;
 import org.simplejavamail.api.mailer.config.OperationalConfig;
 
@@ -28,16 +29,6 @@ class MailSendRetryConfigurationTest {
         }
     }
 
-    @Test void remainsDisabledAndResolvesResourceDefaultsInTheBuilder() throws Exception {
-        try (Mailer mailer = factory(new Properties()).mailerBuilder().buildMailer()) {
-            final OperationalConfig config = mailer.getOperationalConfig();
-            assertThat(config.getMailSendRetryPolicy().isRetryEnabled()).isFalse();
-            assertThat(config.getMailSendRetryPolicy().getWaitingCapacity()).isEqualTo(100);
-            assertThat(config.getMailSendRetryPolicy().getMaximumMessageSize()).isEqualTo(32L * 1024 * 1024);
-            assertThat(config.getMailSendRetryPolicy().getMemoryLimit()).isEqualTo(128L * 1024 * 1024);
-        }
-    }
-
     @Test void parsesTypedPolicyAndKeepsFactorySnapshotsSeparate() throws Exception {
         final Properties properties = policyProperties();
         properties.setProperty("simplejavamail.smtp.retry.jitter", "0.2");
@@ -49,7 +40,11 @@ class MailSendRetryConfigurationTest {
             assertThat(configured.getOperationalConfig().getMailSendRetryPolicy().getMaximumAttempts()).isEqualTo(3);
             assertThat(configured.getOperationalConfig().getMailSendRetryPolicy().getRetryJitter()).isEqualTo(0.2);
             assertThat(configured.getOperationalConfig().getMailSendRetryPolicy().getMaximumMessageSize()).isEqualTo(1024);
-            assertThat(independent.getOperationalConfig().getMailSendRetryPolicy().isRetryEnabled()).isFalse();
+            final MailSendRetryPolicy independentPolicy = independent.getOperationalConfig().getMailSendRetryPolicy();
+            assertThat(independentPolicy.isRetryEnabled()).isFalse();
+            assertThat(independentPolicy.getWaitingCapacity()).isEqualTo(100);
+            assertThat(independentPolicy.getMaximumMessageSize()).isEqualTo(32L * 1024 * 1024);
+            assertThat(independentPolicy.getMemoryLimit()).isEqualTo(128L * 1024 * 1024);
             assertThat(mail.getConfig().getDiagnostics().getProperties(ConfigDiagnosticGroup.SMTP_CONNECTION))
                     .anySatisfy(entry -> {
                         assertThat(entry.getPropertyName()).isEqualTo("simplejavamail.smtp.retry.jitter");
@@ -63,11 +58,12 @@ class MailSendRetryConfigurationTest {
     @Test void supportsWholePolicyReplacementAndClearing() throws Exception {
         final MailSendRetryPolicy replacement = MailSendRetryPolicy.builder().withMaximumAttempts(4).withRetryDelay(Duration.ofSeconds(5))
                 .withWaitingCapacity(2).withMaximumMessageSize(1024).withMemoryLimit(4096).build();
-        try (Mailer mailer = factory(policyProperties()).mailerBuilder().withMailSendRetryPolicy(replacement).buildMailer()) {
+        final MailerRegularBuilder<?> builder = factory(policyProperties()).mailerBuilder().withMailSendRetryPolicy(replacement);
+        try (Mailer mailer = builder.buildMailer()) {
             assertThat(mailer.getOperationalConfig().getMailSendRetryPolicy()).isEqualTo(
                     new MailSendRetryPolicy(4, Duration.ofSeconds(5), 1, null, 0, 2, 1024, 4096));
         }
-        try (Mailer mailer = factory(policyProperties()).mailerBuilder().withMailSendRetryPolicy(replacement).clearMailSendRetryPolicy().buildMailer()) {
+        try (Mailer mailer = builder.clearMailSendRetryPolicy().buildMailer()) {
             assertThat(mailer.getOperationalConfig().getMailSendRetryPolicy()).isEqualTo(disabledPolicy());
         }
         assertThatNullPointerException().isThrownBy(() -> factory(new Properties()).mailerBuilder().withMailSendRetryPolicy(null));
