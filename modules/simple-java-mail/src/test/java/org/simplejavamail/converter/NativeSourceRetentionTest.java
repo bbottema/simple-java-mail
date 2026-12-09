@@ -5,7 +5,7 @@ import org.apache.poi.poifs.filesystem.Entry;
 import org.apache.poi.poifs.filesystem.POIFSFileSystem;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailProblem;
@@ -39,8 +39,9 @@ class NativeSourceRetentionTest {
     private static final String NESTED_SAMPLE = "#298 Email with nested msg with own attachment.msg";
 
     @ParameterizedTest
-    @ValueSource(strings = { RTF_SAMPLE, RTF_ATTACHMENT_SAMPLE })
-    void expectedRtfConversionKeepsTheExactReaderOriginalWithoutAProblem(final String fixture) throws Exception {
+    @CsvSource({"'" + RTF_SAMPLE + "', BOOK ONE: 1805",
+            "'" + RTF_ATTACHMENT_SAMPLE + "', This is a sample RTF email with an attachment"})
+    void expectedRtfConversionKeepsTheExactReaderOriginalWithoutAProblem(final String fixture, final String expectedHtmlContent) throws Exception {
         final byte[] msg = resource(fixture);
         final OutlookMessage reader = parse(msg);
         assertThat(reader.getBodyRTF()).isNotEmpty();
@@ -48,6 +49,7 @@ class NativeSourceRetentionTest {
 
         final Email email = MAIL.converter().fromOutlookMsg(new ByteArrayInputStream(msg)).toEmail();
         assertThat(email.getHTMLText()).isEqualTo(reader.getConvertedBodyHTML()).isNotEmpty();
+        assertThat(email.getHTMLText()).contains(expectedHtmlContent).doesNotContain("{\\rtf", "\\fromtext", "\\pard");
         assertThat(email.getPlainText()).isEqualTo(reader.getBodyText()).isNotEmpty();
         final EmailSourcePart original = nativeBody(email.getSourceData(), "rtf");
         assertThat(original.getText()).isEqualTo(reader.getBodyRTF());

@@ -184,12 +184,6 @@ public class EmailConverterTest {
 	}
 
 	@Test
-	public void testOutlookRtfOnlyMessagesGithubIssue576() {
-		assertConvertedRtfOnlyMessage("#576 RtfSampleEmail.msg", "BOOK ONE: 1805");
-		assertConvertedRtfOnlyMessage("#576 RtfSampleEmailWithAttachment.msg", "This is a sample RTF email with an attachment");
-	}
-
-	@Test
 	public void testOutlookPlainTextRtfDoesNotUsePreWrapperGithubIssue651() {
 		final Email email = EmailConverter.outlookMsgToEmail(new File(RESOURCE_TEST_MESSAGES + "/#651 simple sent.msg"));
 
@@ -797,14 +791,6 @@ public class EmailConverterTest {
 		calendar.set(year, month, dayOfMonth, hourOfDay, minute, second);
 		calendar.set(GregorianCalendar.MILLISECOND, 0);
 		return calendar.getTime();
-	}
-
-	private static void assertConvertedRtfOnlyMessage(String fileName, String expectedHtmlContent) {
-		final Email email = EmailConverter.outlookMsgToEmail(new File(RESOURCE_TEST_MESSAGES + "/" + fileName));
-		assertThat(email.getHTMLText())
-				.contains(expectedHtmlContent)
-				.doesNotContain("{\\rtf", "\\fromtext", "\\pard");
-		assertThat(email.getPlainText()).isNotEmpty();
 	}
 
 	private static String extractResourceBody(String eml, String filename) {
