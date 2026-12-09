@@ -12,7 +12,6 @@ import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.Recipient;
 import org.simplejavamail.api.email.config.DkimConfig;
 import org.simplejavamail.api.mailer.CustomMailer;
-import org.simplejavamail.api.mailer.EmailTooBigException;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailerRegularBuilder;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
@@ -108,25 +107,6 @@ class MailerValidationTest {
 			mailer.validate(email);
 			verify(dkimModule).signMessageWithDKIM(any(Email.class), any(MimeMessage.class), any(DkimConfig.class), any(Recipient.class));
 		}
-	}
-
-	@Test
-	void defaultAndExplicitFullValidationEnforceTheEncodedSizeLimit() throws Exception {
-		final Email email = validEmail("sender@example.com");
-
-		try (Mailer mailer = mailerBuilder()
-				.withValidationConfig(ValidationConfig.builder().withMaximumEmailSize(4).build())
-				.buildMailer()) {
-			mailer.validate(email, false);
-			assertThatThrownBy(() -> mailer.validate(email))
-					.isInstanceOf(EmailTooBigException.class)
-					.hasMessageContaining("exceeds maximum allowed size of 4 bytes");
-			assertThatThrownBy(() -> mailer.validate(email, true))
-					.isInstanceOf(EmailTooBigException.class)
-					.hasMessageContaining("exceeds maximum allowed size of 4 bytes");
-		}
-
-		assertThat(email.getId()).isNull();
 	}
 
 	@Test

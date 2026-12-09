@@ -102,6 +102,9 @@ class MailerRehearsalTest {
 			assertThatThrownBy(() -> mailer.rehearse(draft))
 					.isInstanceOf(EmailTooBigException.class)
 					.hasMessageContaining("exceeds maximum allowed size of 4 bytes");
+			assertThatThrownBy(() -> mailer.validate(draft, true))
+					.isInstanceOf(EmailTooBigException.class)
+					.hasMessageContaining("exceeds maximum allowed size of 4 bytes");
 		}
 
 		final byte[] firstRead = rehearsal.getEmlBytes();
