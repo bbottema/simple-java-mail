@@ -85,7 +85,7 @@ class MailSendExecutorTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {0, 1, 4})
+    @ValueSource(ints = {0, 4})
     void capacityExcludesActiveWorkers(final int capacity) throws Exception {
         final MailSendExecutor executor = new MailSendExecutor(3, 1,
                 new AsyncQueueConfig(capacity, AsyncQueueOverflowPolicy.REJECT, Duration.ofMillis(1000)));

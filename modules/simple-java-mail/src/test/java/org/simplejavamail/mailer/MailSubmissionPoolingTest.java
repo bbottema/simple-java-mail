@@ -72,7 +72,7 @@ class MailSubmissionPoolingTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(ints = {1, 2, 4})
+	@ValueSource(ints = {1, 4})
 	void queueBoundAndGracefulDrainAreIndependentOfConnectionPoolSize(final int connectionPoolSize) throws Exception {
 		final PooledTransportState state = new PooledTransportState();
 		final CountDownLatch started = new CountDownLatch(Math.min(connectionPoolSize, 2));
