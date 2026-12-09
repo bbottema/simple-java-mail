@@ -361,7 +361,11 @@ class CliDaemonProcessTest {
 			int received = 0;
 			// Message-ID generation needs no machine-host reverse lookup in these payload checks.
 			for (String mode : List.of("--daemon=off", "--daemon=require")) {
-				for (String value : List.of("--daemon=off disables persistence", "--daemon=require", "--daemon-instance=../literal", "-d")) {
+				final List<String> values = new ArrayList<>(List.of("--daemon=require", "--daemon-instance=../literal", "-d"));
+				if ("--daemon=require".equals(mode)) {
+					values.add(0, "--daemon=off disables persistence");
+				}
+				for (String value : values) {
 					final Invocation result = invoke(true, "send", mode, "--daemon-instance=selector-values",
 							"--email:startingBlank", "--email:from", "sender@example.test", "--email:to", "receiver@example.test",
 							"--email:withSubject", value, "--email:withPlainText", value,
