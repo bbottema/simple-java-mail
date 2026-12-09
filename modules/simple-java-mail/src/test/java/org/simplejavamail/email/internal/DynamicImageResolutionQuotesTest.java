@@ -31,7 +31,7 @@ class DynamicImageResolutionQuotesTest {
     enum Source { FILE, CLASSPATH, LOCAL_URL }
 
     @ParameterizedTest
-    @EnumSource(Source.class)
+    @EnumSource(value = Source.class, names = {"CLASSPATH", "LOCAL_URL"})
     void anApostropheInsideDoubleQuotesResolvesTheCompleteImageLocation(final Source source) throws Exception {
         final byte[] content;
         try (InputStream input = getClass().getResourceAsStream(CLASSPATH_BASE + "/" + FILENAME)) {

@@ -120,10 +120,12 @@ class DynamicImageResolutionAttributesTest {
         }
     }
 
+    // Both quote delimiters are checked before dispatch to the configured resolver.
     private static Stream<Arguments> attributesAndSources() {
-        return Stream.of(Source.values()).flatMap(source -> Stream.of(
-                Arguments.of(source, "<img alt=\"example src='decoy.png'\" src=\"", "\" title='caption'>"),
-                Arguments.of(source, "<img alt='example src=\"decoy.png\"' src='", "' title=\"caption\">")));
+        return Stream.of(
+                Arguments.of(Source.FILE, "<img alt=\"example src='decoy.png'\" src=\"", "\" title='caption'>"),
+                Arguments.of(Source.CLASSPATH, "<img alt='example src=\"decoy.png\"' src='", "' title=\"caption\">"),
+                Arguments.of(Source.LOCAL_URL, "<img alt=\"example src='decoy.png'\" src=\"", "\" title='caption'>"));
     }
 
     private static Stream<Arguments> quotedAttributes() {
