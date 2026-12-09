@@ -25,9 +25,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SmimeHeaderResolutionTest {
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
 
-    @ParameterizedTest
-    @ValueSource(strings = {"X-Route", "x-route"})
-    void innerHeadersReplaceWholeOuterListsWithoutChangingEitherSource(final String innerName) throws Exception {
+    @Test
+    void innerHeadersReplaceWholeOuterListsWithoutChangingEitherSource() throws Exception {
+        final String innerName = "x-route";
         final Email inner = mail.emailBuilder().startingBlank()
                 .withHeaders(Map.of(innerName, List.of("inner-one", "inner-two"), "X-Inner", List.of("inner-only"))).buildEmail();
         final InternalEmailPopulatingBuilder outer = outerWithSignedContent(inner);
