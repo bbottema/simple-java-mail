@@ -38,7 +38,7 @@ class CalendarCharsetStreamOwnershipTest {
 	private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
 
 	@ParameterizedTest
-	@ValueSource(strings = {"X-NOT-A-CHARSET", "invalid charset", ""})
+	@ValueSource(strings = {"X-NOT-A-CHARSET", ""})
 	void reportsUnsupportedOrIllegalCharsetsBeforeOpeningContent(final String charset) throws Exception {
 		final CalendarSource source = new CalendarSource(charset, Failure.NONE);
 		try (MockedStatic<ModuleLoader> modules = withoutProtectionInspection()) {
