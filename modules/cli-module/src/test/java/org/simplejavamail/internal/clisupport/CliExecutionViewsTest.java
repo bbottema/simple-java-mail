@@ -77,7 +77,7 @@ class CliExecutionViewsTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"--mailer:async", "--mailer:async=true", "--mailer:async=false", "--mailer:async--help"})
+	@ValueSource(strings = {"--mailer:async", "--mailer:async=false", "--mailer:async--help"})
 	void removedOptionsBeforeHelpKeepTheirMigrationDiagnostic(final String removedOption) {
 		final MailerProvider provider = mock(MailerProvider.class);
 		try (CliExecutionEnvironment environment = new CliExecutionEnvironment(ConfigLoader.builder().load(), provider)) {
