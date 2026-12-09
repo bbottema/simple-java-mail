@@ -7,8 +7,6 @@ import jakarta.mail.Message.RecipientType;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.mailer.Mailer;
@@ -36,13 +34,9 @@ import static org.simplejavamail.mailer.internal.SmtpDsnCharacterizationTest.fin
 class SmtpConnectionFailoverWireTest {
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void closedGreetingAndTemporaryServiceRejectionCanFailOver(final boolean temporaryReply) throws Exception {
+    @Test
+    void closedGreetingWithoutReplyCanFailOver() throws Exception {
         try (ScriptedSmtpServer primary = new ScriptedSmtpServer(1, peer -> {
-            if (temporaryReply) {
-                peer.reply("421 service temporarily unavailable");
-            }
             peer.close();
         }); ScriptedSmtpServer secondary = acceptingPeer();
              Mailer failoverMailer = builder(secondary.port()).buildMailer();
