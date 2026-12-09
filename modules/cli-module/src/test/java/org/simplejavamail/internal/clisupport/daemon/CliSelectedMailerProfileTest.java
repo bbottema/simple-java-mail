@@ -29,11 +29,14 @@ import java.util.List;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 class CliSelectedMailerProfileTest {
     @TempDir Path directory;
@@ -48,23 +51,31 @@ class CliSelectedMailerProfileTest {
         final CliMailerProfile first = profile(configuration);
         final AtomicInteger constructions = new AtomicInteger();
         final Mailer mailer = mock(Mailer.class);
+        final Supplier<Mailer> unexpectedFactory = () -> {
+            constructions.incrementAndGet();
+            return mock(Mailer.class);
+        };
         try (DaemonMailerRegistry registry = new DaemonMailerRegistry(2, Duration.ofMinutes(1))) {
-            try (MailerProvider.Lease ignored = registry.acquire(first, () -> {
+            final CliMailerProfile later;
+            try (MailerProvider.Lease firstLease = registry.acquire(first, () -> {
                 constructions.incrementAndGet();
                 return mailer;
             })) {
                 Files.writeString(key, "replacement key");
+                later = profile(configuration);
+                assertThat(later).isEqualTo(first);
+                try (MailerProvider.Lease simultaneous = registry.acquire(later, unexpectedFactory)) {
+                    assertThat(simultaneous.mailer()).isSameAs(firstLease.mailer());
+                    assertThat(registry.activeLeaseCount()).isEqualTo(2);
+                }
             }
-            final CliMailerProfile later = profile(configuration);
-            assertThat(later).isEqualTo(first);
-            try (MailerProvider.Lease lease = registry.acquire(later, () -> {
-                constructions.incrementAndGet();
-                return mock(Mailer.class);
-            })) {
-                assertThat(lease.mailer()).isSameAs(mailer);
+            try (MailerProvider.Lease idleReuse = registry.acquire(later, unexpectedFactory)) {
+                assertThat(idleReuse.mailer()).isSameAs(mailer);
             }
             assertThat(constructions).hasValue(1);
+            assertThat(registry.entryCount()).isEqualTo(1);
         }
+        verify(mailer, times(1)).close();
     }
 
     @Test

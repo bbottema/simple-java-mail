@@ -30,31 +30,6 @@ import static org.mockito.Mockito.verify;
 
 class DaemonMailerRegistryTest {
 	@Test
-	void compatibleRequestsReuseOneMailerAndShutdownClosesItOnce() throws Exception {
-		final Mailer mailer = mock(Mailer.class);
-		final AtomicInteger constructions = new AtomicInteger();
-		final CliMailerProfile profile = CliMailerProfile.create(ConfigLoader.builder().load(), List.of(), new byte[32]);
-		final DaemonMailerRegistry registry = new DaemonMailerRegistry(2, Duration.ofMinutes(1));
-		try {
-			try (MailerProvider.Lease first = registry.acquire(profile, () -> {
-				constructions.incrementAndGet();
-				return mailer;
-			}); MailerProvider.Lease second = registry.acquire(profile, () -> {
-				constructions.incrementAndGet();
-				return mailer;
-			})) {
-				assertThat(first.mailer()).isSameAs(second.mailer());
-				assertThat(registry.activeLeaseCount()).isEqualTo(2);
-			}
-			assertThat(constructions).hasValue(1);
-			assertThat(registry.entryCount()).isEqualTo(1);
-		} finally {
-			registry.close();
-		}
-		verify(mailer, times(1)).close();
-	}
-
-	@Test
 	void constructionThatFinishesAfterShutdownIsRetiredAndCannotPublish() throws Exception {
 		final Mailer mailer = mock(Mailer.class);
 		final CliMailerProfile profile = CliMailerProfile.create(ConfigLoader.builder().load(), List.of(), new byte[32]);
