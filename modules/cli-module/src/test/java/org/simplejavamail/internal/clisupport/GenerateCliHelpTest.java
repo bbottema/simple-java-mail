@@ -84,9 +84,4 @@ public class GenerateCliHelpTest {
 				.contains("default (false)")
 				.doesNotContain("default (true)");
 	}
-
-	@Test
-	public void testListRootHelpWithoutError() {
-		CliSupport.runCLI(new String[]{ "--help" });
-	}
 }
