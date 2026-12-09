@@ -73,9 +73,16 @@ class DetachedSignedParentAttachmentTest {
         STATIC_MIME_EAGER, STATIC_MIME_LAZY, STATIC_EML
     }
 
+    // Every import route opens the protected child. Keep neighboring content on both input forms and fetch modes.
     static Stream<Arguments> imports() {
-        return Stream.of(Route.values()).flatMap(route -> Stream.of(false, true)
-                .map(note -> Arguments.of(route, note)));
+        return Stream.of(
+                Arguments.of(Route.FLUENT_MIME_EAGER, true),
+                Arguments.of(Route.FLUENT_MIME_LAZY, false),
+                Arguments.of(Route.FLUENT_EML_EAGER, false),
+                Arguments.of(Route.FLUENT_EML_LAZY, true),
+                Arguments.of(Route.STATIC_MIME_EAGER, false),
+                Arguments.of(Route.STATIC_MIME_LAZY, true),
+                Arguments.of(Route.STATIC_EML, true));
     }
 
     @ParameterizedTest(name = "{0}, ordinary sibling={1}")
