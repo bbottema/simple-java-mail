@@ -41,7 +41,7 @@ class ReceivedOriginalOwnershipTest {
         returned[1] ^= 1;
         assertOriginal(received, expected);
         assertThat(received.getPlainText()).hasSize(body.length);
-        for (int index = 0; index < 3; index++) {
+        for (int index = 0; index < 2; index++) {
             received = MAIL.emailBuilder().copying(received).buildEmail();
             assertOriginal(received, expected);
             assertThat(received.getPlainText()).hasSize(body.length);

@@ -84,10 +84,12 @@ class RetainedCalendarMergeTest {
     void copiesAndSerializationRetainTheSelectedCalendarAndItsEvidenceWithoutReprocessing() throws Exception {
         Email current = roundTrip(read(true).buildEmail());
         for (int index = 0; index < 3; index++) {
+            if (index != 0) {
+                current = ProtectedCalendarFixture.MAIL.emailBuilder().copying(current).buildEmail();
+            }
             assertCalendarProjection(current);
             assertProtectedCalendar(current);
             assertOriginal(current, msg);
-            current = ProtectedCalendarFixture.MAIL.emailBuilder().copying(current).buildEmail();
         }
     }
 
