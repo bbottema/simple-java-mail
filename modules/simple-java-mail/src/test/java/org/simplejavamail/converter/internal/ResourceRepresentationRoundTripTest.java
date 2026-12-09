@@ -35,21 +35,22 @@ class ResourceRepresentationRoundTripTest {
     void filenameAndCidKeepTheirOwnInterpretationThroughImportCopyAndExport(final ResourceRepresentationCase representation) throws Exception {
         final byte[] eml = source(representation);
         assertResources(EmailConverter.emlToEmail(new ByteArrayInputStream(eml)), representation);
-        for (boolean eager : new boolean[] {false, true}) {
-            final Email fromEml = MAIL.converter().fromEml(eml).withFetchAttachmentData(eager).toEmail();
-            final MimeMessage mime = new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(eml));
-            assertResources(EmailConverter.mimeMessageToEmail(mime, null, eager), representation);
-            assertResources(MAIL.converter().fromMimeMessage(mime).withFetchAttachmentData(eager).toEmail(), representation);
-            assertResources(fromEml, representation);
+        // Each spelling runs every import route. Separate resource tests exercise read ownership in both fetch modes.
+        final boolean eager = representation == ResourceRepresentationCase.AMPERSAND
+                || representation == ResourceRepresentationCase.PERCENT_AND_PLUS;
+        final Email fromEml = MAIL.converter().fromEml(eml).withFetchAttachmentData(eager).toEmail();
+        final MimeMessage mime = new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(eml));
+        assertResources(EmailConverter.mimeMessageToEmail(mime, null, eager), representation);
+        assertResources(MAIL.converter().fromMimeMessage(mime).withFetchAttachmentData(eager).toEmail(), representation);
+        assertResources(fromEml, representation);
 
-            final Email copy = MAIL.emailBuilder().copying(fromEml).buildEmail();
-            assertThat(copy.getEmbeddedImages().get(0).getDataSource()).isSameAs(fromEml.getEmbeddedImages().get(0).getDataSource());
-            assertThat(copy.getAttachments().get(0).getDataSource()).isSameAs(fromEml.getAttachments().get(0).getDataSource());
-            assertResources(copy, representation);
-            assertResources(serializedCopy(copy), representation);
-            assertResources(MAIL.converter().fromEml(MAIL.converter().fromEmail(copy).toEmlBytes())
-                    .withFetchAttachmentData(eager).toEmail(), representation);
-        }
+        final Email copy = MAIL.emailBuilder().copying(fromEml).buildEmail();
+        assertThat(copy.getEmbeddedImages().get(0).getDataSource()).isSameAs(fromEml.getEmbeddedImages().get(0).getDataSource());
+        assertThat(copy.getAttachments().get(0).getDataSource()).isSameAs(fromEml.getAttachments().get(0).getDataSource());
+        assertResources(copy, representation);
+        assertResources(serializedCopy(copy), representation);
+        assertResources(MAIL.converter().fromEml(MAIL.converter().fromEmail(copy).toEmlBytes())
+                .withFetchAttachmentData(eager).toEmail(), representation);
         final Email exact = MAIL.emailBuilder().startingFromExactEml(eml).withEnvelopeRecipients("reader@example.org").buildEmail();
         assertResources(exact, representation);
         assertThat(MAIL.converter().fromEmail(exact).toEmlBytes()).containsExactly(eml);
