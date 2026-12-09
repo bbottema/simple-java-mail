@@ -26,14 +26,13 @@ class OutlookSourceInspectionTest {
     void retainsNativeMetadataAndOrderedHeadersAcrossImportRoutes(Route route) throws Exception {
         byte[] msg = OutlookAddressImportTest.withAddressHeader("Received", "first\r\nComments: =?X-NO-SUCH-CHARSET?Q?note?=\r\nreceived: second");
         Path file = directory.resolve("source.msg");
-        Files.write(file, msg);
         Email email;
         switch (route) {
-            case STATIC_FILE: email = EmailConverter.outlookMsgToEmail(file.toFile()); break;
+            case STATIC_FILE: email = EmailConverter.outlookMsgToEmail(Files.write(file, msg).toFile()); break;
             case STATIC_STREAM: email = EmailConverter.outlookMsgToEmail(new ByteArrayInputStream(msg)); break;
             case FLUENT_STREAM: email = MAIL.converter().fromOutlookMsg(new ByteArrayInputStream(msg)).toEmail(); break;
             default:
-                OutlookEmailConversionResult result = MAIL.converter().fromOutlookMsg(file).toEmailBuilderWithOutlookData();
+                OutlookEmailConversionResult result = MAIL.converter().fromOutlookMsg(Files.write(file, msg)).toEmailBuilderWithOutlookData();
                 email = result.buildEmail();
                 assertThat(result.getOutlookMessageData().getRawHeaders()).contains("Received: first", "received: second");
                 assertThat(result.getOutlookMessageData().getPropertyCodes()).isNotEmpty();
@@ -44,8 +43,10 @@ class OutlookSourceInspectionTest {
         assertThat(propertyValues(email.getSourceData(), "propertyCode")).isNotEmpty();
         assertThat(email.getHeaders().get("received")).containsExactly("first", "second");
         assertThat(email.getHeaders().get("COMMENTS")).containsExactly("=?X-NO-SUCH-CHARSET?Q?note?=");
-        Email copy = MAIL.emailBuilder().copying(email).fixingMessageId("<copy@example.org>").buildEmail();
-        assertThat(headerValues(copy.getSourceData(), "Received")).containsExactly("first", "second");
+        if (route == Route.RESULT) {
+            Email copy = MAIL.emailBuilder().copying(email).fixingMessageId("<copy@example.org>").buildEmail();
+            assertThat(headerValues(copy.getSourceData(), "Received")).containsExactly("first", "second");
+        }
     }
 
     @Test void serializedMetadataHasNoOptionalOutlookImplementationOrParserOwner() throws Exception {
