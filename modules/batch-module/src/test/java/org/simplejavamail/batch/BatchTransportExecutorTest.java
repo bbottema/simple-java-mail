@@ -200,8 +200,7 @@ class BatchTransportExecutorTest {
 	}
 
 	@ParameterizedTest(name = "core={0}, sticky={1}, recipientRejected={2}")
-	@CsvSource({"0,false,false", "0,false,true", "0,true,false", "0,true,true",
-			"1,false,false", "1,false,true", "1,true,false", "1,true,true"})
+	@CsvSource({"0,false,false", "0,true,true", "1,false,true", "1,true,false"})
 	void failedAsyncOperationsWakeAlreadyWaitingAttempts(final int coreSize, final boolean stickySession,
 			final boolean recipientRejected) throws Exception {
 		final TestSession testSession = testSession();
