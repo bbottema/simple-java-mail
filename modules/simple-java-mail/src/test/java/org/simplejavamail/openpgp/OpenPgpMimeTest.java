@@ -33,7 +33,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.MockedStatic;
 import org.pgpainless.PGPainless;
 import org.pgpainless.algorithm.KeyFlag;
 import org.pgpainless.key.generation.KeySpecBuilder;
@@ -60,7 +59,6 @@ import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailRehearsal;
 import org.simplejavamail.api.mailer.spi.PreparedMail;
 import org.simplejavamail.converter.EmailConverter;
-import org.simplejavamail.internal.moduleloader.ModuleLoader;
 import org.simplejavamail.internal.openpgpsupport.OpenPgpSupport;
 import org.simplejavamail.internal.util.FinalizedMimeMessage;
 import org.simplejavamail.mailer.internal.SessionBasedEmailToMimeMessageConverter;
@@ -722,25 +720,6 @@ class OpenPgpMimeTest {
 			}
 		} finally {
 			executor.shutdownNow();
-		}
-	}
-
-	@Test
-	void encryptedMessageRemainsIntactWhenOpenPgpModuleIsAbsent() throws Exception {
-		final MimeMessage protectedMessage = EmailConverter.emailToMimeMessage(
-				basicEmail("encrypted without module").encryptWithOpenPgp(encryption(firstKey)).buildEmail());
-		final byte[] protectedBytes = EmailConverter.mimeMessageToEMLByteArray(protectedMessage);
-
-		try (MockedStatic<ModuleLoader> moduleLoader = org.mockito.Mockito.mockStatic(
-				ModuleLoader.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
-			moduleLoader.when(ModuleLoader::openPgpModuleAvailable).thenReturn(false);
-
-			final Email parsed = SimpleJavaMail.fromDefaults().converter().fromEml(protectedBytes).toEmail();
-			assertThat(parsed.getInspection().getPlainText().getSignatureStatus().name()).isEqualTo("UNKNOWN");
-			assertThat(parsed.getInspection().getOpenPgp().getDecryptions()).singleElement()
-                    .satisfies(attempt -> assertThat(attempt.getStatus()).isEqualTo(DecryptionStatus.UNAVAILABLE));
-			assertThat(parsed.getInspection().getOriginalMessage().readAllBytes()).containsExactly(protectedBytes);
-			assertThat(parsed.getPlainText()).isNull();
 		}
 	}
 

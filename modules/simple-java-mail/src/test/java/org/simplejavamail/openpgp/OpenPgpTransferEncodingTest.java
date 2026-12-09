@@ -267,7 +267,9 @@ class OpenPgpTransferEncodingTest {
             assertThat(parsed.getInspection().getPlainText().getSignatureStatus()).isEqualTo(SignatureStatus.UNKNOWN);
             assertThat(parsed.getInspection().getOriginalMessage().readAllBytes()).containsExactly(incoming);
             if (fixture.startsWith("encrypted")) {
-                assertThat(parsed.getInspection().getOpenPgp().getDecryptions().get(0).getStatus()).isEqualTo(DecryptionStatus.UNAVAILABLE);
+                assertThat(parsed.getInspection().getOpenPgp().getDecryptions()).singleElement()
+                        .satisfies(attempt -> assertThat(attempt.getStatus()).isEqualTo(DecryptionStatus.UNAVAILABLE));
+                assertThat(parsed.getPlainText()).isNull();
             }
         }
     }
