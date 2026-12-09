@@ -44,8 +44,7 @@ class OpenPgpSignatureResultsTest {
 
     @Test
     void combinedPacketsUseTheSuppliedVerificationKey() throws Exception {
-        final Email parsed = read(OpenPgpSignatureFixtures.combined(OpenPgpSignatureFixtures.first),
-                OpenPgpSignatureFixtures.receiving(OpenPgpSignatureFixtures.first), true);
+        final Email parsed = VerifiedSingleSigner.EMAIL;
         assertThat(parsed.getInspection().getPlainText().getEncryptionStatus()).isEqualTo(EncryptionStatus.DECRYPTED);
         assertThat(parsed.getInspection().getPlainText().getSignatureStatus()).isEqualTo(SignatureStatus.VERIFIED);
         assertThat(parsed.getInspection().getOpenPgp().getSignatures()).singleElement().satisfies(result -> {
@@ -119,7 +118,7 @@ class OpenPgpSignatureResultsTest {
     @ValueSource(strings = {"detached", "combined"})
     void unusableExplicitVerificationMaterialRemainsAnOperationFailure(final String format) throws Exception {
         final byte[] input = format.equals("detached") ? OpenPgpSignatureFixtures.detached(OpenPgpSignatureFixtures.first)
-                : OpenPgpSignatureFixtures.combined(OpenPgpSignatureFixtures.first);
+                : SingleSignerInput.BYTES.clone();
         final OpenPgpReceiveConfig broken = OpenPgpReceiveConfig.builder().addVerificationKeyRing(new byte[]{1, 2, 3})
                 .addDecryptionKeyRing(OpenPgpSignatureFixtures.first.secret, OpenPgpSignatureFixtures.first.passphrase).build();
         assertThatThrownBy(() -> read(input, broken, true)).isInstanceOf(IllegalArgumentException.class)
@@ -146,7 +145,7 @@ class OpenPgpSignatureResultsTest {
 
     @Test
     void integrityFailureDoesNotBecomeKnownDecryptionOrSignatureAbsence() throws Exception {
-        final byte[] input = OpenPgpSignatureFixtures.corruptIntegrity(OpenPgpSignatureFixtures.combined(OpenPgpSignatureFixtures.first));
+        final byte[] input = OpenPgpSignatureFixtures.corruptIntegrity(SingleSignerInput.BYTES.clone());
         final Email parsed = read(input, OpenPgpSignatureFixtures.receiving(OpenPgpSignatureFixtures.first), true);
         assertThat(parsed.getInspection().getOpenPgp().getDecryptions()).singleElement()
                 .satisfies(attempt -> assertThat(attempt.getStatus()).isEqualTo(DecryptionStatus.FAILED));
@@ -182,7 +181,7 @@ class OpenPgpSignatureResultsTest {
         assertThat(unsigned.getInspection().getPlainText().getEncryptionStatus()).isEqualTo(EncryptionStatus.DECRYPTED);
         assertThat(unsigned.getInspection().getOpenPgp().getSignatures()).isEmpty();
         assertThat(unsigned.getInspection().getPlainText().getSignatureStatus()).isEqualTo(SignatureStatus.UNSIGNED);
-        final byte[] input = OpenPgpSignatureFixtures.combined(OpenPgpSignatureFixtures.first);
+        final byte[] input = SingleSignerInput.BYTES.clone();
         final Email unopened = read(input, OpenPgpReceiveConfig.builder().addVerificationKeyRing(OpenPgpSignatureFixtures.first.publicRing).build(), true);
         assertThat(unopened.getInspection().getPlainText().getSignatureStatus()).isEqualTo(SignatureStatus.UNKNOWN);
         assertThat(unopened.getInspection().getOpenPgp().getSignatures()).isEmpty();
@@ -277,7 +276,7 @@ class OpenPgpSignatureResultsTest {
 
     @Test
     void readingOrRestoringCapturedFactsDoesNotLoadOptionalModules() throws Exception {
-        final Email parsed = read(OpenPgpSignatureFixtures.combined(OpenPgpSignatureFixtures.first), OpenPgpSignatureFixtures.receiving(OpenPgpSignatureFixtures.first), true);
+        final Email parsed = VerifiedSingleSigner.EMAIL;
         final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (ObjectOutputStream output = new ObjectOutputStream(bytes)) { output.writeObject(parsed); }
         try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class)) {
@@ -294,7 +293,7 @@ class OpenPgpSignatureResultsTest {
 
     @Test
     void borrowedInputStreamsRemainOpenForValidAndFailedCombinedInput() throws Exception {
-        final byte[] valid = OpenPgpSignatureFixtures.combined(OpenPgpSignatureFixtures.first);
+        final byte[] valid = SingleSignerInput.BYTES.clone();
         for (byte[] bytes : List.of(valid, OpenPgpSignatureFixtures.corruptIntegrity(valid))) {
             try (TrackingInputStream source = new TrackingInputStream(bytes)) {
                 final Email parsed = SimpleJavaMail.fromDefaults().converter().fromEml(source)
@@ -315,6 +314,30 @@ class OpenPgpSignatureResultsTest {
         assertThat(parsed.getAttachments()).singleElement();
         assertThat(parsed.getAttachments().get(0).getEmail()).isNotNull();
         assertThat(parsed.getAttachments().get(0).getEmail().getInspection().getOpenPgp().getSignatures()).hasSize(2);
+    }
+
+    private static final class SingleSignerInput {
+        private static final byte[] BYTES = create();
+
+        private static byte[] create() {
+            try {
+                return OpenPgpSignatureFixtures.combined(OpenPgpSignatureFixtures.first);
+            } catch (Exception failure) {
+                throw new ExceptionInInitializerError(failure);
+            }
+        }
+    }
+
+    private static final class VerifiedSingleSigner {
+        private static final Email EMAIL = create();
+
+        private static Email create() {
+            try {
+                return read(SingleSignerInput.BYTES.clone(), OpenPgpSignatureFixtures.receiving(OpenPgpSignatureFixtures.first), true);
+            } catch (Exception failure) {
+                throw new ExceptionInInitializerError(failure);
+            }
+        }
     }
 
     private static ProtectionRequirements requirements(final boolean strict) throws Exception {
