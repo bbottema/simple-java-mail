@@ -236,9 +236,11 @@ class ImportedAddressRecoveryTest {
             assertThat(imported.getFromRecipient().getAddress()).isEqualTo("first@example.org");
             assertThat(imported.getReplyToRecipients()).extracting(Recipient::getAddress)
                     .containsExactly("first@example.org", "second@example.org");
-            final Email missing = convert(route, "Sender: Sender <sender@example.org>\r\n" + message("", null));
-            assertThat(missing.getFromRecipient()).isNull();
-            assertThat(missing.getReplyToRecipients()).isEmpty();
+            if (reply.equals("<absent>")) {
+                final Email missing = convert(route, "Sender: Sender <sender@example.org>\r\n" + message("", null));
+                assertThat(missing.getFromRecipient()).isNull();
+                assertThat(missing.getReplyToRecipients()).isEmpty();
+            }
         }
     }
 
