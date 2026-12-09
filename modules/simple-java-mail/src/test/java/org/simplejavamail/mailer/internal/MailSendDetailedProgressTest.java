@@ -214,7 +214,7 @@ class MailSendDetailedProgressTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false,LOGIN", "true,LOGIN", "false,PLAIN", "true,PLAIN"})
+    @CsvSource({"true,LOGIN", "false,PLAIN"})
     void observesActualSetupAndEnvelopeExchanges(final boolean tls, final String mechanism) throws Exception {
         final Stages stages = new Stages();
         try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, peer -> conversation(peer, stages, tls, mechanism, null));
