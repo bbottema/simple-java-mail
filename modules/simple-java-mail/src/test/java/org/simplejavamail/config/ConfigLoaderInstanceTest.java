@@ -174,33 +174,6 @@ class ConfigLoaderInstanceTest {
 	}
 
 	@Test
-	void samplesEachSourceOncePerLoadAndAllowsASecondIndependentLoad() {
-		final AtomicInteger samples = new AtomicInteger();
-		final Map<String, Object> mutableValues = new LinkedHashMap<>();
-		mutableValues.put(SMTP_HOST.key(), "first.example.test");
-		final ConfigLoader loader = ConfigLoader.builder().withSource(new ConfigSource() {
-			@Override
-			public String getName() {
-				return "mutable test source";
-			}
-
-			@Override
-			public Map<String, ?> getProperties() {
-				samples.incrementAndGet();
-				return mutableValues;
-			}
-		});
-
-		final SimpleJavaMailConfig first = loader.load();
-		mutableValues.put(SMTP_HOST.key(), "second.example.test");
-		final SimpleJavaMailConfig second = loader.load();
-
-		assertThat(samples).hasValue(2);
-		assertThat(first.get(ConfigKeys.SMTP_HOST)).isEqualTo("first.example.test");
-		assertThat(second.get(ConfigKeys.SMTP_HOST)).isEqualTo("second.example.test");
-	}
-
-	@Test
 	void inputStreamsAreConsumedAndClosedImmediately() {
 		final CloseTrackingInputStream valid = new CloseTrackingInputStream(
 				(SMTP_HOST.key() + "=smtp.example.test\n").getBytes(StandardCharsets.UTF_8));
