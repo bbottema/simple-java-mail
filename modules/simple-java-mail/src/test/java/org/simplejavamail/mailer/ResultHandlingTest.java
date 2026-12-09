@@ -145,30 +145,6 @@ public class ResultHandlingTest {
 	}
 
 	@Test
-	public void emailSentSuccesfullyShouldInvokeOnExceptionHandlerAfterDelay() {
-		CompletableFuture<?> f = sendAsyncMailUsingMailerAPI(false);
-
-		// wait for result, then set handlers
-		try {
-			f.get();
-		} catch (Exception e) {
-			// good
-		}
-		final AtomicReference<Boolean> successHandlerInvoked = new AtomicReference<>(false);
-		final AtomicReference<Boolean> exceptionHandlerInvoked = new AtomicReference<>(false);
-
-		CompletableFuture<?> handledFuture = f.whenComplete((unused, e) -> (e != null ? exceptionHandlerInvoked : successHandlerInvoked).set(true));
-		try {
-			handledFuture.get();
-		} catch (Exception e) {
-			// good
-		}
-
-		assertThat(successHandlerInvoked).hasValue(false);
-		assertThat(exceptionHandlerInvoked).hasValue(true);
-	}
-
-	@Test
 	public void asyncSendFailureShouldCompleteFutureWithoutFrameworkErrorLog() {
 		try (ErrorLogCaptor errorLogCaptor = ErrorLogCaptor.forLogger(NamedRunnable.class.getName())) {
 			final CompletableFuture<?> f = sendAsyncMailUsingMailerAPI(false);
@@ -176,6 +152,13 @@ public class ResultHandlingTest {
 			assertThatThrownBy(f::get).isInstanceOf(ExecutionException.class);
 
 			assertThat(errorLogCaptor.errorEvents()).isEmpty();
+
+			final AtomicReference<Boolean> successHandlerInvoked = new AtomicReference<>(false);
+			final AtomicReference<Boolean> exceptionHandlerInvoked = new AtomicReference<>(false);
+			final CompletableFuture<?> handled = f.whenComplete((unused, e) -> (e != null ? exceptionHandlerInvoked : successHandlerInvoked).set(true));
+			assertThatThrownBy(handled::get).isInstanceOf(ExecutionException.class);
+			assertThat(successHandlerInvoked).hasValue(false);
+			assertThat(exceptionHandlerInvoked).hasValue(true);
 		}
 	}
 
