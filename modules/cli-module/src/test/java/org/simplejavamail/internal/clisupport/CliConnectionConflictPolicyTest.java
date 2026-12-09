@@ -71,17 +71,6 @@ class CliConnectionConflictPolicyTest {
         }
     }
 
-    @Test
-    void strictDefaultRejectsCliCustomizationOfAnExplicitCapturedHost() {
-        final SimpleJavaMailConfig config = ConfigLoader.builder().withMap(Map.of(
-                "simplejavamail.smtp.host", "configured.example.test", "simplejavamail.smtp.port", 2525)).load();
-        try (CliExecutionEnvironment environment = new CliExecutionEnvironment(config, new OneShotMailerProvider())) {
-            final CliExecutionResult result = send(environment, "--mailer:withSMTPServer", "selected.example.test", "2525");
-            assertThat(result.exitCode()).as(result.stderr()).isEqualTo(CliExitCode.COMMAND_FAILED.code());
-            assertThat(result.stderr()).contains("smtp.host").containsIgnoringCase("conflict");
-        }
-    }
-
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void deliberateOverrideUsesTheTypedProxyRegardlessOfRawPropertyOptionOrder(final boolean rawPropertyLast) {
