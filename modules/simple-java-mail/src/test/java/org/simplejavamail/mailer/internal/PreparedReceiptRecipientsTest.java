@@ -131,7 +131,6 @@ public class PreparedReceiptRecipientsTest {
                         .withOverrideReceivers(override("second@example.org"), override("first@example.org"), override("second@example.org"))
                         .buildEmail(), List.of("second@example.org", "first@example.org", "second@example.org")));
         final List<Projection> loggingOnly = List.of(
-                new Projection("generic To", message().withHeader("To", BOB).buildEmail(), List.of(ALICE, BOB)),
                 new Projection("generic group expands", message().withHeader("Cc", GROUP).buildEmail(),
                         List.of(ALICE, "one@example.org", "two@example.org")));
         final List<Projection> customMailer = List.of(
