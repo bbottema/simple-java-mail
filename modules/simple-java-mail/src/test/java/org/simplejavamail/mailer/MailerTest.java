@@ -952,32 +952,6 @@ public class MailerTest {
 	}
 
 	@Test
-	public void testOpenConnection_sendEmails_allowsCallerCheckpointingBetweenSends() throws Exception {
-		simpleJavaMail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
-		final List<String> markedSent = new ArrayList<>();
-
-		final Session session = createCountingTransportSession();
-		final CountingTransportState transportState = getCountingTransportState(session);
-
-		try (Mailer mailer = simpleJavaMail.mailerBuilder(session).buildMailer()) {
-			mailer.withOpenConnection(sender -> {
-				sender.sendMail(createBatchEmail("First database email", "first@example.com"));
-				markedSent.add("first");
-
-				sender.sendMail(createBatchEmail("Second database email", "second@example.com"));
-				markedSent.add("second");
-			});
-		}
-
-		assertThat(markedSent).containsExactly("first", "second");
-		assertThat(transportState.connectCount.get()).isEqualTo(1);
-		assertThat(transportState.closeCount.get()).isEqualTo(1);
-		assertThat(transportState.sentMessages).hasSize(2);
-		assertThat(transportState.sentMessages.get(0).getSubject()).isEqualTo("First database email");
-		assertThat(transportState.sentMessages.get(1).getSubject()).isEqualTo("Second database email");
-	}
-
-	@Test
 	public void testOpenConnection_oauth2Provider_resolvesOnceForSharedConnection() throws Exception {
 		simpleJavaMail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
@@ -1020,6 +994,8 @@ public class MailerTest {
 		assertThat(transportState.connectCount.get()).isEqualTo(1);
 		assertThat(transportState.closeCount.get()).isEqualTo(1);
 		assertThat(transportState.sentMessages).hasSize(2);
+		assertThat(transportState.sentMessages.get(0).getSubject()).isEqualTo("First database email");
+		assertThat(transportState.sentMessages.get(1).getSubject()).isEqualTo("Second database email");
 		assertThat(receipts).hasSize(2);
 		assertThat(receipts).extracting(MailSubmissionReceipt::isAcceptedForAtLeastOneRecipient).containsExactly(true, true);
 		assertThat(receipts.get(0).getAcceptedRecipients()).containsExactly("first@example.com");
