@@ -232,18 +232,6 @@ class MailTransportAdapterResolverTest {
     }
 
     @Test
-    void olderAdapterKeepsOrdinarySendingWithoutInventingAnEnvelopeIdentifier() throws Exception {
-        final RecordingAdapter adapter = new RecordingAdapter(true);
-        final PreparedMail preparedMail = preparedMail(DeliveryEnvelope.builder().build());
-
-        final MailTransportResult result = MailTransportAdapterResolver.sendMessage(new RecordingTransport(), preparedMail, List.of(adapter));
-
-        assertThat(result.getEnvelopeId()).isNull();
-        assertThat(adapter.preparedMail).isSameAs(preparedMail);
-        assertThat(preparedMail.getDeliveryEnvelope().getDeliveryStatusNotification()).isNull();
-    }
-
-    @Test
     void genericFallbackReturnsPartialRecipientFactsAndOriginalFailure() throws Exception {
         final Address accepted = new InternetAddress("accepted@example.com");
         final Address unsent = new InternetAddress("unsent@example.com");
@@ -316,6 +304,8 @@ class MailTransportAdapterResolverTest {
 
         assertThat(adapter.preparedMail).isSameAs(preparedMail);
         assertThat(result.getStatus()).isEqualTo(MailSubmissionStatus.ACCEPTED);
+        assertThat(result.getEnvelopeId()).isNull();
+        assertThat(preparedMail.getDeliveryEnvelope().getDeliveryStatusNotification()).isNull();
         final SmtpServerResponse response = result.getSmtpResponse().get();
         assertThat(response.getReturnCode()).isEqualTo(250);
         assertThat(response.getResponse()).isEqualTo("queued");
