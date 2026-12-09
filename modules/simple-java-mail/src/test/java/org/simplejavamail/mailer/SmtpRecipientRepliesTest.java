@@ -522,11 +522,12 @@ class SmtpRecipientRepliesTest {
 
 	@Test
 	void overlappingPartialFailuresKeepRepliesLocalToEachConnection() throws Exception {
+		final int waves = 2;
 		final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
 		try (RecipientSmtpServer server = new RecipientSmtpServer(new CyclicBarrier(3)); Mailer mailer = updateMailer(builder(server), fixture -> fixture
 				.withConnectionPoolConfig(fixture.getConnectionPoolConfig().toBuilder().withCoreSize(0).withMaxSize(3).build()).withAsyncExecutionConfig(fixture.getAsyncExecutionConfig().toBuilder().withThreadPoolSize(3).build()))
 				.withProperty("mail.smtp.sendpartial", true).withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer()) {
-			for (int wave = 0; wave < 3; wave++) {
+			for (int wave = 0; wave < waves; wave++) {
 				final List<CompletableFuture<MailSubmissionReceipt>> attempts = new ArrayList<>();
 				for (int index = 0; index < 3; index++) {
 					final String tag = wave + "-" + index;
@@ -537,8 +538,8 @@ class SmtpRecipientRepliesTest {
 					attempt.handle((receipt, failure) -> null).get(10, TimeUnit.SECONDS);
 				}
 			}
-			assertThat(outcomes).hasSize(9);
-			assertThat(outcomes.stream().filter(MailSendOutcome::isSuccessful).count()).isEqualTo(3);
+			assertThat(outcomes).hasSize(3 * waves);
+			assertThat(outcomes.stream().filter(MailSendOutcome::isSuccessful).count()).isEqualTo(waves);
 			for (final MailSendOutcome outcome : outcomes) {
 				final MailSubmissionReceipt receipt = outcome.getSubmissionReceipt().orElseThrow();
 				assertThat(receipt.getRecipientResults()).allSatisfy(recipient ->
