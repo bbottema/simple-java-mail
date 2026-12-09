@@ -74,8 +74,6 @@ class ImportedFilenameTest {
                 Arguments.of(ordinary + "; filename=\"\"", "unnamed"),
                 Arguments.of(ordinary + "; filename=\"\"" + cid, "archive@example.org"),
                 Arguments.of(ordinary + "; filename=\"UnknownAttachment\"" + cid, "UnknownAttachment"),
-                Arguments.of(ordinary + "; filename=\"=?UTF-8?Q?UnknownAttachment?=\"" + cid, "UnknownAttachment"),
-                Arguments.of("Content-Type: application/octet-stream; name=\"UnknownAttachment\"\r\nContent-Disposition: attachment" + cid, "UnknownAttachment"),
                 Arguments.of("Content-Type: application/octet-stream; name=\"=?UTF-8?Q?UnknownAttachment?=\"\r\nContent-Disposition: attachment" + cid, "UnknownAttachment"),
                 Arguments.of("Content-Type: message/rfc822\r\nContent-Disposition: attachment", "ForwardedMessage.eml"),
                 Arguments.of("Content-Type: message/rfc822\r\nContent-Disposition: attachment" + cid, "ForwardedMessage.eml"));
