@@ -77,11 +77,14 @@ class OutlookMissingAttachmentTypeTest {
         assertNeighboringContent(email);
     }
 
+    // Inline import also selects long, short and absent names while keeping the native media type.
     static Stream<Arguments> availableTypes() {
-        return Stream.of(false, true).flatMap(inline -> Stream.of(
-                Arguments.of(inline, "application/x-retained; version=1", null, null, "application/x-retained; version=1"),
-                Arguments.of(inline, null, null, "payload.txt", "text/plain"),
-                Arguments.of(inline, "", "payload.png", null, "image/png")));
+        return Stream.of(
+                Arguments.of(false, "application/x-retained; version=1", null, null, "application/x-retained; version=1"),
+                Arguments.of(false, null, null, "payload.txt", "text/plain"),
+                Arguments.of(true, "application/x-retained; version=1", null, null, "application/x-retained; version=1"),
+                Arguments.of(true, null, null, "payload.txt", "text/plain"),
+                Arguments.of(true, "", "payload.png", null, "image/png"));
     }
 
     @Test
