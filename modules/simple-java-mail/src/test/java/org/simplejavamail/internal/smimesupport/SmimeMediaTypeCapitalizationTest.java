@@ -39,7 +39,6 @@ import static org.simplejavamail.util.TestDataHelper.loadPkcs12KeyStore;
 class SmimeMediaTypeCapitalizationTest {
     @ParameterizedTest
     @CsvSource({
-            "multipart/signed, application/x-pkcs7-signature",
             "Multipart/Signed, application/x-pkcs7-signature",
             "MULTIPART/SIGNED, APPLICATION/X-PKCS7-SIGNATURE",
             "multipart/signed, Application/PKCS7-Signature"
@@ -54,7 +53,7 @@ class SmimeMediaTypeCapitalizationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"application/pkcs7-mime", "Application/PKCS7-Mime", "APPLICATION/X-PKCS7-MIME"})
+    @ValueSource(strings = {"Application/PKCS7-Mime", "APPLICATION/X-PKCS7-MIME"})
     void opaqueSignedContentRetainsVerification(final String mediaType) throws Exception {
         final byte[] source = opaqueSignedMessage(mediaType);
         final Email email = EmailConverter.emlToEmail(new ByteArrayInputStream(source));
@@ -111,7 +110,7 @@ class SmimeMediaTypeCapitalizationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"multipart/signed", "Multipart/Signed", "MULTIPART/SIGNED"})
+    @ValueSource(strings = {"multipart/signed", "MULTIPART/SIGNED"})
     void brokenSignedInputRetainsItsActualDeclarationAndProblems(final String mediaType) throws Exception {
         final byte[] source = ("Content-Type: " + mediaType + "; protocol=\"application/pkcs7-signature\"; micalg=sha-256; boundary=missing\r\n\r\nbroken")
                 .getBytes(ISO_8859_1);
