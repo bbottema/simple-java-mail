@@ -86,14 +86,16 @@ class MailSendRetrySmtpContractTest {
 
     @Test
     void permanentOrUncertainSubmissionIsNeverReplayed() throws Exception {
-        for (String reply : new String[] { "550 rejected", null }) {
-            try (RecordingSmtpServer server = new RecordingSmtpServer((peer, connection) -> {
-                connection.greet(peer, "250 localhost");
-                connection.acceptMessages(peer, reply);
-            }); Mailer mailer = builder(server.port()).withMailSendRetryPolicy(policy(Duration.ofMillis(5))).buildMailer()) {
-                assertThatThrownBy(() -> mailer.sync().sendMail(email())).isInstanceOf(MailSubmissionException.class);
-                assertThat(server.messages()).hasSize(1);
-            }
+        final AtomicInteger submissions = new AtomicInteger();
+        try (RecordingSmtpServer server = new RecordingSmtpServer((peer, connection) -> {
+            connection.greet(peer, "250 localhost");
+            connection.acceptMessages(peer, ignored -> submissions.incrementAndGet() == 1 ? "550 rejected" : null);
+        }); Mailer mailer = builder(server.port()).withMailSendRetryPolicy(policy(Duration.ofMillis(5))).buildMailer()) {
+            assertThatThrownBy(() -> mailer.sync().sendMail(email())).isInstanceOf(MailSubmissionException.class);
+            assertThat(server.messages()).hasSize(1);
+
+            assertThatThrownBy(() -> mailer.sync().sendMail(email())).isInstanceOf(MailSubmissionException.class);
+            assertThat(server.messages()).hasSize(2);
         }
     }
 
