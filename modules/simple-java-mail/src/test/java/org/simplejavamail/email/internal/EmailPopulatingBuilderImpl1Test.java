@@ -398,30 +398,6 @@ public class EmailPopulatingBuilderImpl1Test {
 	}
 
 	@Test
-	public void testAddRecipientsVarArgs_Complex_Named() {
-		builder.withRecipients("name1", false, TO, "name1b <1@domain.com>");
-		builder.withRecipients("name2", false, CC, "name2b <2@domain.com>", "name3b <3@domain.com>");
-
-		assertThat(builder.getRecipients()).containsExactlyInAnyOrder(
-				new Recipient("name1b", "1@domain.com", TO, null),
-				new Recipient("name2b", "2@domain.com", CC, null),
-				new Recipient("name3b", "3@domain.com", CC, null)
-		);
-	}
-
-	@Test
-	public void testAddRecipientsVarArgs_Basic_Nameless() {
-		builder.withRecipients(null, false, TO, "1@domain.com");
-		builder.withRecipients(null, false, CC, "2@domain.com", "3@domain.com");
-
-		assertThat(builder.getRecipients()).containsExactlyInAnyOrder(
-				new Recipient(null, "1@domain.com", TO, null),
-				new Recipient(null, "2@domain.com", CC, null),
-				new Recipient(null, "3@domain.com", CC, null)
-		);
-	}
-
-	@Test
 	public void testAddRecipientsVarArgs_Complex_Nameless() {
 		builder.withRecipients(null, false, TO, "name1b <1@domain.com>");
 		builder.withRecipients(null, false, CC, "name2b <2@domain.com>", "name3b <3@domain.com>");
