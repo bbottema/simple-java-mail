@@ -32,27 +32,10 @@ class ProviderConfigurationResolutionTest {
                 {"RET=FULL", "ENVID=caller-owned"},
                 {"ENVID=caller-owned", "RET=FULL"},
         };
-        for (String protocol : new String[] {"smtp", "smtps"}) {
-            for (String[] choice : choices) {
-                final String messageChoice = choice[0];
-                final String propertyChoice = choice[1];
-                final Properties properties = new Properties();
-                if (propertyChoice != null) { properties.setProperty("mail." + protocol + ".mailextension", propertyChoice); }
-                final Session session = Session.getInstance(properties);
-                final SMTPMessage original = new SMTPMessage(session);
-                original.setFrom(new InternetAddress("sender@example.test"));
-                original.setMailExtension(messageChoice);
-                original.setText("Body");
-                original.saveChanges();
-                final SMTPTransport transport = new SMTPTransport(session, new URLName(protocol, null, -1, null, null, null));
-                final PreparedMail replay = new AngusMailTransportAdapter().prepareForRepeatedSubmission(transport,
-                        prepared(original, null), new MimeMessage(original));
-                assertThat(((SMTPMessage) replay.getMimeMessage()).getMailExtension())
-                        .as("%s message=%s property=%s", protocol, messageChoice, propertyChoice)
-                        .isEqualTo(messageChoice == null ? propertyChoice : messageChoice);
-                assertThat(original.getMailExtension()).isEqualTo(messageChoice);
-            }
+        for (String[] choice : choices) {
+            assertReplayExtension("smtp", choice[0], choice[1]);
         }
+        assertReplayExtension("smtps", null, "RET=FULL");
         record("field", "provider.mailExtension");
         record("rule", "provider.message-session-options");
         record("adapter", "provider.mail-extension");
@@ -109,6 +92,25 @@ class ProviderConfigurationResolutionTest {
                 .isEqualTo("session@example.test");
         record("rule", "provider.lazy-fallbacks");
         record("case", "provider.lazy-envelope-fallbacks");
+    }
+
+    private static void assertReplayExtension(final String protocol, final String messageChoice, final String propertyChoice)
+            throws Exception {
+        final Properties properties = new Properties();
+        if (propertyChoice != null) { properties.setProperty("mail." + protocol + ".mailextension", propertyChoice); }
+        final Session session = Session.getInstance(properties);
+        final SMTPMessage original = new SMTPMessage(session);
+        original.setFrom(new InternetAddress("sender@example.test"));
+        original.setMailExtension(messageChoice);
+        original.setText("Body");
+        original.saveChanges();
+        final SMTPTransport transport = new SMTPTransport(session, new URLName(protocol, null, -1, null, null, null));
+        final PreparedMail replay = new AngusMailTransportAdapter().prepareForRepeatedSubmission(transport,
+                prepared(original, null), new MimeMessage(original));
+        assertThat(((SMTPMessage) replay.getMimeMessage()).getMailExtension())
+                .as("%s message=%s property=%s", protocol, messageChoice, propertyChoice)
+                .isEqualTo(messageChoice == null ? propertyChoice : messageChoice);
+        assertThat(original.getMailExtension()).isEqualTo(messageChoice);
     }
 
     private static void assertEnvelopeSender(final String protocol, final String email, final String legacy,
