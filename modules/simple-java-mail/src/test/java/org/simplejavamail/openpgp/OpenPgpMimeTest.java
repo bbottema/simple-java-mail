@@ -4,6 +4,7 @@ import org.simplejavamail.api.email.config.SmtpDeliveryOptions;
 import org.simplejavamail.api.email.config.EmailTemplateOptions;
 import org.simplejavamail.api.email.config.ContentEncodingConfig;
 import jakarta.mail.Message.RecipientType;
+import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
 import jakarta.mail.internet.ContentType;
 import jakarta.mail.internet.MimeMessage;
@@ -108,10 +109,12 @@ class OpenPgpMimeTest {
     private static TestKey keyWithSigningSubkey;
     private static TestKey expiredKey;
     private static TestKey encryptionOnlyKey;
+    private static byte[] encryptedProviderBytes;
 
     @BeforeAll
     static void generateKeys() throws Exception {
         firstKey = generateKey("First Recipient <first@example.com>");
+        encryptedProviderBytes = null;
         secondKey = generateKey("Second Recipient <second@example.com>");
         keyWithSigningSubkey = generateKeyWithSigningSubkey("Signing Subkey <subkey@example.com>");
         expiredKey = generateKey("Expired Recipient <expired@example.com>", SIGNING_AND_ENCRYPTION_KEY_FLAGS,
@@ -501,8 +504,6 @@ class OpenPgpMimeTest {
 	@ParameterizedTest
 	@ValueSource(strings = {"static-mime", "static-eml", "fluent-mime", "fluent-eml"})
 	void passphraseProviderFailureEscapesPublicImportTargets(final String target) throws Exception {
-		final MimeMessage protectedMessage = EmailConverter.emailToMimeMessage(
-				basicEmail("provider exception").encryptWithOpenPgp(encryption(firstKey)).buildEmail());
 		final IllegalStateException vaultFailure = new IllegalStateException("vault unavailable");
 		final AtomicLong requestedKeyId = new AtomicLong();
 		final OpenPgpReceiveConfig receiveConfig = OpenPgpReceiveConfig.builder()
@@ -516,19 +517,19 @@ class OpenPgpMimeTest {
 		assertThatThrownBy(() -> {
 			switch (target) {
 				case "static-mime":
-					EmailConverter.mimeMessageToEmail(protectedMessage, null, receiveConfig);
+					EmailConverter.mimeMessageToEmail(encryptedProviderMessage(), null, receiveConfig);
 					break;
 				case "static-eml": {
-					final byte[] encryptedEml = EmailConverter.mimeMessageToEMLByteArray(protectedMessage);
+					final byte[] encryptedEml = encryptedProviderFixture();
 					EmailConverter.emlToEmailWithOpenPgp(new ByteArrayInputStream(encryptedEml), receiveConfig);
 					break;
 				}
 				case "fluent-mime":
-					SimpleJavaMail.fromDefaults().converter().fromMimeMessage(protectedMessage)
+					SimpleJavaMail.fromDefaults().converter().fromMimeMessage(encryptedProviderMessage())
 							.withOpenPgpReceiveConfig(receiveConfig).toEmail();
 					break;
 				case "fluent-eml": {
-					final byte[] encryptedEml = EmailConverter.mimeMessageToEMLByteArray(protectedMessage);
+					final byte[] encryptedEml = encryptedProviderFixture();
 					SimpleJavaMail.fromDefaults().converter().fromEml(encryptedEml)
 							.withOpenPgpReceiveConfig(receiveConfig).toEmail();
 					break;
@@ -543,8 +544,6 @@ class OpenPgpMimeTest {
 	@ParameterizedTest
 	@ValueSource(strings = {"mime", "eml"})
 	void receiveOptionsRejectDirectArtifactTargetsBeforeCallingProvider(final String source) throws Exception {
-		final MimeMessage encrypted = EmailConverter.emailToMimeMessage(
-				basicEmail("unchanged original artifact").encryptWithOpenPgp(encryption(firstKey)).buildEmail());
 		final AtomicLong requests = new AtomicLong();
 		final OpenPgpReceiveConfig receiveConfig = OpenPgpReceiveConfig.builder()
 				.addDecryptionKeyRing(firstKey.secretRing, PASSPHRASE)
@@ -555,10 +554,10 @@ class OpenPgpMimeTest {
 
 		assertThatThrownBy(() -> {
 			if ("mime".equals(source)) {
-				SimpleJavaMail.fromDefaults().converter().fromMimeMessage(encrypted)
+				SimpleJavaMail.fromDefaults().converter().fromMimeMessage(encryptedProviderMessage())
 						.withOpenPgpReceiveConfig(receiveConfig).toEmlResult();
 			} else {
-				final byte[] encryptedEml = EmailConverter.mimeMessageToEMLByteArray(encrypted);
+				final byte[] encryptedEml = encryptedProviderFixture();
 				SimpleJavaMail.fromDefaults().converter().fromEml(encryptedEml)
 						.withOpenPgpReceiveConfig(receiveConfig).toMimeMessageResult();
 			}
@@ -946,6 +945,19 @@ class OpenPgpMimeTest {
                 .withRecipients(new Recipient(null, "receiver@example.com", RecipientType.TO, null))
                 .withSubject("OpenPGP test")
                 .withPlainText(body);
+    }
+
+    private static synchronized byte[] encryptedProviderFixture() {
+        if (encryptedProviderBytes == null) {
+            encryptedProviderBytes = EmailConverter.mimeMessageToEMLByteArray(EmailConverter.emailToMimeMessage(
+                    basicEmail("provider exception").encryptWithOpenPgp(encryption(firstKey)).buildEmail()));
+        }
+        return encryptedProviderBytes.clone();
+    }
+
+    private static MimeMessage encryptedProviderMessage() throws MessagingException {
+        return FinalizedMimeMessage.fromOwnedBytes(Session.getInstance(new Properties()), encryptedProviderFixture(),
+                FinalizedMimeMessage.ProtectionState.CONTENT_PROTECTED, false);
     }
 
     private static OpenPgpSigningConfig signing(final TestKey key) {
