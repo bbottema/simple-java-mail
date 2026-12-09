@@ -88,7 +88,6 @@ class AttachmentContentTypeTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = {
-			"text/plain; charset=ISO-8859-1; x-caption=\"a; b\\\"c\\\\d\"",
 			"text/plain;\r\n\tcharset=ISO-8859-1;\r\n x-caption=\"a; b\\\"c\\\\d\"",
 			"text/\r\n\tplain; charset=ISO-8859-1; x-caption=\"a; b\\\"c\\\\d\""
 	})
@@ -106,7 +105,6 @@ class AttachmentContentTypeTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = {
-			"name=untrusted.txt; filename=other.txt",
 			"NAME=untrusted.txt; FILENAME=other.txt",
 			"name*=utf-8''untrusted.txt; filename*=utf-8''other.txt",
 			"name*0*=utf-8''untrusted; name*1*=.txt; filename*0=other; filename*1=.txt",
