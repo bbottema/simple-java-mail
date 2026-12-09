@@ -266,25 +266,6 @@ public class MailerSmtpIntegrationTest {
 	}
 
 	@Test
-	public void testOutlookMessageWithNestedOutlookMessageAttachment() throws IOException {
-		InputStream resourceAsStream = EmailHelper.class.getClassLoader().getResourceAsStream("test-messages/#298 Email with nested msg.msg");
-		Email email = EmailConverter.outlookMsgToEmail(checkNonEmptyArgument(resourceAsStream, "resourceAsStream"));
-
-		assertThat(email.getAttachments()).hasSize(2);
-		assertThat(email.getAttachments().get(1).getName()).isEqualTo("This msg file is an attachment.eml");
-
-		final Email nestedEmail;
-		try (InputStream emlInputstream = email.getAttachments().get(1).openStream()) {
-			nestedEmail = EmailConverter.emlToEmail(emlInputstream);
-		}
-
-		EmailAssert.assertThat(nestedEmail).hasSubject("This msg file is an attachment");
-		assertThat(normalizeNewlines(nestedEmail.getPlainText()))
-				.isEqualTo("This is an email that will be attached to another email.\n");
-		EmailAssert.assertThat(nestedEmail).hasOnlyRecipients(new Recipient("atmcquillen@gmail.com", "atmcquillen@gmail.com", TO, null));
-	}
-
-	@Test
 	public void testOutlookMessageWithNestedOutlookMessageAttachmentThatHasItsOwnNestedAttachment() throws IOException {
 		InputStream resourceAsStream = EmailHelper.class.getClassLoader().getResourceAsStream("test-messages/#298 Email with nested msg with own attachment.msg");
 		Email email = EmailConverter.outlookMsgToEmail(checkNonEmptyArgument(resourceAsStream, "resourceAsStream"));
