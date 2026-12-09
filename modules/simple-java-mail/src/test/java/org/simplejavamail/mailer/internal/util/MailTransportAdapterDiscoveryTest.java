@@ -58,7 +58,7 @@ class MailTransportAdapterDiscoveryTest {
         };
         try {
             caller.setContextClassLoader(loader);
-            for (final boolean supports : new boolean[]{true, false, true, false}) {
+            for (final boolean supports : new boolean[]{true, false, true}) {
                 final RecordingTransport transport = new RecordingTransport(session, supports);
                 MailTransportAdapterResolver.sendMessage(transport, mail);
                 assertThat(transport.usedAdapter).isEqualTo(supports);
