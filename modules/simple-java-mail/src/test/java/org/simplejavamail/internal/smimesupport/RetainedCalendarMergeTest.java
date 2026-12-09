@@ -6,6 +6,7 @@ import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.email.CalendarMethod;
@@ -31,13 +32,15 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.simplejavamail.internal.smimesupport.SmimeInspectionAssertions.assertOriginal;
 
 /** Calendar method, text and encoding follow one selected received representation. */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class RetainedCalendarMergeTest {
-    private static Path resources;
-    private static byte[] msg;
-    private static byte[] eml;
+    private Path resources;
+    private byte[] msg;
+    private byte[] eml;
+    private Email nativeSnapshot;
 
     @BeforeAll
-    static void prepareRealSignedEncryptedMsg() throws Exception {
+    void prepareRealSignedEncryptedMsg() throws Exception {
         resources = Path.of(determineResourceFolder("simple-java-mail"), "test/resources");
         eml = ProtectedCalendarFixture.encryptedEml(resources);
         msg = ProtectedCalendarFixture.outlook(resources, eml);
@@ -73,7 +76,7 @@ class RetainedCalendarMergeTest {
     @ParameterizedTest(name = "ordinary calendar export, copied={0}")
     @ValueSource(booleans = {false, true})
     void ordinaryExportIncludesOneSelectedCalendarBody(boolean copied) throws Exception {
-        Email received = read(true).buildEmail();
+        Email received = fluentNativeSnapshot();
         if (copied) received = ProtectedCalendarFixture.MAIL.emailBuilder().copying(received).buildEmail();
         MimeMessage exported = ProtectedCalendarFixture.MAIL.converter().fromEmail(received).toMimeMessage();
         assertThat(calendarBodyParts(exported)).isEqualTo(1);
@@ -82,7 +85,7 @@ class RetainedCalendarMergeTest {
 
     @Test
     void copiesAndSerializationRetainTheSelectedCalendarAndItsEvidenceWithoutReprocessing() throws Exception {
-        Email current = roundTrip(read(true).buildEmail());
+        Email current = roundTrip(fluentNativeSnapshot());
         for (int index = 0; index < 3; index++) {
             if (index != 0) {
                 current = ProtectedCalendarFixture.MAIL.emailBuilder().copying(current).buildEmail();
@@ -104,7 +107,7 @@ class RetainedCalendarMergeTest {
 
     @Test
     void completeRetainedNativeOriginalCanBeReimportedWithoutReconstructingTheSignedContent() {
-        Email received = read(true).buildEmail();
+        Email received = fluentNativeSnapshot();
         assertCalendarProjection(received);
         assertProtectedCalendar(received);
         byte[] original = received.getInspection().getOriginalMessage().readAllBytes();
@@ -117,7 +120,7 @@ class RetainedCalendarMergeTest {
 
     @Test
     void editsAndClearsOnACopyReplaceCurrentCalendarEvidenceWithoutResurrectingHistory() {
-        Email received = read(true).buildEmail();
+        Email received = fluentNativeSnapshot();
         EmailPopulatingBuilder copy = ProtectedCalendarFixture.MAIL.emailBuilder().copying(received);
         Email edited = copy.withCalendarText(CalendarMethod.CANCEL, "caller calendar")
                 .withContentEncodingConfig(ContentEncodingConfig.builder()
@@ -152,7 +155,14 @@ class RetainedCalendarMergeTest {
         try (ObjectInputStream input = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) { return (Email) input.readObject(); }
     }
 
-    private static EmailPopulatingBuilder read(boolean fluent) {
+    private synchronized Email fluentNativeSnapshot() {
+        if (nativeSnapshot == null) {
+            nativeSnapshot = read(true).buildEmail();
+        }
+        return nativeSnapshot;
+    }
+
+    private EmailPopulatingBuilder read(boolean fluent) {
         return fluent ? ProtectedCalendarFixture.MAIL.converter().fromOutlookMsg(new ByteArrayInputStream(msg))
                 .withSmimeDecryption(ProtectedCalendarFixture.keys(resources)).toEmailBuilder()
                 : EmailConverter.outlookMsgToEmailBuilder(new ByteArrayInputStream(msg), ProtectedCalendarFixture.keys(resources)).getEmailBuilder();
