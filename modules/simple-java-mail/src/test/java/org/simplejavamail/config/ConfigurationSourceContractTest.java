@@ -101,8 +101,18 @@ class ConfigurationSourceContractTest {
         properties.putAll(source);
         final ClosingInputStream stream = new ClosingInputStream();
         final Path file = directory.resolve("source.properties");
-        Files.writeString(file, ConfigKeys.DEFAULT_SUBJECT.key() + "=adapter-value\n");
-        try (URLClassLoader resourceLoader = new URLClassLoader(new URL[] {directory.toUri().toURL()}, null)) {
+        final boolean fileRoute = route == SourceRoute.FILE || route == SourceRoute.NAMED_FILE;
+        final boolean classpathLoaderRoute = route == SourceRoute.CLASSPATH_LOADER;
+        if (fileRoute || classpathLoaderRoute) {
+            Files.writeString(file, ConfigKeys.DEFAULT_SUBJECT.key() + "=adapter-value\n");
+        }
+        final AtomicInteger resourceLookups = new AtomicInteger();
+        try (URLClassLoader resourceLoader = classpathLoaderRoute ? new URLClassLoader(new URL[] {directory.toUri().toURL()}, null) {
+            @Override public InputStream getResourceAsStream(final String name) {
+                resourceLookups.incrementAndGet();
+                return super.getResourceAsStream(name);
+            }
+        } : null) {
             final String origin;
             final String adapter;
             switch (route) {
@@ -144,11 +154,13 @@ class ConfigurationSourceContractTest {
                     origin = "existing SimpleJavaMailConfig"; adapter = "source.snapshot"; break;
                 default: throw new AssertionError(route);
             }
+            if (classpathLoaderRoute) { assertThat(resourceLookups).hasValue(0); }
             final SimpleJavaMailConfig config = (SimpleJavaMailConfig) invoke(loader, ConfigLoader.class.getMethod("load"));
             assertThat(config.get(ConfigKeys.DEFAULT_SUBJECT)).isEqualTo("adapter-value");
             assertThat(config.getPropertySource(ConfigKeys.DEFAULT_SUBJECT)).isEqualTo(origin);
             assertThat(SimpleJavaMail.withConfig(config).emailBuilder().startingBlank().buildEmailCompletedWithDefaultsAndOverrides().getSubject())
                     .isEqualTo("adapter-value");
+            if (classpathLoaderRoute) { assertThat(resourceLookups).hasValue(1); }
             if (route == SourceRoute.STREAM || route == SourceRoute.NAMED_STREAM) { assertThat(stream.closed).isTrue(); }
             if (route == SourceRoute.FILE || route == SourceRoute.NAMED_FILE) { Files.delete(file); assertThat(file).doesNotExist(); }
             record("adapter", adapter);

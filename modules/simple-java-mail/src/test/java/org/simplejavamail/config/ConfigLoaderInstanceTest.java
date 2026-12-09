@@ -24,7 +24,6 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -118,27 +117,6 @@ class ConfigLoaderInstanceTest {
 				.isInstanceOf(IllegalStateException.class)
 				.hasMessageContaining("broken");
 		assertThat(broken.closed).isTrue();
-	}
-
-	@Test
-	void explicitClassLoaderOwnsClasspathLookup() {
-		final AtomicInteger lookups = new AtomicInteger();
-		final ClassLoader classLoader = new ClassLoader() {
-			@Override
-			public InputStream getResourceAsStream(final String name) {
-				lookups.incrementAndGet();
-				return "custom.properties".equals(name)
-						? new ByteArrayInputStream((SMTP_HOST.key() + "=custom.example.test\n").getBytes(StandardCharsets.UTF_8))
-						: null;
-			}
-		};
-
-		final SimpleJavaMailConfig config = ConfigLoader.builder()
-				.withClasspathResource("custom.properties", classLoader)
-				.load();
-
-		assertThat(lookups).hasValue(1);
-		assertThat(config.get(ConfigKeys.SMTP_HOST)).isEqualTo("custom.example.test");
 	}
 
 	@Test
