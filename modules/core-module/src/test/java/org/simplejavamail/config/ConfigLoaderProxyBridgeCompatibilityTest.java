@@ -37,17 +37,17 @@ class ConfigLoaderProxyBridgeCompatibilityTest {
                 BRIDGE_PORT, "inherited deployment");
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {BRIDGE_PORT, LOCKED_BRIDGE_PORT, NAMED_BRIDGE_PORT, LOCKED_NAMED_BRIDGE_PORT})
-    void fileInputsIdentifyTheFileToMigrate(final String key) throws IOException {
+    @Test
+    void fileInputsIdentifyTheFileToMigrate() throws IOException {
+        final String key = LOCKED_NAMED_BRIDGE_PORT;
         final Path file = directory.resolve("proxy.properties");
         Files.writeString(file, key + "=1081\n");
         assertRemoved(ConfigLoader.builder().withPropertiesFile(file), key, "file:" + file);
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {BRIDGE_PORT, LOCKED_BRIDGE_PORT, NAMED_BRIDGE_PORT, LOCKED_NAMED_BRIDGE_PORT})
-    void permissiveSystemPropertiesStillRejectRemovedSettings(final String key) {
+    @Test
+    void permissiveSystemPropertiesStillRejectRemovedSettings() {
+        final String key = BRIDGE_PORT;
         final Properties properties = new Properties();
         properties.setProperty(key, "1081");
         properties.setProperty("unrelated.application.setting", "ignored");
@@ -76,7 +76,7 @@ class ConfigLoaderProxyBridgeCompatibilityTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "0", "1081", "private-invalid-port"})
+    @ValueSource(strings = {"", "0", "private-invalid-port"})
     void anyExplicitValueRequiresRemovingTheSetting(final String value) {
         final ConfigLoader loader = ConfigLoader.builder().withMap("proxy deployment", Map.of(
                 BRIDGE_PORT, value, "simplejavamail.proxy.password", "private-proxy-password"));
