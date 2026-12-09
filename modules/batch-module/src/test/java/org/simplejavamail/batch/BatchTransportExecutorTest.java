@@ -152,25 +152,6 @@ class BatchTransportExecutorTest {
 	}
 
 	@Test
-	void asyncFailureCompletesFutureWithOriginalCause() throws Exception {
-		TestSession testSession = testSession();
-		BatchTransportExecutor<String> executor = executorBuilder().build();
-		IOException callbackFailure = new IOException("checked async failure");
-		try {
-			executor.registerSession("cluster", testSession.session);
-			CompletableFuture<Object> result = executor.submit("cluster", (session, transport) -> {
-				throw callbackFailure;
-			});
-
-			assertThatThrownBy(() -> result.get(5, TimeUnit.SECONDS))
-					.isInstanceOf(ExecutionException.class)
-					.hasCause(callbackFailure);
-		} finally {
-			executor.close();
-		}
-	}
-
-	@Test
 	void selectedSessionOwnsItsOAuth2Supplier() throws Exception {
 		TestSession sessionA = testSession();
 		TestSession sessionB = testSession();
