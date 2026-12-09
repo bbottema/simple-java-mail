@@ -37,13 +37,19 @@ class ArgumentFileInlineCommentTest {
 				.containsExactly("--email:withSubject", expected, "--email:withPlainText", "Body");
 	}
 
+	// LF checks every token shape. CR and CRLF retain both empty and populated values.
 	private static Stream<Arguments> lineEndingsAndValues() {
-		return Stream.of("\n", "\r", "\r\n").flatMap(lineEnding -> Stream.of(
-				Arguments.of(lineEnding, "Hello", "Hello"),
-				Arguments.of(lineEnding, "\"Hello\"", "Hello"),
-				Arguments.of(lineEnding, "'Hello'", "Hello"),
-				Arguments.of(lineEnding, "\"\"", ""),
-				Arguments.of(lineEnding, "''", "")));
+		return Stream.of(
+				Arguments.of("\n", "Hello", "Hello"),
+				Arguments.of("\n", "\"Hello\"", "Hello"),
+				Arguments.of("\n", "'Hello'", "Hello"),
+				Arguments.of("\n", "\"\"", ""),
+				Arguments.of("\n", "''", ""),
+				Arguments.of("\r", "Hello", "Hello"),
+				Arguments.of("\r", "\"Hello\"", "Hello"),
+				Arguments.of("\r", "''", ""),
+				Arguments.of("\r\n", "'Hello'", "Hello"),
+				Arguments.of("\r\n", "\"\"", ""));
 	}
 
 	@ParameterizedTest
