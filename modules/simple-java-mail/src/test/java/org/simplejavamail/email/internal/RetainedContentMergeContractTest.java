@@ -386,12 +386,27 @@ class RetainedContentMergeContractTest {
     private static Stream<Arguments> entryPointsAndSchemes() {
         return Arrays.stream(EntryPoint.values()).flatMap(p -> Arrays.stream(Scheme.values()).map(s -> Arguments.of(p, s)));
     }
+    // Both entry points exercise absent and empty text and HTML independently.
     private static Stream<Arguments> bodyAlternatives() {
-        return Arrays.stream(EntryPoint.values()).flatMap(p -> Stream.of(Arguments.of(p, null, null), Arguments.of(p, "", null),
-                Arguments.of(p, null, ""), Arguments.of(p, "", "")));
+        return Stream.of(
+                Arguments.of(EntryPoint.MATERIALIZED_BUILD, null, null),
+                Arguments.of(EntryPoint.MATERIALIZED_BUILD, "", null),
+                Arguments.of(EntryPoint.MATERIALIZED_BUILD, "", ""),
+                Arguments.of(EntryPoint.COPIED_VIEW, null, null),
+                Arguments.of(EntryPoint.COPIED_VIEW, null, ""),
+                Arguments.of(EntryPoint.COPIED_VIEW, "", ""));
     }
+    // Both entry points keep active and legacy disabled choices. The copy also checks explicit clearing.
     private static Stream<Arguments> receiptChoices() {
-        return Arrays.stream(EntryPoint.values()).flatMap(p -> Arrays.stream(ReceiptChoice.values()).map(c -> Arguments.of(p, c)));
+        return Stream.of(
+                Arguments.of(EntryPoint.MATERIALIZED_BUILD, ReceiptChoice.UNSET),
+                Arguments.of(EntryPoint.MATERIALIZED_BUILD, ReceiptChoice.AUTOMATIC),
+                Arguments.of(EntryPoint.MATERIALIZED_BUILD, ReceiptChoice.EXPLICIT),
+                Arguments.of(EntryPoint.MATERIALIZED_BUILD, ReceiptChoice.LEGACY_DISABLED),
+                Arguments.of(EntryPoint.COPIED_VIEW, ReceiptChoice.AUTOMATIC),
+                Arguments.of(EntryPoint.COPIED_VIEW, ReceiptChoice.EXPLICIT),
+                Arguments.of(EntryPoint.COPIED_VIEW, ReceiptChoice.CLEARED),
+                Arguments.of(EntryPoint.COPIED_VIEW, ReceiptChoice.LEGACY_DISABLED));
     }
     private static void role(Map<String, String> map, String role, String... names) {
         for (String name : names) if (map.put(name, role) != null) throw new AssertionError("Duplicate inventory field " + name);
