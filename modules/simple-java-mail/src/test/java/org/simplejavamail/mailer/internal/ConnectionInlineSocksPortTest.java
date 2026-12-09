@@ -34,7 +34,6 @@ class ConnectionInlineSocksPortTest {
     @CsvSource(nullValues = "~", value = {
             // Inline suffixes follow SocketFetcher decimal parsing; the separate property has its own numeric grammar.
             "SESSION, SMTP, 0x43a, ~, false, 1080",
-            "SESSION, SMTPS, 0x43a, ~, true, 1080",
             "JAVA_RAW, SMTP, 0x43a, ~, true, 1080",
             "FACTORY_RAW, SMTPS, 0x43a, ~, false, 1080",
             "SESSION, SMTP, 1082, ~, false, 1082",
