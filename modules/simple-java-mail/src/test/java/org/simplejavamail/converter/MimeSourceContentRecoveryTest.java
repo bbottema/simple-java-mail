@@ -198,9 +198,10 @@ class MimeSourceContentRecoveryTest {
 
     @Test
     void anUnsupportedAttachmentTransferEncodingKeepsRawBytesAndNeighbors() {
-        final Email email = MAIL.converter().fromEml(mixed("Content-Type: application/octet-stream\r\n"
-                + "Content-Disposition: attachment; filename=bad.bin\r\nContent-Transfer-Encoding: x-unavailable\r\n\r\nuntouched")).toEmail();
+        final Email email = MAIL.converter().fromEml(mixedWithTextAndHtmlNeighbors("Content-Type: application/octet-stream\r\n"
+                + "Content-Disposition: attachment; filename=bad.bin\r\nContent-Transfer-Encoding: x-unavailable\r\n\r\nuntouched")).withFetchAttachmentData(true).toEmail();
 
+        assertThat(email.getPlainText()).isEqualTo("Readable body");
         assertThat(email.getAttachments()).isEmpty();
         assertThat(email.getHTMLText()).isEqualTo("<p>Readable neighbor</p>");
         assertThat(email.getProblems()).hasSize(1);
@@ -212,10 +213,11 @@ class MimeSourceContentRecoveryTest {
     @Test
     void namingRecoveryDoesNotDuplicateTheUsableAttachmentPayload() throws Exception {
         final String name = "=?X-NO-SUCH-CHARSET?Q?original_name?=";
-        final Email email = MAIL.converter().fromEml(mixed("Content-Type: application/octet-stream\r\n"
+        final Email email = MAIL.converter().fromEml(mixedWithTextAndHtmlNeighbors("Content-Type: application/octet-stream\r\n"
                 + "Content-Disposition: attachment; filename=\"" + name + "\"\r\n"
-                + "Content-Transfer-Encoding: base64\r\n\r\nZ29vZA==")).toEmail();
+                + "Content-Transfer-Encoding: base64\r\n\r\nZ29vZA==")).withFetchAttachmentData(true).toEmail();
 
+        assertThat(email.getPlainText()).isEqualTo("Readable body");
         assertThat(email.getAttachments()).hasSize(1);
         assertThat(email.getAttachments().get(0).readAllBytes()).isEqualTo("good".getBytes(UTF_8));
         assertThat(retainedParts(email.getSourceData())).isEmpty();
@@ -393,6 +395,10 @@ class MimeSourceContentRecoveryTest {
         };
 
         assertThatThrownBy(() -> MAIL.converter().fromMimeMessage(source).toEmail()).isSameAs(failure);
+    }
+
+    private static String mixedWithTextAndHtmlNeighbors(final String attachment) {
+        return mixed("Content-Type: text/plain; charset=UTF-8\r\n\r\nReadable body\r\n--parts\r\n" + attachment);
     }
 
     private static String mixed(final String firstPart) {

@@ -146,26 +146,16 @@ class HeaderDecodingRecoveryTest {
     }
 
 	@ParameterizedTest
-	@ValueSource(strings = {"attachment-name", "attachment-description", "attachment-content", "body-content"})
+	@ValueSource(strings = {"attachment-description", "body-content"})
 	void knownResourceAndContentDecodingFailuresLeaveInspectableEvidence(final String field) {
-		final String source;
-		switch (field) {
-			case "attachment-name":
-				source = multipart("").replace("filename=payload.bin", "filename=\"" + UNDECODABLE + "\"");
-				break;
-			case "attachment-description":
-				source = multipart("").replace("filename=payload.bin\r\n", "filename=payload.bin\r\nContent-Description: " + UNDECODABLE + "\r\n");
-				break;
-			case "attachment-content":
-				source = multipart("").replace("Content-Transfer-Encoding: base64", "Content-Transfer-Encoding: x-unsupported");
-				break;
-			default:
-				source = ROOT + "Content-Type: text/plain; charset=X-NO-SUCH-CHARSET\r\n\r\nReadable body\r\n";
-		}
+		final boolean attachment = field.equals("attachment-description");
+		final String source = attachment
+				? multipart("").replace("filename=payload.bin\r\n", "filename=payload.bin\r\nContent-Description: " + UNDECODABLE + "\r\n")
+				: ROOT + "Content-Type: text/plain; charset=X-NO-SUCH-CHARSET\r\n\r\nReadable body\r\n";
 		final Email email = MAIL.converter().fromEml(source).withFetchAttachmentData(true).toEmail();
         assertThat(email.getProblems()).hasSize(1);
         assertThat(email.getProblems().get(0).getSources()).isNotEmpty();
-        if (field.equals("attachment-name") || field.equals("attachment-description")) {
+        if (attachment) {
             assertThat(email.getAttachments()).hasSize(1);
             assertThat(email.getAttachments().get(0).readAllBytes()).isEqualTo("payload".getBytes(UTF_8));
             assertThat(email.getProblems().get(0).getCode()).isEqualTo(org.simplejavamail.api.email.EmailProblem.Code.VALUE_NOT_DECODED);
@@ -175,8 +165,7 @@ class HeaderDecodingRecoveryTest {
                 assertThat(((org.simplejavamail.api.email.EmailSourcePart) affected).getContent()).isNotNull();
             });
         }
-        if (field.equals("body-content")) assertThat(email.getPlainText()).isNull();
-        else assertThat(email.getPlainText()).isEqualTo("Readable body");
+        assertThat(email.getPlainText()).isEqualTo(attachment ? "Readable body" : null);
 	}
 
 	@ParameterizedTest
