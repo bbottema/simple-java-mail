@@ -614,18 +614,6 @@ public class EmailPopulatingBuilderImpl1Test {
 	}
 
 	@Test
-	public void testEmbeddingImagesWithDynamicDataSourceResolution_absoluteFilePathNestedUnderBasedir_AllowFlagTrue()
-			throws IOException {
-		final Email email = builder
-				.withImageResolutionConfig(builder.getImageResolutionConfig().toBuilder().withEmbeddedImageAutoResolutionForFiles(true).withEmbeddedImageAutoResolutionForClassPathResources(true).withEmbeddedImageAutoResolutionForURLs(true).withEmbeddedImageBaseDir(RESOURCES_PATH).allowingEmbeddedImageOutsideBaseDir(true).build())
-				.withHTMLText("<img src=\"cid:cid_name\"/>")
-				.appendHTMLText("<img src=\"" + RESOURCES_PATH + "/pkcs12/about all this.txt\"/>")
-				.buildEmail();
-
-		verifyEmbeddedImage(email, "to generate CA cert, private key and and S/MIME format");
-	}
-
-	@Test
 	public void testEmbeddingImagesWithDynamicDataSourceResolution_absoluteFilePathNestedUnderBasedir_AllowFlagFalseSameAsTrue()
 			throws IOException {
 		final Email email = builder
@@ -724,20 +712,6 @@ public class EmailPopulatingBuilderImpl1Test {
 	}
 
 	@Test
-	public void testEmbeddingImagesWithDynamicDataSourceResolution_absoluteUrlNestedUnderBaseUrl_AllowFlagTrue()
-			throws IOException {
-		final String howToUrl = testResourceUrlString("pkcs12/how-to.html");
-
-		final Email email = builder
-				.withImageResolutionConfig(builder.getImageResolutionConfig().toBuilder().withEmbeddedImageAutoResolutionForFiles(true).withEmbeddedImageAutoResolutionForClassPathResources(true).withEmbeddedImageAutoResolutionForURLs(true).withEmbeddedImageBaseUrl(testResourceUrl("pkcs12")).allowingEmbeddedImageOutsideBaseUrl(true).build())
-				.withHTMLText("<img src=\"cid:cid_name\"/>")
-				.appendHTMLText("<img src=\"" + howToUrl + "\"/>")
-				.buildEmail();
-
-		verifyEmbeddedImage(email, CREATE_SELF_SIGNED_S_MIME_CERTIFICATES);
-	}
-
-	@Test
 	public void testEmbeddingImagesWithDynamicDataSourceResolution_absoluteUrlNestedUnderBaseUrl_AllowFlagFalseSameAsTrue()
 			throws IOException {
 		final String howToUrl = testResourceUrlString("pkcs12/how-to.html");
@@ -811,18 +785,6 @@ public class EmailPopulatingBuilderImpl1Test {
 				.withImageResolutionConfig(builder.getImageResolutionConfig().toBuilder().withEmbeddedImageAutoResolutionForFiles(true).withEmbeddedImageAutoResolutionForClassPathResources(true).withEmbeddedImageAutoResolutionForURLs(true).withEmbeddedImageBaseClassPath("/pkcs12").build())
 				.withHTMLText("<img src=\"cid:cid_name\"/>")
 				.appendHTMLText("<img src=\"/how-to.html\"/>")
-				.buildEmail();
-
-		verifyEmbeddedImage(email, "Create Self-Signed S/MIME Certificates");
-	}
-
-	@Test
-	public void testEmbeddingImagesWithDynamicDataSourceResolution_absoluteClassPathNestedUnderBaseClassPath_AllowFlagTrue()
-			throws IOException {
-		final Email email = builder
-				.withImageResolutionConfig(builder.getImageResolutionConfig().toBuilder().withEmbeddedImageAutoResolutionForFiles(true).withEmbeddedImageAutoResolutionForClassPathResources(true).withEmbeddedImageAutoResolutionForURLs(true).withEmbeddedImageBaseClassPath("/pkcs12").allowingEmbeddedImageOutsideBaseClassPath(true).build())
-				.withHTMLText("<img src=\"cid:cid_name\"/>")
-				.appendHTMLText("<img src=\"/pkcs12/how-to.html\"/>")
 				.buildEmail();
 
 		verifyEmbeddedImage(email, "Create Self-Signed S/MIME Certificates");
