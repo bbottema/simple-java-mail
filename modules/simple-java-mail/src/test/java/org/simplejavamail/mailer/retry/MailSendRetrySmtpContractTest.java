@@ -22,6 +22,7 @@ import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailerRegularBuilder;
 import org.simplejavamail.api.mailer.MailSubmissionException;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
+import org.simplejavamail.api.mailer.MailRetryDisposition;
 import org.simplejavamail.api.mailer.MailSubmissionStatus;
 import org.simplejavamail.api.mailer.MailSendCancelledException;
 import org.simplejavamail.api.mailer.MailSendTimeoutException;
@@ -94,7 +95,15 @@ class MailSendRetrySmtpContractTest {
             assertThatThrownBy(() -> mailer.sync().sendMail(email())).isInstanceOf(MailSubmissionException.class);
             assertThat(server.messages()).hasSize(1);
 
-            assertThatThrownBy(() -> mailer.sync().sendMail(email())).isInstanceOf(MailSubmissionException.class);
+            assertThatThrownBy(() -> mailer.sync().sendMail(email()))
+                    .isInstanceOfSatisfying(MailSubmissionException.class, failure -> {
+                        final MailSubmissionReceipt receipt = failure.getSubmissionReceipt().orElseThrow();
+                        assertThat(receipt.getStatus()).isEqualTo(MailSubmissionStatus.UNKNOWN);
+                        assertThat(receipt.getRetryDisposition()).isEqualTo(MailRetryDisposition.DUPLICATE_RISK);
+                        assertThat(receipt.getSmtpResponse()).isEmpty();
+                        assertThat(receipt.getValidUnsentRecipients()).isEmpty();
+                        assertThat(receipt.getRetryableRecipients()).isEmpty();
+                    });
             assertThat(server.messages()).hasSize(2);
         }
     }

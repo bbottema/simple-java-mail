@@ -434,7 +434,7 @@ class SmtpRecipientRepliesTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"finaltemporary", "finalpermanent", "finaleof", "finalreset", "finaltimeout"})
+	@ValueSource(strings = {"finaltemporary", "finalpermanent", "finalreset", "finaltimeout"})
 	void finalDataReplyControlsRetryEvenAfterPositiveRecipientReplies(final String scenario) throws Exception {
 		try (RecipientSmtpServer server = new RecipientSmtpServer(); Mailer mailer = builder(server).buildMailer()) {
 			final MailSubmissionReceipt receipt = failure(mailer, email(scenario)).getSubmissionReceipt().orElseThrow();
