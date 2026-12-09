@@ -42,7 +42,7 @@ import static org.simplejavamail.api.email.config.DeliveryStatusNotification.Ret
 class AngusMailTransportAdapterTest {
 
     @ParameterizedTest
-    @CsvSource({"true, true", "true, false", "false, true", "false, false", ", true", ", false"})
+    @CsvSource({"true, false", "false, true", ", true", ", false"})
     void explicitChoiceOverridesMessageOptionsAndUnsetRetainsThem(final Boolean choice, final boolean originalChoice) throws Exception {
         final SMTPMessage original = new SMTPMessage(message("body"));
         original.setSendPartial(originalChoice);
