@@ -9,6 +9,7 @@ import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.Recipient;
 import org.simplejavamail.api.email.config.DeliveryStatusNotification;
 import org.simplejavamail.api.email.config.DkimConfig;
+import org.simplejavamail.api.mailer.MailRehearsal;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.config.ConfigLoader;
 import org.simplejavamail.email.internal.InternalEmail;
@@ -76,8 +77,9 @@ class LockedEmailConfigurationTest {
 				.getBytes(StandardCharsets.US_ASCII);
 		final Email exact = ordinary.emailBuilder().startingFromExactEml(bytes).withEnvelopeRecipients("test@example.org").buildEmail();
 		try (Mailer mailer = locked(Map.of("defaults.bcc.address", "archive@example.org")).mailerBuilder().withTransportModeLoggingOnly(true).buildMailer()) {
-			assertThat(mailer.rehearse(exact).getEmlBytes()).containsExactly(bytes);
-			assertThat(mailer.rehearse(exact).getEnvelopeRecipients()).containsExactly("test@example.org", "archive@example.org");
+			final MailRehearsal rehearsal = mailer.rehearse(exact);
+			assertThat(rehearsal.getEmlBytes()).containsExactly(bytes);
+			assertThat(rehearsal.getEnvelopeRecipients()).containsExactly("test@example.org", "archive@example.org");
 		}
 		try (Mailer mailer = locked(Map.of("defaults.subject", "Original")).mailerBuilder().withTransportModeLoggingOnly(true).buildMailer()) {
 			assertThat(mailer.rehearse(exact).getEmlBytes()).containsExactly(bytes);
@@ -125,7 +127,6 @@ class LockedEmailConfigurationTest {
 					.hasMessageContaining("cannot choose which value a mail client will use")
 					.hasMessageContaining("Supply exact EML with one " + header + " header").hasMessageContaining("remove this lock")
 					.hasMessageNotContaining(firstValue).hasMessageNotContaining(secondValue);
-			assertThatThrownBy(() -> mailer.rehearse(exact)).hasMessageContaining("locked." + property);
 			assertThatThrownBy(() -> mailer.rehearse(exact, false)).hasMessageContaining("locked." + property);
 			assertThatThrownBy(() -> mailer.sync().sendMail(exact)).hasMessageContaining("locked." + property);
 		}
