@@ -113,18 +113,6 @@ class DaemonStateStoreTest {
 	}
 
 	@Test
-	void longStateRootsUseABoundedDerivedSocketPath() {
-		previousRoot = System.getProperty(DaemonPaths.STATE_DIRECTORY_PROPERTY);
-		System.setProperty(DaemonPaths.STATE_DIRECTORY_PROPERTY,
-				root.resolve("a".repeat(80)).resolve("b".repeat(80)).toString());
-
-		final DaemonPaths paths = DaemonPaths.forInstance("path-length");
-
-		assertThat(paths.socketPath().toString().getBytes(StandardCharsets.UTF_8).length).isLessThanOrEqualTo(96);
-		assertThat(paths.isDerivedSocket(paths.socketPath())).isTrue();
-	}
-
-	@Test
 	void macDefaultsUseThePerUserApplicationSupportDirectory() {
 		previousRoot = System.getProperty(DaemonPaths.STATE_DIRECTORY_PROPERTY);
 		System.clearProperty(DaemonPaths.STATE_DIRECTORY_PROPERTY);

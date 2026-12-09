@@ -43,6 +43,7 @@ class DaemonPathNormalizationTest {
         assertThat(parent.instanceDirectory()).isEqualTo(child.instanceDirectory());
         assertThat(parent.socketPath()).isEqualTo(child.socketPath());
         assertThat(parent.socketPath().toString().getBytes(StandardCharsets.UTF_8).length).isLessThanOrEqualTo(96);
+        assertThat(parent.isDerivedSocket(parent.socketPath())).isTrue();
         assertThat(Files.exists(missing)).isFalse();
         assertThat(Files.exists(parent.stateRoot())).isFalse();
     }
