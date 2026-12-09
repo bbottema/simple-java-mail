@@ -77,9 +77,9 @@ class UnreadableRootSmimeRecognitionTest {
         assertUnknown(MAIL.emailBuilder().copying(email).buildEmail());
     }
 
+    // Both import entry points check the unreadable root. The attachment tests cover both fetch modes.
     private static Stream<Arguments> importPaths() {
-        return Stream.of(true, false).flatMap(fluent -> Stream.of(true, false)
-                .map(eager -> Arguments.of(fluent, eager)));
+        return Stream.of(Arguments.of(true, false), Arguments.of(false, true));
     }
 
     @Test
