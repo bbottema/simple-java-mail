@@ -101,21 +101,15 @@ class OutlookMissingSenderTest {
                 Stream.of(Arguments.of("SMIME (signed and clear text).msg", Route.FLUENT_METADATA_STREAM)));
     }
 
-    @ParameterizedTest
-    @MethodSource("routes")
-    void realSenderRetainsItsAddressAndName(final Route route) throws Exception {
+    @Test
+    void staticFileRetainsTheSenderAddressAndName() throws Exception {
         final byte[] bytes = fixture("simple email with TO and CC.msg");
         final Path path = directory.resolve("source.msg");
         Files.write(path, bytes);
-        final Email email = route.read(path, bytes);
+        final Email email = Route.STATIC_FILE.read(path, bytes);
         assertThat(email.getFromRecipient().getAddress()).isEqualTo("elias.laugher@gmail.com");
         assertThat(email.getFromRecipient().getName()).isEqualTo("Elias Laugher");
         assertThat(email.getPlainText()).contains("Just a test to get an email with one cc recipient.");
-    }
-
-    static Stream<Route> routes() {
-        // The missing-sender fixture exercises every route. These two cover the shared sender mapping.
-        return Stream.of(Route.FLUENT_METADATA_STREAM, Route.STATIC_FILE);
     }
 
     @Test

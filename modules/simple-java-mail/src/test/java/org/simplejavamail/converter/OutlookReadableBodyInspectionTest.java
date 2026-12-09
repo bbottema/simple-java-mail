@@ -78,6 +78,9 @@ class OutlookReadableBodyInspectionTest {
         final OutlookEmailConversionResult converted = MAIL.converter().fromOutlookMsg(new ByteArrayInputStream(msg))
                 .toEmailBuilderWithOutlookData();
         final Email email = converted.buildEmail();
+        assertThat(email.getFromRecipient().getAddress()).isEqualTo("elias.laugher@gmail.com");
+        assertThat(email.getFromRecipient().getName()).isEqualTo("Elias Laugher");
+        assertThat(email.getPlainText()).contains("Just a test to get an email with one cc recipient.");
         assertThat(converted.getOutlookMessageData().getBodyHTML()).isNull();
         assertThat(converted.getOutlookMessageData().getBodyRTF()).startsWith("{\\rtf");
         assertThat(email.getHTMLText()).isNotEmpty().doesNotContain("{\\rtf");
