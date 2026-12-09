@@ -454,22 +454,24 @@ class MailSendRetrySmtpContractTest {
 
     @Test
     void exhaustingTheScheduleRetainsTheFinalRealFailureInBothModes() throws Exception {
-        for (boolean asynchronous : new boolean[] { false, true }) {
-            final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
-            try (RecordingSmtpServer server = new RecordingSmtpServer((peer, connection) -> {
-                connection.greet(peer, "250 localhost");
-                connection.acceptMessages(peer, "451 still refused");
-            }); Mailer mailer = builder(server.port()).withMailSendRetryPolicy(policy(Duration.ofMillis(1)))
-                    .withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer()) {
+        final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
+        try (RecordingSmtpServer server = new RecordingSmtpServer((peer, connection) -> {
+            connection.greet(peer, "250 localhost");
+            connection.acceptMessages(peer, "451 still refused");
+        }); Mailer mailer = builder(server.port()).withMailSendRetryPolicy(policy(Duration.ofMillis(1)))
+                .withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer()) {
+            for (boolean asynchronous : new boolean[] { false, true }) {
+                final int priorMessages = server.messages().size();
+                final int priorOutcomes = outcomes.size();
                 final Throwable failure = asynchronous
                         ? mailer.async().sendMail(email()).getCompletion().handle((value, cause) -> cause).get(10, SECONDS)
                         : catchThrowable(() -> mailer.sync().sendMail(email()));
                 assertThat(failure).isInstanceOf(MailSubmissionException.class);
-                assertThat(server.messages()).hasSize(3);
-                assertThat(outcomes).hasSize(1);
-                assertThat(outcomes.get(0).getFailure()).containsSame(failure);
-                assertThat(outcomes.get(0).getSubmissionReceipt()).containsSame(((MailSubmissionException) failure).getSubmissionReceipt().orElseThrow());
-                final var history = outcomes.get(0).getDiagnostics().orElseThrow().getSubmissionHistory();
+                assertThat(server.messages()).hasSize(priorMessages + 3);
+                assertThat(outcomes).hasSize(priorOutcomes + 1);
+                assertThat(outcomes.get(priorOutcomes).getFailure()).containsSame(failure);
+                assertThat(outcomes.get(priorOutcomes).getSubmissionReceipt()).containsSame(((MailSubmissionException) failure).getSubmissionReceipt().orElseThrow());
+                final var history = outcomes.get(priorOutcomes).getDiagnostics().orElseThrow().getSubmissionHistory();
                 assertThat(history).hasSize(3);
                 assertThat(history.get(2).getAttemptNumber()).isEqualTo(3);
                 assertThat(history.get(2).getRetryDelay()).isNull();
