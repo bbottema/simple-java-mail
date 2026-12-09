@@ -82,7 +82,12 @@ class OutlookOptionalDateImportTest {
         final OutlookEmailConversionResult result;
         final Email email;
         switch (route) {
-            case STATIC_FILE: result = null; email = EmailConverter.outlookMsgToEmail(path.toFile()); break;
+            case STATIC_FILE:
+                result = null;
+                email = EmailConverter.outlookMsgToEmail(path.toFile());
+                assertThat(email.getFromRecipient().getAddress()).isEqualTo("elias.laugher@gmail.com");
+                assertThat(email.getFromRecipient().getName()).isEqualTo("Elias Laugher");
+                break;
             case STATIC_PATH: result = null; email = EmailConverter.outlookMsgToEmail(path); break;
             case STATIC_STREAM: result = null; email = EmailConverter.outlookMsgToEmail(new ByteArrayInputStream(msg)); break;
             case FLUENT_PATH: result = null; email = MAIL.converter().fromOutlookMsg(path).toEmail(); break;

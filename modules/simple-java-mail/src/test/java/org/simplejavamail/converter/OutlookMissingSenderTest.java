@@ -110,17 +110,6 @@ class OutlookMissingSenderTest {
     }
 
     @Test
-    void staticFileRetainsTheSenderAddressAndName() throws Exception {
-        final byte[] bytes = fixture("simple email with TO and CC.msg");
-        final Path path = directory.resolve("source.msg");
-        Files.write(path, bytes);
-        final Email email = Route.STATIC_FILE.read(path, bytes);
-        assertThat(email.getFromRecipient().getAddress()).isEqualTo("elias.laugher@gmail.com");
-        assertThat(email.getFromRecipient().getName()).isEqualTo("Elias Laugher");
-        assertThat(email.getPlainText()).contains("Just a test to get an email with one cc recipient.");
-    }
-
-    @Test
     @SuppressWarnings("unchecked")
     void missingSenderDoesNotRequireOptionalProtectionModules() throws Exception {
         final Field disabledModules = ModuleLoader.class.getDeclaredField("FORCED_DISABLED_MODULES");
