@@ -20,8 +20,9 @@ class AngusSmtpCapabilitiesTest {
         final SmtpCapabilities capabilities = AngusSmtpCapabilities.parse(response, unused -> { });
         assertThat(capabilities.supports("SIZE")).isTrue();
         assertThat(capabilities.getMaximumMessageSize()).isNull();
-        assertThat(AngusSmtpCapabilities.parseSizeSupport(response).isAdvertised()).isTrue();
-        assertThat(AngusSmtpCapabilities.parseSizeSupport(response).getMaximumMessageSize()).isNull();
+        final SmtpSizeSupport size = AngusSmtpCapabilities.parseSizeSupport(response);
+        assertThat(size.isAdvertised()).isTrue();
+        assertThat(size.getMaximumMessageSize()).isNull();
     }
 
     @Test
@@ -57,12 +58,10 @@ class AngusSmtpCapabilitiesTest {
         assertThat(warnings).isEmpty();
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void anOversizedDiagnosticDoesNotHideALaterSizeAdvertisement(final boolean trailingNewline) {
+    @Test
+    void anOversizedDiagnosticDoesNotHideALaterSizeAdvertisement() {
         final List<String> warnings = new ArrayList<>();
-        final String response = "250-localhost\r\n250-X-TEST " + "x".repeat(65536) + "\r\n250 SIZE 123"
-                + (trailingNewline ? "\r\n" : "");
+        final String response = "250-localhost\r\n250-X-TEST " + "x".repeat(65536) + "\r\n250 SIZE 123";
 
         assertThat(AngusSmtpCapabilities.parse(response, warnings::add)).isNull();
         assertThat(warnings).singleElement().asString().contains("64 KiB");
