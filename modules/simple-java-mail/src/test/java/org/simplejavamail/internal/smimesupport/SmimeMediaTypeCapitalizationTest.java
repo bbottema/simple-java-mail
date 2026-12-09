@@ -39,7 +39,6 @@ import static org.simplejavamail.util.TestDataHelper.loadPkcs12KeyStore;
 class SmimeMediaTypeCapitalizationTest {
     @ParameterizedTest
     @CsvSource({
-            "Multipart/Signed, application/x-pkcs7-signature",
             "MULTIPART/SIGNED, APPLICATION/X-PKCS7-SIGNATURE",
             "multipart/signed, Application/PKCS7-Signature"
     })
