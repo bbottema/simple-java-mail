@@ -117,6 +117,8 @@ class MailSendTelemetryTest {
                 try (Scope ignored = parent.makeCurrent()) {
                     final MailSubmissionReceipt first = mailer.sync().sendMail(email());
                     assertThat(outcomes.get(0).getSubmissionReceipt()).containsSame(first);
+                    assertThat(Span.current()).isSameAs(parent);
+                    telemetry.assertSingleSendMeasurementsUseTheirSpanContexts();
                     mailer.async().sendMail(email()).getCompletion().get(5, SECONDS);
                     assertThat(Span.current()).isSameAs(parent);
                 }

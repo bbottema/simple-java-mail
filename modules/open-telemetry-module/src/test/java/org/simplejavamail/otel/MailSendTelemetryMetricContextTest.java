@@ -6,7 +6,6 @@ import org.simplejavamail.api.mailer.config.TlsConfig;
 import org.simplejavamail.api.mailer.config.MailSendTelemetryConfig;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.trace.Span;
-import io.opentelemetry.api.trace.SpanContext;
 import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.context.Scope;
 import io.opentelemetry.sdk.metrics.data.MetricData;
@@ -16,8 +15,6 @@ import io.opentelemetry.sdk.trace.samplers.Sampler;
 import jakarta.mail.Message;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.mailer.MailSubmissionStatus;
@@ -37,10 +34,15 @@ import java.util.UUID;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.simplejavamail.otel.TelemetryTestSdk.assertCounts;
+import static org.simplejavamail.otel.TelemetryTestSdk.assertExemplarsUse;
+import static org.simplejavamail.otel.TelemetryTestSdk.assertSendMeasurementsUse;
+import static org.simplejavamail.otel.TelemetryTestSdk.assertSubmissionMeasurementsUse;
+import static org.simplejavamail.otel.TelemetryTestSdk.metric;
+import static org.simplejavamail.otel.TelemetryTestSdk.sum;
 
 @Timeout(25)
 class MailSendTelemetryMetricContextTest {
-    private static final String METRIC_PREFIX = "simplejavamail.mail.";
     private static final AttributeKey<String> SUBMISSION_STATUS = AttributeKey.stringKey("simplejavamail.submission.status");
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
 
@@ -73,27 +75,19 @@ class MailSendTelemetryMetricContextTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void syncAndAsyncMetricsLinkToTheirOwnSendAndSubmission(final boolean asynchronous) throws Exception {
+    @Test
+    void firstAsyncSendMetricsLinkToTheirOwnSendAndSubmission() throws Exception {
         try (TelemetrySmtpServer server = new TelemetrySmtpServer(); TelemetryTestSdk telemetry = new TelemetryTestSdk();
              Mailer mailer = builder(server.port(), telemetry).buildMailer()) {
             final Span request = telemetry.sdk.getTracer("application").spanBuilder("request").startSpan();
             try (Scope ignored = request.makeCurrent()) {
-                if (asynchronous) {
-                    mailer.async().sendMail(email()).getCompletion().get(5, SECONDS);
-                } else {
-                    mailer.sync().sendMail(email());
-                }
+                mailer.async().sendMail(email()).getCompletion().get(5, SECONDS);
                 assertThat(Span.current()).isSameAs(request);
             } finally {
                 request.end();
             }
 
-            final Collection<MetricData> metrics = telemetry.metrics.collectAllMetrics();
-            assertSendMeasurementsUse(metrics, telemetry.sends().get(0).getSpanContext());
-            assertSubmissionMeasurementsUse(metrics, telemetry.submissions().get(0).getSpanContext());
-            assertCounts(metrics, 1);
+            telemetry.assertSingleSendMeasurementsUseTheirSpanContexts();
         }
     }
 
@@ -166,46 +160,6 @@ class MailSendTelemetryMetricContextTest {
                 .retryWait(Duration.ofMillis(6))
                 .cleanup(Duration.ofMillis(7))
                 .build();
-    }
-
-    private static void assertSendMeasurementsUse(final Collection<MetricData> metrics, final SpanContext sendContext) {
-        for (String name : new String[] {"send.completed", "send.duration", "send.active", "send.phase.duration"}) {
-            assertThat(metric(metrics, name).getData().getPoints()).as(name).isNotEmpty()
-                    .allSatisfy(point -> assertExemplarsUse(point, sendContext));
-        }
-    }
-
-    private static void assertSubmissionMeasurementsUse(final Collection<MetricData> metrics, final SpanContext submissionContext) {
-        for (String name : new String[] {"submission.completed", "submission.duration"}) {
-            assertThat(metric(metrics, name).getData().getPoints()).as(name).isNotEmpty()
-                    .allSatisfy(point -> assertExemplarsUse(point, submissionContext));
-        }
-    }
-
-    private static void assertExemplarsUse(final PointData point, final SpanContext expected) {
-        assertThat(point.getExemplars()).as("sampled exemplars for %s", point.getAttributes()).isNotEmpty()
-                .allSatisfy(exemplar -> assertThat(exemplar.getSpanContext()).isEqualTo(expected));
-    }
-
-    private static void assertCounts(final Collection<MetricData> metrics, final int submissions) {
-        assertThat(metrics).extracting(MetricData::getName).containsExactlyInAnyOrder(
-                METRIC_PREFIX + "send.completed", METRIC_PREFIX + "send.duration", METRIC_PREFIX + "send.active",
-                METRIC_PREFIX + "submission.completed", METRIC_PREFIX + "submission.duration", METRIC_PREFIX + "send.phase.duration");
-        assertThat(sum(metrics, "send.completed")).isEqualTo(1);
-        assertThat(sum(metrics, "submission.completed")).isEqualTo(submissions);
-        assertThat(sum(metrics, "send.active")).isZero();
-        assertThat(metrics).allSatisfy(metric -> assertThat(metric.getData().getPoints()).allSatisfy(point ->
-                assertThat(point.getAttributes().asMap().keySet()).allSatisfy(key -> assertThat(key.getKey())
-                        .isIn("simplejavamail.send.outcome", "simplejavamail.submission.status", "simplejavamail.send.phase", "error.type"))));
-    }
-
-    private static long sum(final Collection<MetricData> metrics, final String name) {
-        return metric(metrics, name).getLongSumData().getPoints().stream().mapToLong(point -> point.getValue()).sum();
-    }
-
-    private static MetricData metric(final Collection<MetricData> metrics, final String name) {
-        // Reuse each collected snapshot: SDK exemplar reservoirs are drained by collection, unlike the cumulative counts.
-        return metrics.stream().filter(metric -> metric.getName().equals(METRIC_PREFIX + name)).findFirst().orElseThrow();
     }
 
     private MailerRegularBuilder<?> builder(final int port, final TelemetryTestSdk telemetry) {
