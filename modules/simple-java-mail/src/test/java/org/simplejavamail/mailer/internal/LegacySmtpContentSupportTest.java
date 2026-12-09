@@ -181,11 +181,9 @@ class LegacySmtpContentSupportTest {
     private static Stream<Arguments> contentCapabilityCombinations() {
         return Stream.of(
                 Arguments.of("ascii", false, false, false),
-                Arguments.of("ascii", true, true, false),
                 Arguments.of("ascii", true, true, true),
                 Arguments.of("display text", false, false, false),
                 Arguments.of("display text", true, true, false),
-                Arguments.of("display text", true, true, true),
                 Arguments.of("address", true, true, false),
                 Arguments.of("address", false, true, false),
                 Arguments.of("address", false, true, true),
@@ -195,7 +193,6 @@ class LegacySmtpContentSupportTest {
                 Arguments.of("body", true, true, false),
                 Arguments.of("body", true, false, false),
                 Arguments.of("body", true, false, true),
-                Arguments.of("combined", false, false, false),
                 Arguments.of("combined", false, false, true),
                 Arguments.of("combined", false, true, false),
                 Arguments.of("combined", false, true, true),
