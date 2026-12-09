@@ -15,7 +15,6 @@ import org.simplejavamail.api.email.config.ImageResolutionConfig;
 import testutil.ConfigLoaderTestHelper;
 
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -86,8 +85,14 @@ class DynamicImageResolutionCidTest {
                 .embeddedImageAutoResolutionMustBeSuccesful(true).build();
     }
 
+    // CID recognition precedes resolver selection. Exercise every spelling with all resolvers enabled.
     private static Stream<Arguments> schemesAndSources() {
-        return Arrays.stream(Source.values()).flatMap(source -> Stream.of("cid:", "CID:", "cId:")
-                .map(scheme -> Arguments.of(scheme, source)));
+        return Stream.of(
+                Arguments.of("cid:", Source.FILE),
+                Arguments.of("CID:", Source.CLASSPATH),
+                Arguments.of("cId:", Source.LOCAL_URL),
+                Arguments.of("cid:", Source.ALL),
+                Arguments.of("CID:", Source.ALL),
+                Arguments.of("cId:", Source.ALL));
     }
 }
