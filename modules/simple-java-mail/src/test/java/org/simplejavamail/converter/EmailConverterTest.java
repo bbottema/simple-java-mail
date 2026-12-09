@@ -81,33 +81,24 @@ public class EmailConverterTest {
 	}
 
 	@Test
-	public void testOutlookBasicConversions() {
+	public void testOutlookConversionWithOutlookDataExposesIgnoredSourceHeaders()
+			throws IOException {
 		final Recipient elias = new Recipient("Elias Laugher", "elias.laugher@gmail.com", null, null);
 		final Recipient sven = new Recipient("Sven Sielenkemper", "sielenkemper@otris.de", TO, null);
 		final Recipient niklas = new Recipient("niklas.lindson@gmail.com", "niklas.lindson@gmail.com", CC, null);
 
-		@NotNull Email msg = EmailConverter.outlookMsgToEmail(new File(RESOURCE_TEST_MESSAGES + "/simple email with TO and CC.msg"));
-		EmailAssert.assertThat(msg).hasFromRecipient(elias);
-		EmailAssert.assertThat(msg).hasSubject("Test E-Mail");
-		EmailAssert.assertThat(msg).hasOnlyRecipients(sven, niklas);
-		EmailAssert.assertThat(msg).hasNoAttachments();
-		assertThat(msg.getHeaders()).containsEntry("x-pmx-scanned", singletonList("Mail was scanned by Sophos Pure Message"));
-		assertThat(msg.getHeaders().get("to")).anySatisfy(value -> assertThat(value).contains("sielenkemper@otris.de"));
-		assertThat(msg.getHeaders().get("CC")).anySatisfy(value -> assertThat(value).contains("niklas.lindson@gmail.com"));
-		assertThat(msg.getHeaders()).doesNotContainKey("Bcc");
-		assertThat(msg.getPlainText()).isNotEmpty();
-		assertThat(normalizeNewlines(msg.getHTMLText())).isEqualTo("<div dir=\"auto\">Just a test to get an email with one cc recipient.</div>\n");
-		assertThat(normalizeNewlines(msg.getPlainText())).isEqualTo("Just a test to get an email with one cc recipient.\n");
-	}
-
-	@Test
-	public void testOutlookConversionWithOutlookDataExposesIgnoredSourceHeaders()
-			throws IOException {
 		final File msgFile = new File(RESOURCE_TEST_MESSAGES + "/simple email with TO and CC.msg");
 
 		final OutlookEmailConversionResult result = EmailConverter.outlookMsgToEmailBuilderWithOutlookData(msgFile);
 		final Email msg = result.buildEmail();
 
+		EmailAssert.assertThat(msg).hasFromRecipient(elias);
+		EmailAssert.assertThat(msg).hasSubject("Test E-Mail");
+		EmailAssert.assertThat(msg).hasOnlyRecipients(sven, niklas);
+		EmailAssert.assertThat(msg).hasNoAttachments();
+		assertThat(msg.getPlainText()).isNotEmpty();
+		assertThat(normalizeNewlines(msg.getHTMLText())).isEqualTo("<div dir=\"auto\">Just a test to get an email with one cc recipient.</div>\n");
+		assertThat(normalizeNewlines(msg.getPlainText())).isEqualTo("Just a test to get an email with one cc recipient.\n");
 		assertThat(msg.getHeaders()).containsEntry("x-pmx-scanned", singletonList("Mail was scanned by Sophos Pure Message"));
 		assertThat(msg.getHeaders().get("to")).anySatisfy(value -> assertThat(value).contains("sielenkemper@otris.de"));
 		assertThat(msg.getHeaders().get("CC")).anySatisfy(value -> assertThat(value).contains("niklas.lindson@gmail.com"));
