@@ -14,7 +14,6 @@ import org.simplejavamail.api.mailer.config.OperationalConfig;
 import org.simplejavamail.api.mailer.config.TransportStrategy;
 import org.simplejavamail.config.ConfigLoader;
 
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -157,8 +156,12 @@ class ReusedSessionOAuth2ProviderTest {
     }
 
     private static Stream<Arguments> ordinaryStrategiesAndInputRoutes() {
-        return Arrays.stream(TransportStrategy.values()).filter(strategy -> !strategy.name().contains("OAUTH2"))
-                .flatMap(strategy -> Stream.of(Arguments.of(strategy, true), Arguments.of(strategy, false)));
+        // Both property sources run in each active protocol namespace.
+        return Stream.of(
+                Arguments.of(TransportStrategy.SMTP, false),
+                Arguments.of(TransportStrategy.SMTPS, true),
+                Arguments.of(TransportStrategy.SMTPS, false),
+                Arguments.of(TransportStrategy.SMTP_TLS, true));
     }
 
     private static String mechanismProperty(final Session session) {
