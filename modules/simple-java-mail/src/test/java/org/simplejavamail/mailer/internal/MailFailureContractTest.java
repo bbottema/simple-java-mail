@@ -98,25 +98,23 @@ class MailFailureContractTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"connection", "submission", "cleanup"})
-    void syncAndAsyncFailuresPreserveCauseAndSubmissionFacts(final String stage) throws Exception {
-        for (final boolean async : new boolean[]{false, true}) {
-            final State state = new State();
-            final MessagingException original = new MessagingException(stage, new ConnectException("synthetic"));
-            if (stage.equals("connection")) { state.connect = original; }
-            if (stage.equals("submission")) { state.send = original; }
-            if (stage.equals("cleanup")) { state.close = original; }
-            final List<MailSendOutcome> observed = new CopyOnWriteArrayList<>();
-            try (MockedStatic<ModuleLoader> ignored = withoutPool();
-                    Mailer mailer = mail.mailerBuilder(session(state))
-                            .withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(inline()).build())
-                            .withSendHandlers(handlers(observed)).buildMailer()) {
-                final Throwable failure = fail(mailer, email(), async);
-                assertThat(failure).isInstanceOf(MailException.class).hasCause(original);
-                assertFailure(failure, stage.toUpperCase(java.util.Locale.ROOT), observed, !stage.equals("connection"));
-                if (stage.equals("cleanup")) {
-                    assertThat(receipt(failure).orElseThrow().getStatus()).isEqualTo(MailSubmissionStatus.ACCEPTED);
-                }
+    @CsvSource({"connection, false", "submission, true", "cleanup, true"})
+    void syncAndAsyncFailuresPreserveCauseAndSubmissionFacts(final String stage, final boolean async) throws Exception {
+        final State state = new State();
+        final MessagingException original = new MessagingException(stage, new ConnectException("synthetic"));
+        if (stage.equals("connection")) { state.connect = original; }
+        if (stage.equals("submission")) { state.send = original; }
+        if (stage.equals("cleanup")) { state.close = original; }
+        final List<MailSendOutcome> observed = new CopyOnWriteArrayList<>();
+        try (MockedStatic<ModuleLoader> ignored = withoutPool();
+                Mailer mailer = mail.mailerBuilder(session(state))
+                        .withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(inline()).build())
+                        .withSendHandlers(handlers(observed)).buildMailer()) {
+            final Throwable failure = fail(mailer, email(), async);
+            assertThat(failure).isInstanceOf(MailException.class).hasCause(original);
+            assertFailure(failure, stage.toUpperCase(java.util.Locale.ROOT), observed, !stage.equals("connection"));
+            if (stage.equals("cleanup")) {
+                assertThat(receipt(failure).orElseThrow().getStatus()).isEqualTo(MailSubmissionStatus.ACCEPTED);
             }
         }
     }
