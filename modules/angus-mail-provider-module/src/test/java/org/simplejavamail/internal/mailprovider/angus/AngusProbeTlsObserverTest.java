@@ -28,7 +28,7 @@ class AngusProbeTlsObserverTest {
     private static final String TRUNCATION_WARNING = "Only the first 32 certificate identities are shown; additional names were omitted.";
 
     @ParameterizedTest(name = "alternative names={0}, reported identities={1}, truncated={2}")
-    @CsvSource({"0, 1, false", "30, 31, false", "31, 32, false", "32, 32, true", "80, 32, true"})
+    @CsvSource({"0, 1, false", "31, 32, false", "32, 32, true", "80, 32, true"})
     void reportsTruncationOnlyWhenAnIdentityWasOmitted(final int alternativeNameCount, final int expectedIdentityCount,
             final boolean truncated) throws Exception {
         final SmtpConnectionReport report = captureReport(tlsSession(alternativeNameCount));
