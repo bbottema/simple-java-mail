@@ -27,13 +27,11 @@ class ConnectionSettingIdentityTest {
     @EnumSource(value = TransportStrategy.class, names = {"SMTP", "SMTPS"})
     void configurationSessionRawAndTypedRoutesShareTheApplicableLogicalMember(final TransportStrategy strategy) {
         final String property = strategy.propertyNameTimeout();
-        final String inactive = strategy == TransportStrategy.SMTP ? "mail.smtps.timeout" : "mail.smtp.timeout";
         final var config = ConfigLoader.builder().withMap(Map.of("simplejavamail.defaults.readtimeoutmillis", 123,
                 "simplejavamail.extraproperties." + property, "00123")).load();
         final Properties properties = new Properties();
         properties.setProperty("mail.transport.protocol", strategy == TransportStrategy.SMTP ? "smtp" : "smtps");
         properties.setProperty(property, "123");
-        properties.setProperty(inactive, "456");
         final Session session = Session.getInstance(properties);
         final MailerFromSessionBuilderImpl builder = new MailerFromSessionBuilderImpl(config).usingSession(session)
                 .withProperty(property, "0x7b")
@@ -50,12 +48,29 @@ class ConnectionSettingIdentityTest {
         assertThat(declarations.get(1).getOrigin().description()).contains("simplejavamail.extraproperties." + property);
         assertThat(declarations.get(3).getOrigin().description()).contains("withProperty/withProperties(" + property + ")");
         assertThat(declarations.get(4).getOrigin().description()).contains("withConnectionConfig");
-        assertThat(ConnectionSettings.projectedProperty(property)).isNotEqualTo(ConnectionSettings.projectedProperty(inactive));
-        assertThat(resolved.declarations).containsKey(ConnectionSettings.projectedProperty(property))
+        ConnectionConfigurationResolver.validateDeclarations(resolved);
+        assertThat(session.getProperty(property)).isEqualTo("123");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TransportStrategy.class, names = {"SMTP", "SMTPS"})
+    void inactiveProtocolPropertiesRemainSeparateLiteralInputs(final TransportStrategy strategy) {
+        final String active = strategy.propertyNameTimeout();
+        final String inactive = strategy == TransportStrategy.SMTP ? "mail.smtps.timeout" : "mail.smtp.timeout";
+        final Properties properties = new Properties();
+        properties.setProperty("mail.transport.protocol", strategy == TransportStrategy.SMTP ? "smtp" : "smtps");
+        properties.setProperty(active, "123");
+        properties.setProperty(inactive, "456");
+        final Session session = Session.getInstance(properties);
+        final MailerFromSessionBuilderImpl builder = new MailerFromSessionBuilderImpl(ConfigLoader.builder().load()).usingSession(session)
+                .withConnectionConfig(ConnectionConfig.builder().withReadTimeout(Duration.ofMillis(123)).build());
+
+        final ResolvedConnection resolved = ConnectionConfigurationResolver.resolve(builder.captureConnectionInputs(session));
+        assertThat(ConnectionSettings.projectedProperty(active)).isNotEqualTo(ConnectionSettings.projectedProperty(inactive));
+        assertThat(resolved.declarations).containsKey(ConnectionSettings.projectedProperty(active))
                 .doesNotContainKey(ConnectionSettings.projectedProperty(inactive));
         ConnectionConfigurationResolver.validateDeclarations(resolved);
         assertThat(properties.getProperty(inactive)).isEqualTo("456");
-        assertThat(session.getProperty(property)).isEqualTo("123");
     }
 
     @Test
@@ -74,10 +89,11 @@ class ConnectionSettingIdentityTest {
         ConnectionConfigurationResolver.validateDeclarations(resolved);
     }
 
-    @Test
-    void retainedGroupsRejectDeclarationsForAnotherLogicalSettingEvenWithOverridesAllowed() {
+    @ParameterizedTest
+    @EnumSource(ConnectionConflictPolicy.class)
+    void retainedGroupsRejectDeclarationsForAnotherLogicalSettingInEitherPolicy(final ConnectionConflictPolicy policy) {
         final MailerRegularBuilderImpl builder = new MailerRegularBuilderImpl(ConfigLoader.builder().load())
-                .withSMTPServerHost("relay.example.org").withConnectionConflictPolicy(ConnectionConflictPolicy.ALLOW_EXPLICIT_OVERRIDES);
+                .withSMTPServerHost("relay.example.org").withConnectionConflictPolicy(policy);
         final CapturedConnectionInputs inputs = builder.captureConnectionInputs(null);
         final ResolvedConnection valid = ConnectionConfigurationResolver.resolve(inputs);
         final ConfigurationDeclaration<Object> unrelated = ConfigurationDeclaration.of(
