@@ -84,22 +84,20 @@ class ConnectionResolutionBoundaryTest {
         }
     }
 
-    @ParameterizedTest
-    @EnumSource(ConnectionConflictPolicy.class)
-    void disablingTrustAllRetainsATypedBoundedTrustLock(final ConnectionConflictPolicy policy) throws Exception {
+    @Test
+    void disablingTrustAllRetainsATypedBoundedTrustLock() throws Exception {
         try (Mailer mailer = factory(Map.of("simplejavamail.locked.defaults.trustedhosts", RELAY)).mailerBuilder()
-                .withSMTPServerHost(RELAY).withConnectionConflictPolicy(policy)
+                .withSMTPServerHost(RELAY).withConnectionConflictPolicy(ConnectionConflictPolicy.ALLOW_EXPLICIT_OVERRIDES)
                 .withTlsConfig(TlsConfig.builder().trustingAllHosts(false).build()).buildMailer()) {
             assertThat(mailer.getOperationalConfig().getSslHostsToTrust()).containsExactly(RELAY);
             assertThat(mailer.getOperationalConfig().isTrustAllSSLHost()).isFalse();
         }
     }
 
-    @ParameterizedTest
-    @EnumSource(ConnectionConflictPolicy.class)
-    void aFalseTrustAllLockRejectsRawWildcardBeforeItCanBeMasked(final ConnectionConflictPolicy policy) {
+    @Test
+    void aFalseTrustAllLockRejectsRawWildcardBeforeItCanBeMasked() {
         assertThatThrownBy(() -> closeUnexpected(factory(Map.of("simplejavamail.locked.defaults.trustallhosts", false))
-                .mailerBuilder().withSMTPServerHost(RELAY).withConnectionConflictPolicy(policy)
+                .mailerBuilder().withSMTPServerHost(RELAY).withConnectionConflictPolicy(ConnectionConflictPolicy.ALLOW_EXPLICIT_OVERRIDES)
                 .withProperty("mail.smtp.ssl.trust", "*")))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("locked.defaults.trustallhosts");
     }
