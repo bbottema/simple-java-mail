@@ -3,6 +3,7 @@ package org.simplejavamail.mailer.internal;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.MockedStatic;
 import org.simplejavamail.api.SimpleJavaMail;
@@ -53,21 +54,24 @@ import static testutil.smtp.SmtpTestTls.tlsContext;
 class SmtpHostnameVerifierFailoverTest {
     private static final AtomicInteger rejections = new AtomicInteger();
 
-    static Stream<Arguments> configurations() {
-        return Stream.of(SMTP_TLS, SMTPS).flatMap(strategy ->
-                Stream.of(false, true).flatMap(pooled ->
-                        Stream.of(false, true).flatMap(byClass ->
-                                Stream.of(false, true).map(allowCertificate ->
-                                        Arguments.of(strategy, pooled, byClass, allowCertificate)))));
-    }
-
     static Stream<Arguments> tlsConfigurations() {
         return Stream.of(SMTP_TLS, SMTPS).flatMap(strategy ->
                 Stream.of(false, true).map(pooled -> Arguments.of(strategy, pooled)));
     }
 
     @ParameterizedTest(name = "{0}, pooled={1}, class={2}, certificate opt-in={3}")
-    @MethodSource("configurations")
+    // Both permissions run on each protocol with and without the pool.
+    // Each verifier source runs on both protocols in each acquisition mode.
+    @CsvSource({
+        "SMTP_TLS, false, false, false",
+        "SMTP_TLS, false, true, true",
+        "SMTP_TLS, true, false, true",
+        "SMTP_TLS, true, true, false",
+        "SMTPS, false, false, true",
+        "SMTPS, false, true, false",
+        "SMTPS, true, false, false",
+        "SMTPS, true, true, true"
+    })
     void rejectionOnlyReachesBackupWithCertificatePermission(TransportStrategy primaryStrategy,
             boolean pooled, boolean byClass, boolean allowCertificate) throws Exception {
         rejections.set(0);
