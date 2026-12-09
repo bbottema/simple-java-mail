@@ -58,8 +58,12 @@ class CliRepeatedBuilderOptionsTest {
     void repeatedHeadersRetainAllValues() {
         final Email email = send("--email:to", "receiver@example.test",
                 "--email:withHeader", "X-Trace", "first=value",
-                "--email:withHeader", "X-Trace", "second=value");
+                "--email:withHeader", "X-Trace", "second=value",
+                "--email:withHeader", "X-Example",
+                "--email:withHeader", "X-Explicit-Empty", "");
         assertThat(email.getHeaders().get("X-Trace")).containsExactly("first=value", "second=value");
+        assertThat(email.getHeaders().get("X-Example")).containsExactly((String) null);
+        assertThat(email.getHeaders().get("X-Explicit-Empty")).containsExactly("");
     }
 
     @Test

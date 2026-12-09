@@ -269,29 +269,36 @@ class CliDaemonProcessTest {
 	}
 
 	@Test
-	void omittedHeaderValuesProduceEmptyFieldsInOneShotAndRequiredDaemonSends() throws Exception {
+	void omittedAndExplicitlyEmptyHeaderValuesProduceEmptyFieldsInOneShotAndRequiredDaemonSends() throws Exception {
 		final Wiser smtp = Wiser.accepter((sender, recipient) -> true).server(SMTPServer.port(0).hostName("localhost"));
 		smtp.start();
 		Invocation start = null;
 		try {
 			start = invoke(true, "daemon", "start", "--daemon-instance=empty-headers");
 			assertThat(start.exitCode).as(start.output).isZero();
-			final String[] arguments = {
+			final List<String> arguments = new ArrayList<>(List.of(
 					"send", "--daemon=require", "--daemon-instance=empty-headers", "--email:startingBlank",
 					"--email:from", "sender@example.test", "--email:to", "receiver@example.test",
-					"--email:withHeader", "X-Example", "--email:withPlainText", "body",
+					"--email:withHeader", "X-Example",
+					"--email:withHeader", "X-Explicit-Empty", "", "--email:withPlainText", "body",
 					"--mailer:withSMTPServer", "127.0.0.1", Integer.toString(smtp.getServer().getPortAllocated()),
 					"--mailer:withConnectionPoolCoreSize", "0",
-					"--mailer:withSmtpClientHostname", "localhost",
 					"--mailer:withProperty", "mail.host", "localhost"
-			};
-			final Invocation daemon = invoke(true, arguments);
+			));
+			final List<String> daemonArguments = new ArrayList<>(arguments);
+			daemonArguments.addAll(List.of("--mailer:withSmtpClientHostname", "localhost"));
+			final Invocation daemon = invoke(true, daemonArguments.toArray(String[]::new));
 			assertThat(daemon.exitCode).as(daemon.output).isZero();
-			arguments[1] = "--daemon=off";
-			final Invocation oneShot = invoke(true, arguments);
+			arguments.set(1, "--daemon=off");
+			arguments.addAll(List.of("--mailer:withProperty", "mail.smtp.localhost", "localhost"));
+			final List<String> oneShotCommand = command(true, arguments.toArray(String[]::new));
+			oneShotCommand.add(1, "-ea");
+			final Invocation oneShot = invoke(oneShotCommand);
 			assertThat(oneShot.exitCode).as(oneShot.output).isZero();
-			assertThat(smtp.getMessages()).hasSize(2).allSatisfy(received ->
-					assertThat(received.getMimeMessage().getHeader("X-Example")).containsExactly(""));
+			assertThat(smtp.getMessages()).hasSize(2).allSatisfy(received -> {
+				assertThat(received.getMimeMessage().getHeader("X-Example")).containsExactly("");
+				assertThat(received.getMimeMessage().getHeader("X-Explicit-Empty")).containsExactly("");
+			});
 		} finally {
 			if (start != null && start.exitCode == CliExitCode.SUCCESS.code()) {
 				invoke(true, "daemon", "stop", "--daemon-instance=empty-headers");
