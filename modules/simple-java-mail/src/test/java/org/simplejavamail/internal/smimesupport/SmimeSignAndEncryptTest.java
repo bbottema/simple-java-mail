@@ -36,23 +36,6 @@ public class SmimeSignAndEncryptTest {
     }
 
     @Test
-    public void testSignWithSmime_WithConfigParameters() {
-        builder.signWithSmime(SmimeSigningConfig.builder()
-                .pkcs12Config(new File(RESOURCES_PKCS + "/smime_keystore.pkcs12"), "letmein", "smime_test_user_alias_rsa", "letmein")
-                .build());
-
-        final Email email = builder.buildEmail();
-
-        assertThat(email.getSmimeSigningConfig()).isNotNull();
-        assertThat(email.getSmimeSigningConfig().getPkcs12Config()).isNotNull();
-        assertThat(email.getSmimeSigningConfig().getPkcs12Config().getPkcs12StoreData()).isNotNull();
-        assertThat(email.getSmimeSigningConfig().getPkcs12Config().getStorePassword()).isEqualTo("letmein".toCharArray());
-        assertThat(email.getSmimeSigningConfig().getPkcs12Config().getKeyAlias()).isEqualTo("smime_test_user_alias_rsa");
-        assertThat(email.getSmimeSigningConfig().getPkcs12Config().getKeyPassword()).isEqualTo("letmein".toCharArray());
-        assertThat(email.getSmimeSigningConfig().getSignatureAlgorithm()).isNull();
-    }
-
-    @Test
     public void testSignWithSmime_WithConfigObject_AlternativeSignatureAlgorithm() {
         builder.signWithSmime(SmimeSigningConfig.builder()
                 .pkcs12Config(loadPkcs12KeyStore())

@@ -148,7 +148,7 @@ class Java11ApiConvenienceTest {
 		final DkimConfig fileDkimConfig = DkimConfig.builder().dkimPrivateKeyPath(dkimPath.toFile()).build();
 		final Pkcs12Config.Pkcs12ConfigBuilder filePkcs12Config = Pkcs12Config.builder().pkcs12Store(pkcs12Path.toFile());
 		final SmimeSigningConfig fileSigningConfig = SmimeSigningConfig.builder()
-				.pkcs12Config(pkcs12Path.toFile(), "letmein", "smime_test_user_alias_rsa", "letmein").signatureAlgorithm(null)
+				.pkcs12Config(pkcs12Path.toFile(), "letmein", "smime_test_user_alias_rsa", "letmein")
 				.build();
 		final SmimeEncryptionConfig fileEncryptionConfig = SmimeEncryptionConfig.builder()
 				.x509Certificate(certificatePath.toFile()).keyEncapsulationAlgorithm(null).cipherAlgorithm(null)
@@ -169,9 +169,16 @@ class Java11ApiConvenienceTest {
 		assertThat(simpleJavaMail.emailBuilder().startingBlank()
 				.encryptWithSmime(encryptionConfig)
 				.buildEmail().getSmimeEncryptionConfig()).isNotNull();
-		assertThat(simpleJavaMail.emailBuilder().startingBlank()
-				.signWithSmime(fileSigningConfig)
-				.buildEmail().getSmimeSigningConfig()).isNotNull();
+		final SmimeSigningConfig appliedFileSigningConfig = simpleJavaMail.emailBuilder().startingBlank()
+				.signWithSmime(fileSigningConfig).buildEmail().getSmimeSigningConfig();
+		assertThat(appliedFileSigningConfig).isNotNull();
+		assertThat(appliedFileSigningConfig.getSignatureAlgorithm()).isNull();
+		final Pkcs12Config appliedFileStore = appliedFileSigningConfig.getPkcs12Config();
+		assertThat(appliedFileStore).isNotNull();
+		assertThat(appliedFileStore.getPkcs12StoreData()).containsExactly(pkcs12Bytes);
+		assertThat(appliedFileStore.getStorePassword()).isEqualTo("letmein".toCharArray());
+		assertThat(appliedFileStore.getKeyAlias()).isEqualTo("smime_test_user_alias_rsa");
+		assertThat(appliedFileStore.getKeyPassword()).isEqualTo("letmein".toCharArray());
 		assertThat(simpleJavaMail.emailBuilder().startingBlank()
 				.encryptWithSmime(fileEncryptionConfig)
 				.buildEmail().getSmimeEncryptionConfig()).isNotNull();
