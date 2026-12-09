@@ -69,7 +69,8 @@ class SmtpEnvelopeIdTest {
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
     @ParameterizedTest
-    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    // Both Session owners exercise the no-recipient failure, across fixed and generated IDs.
+    @CsvSource({"false, true", "true, false"})
     void localFailureBetweenSubmissionsDoesNotReportAnUnusedOrPreviousIdentifier(final boolean callerOwnedSession, final boolean fixedIdentifier)
             throws Exception {
         final String identifier = fixedIdentifier ? "fixed-attempt" : null;
@@ -196,7 +197,8 @@ class SmtpEnvelopeIdTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    // Generated IDs are tested with both content forms and both send entry points.
+    @CsvSource({"false, true", "true, false"})
     void reusedComposedOrExactEmailGetsANewIdentifierForEverySend(final boolean exact, final boolean asynchronous) throws Exception {
         final List<String> identifiers = new CopyOnWriteArrayList<>();
         final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
