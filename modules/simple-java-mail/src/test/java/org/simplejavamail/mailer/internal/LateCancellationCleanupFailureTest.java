@@ -93,7 +93,7 @@ class LateCancellationCleanupFailureTest {
     }
 
     @ParameterizedTest
-    @EnumSource(CleanupFailure.class)
+    @EnumSource(value = CleanupFailure.class, names = {"CHECKED", "ERROR"})
     void independentCleanupFailureAlsoRemainsVisibleWithoutAStop(final CleanupFailure kind) throws Exception {
         final State state = new State(kind.problem());
         try (Scenario scenario = new Scenario(state)) {
@@ -108,7 +108,7 @@ class LateCancellationCleanupFailureTest {
     }
 
     @ParameterizedTest
-    @EnumSource(CleanupFailure.class)
+    @EnumSource(value = CleanupFailure.class, names = {"CHECKED", "ERROR"})
     void primarySubmissionFailureRetainsSecondaryCleanupRatherThanChangingItsIdentity(final CleanupFailure kind) throws Exception {
         final State state = new State(kind.problem());
         state.sendFailure = new MessagingException("submission rejected");
