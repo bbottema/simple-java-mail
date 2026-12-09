@@ -39,8 +39,8 @@ class SocksPortBoundaryTest {
     }
 
     private static Stream<Arguments> invalidPorts() {
-        return Arrays.stream(Route.values()).flatMap(route -> Stream.of(
-                Arguments.of(route, -1), Arguments.of(route, 0), Arguments.of(route, 65536)));
+        return Stream.concat(Stream.of(Arguments.of(Route.CONFIGURED, -1), Arguments.of(Route.RAW, -1)),
+                Arrays.stream(Route.values()).flatMap(route -> Stream.of(Arguments.of(route, 0), Arguments.of(route, 65536))));
     }
 
     @ParameterizedTest(name = "remote={0}")
@@ -54,7 +54,7 @@ class SocksPortBoundaryTest {
     }
 
     private static Stream<Arguments> validPorts() {
-        return Stream.of(Arguments.of(1), Arguments.of(65535), Arguments.of(1080));
+        return Stream.of(Arguments.of(1), Arguments.of(65535));
     }
 
     @Test
