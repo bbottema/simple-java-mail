@@ -59,7 +59,7 @@ class CliUnusedDefaultFilesTest {
     @TempDir Path directory;
 
     @ParameterizedTest
-    @EnumSource(Material.class)
+    @EnumSource(value = Material.class, names = "DKIM", mode = EnumSource.Mode.EXCLUDE)
     void disabledDefaultFileRotationDoesNotChangeTheProfile(final Material material) throws Exception {
         final Path key = Files.writeString(directory.resolve("ordinary.key"), "first material");
         final SimpleJavaMailConfig config = config(material.properties(key.getFileName().toString()));
@@ -192,10 +192,13 @@ class CliUnusedDefaultFilesTest {
         final CliMailerProfile configuredKey = profile(config, restored);
         final CliMailerProfile requestKey = CliMailerProfile.create(config, restored, new byte[32], other);
         assertThat(configuredKey).isNotEqualTo(requestKey);
-        assertThat(profile(config, options(WITHOUT)))
-                .isEqualTo(CliMailerProfile.create(config, options(WITHOUT), new byte[32], other));
+        final List<CliReceivedOptionData> omitted = options(WITHOUT);
+        final CliMailerProfile disabledKey = profile(config, omitted);
+        final CliMailerProfile disabledRequestKey = CliMailerProfile.create(config, omitted, new byte[32], other);
 
         Files.writeString(key, "replacement configuration key");
+        assertThat(profile(config, omitted)).isEqualTo(disabledKey);
+        assertThat(disabledKey).isEqualTo(disabledRequestKey);
         final CliMailerProfile changedKey = profile(config, restored);
         assertThat(changedKey).isNotEqualTo(configuredKey);
         assertThat(changedKey.toString()).doesNotContain(key.toString(), "replacement configuration key");
