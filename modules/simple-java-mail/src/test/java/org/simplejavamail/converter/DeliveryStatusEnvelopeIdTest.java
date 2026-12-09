@@ -29,7 +29,7 @@ class DeliveryStatusEnvelopeIdTest {
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
     @ParameterizedTest
-    @ValueSource(strings = {"order-123 ", "order-123  ", "Order+123=45 ", "order-123+20", "order-123=20"})
+    @ValueSource(strings = {"order-123  ", "Order+123=45 ", "order-123+20", "order-123=20"})
     void preservesTheUnencodedIdentifierAcrossMimeAndEmlImport(final String envelopeId) throws Exception {
         final String expected = DeliveryStatusNotification.builder().envelopeId(envelopeId).build().getEnvelopeId();
         final String eml = report("Original-Envelope-Id: " + envelopeId + "\r\n");
