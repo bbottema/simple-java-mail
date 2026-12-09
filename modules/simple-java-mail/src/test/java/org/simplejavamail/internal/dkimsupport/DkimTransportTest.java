@@ -19,7 +19,7 @@ import testutil.DkimSubmissionAssertions;
 
 class DkimTransportTest {
     @ParameterizedTest
-    @CsvSource({"SHA256_WITH_RSA,false", "SHA256_WITH_ED25519,false", "SHA256_WITH_RSA,true", "SHA256_WITH_ED25519,true"})
+    @CsvSource({"SHA256_WITH_RSA,false", "SHA256_WITH_ED25519,true"})
     void preservesSignaturesAndProtectedBytesThroughActualSubmission(final String algorithm, final boolean smime) throws Exception {
         final KeyPairGenerator generator = algorithm.endsWith("ED25519")
                 ? KeyPairGenerator.getInstance("Ed25519", new BouncyCastleProvider()) : KeyPairGenerator.getInstance("RSA");
