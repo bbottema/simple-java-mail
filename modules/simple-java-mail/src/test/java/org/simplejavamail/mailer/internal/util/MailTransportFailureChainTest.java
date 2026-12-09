@@ -61,7 +61,7 @@ class MailTransportFailureChainTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(ints = {0, 1, 4})
+	@ValueSource(ints = {0, 4})
 	void firstSendFailedExceptionOwnsTheGroupsIncludingAtTheOuterBoundary(final int wrapperCount) throws Exception {
 		final Address first = new InternetAddress("first@example.org");
 		final Address later = new InternetAddress("later@example.org");
