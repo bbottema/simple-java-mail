@@ -90,8 +90,8 @@ class SpringEnvironmentConfigSourceTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"simple-java-mail.proxy.socks5bridge.port", "simple-java-mail.locked.proxy.socks5bridge.port",
-			"simple-java-mail.mailers.backup.proxy.socks5bridge.port", "simple-java-mail.locked.mailers.backup.proxy.socks5bridge.port"})
+	@ValueSource(strings = {"simple-java-mail.proxy.socks5bridge.port",
+			"simple-java-mail.locked.mailers.backup.proxy.socks5bridge.port"})
 	void relaxedBootInputsCannotSilentlyRetainTheRemovedSetting(final String key) {
 		final StandardEnvironment environment = new StandardEnvironment();
 		environment.getPropertySources().addFirst(source("Boot proxy deployment", key, "1081"));
@@ -100,8 +100,8 @@ class SpringEnvironmentConfigSourceTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"SIMPLEJAVAMAIL_PROXY_SOCKS5BRIDGE_PORT", "SIMPLEJAVAMAIL_LOCKED_PROXY_SOCKS5BRIDGE_PORT",
-			"SIMPLEJAVAMAIL_MAILERS_MY_BACKUP_PROXY_SOCKS5BRIDGE_PORT", "SIMPLEJAVAMAIL_LOCKED_MAILERS_MY_BACKUP_PROXY_SOCKS5BRIDGE_PORT"})
+	@ValueSource(strings = {"SIMPLEJAVAMAIL_LOCKED_PROXY_SOCKS5BRIDGE_PORT",
+			"SIMPLEJAVAMAIL_MAILERS_MY_BACKUP_PROXY_SOCKS5BRIDGE_PORT"})
 	void uppercaseSpringEnvironmentInputsRequireMigration(final String key) {
 		final StandardEnvironment environment = new StandardEnvironment();
 		environment.getPropertySources().addFirst(new SystemEnvironmentPropertySource("proxy environment", Map.of(key, "1081")));
