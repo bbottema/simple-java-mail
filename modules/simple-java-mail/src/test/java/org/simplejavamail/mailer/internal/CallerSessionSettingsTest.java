@@ -84,7 +84,8 @@ class CallerSessionSettingsTest {
     @Test
     void explicitTimeoutOverridesAllThreeSettingsForBothProtocolsAndMarkerStates() throws Exception {
         for (final String protocol : List.of("smtp", "smtps")) {
-            for (final boolean marked : List.of(false, true)) {
+            // The reused-Session case checks marked SMTP with every historical marker.
+            for (final boolean marked : "smtp".equals(protocol) ? List.of(false) : List.of(false, true)) {
                 final Session session = configuredSession(protocol, marked);
                 try (Mailer mailer = factory(Map.of()).mailerBuilder(session).withConnectionConfig(ConnectionConfig.builder().withSessionTimeout(Duration.ofMillis(1000)).build()).buildMailer()) {
                     assertThat(session.getProperty("mail." + protocol + ".connectiontimeout")).isEqualTo("1000");
