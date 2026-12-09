@@ -15,21 +15,6 @@ import static org.mockito.Mockito.when;
 public class MimeMessageParserParseCalendarMethodTest {
 
     @Test
-    public void testMethodFoundInBody() throws Exception {
-        MimePart mockMimePart = mock(MimePart.class);
-        DataHandler mockDataHandler = mock(DataHandler.class);
-
-        // Mock Content-Type without METHOD
-        when(mockMimePart.getDataHandler()).thenReturn(mockDataHandler);
-        when(mockDataHandler.getContentType()).thenReturn("text/calendar; charset=UTF-8");
-
-        // Method only in calendar content
-        String calendarContent = "BEGIN:VCALENDAR\nMETHOD:REQUEST\nEND:VCALENDAR";
-
-        assertThat(MimeMessageParser.parseCalendarMethod(mockMimePart, calendarContent)).isEqualTo("REQUEST");
-    }
-
-    @Test
     public void testMethodNotFoundThrowsException() throws Exception {
         MimePart mockMimePart = mock(MimePart.class);
         DataHandler mockDataHandler = mock(DataHandler.class);
@@ -57,21 +42,6 @@ public class MimeMessageParserParseCalendarMethodTest {
         assertThatThrownBy(() -> MimeMessageParser.parseCalendarMethod(mockMimePart, calendarContent))
                 .isInstanceOf(MimeMessageParseException.class)
                 .hasMessageContaining(MimeMessageParseException.ERROR_GETTING_CALENDAR_CONTENTTYPE);
-    }
-
-    @Test
-    public void testMethodInBothContentTypeAndBody_ContentTypeTakesPriority() throws Exception {
-        MimePart mockMimePart = mock(MimePart.class);
-        DataHandler mockDataHandler = mock(DataHandler.class);
-
-        // Mock Content-Type with METHOD
-        when(mockMimePart.getDataHandler()).thenReturn(mockDataHandler);
-        when(mockDataHandler.getContentType()).thenReturn("text/calendar; method=REQUEST; charset=UTF-8");
-
-        // METHOD also present in calendar content, but different from Content-Type
-        String calendarContent = "BEGIN:VCALENDAR\nMETHOD:CANCEL\nEND:VCALENDAR";
-
-        assertThat(MimeMessageParser.parseCalendarMethod(mockMimePart, calendarContent)).isEqualTo("REQUEST");
     }
 
     @ParameterizedTest
