@@ -46,26 +46,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class MailSendObserverTest {
 
 	@Test
-	void builderRejectsNullAndUsesTheLastConfiguredObserver() throws Exception {
-		final AtomicInteger replacedObserverCalls = new AtomicInteger();
-		final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
-		final MailerRegularBuilder<?> builder = mailerBuilder(new SuccessfulCustomMailer());
-
-		assertThatThrownBy(() -> builder.withSendHandlers(MailSendHandlers.builder().withResultObserver(null).build()))
-				.isInstanceOf(NullPointerException.class)
-				.hasMessage("resultObserver");
-
-		try (Mailer mailer = builder
-				.withSendHandlers(MailSendHandlers.builder().withResultObserver(outcome -> replacedObserverCalls.incrementAndGet()).withResultObserver(outcomes::add).build())
-				.buildMailer()) {
-			mailer.sync().sendMail(completeEmail("builder-observer@example.org", "builder observer"));
-		}
-
-		assertThat(replacedObserverCalls).hasValue(0);
-		assertThat(outcomes).hasSize(1);
-	}
-
-	@Test
 	void builderCallbackIsExcludedFromTheCliApi() throws Exception {
 		final Method builderMethod = MailerGenericBuilder.class.getMethod("withSendHandlers", MailSendHandlers.class);
 

@@ -56,7 +56,16 @@ class MailSendObserverDispatchTest {
         final List<Runnable> abandonedExecutor = new ArrayList<>();
         final AtomicInteger abandonedObserver = new AtomicInteger();
         final List<MailSendOutcome> outcomes = new ArrayList<>();
-        try (Mailer mailer = builder().withSendHandlers(MailSendHandlers.builder().withResultObserver(outcome -> abandonedObserver.incrementAndGet(), abandonedExecutor::add).withResultObserver(outcomes::add).build()).buildMailer()) {
+        final MailerRegularBuilder<?> builder = builder().withSendHandlers(MailSendHandlers.builder()
+                .withResultObserver(outcome -> abandonedObserver.incrementAndGet(), abandonedExecutor::add)
+                .withResultObserver(outcomes::add).build());
+        assertThatThrownBy(() -> builder.withSendHandlers(MailSendHandlers.builder().withResultObserver(null).build()))
+                .isInstanceOf(NullPointerException.class).hasMessage("resultObserver");
+        assertThatThrownBy(() -> builder.withSendHandlers(MailSendHandlers.builder().withResultObserver(null, Runnable::run).build()))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> builder.withSendHandlers(MailSendHandlers.builder().withResultObserver(outcome -> { }, null).build()))
+                .isInstanceOf(NullPointerException.class);
+        try (Mailer mailer = builder.buildMailer()) {
             mailer.sync().sendMail(email());
             assertThat(outcomes).hasSize(1);
             assertThat(abandonedExecutor).isEmpty();
@@ -74,18 +83,6 @@ class MailSendObserverDispatchTest {
             mailer.sync().sendMail(email());
             mailer.sync().sendMail(email());
             assertThat(calls).hasValue(2);
-        }
-    }
-
-    @Test
-    void nullReplacementDoesNotDiscardTheExistingRegistration() throws Exception {
-        final List<MailSendOutcome> outcomes = new ArrayList<>();
-        final MailerRegularBuilder<?> builder = builder().withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build());
-        assertThatThrownBy(() -> builder.withSendHandlers(MailSendHandlers.builder().withResultObserver(null, Runnable::run).build())).isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> builder.withSendHandlers(MailSendHandlers.builder().withResultObserver(outcome -> { }, null).build())).isInstanceOf(NullPointerException.class);
-        try (Mailer mailer = builder.buildMailer()) {
-            mailer.sync().sendMail(email());
-            assertThat(outcomes).hasSize(1);
         }
     }
 
