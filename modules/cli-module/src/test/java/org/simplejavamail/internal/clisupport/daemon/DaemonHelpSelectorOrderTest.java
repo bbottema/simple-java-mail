@@ -35,14 +35,10 @@ class DaemonHelpSelectorOrderTest {
     }
 
     static Stream<Arguments> helpAndLaterSelectors() {
-        // Check each selector after standard help and one cutoff per other help spelling.
+        // No selector after help contributes to routing, including a final selector with a missing value.
         return Stream.of(
-            Arguments.of("--help", new String[] {"--daemon=typo"}),
-            Arguments.of("--help", new String[] {"--daemon-instance=../bad"}),
-            Arguments.of("--help", new String[] {"--daemon-instance", "../bad"}),
-            Arguments.of("--help", new String[] {"--daemon-instance"}),
-            Arguments.of("--help", new String[] {"--daemon=require"}),
-            Arguments.of("--help", new String[] {"--no-daemon"}),
+            Arguments.of("--help", new String[] {"--daemon=typo", "--daemon-instance=../bad",
+                    "--daemon-instance", "../bad", "--daemon=require", "--no-daemon", "--daemon-instance"}),
             Arguments.of("-h", new String[] {"--daemon=typo"}),
             Arguments.of("--email:withSubject--help", new String[] {"--daemon=typo"}));
     }
@@ -73,24 +69,14 @@ class DaemonHelpSelectorOrderTest {
                 .hasMessageContaining("daemon");
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"--help", "-h", "--email:withSubject--help"})
-    void endOfOptionsPreventsHelpFromChangingTheSelectedRoute(final String value) {
-        final DaemonBootstrapRequest request = DaemonBootstrapRequest.parse(
-                new String[] {"send", "--daemon=require", "--", value}, workingDirectory);
-
-        assertThat(request.route()).isEqualTo(DaemonBootstrapRequest.Route.DAEMON_COMMAND);
-        assertThat(request.commandArguments()).containsExactly("send", "--", value);
-    }
-
     @Test
     void endOfOptionsKeepsLaterSelectorSpellingsLiteral() {
         final DaemonBootstrapRequest request = DaemonBootstrapRequest.parse(
-                new String[] {"send", "--daemon=require", "--", "--help", "--daemon=typo", "--daemon-instance"},
+                new String[] {"send", "--daemon=require", "--", "--help", "-h", "--email:withSubject--help", "--daemon=typo", "--daemon-instance"},
                 workingDirectory);
 
         assertThat(request.route()).isEqualTo(DaemonBootstrapRequest.Route.DAEMON_COMMAND);
-        assertThat(request.commandArguments()).containsExactly("send", "--", "--help", "--daemon=typo", "--daemon-instance");
+        assertThat(request.commandArguments()).containsExactly("send", "--", "--help", "-h", "--email:withSubject--help", "--daemon=typo", "--daemon-instance");
     }
 
     @Test
