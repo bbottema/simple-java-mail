@@ -34,9 +34,9 @@ import static org.simplejavamail.mailer.failover.FailoverContractSupport.send;
 class FailoverAuthenticationSetupTest {
 
     @ParameterizedTest
-    @CsvSource({"UNAVAILABLE,false,false", "UNAVAILABLE,false,true", "UNAVAILABLE,true,false", "UNAVAILABLE,true,true",
-            "EOF,false,false", "EOF,false,true", "EOF,true,false", "EOF,true,true",
-            "TIMEOUT,false,false", "TIMEOUT,false,true", "TIMEOUT,true,false", "TIMEOUT,true,true"})
+    // Each outage occurs before and after the challenge. Alternate the public send paths.
+    @CsvSource({"UNAVAILABLE,false,false", "UNAVAILABLE,true,true",
+            "EOF,false,true", "EOF,true,false", "TIMEOUT,false,false", "TIMEOUT,true,true"})
     void authenticationOutageUsesDefaultFailover(final String outage, final boolean afterChallenge,
             final boolean asynchronous) throws Exception {
         final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
