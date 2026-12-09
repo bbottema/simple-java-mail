@@ -157,10 +157,10 @@ class DetachedSignedParentAttachmentTest {
     void sameNamedOrdinaryFileAndParentSignatureRemainDistinctAcrossCopies(final Route route) throws Exception {
         final Fixture fixture = fixture(encryptedChild(), SIGNATURE_NAME);
         final Email imported = read(fixture.signed, route, loadPkcs12KeyStore());
+        final byte[] expectedBody = decodedMessageBody(openedMessage(read(fixture.unsigned, route, loadPkcs12KeyStore())));
         for (final Email value : List.of(imported, factory().emailBuilder().copying(imported).buildEmail(), serializedCopy(imported))) {
             assertParent(value, fixture.signed);
-            assertThat(decodedMessageBody(openedMessage(value))).containsExactly(
-                    decodedMessageBody(openedMessage(read(fixture.unsigned, route, loadPkcs12KeyStore()))));
+            assertThat(decodedMessageBody(openedMessage(value))).containsExactly(expectedBody);
             assertSameNamedOccurrences(value, fixture.signature);
         }
     }
@@ -171,10 +171,11 @@ class DetachedSignedParentAttachmentTest {
         final EmailPopulatingBuilder builder = factory().converter().fromEml(new ByteArrayInputStream(fixture.signed))
                 .withSmimeDecryption(loadPkcs12KeyStore()).toEmailBuilder();
         final Email first = builder.buildEmail();
+        final byte[] expectedBody = decodedMessageBody(openedMessage(first));
         for (final Email value : List.of(first, builder.buildEmail(), factory().emailBuilder().copying(first).buildEmail(), serializedCopy(first))) {
             assertParent(value, fixture.signed);
             assertThat(value.getAttachments()).hasSize(1);
-            assertThat(decodedMessageBody(openedMessage(value))).containsExactly(decodedMessageBody(openedMessage(first)));
+            assertThat(decodedMessageBody(openedMessage(value))).containsExactly(expectedBody);
             assertThat(value.getAttachments().get(0).getEmail()).isNull();
         }
     }
