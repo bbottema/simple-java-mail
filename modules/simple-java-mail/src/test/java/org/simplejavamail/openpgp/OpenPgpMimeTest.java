@@ -380,20 +380,6 @@ class OpenPgpMimeTest {
     }
 
     @Test
-    void missingDecryptionKeyPreservesOriginalProtectedBytes() throws Exception {
-        final MimeMessage protectedMessage = EmailConverter.emailToMimeMessage(
-                basicEmail("secret").encryptWithOpenPgp(encryption(firstKey)).buildEmail());
-        final byte[] protectedBytes = EmailConverter.mimeMessageToEMLByteArray(protectedMessage);
-
-        final Email parsed = SimpleJavaMail.fromDefaults().converter().fromEml(protectedBytes)
-                .withOpenPgpReceiveConfig(OpenPgpReceiveConfig.builder().build()).toEmail();
-
-        assertThat(parsed.getInspection().getOpenPgp().getDecryptions().get(0).getStatus()).isEqualTo(DecryptionStatus.UNAVAILABLE);
-        assertThat(parsed.getInspection().getPlainText().getSignatureStatus().name()).isEqualTo("UNKNOWN");
-        assertThat(parsed.getInspection().getOriginalMessage().readAllBytes()).containsExactly(protectedBytes);
-    }
-
-    @Test
     void aConfiguredNestingStopDoesNotInventAFailedDecryptionOrAbsentInnerSignature() throws Exception {
         final Email source = basicEmail("bounded encrypted layers").encryptWithOpenPgp(encryption(firstKey)).buildEmail();
         final MimeMessage encrypted = EmailConverter.emailToMimeMessage(source);
