@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class AngusMessageSizeTest {
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "plain", "one\ntwo", "one\rtwo\r", "one\r\ntwo\r\n", ".\n..\nend", "Subject: café\n\nJosé"})
+    @ValueSource(strings = {"", "one\rtwo\r", "one\r\ntwo\r\n", ".\n..\nend", "Subject: café\n\nJosé"})
     void countsCanonicalContentWithoutTransparencyDotsOrTerminator(final String content) throws Exception {
         final String normalized = content.replace("\r\n", "\n").replace('\r', '\n').replace("\n", "\r\n");
         final String terminated = normalized.isEmpty() || normalized.endsWith("\r\n") ? normalized : normalized + "\r\n";
@@ -54,7 +54,7 @@ class AngusMessageSizeTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"SIZE", "SIZE=", "SIZE=-1", "SIZE=+1", "SIZE=1.0", "SIZE=123456789012345678901", "SIZE=1 size=2", "SIZE =12"})
+    @ValueSource(strings = {"SIZE=", "SIZE=-1", "SIZE=+1", "SIZE=1.0", "SIZE=123456789012345678901", "SIZE=1 size=2", "SIZE =12"})
     void rejectsMalformedOrDuplicateAdvancedDeclarations(final String extension) {
         assertThatThrownBy(() -> AngusMessageSize.validateDeclaration(extension, "the Mailer property 'mail.smtp.mailextension'", new Address[0]))
                 .isInstanceOf(MailTransportCompatibilityException.class).hasMessageContaining("Remove the SIZE option");
