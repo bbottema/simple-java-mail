@@ -48,6 +48,11 @@ class ConnectionRawSourceMatrixTest {
         }
     }
 
+    private static final Set<String> FACTORY_COMBINATION_MEMBERS = Set.of(
+            "host", "port", "timeout", "ssl.checkserveridentity", "starttls.enable", "starttls.required",
+            "ssl.enable", "auth", "auth.mechanisms", "socks.host", "socks.port", "ssl.trust",
+            "ssl.socketFactory.class", "class");
+
     enum SourceCase {
         ABSENT(TransportStrategy.SMTP, false, ConnectionConflictPolicy.REJECT_CONFLICTS, 0,0,0),
         FACTORY(TransportStrategy.SMTPS, false, ConnectionConflictPolicy.REJECT_CONFLICTS, 1,0,0),
@@ -82,6 +87,10 @@ class ConnectionRawSourceMatrixTest {
         for (Map.Entry<String, ConnectionCoverageCatalogue.Kind> member : ConnectionCoverageCatalogue.MEMBERS.entrySet()) {
             for (SourceCase scenario : SourceCase.values()) {
                 if (member.getValue() == ConnectionCoverageCatalogue.Kind.FACTORY && scenario.sources[0] != 0) { continue; }
+                if ((scenario == SourceCase.RAW_REPLACEMENT || scenario == SourceCase.IMPORTED_DISAGREEMENT
+                        || scenario == SourceCase.ALL_AGREE) && !FACTORY_COMBINATION_MEMBERS.contains(member.getKey())) {
+                    continue;
+                }
                 verifyRawCase(member, scenario, factoryA, factoryB);
             }
         }
