@@ -55,13 +55,11 @@ class MailerRehearsalLifetimeTest {
         mailer.close();
 
         final MailRehearsal preview = preparation.prepare(mailer, draft);
-        if (preview != null) {
-            assertThat(preview.getEffectiveEmail().getFromRecipient().getAddress()).isEqualTo("original@example.org");
-            assertThat(preview.isFullRehearsal()).isEqualTo(preparation.full);
-            final byte[] bytes = preview.getEmlBytes();
-            bytes[0] ^= 1;
-            assertThat(preview.getEmlBytes()).isNotEqualTo(bytes);
-        }
+        assertThat(preview.getEffectiveEmail().getFromRecipient().getAddress()).isEqualTo("original@example.org");
+        assertThat(preview.isFullRehearsal()).isEqualTo(preparation.full);
+        final byte[] bytes = preview.getEmlBytes();
+        bytes[0] ^= 1;
+        assertThat(preview.getEmlBytes()).isNotEqualTo(bytes);
         assertThat(draft.getFromRecipient()).isNull();
         assertThat(draft.getId()).isNull();
         assertThat(mailer.closeAsync()).isCompleted();
@@ -75,6 +73,7 @@ class MailerRehearsalLifetimeTest {
         final Session shared = session(properties);
         final Mailer original = MAIL.mailerBuilder(shared).withEmailDefaults(defaults("original@example.org"))
                 .withValidationConfig(validation(originalHasLimit)).buildMailer();
+        final Email message = draft();
         original.close();
 
         try (Mailer replacement = MAIL.mailerBuilder(shared).withEmailDefaults(defaults("replacement@example.org"))
@@ -82,21 +81,24 @@ class MailerRehearsalLifetimeTest {
             assertThat(original.getSession()).isSameAs(shared);
             assertThat(replacement.getSession()).isSameAs(shared);
             if (originalHasLimit) {
-                assertThatThrownBy(() -> original.rehearse(draft())).isInstanceOf(EmailTooBigException.class);
-                assertThatThrownBy(() -> original.validate(draft())).isInstanceOf(EmailTooBigException.class);
+                assertThatThrownBy(() -> original.rehearse(message)).isInstanceOf(EmailTooBigException.class);
+                assertThatThrownBy(() -> original.validate(message)).isInstanceOf(EmailTooBigException.class);
             } else {
-                assertThat(original.rehearse(draft()).getEffectiveEmail().getFromRecipient().getAddress())
+                assertThat(original.rehearse(message).getEffectiveEmail().getFromRecipient().getAddress())
                         .isEqualTo("original@example.org");
-                original.validate(draft());
+                original.validate(message);
             }
-            assertThat(original.rehearse(draft(), false).getEffectiveEmail().getFromRecipient().getAddress())
+            assertThat(original.rehearse(message, false).getEffectiveEmail().getFromRecipient().getAddress())
                     .isEqualTo("original@example.org");
-            original.validate(draft(), false);
+            original.validate(message, false);
+            assertThat(message.getFromRecipient()).isNull();
+            assertThat(message.getId()).isNull();
+            assertThat(original.closeAsync()).isCompleted();
         }
     }
 
     @ParameterizedTest
-    @EnumSource(value = Preparation.class, names = {"FULL_REHEARSAL", "BASE_REHEARSAL"})
+    @EnumSource(Preparation.class)
     void exactPreparationAfterCloseRetainsTheAuthoritativeBytes(final Preparation preparation) throws Exception {
         final byte[] bytes = "Subject: exact\r\nX-Folded: first\r\n second\r\n\r\nbody\r\n".getBytes(StandardCharsets.US_ASCII);
         final Email exact = MAIL.emailBuilder().startingFromExactEml(bytes).withEnvelopeRecipients("recipient@example.org").buildEmail();
@@ -292,16 +294,11 @@ class MailerRehearsalLifetimeTest {
     }
 
     private enum Preparation {
-        FULL_REHEARSAL(true), BASE_REHEARSAL(false), FULL_VALIDATION(true), BASE_VALIDATION(false);
+        FULL_REHEARSAL(true), BASE_REHEARSAL(false);
         private final boolean full;
         Preparation(final boolean full) { this.full = full; }
         MailRehearsal prepare(final Mailer mailer, final Email email) {
-            switch (this) {
-                case FULL_REHEARSAL: return mailer.rehearse(email);
-                case BASE_REHEARSAL: return mailer.rehearse(email, false);
-                case FULL_VALIDATION: mailer.validate(email); return null;
-                default: mailer.validate(email, false); return null;
-            }
+            return full ? mailer.rehearse(email) : mailer.rehearse(email, false);
         }
     }
 
