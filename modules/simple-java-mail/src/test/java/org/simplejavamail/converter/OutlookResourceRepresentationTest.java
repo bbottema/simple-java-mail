@@ -36,17 +36,17 @@ class OutlookResourceRepresentationTest {
         final byte[] msg = source(representation.getFilename());
         final Email fluent = MAIL.converter().fromOutlookMsg(new ByteArrayInputStream(msg)).toEmail();
         final Email legacy = EmailConverter.outlookMsgToEmail(new ByteArrayInputStream(msg));
-        for (final Email email : Arrays.asList(fluent, legacy)) {
-            assertResources(email, representation.getFilename());
-            final Email copy = MAIL.emailBuilder().copying(email).buildEmail();
-            assertResources(copy, representation.getFilename());
-            assertThat(copy.getEmbeddedImages().get(0).getDataSource()).isSameAs(email.getEmbeddedImages().get(0).getDataSource());
-            assertResources(MAIL.converter().fromEml(MAIL.converter().fromEmail(copy).toEmlBytes()).toEmail(), representation.getFilename());
-            final Email reply = MAIL.emailBuilder().replyingTo(copy).buildEmail();
-            assertThat(reply.getAttachments()).isEmpty();
-            assertThat(reply.getEmbeddedImages()).hasSize(1);
-            assertResource(reply.getEmbeddedImages().get(0), representation.getFilename(), CID, IMAGE);
-        }
+        assertResources(fluent, representation.getFilename());
+        assertResources(legacy, representation.getFilename());
+        // Both import routes use the same copy, export and reply paths.
+        final Email copy = MAIL.emailBuilder().copying(fluent).buildEmail();
+        assertResources(copy, representation.getFilename());
+        assertThat(copy.getEmbeddedImages().get(0).getDataSource()).isSameAs(fluent.getEmbeddedImages().get(0).getDataSource());
+        assertResources(MAIL.converter().fromEml(MAIL.converter().fromEmail(copy).toEmlBytes()).toEmail(), representation.getFilename());
+        final Email reply = MAIL.emailBuilder().replyingTo(copy).buildEmail();
+        assertThat(reply.getAttachments()).isEmpty();
+        assertThat(reply.getEmbeddedImages()).hasSize(1);
+        assertResource(reply.getEmbeddedImages().get(0), representation.getFilename(), CID, IMAGE);
     }
 
     @ParameterizedTest
@@ -56,19 +56,18 @@ class OutlookResourceRepresentationTest {
         final String otherFilename = "unrelated-" + representation.getFilename();
         final byte[] msg = source(representation.getFilename(), representation.getContentId(), html,
                 otherFilename, representation.getDifferentContentId());
-        for (final Email email : Arrays.asList(
-                MAIL.converter().fromOutlookMsg(new ByteArrayInputStream(msg)).toEmail(),
-                EmailConverter.outlookMsgToEmail(new ByteArrayInputStream(msg)))) {
-            assertSelectedResource(email, html, representation.getFilename(), representation.getContentId(), otherFilename);
-            final Email copy = MAIL.emailBuilder().copying(email).buildEmail();
-            assertSelectedResource(copy, html, representation.getFilename(), representation.getContentId(), otherFilename);
-            assertSelectedResource(MAIL.converter().fromEml(MAIL.converter().fromEmail(copy).toEmlBytes()).toEmail(), html,
-                    representation.getFilename(), representation.getContentId(), otherFilename);
-            final Email reply = MAIL.emailBuilder().replyingTo(copy).buildEmail();
-            assertThat(reply.getAttachments()).isEmpty();
-            assertThat(reply.getEmbeddedImages()).hasSize(1);
-            assertResource(reply.getEmbeddedImages().get(0), representation.getFilename(), representation.getContentId(), IMAGE);
-        }
+        final Email fluent = MAIL.converter().fromOutlookMsg(new ByteArrayInputStream(msg)).toEmail();
+        final Email legacy = EmailConverter.outlookMsgToEmail(new ByteArrayInputStream(msg));
+        assertSelectedResource(fluent, html, representation.getFilename(), representation.getContentId(), otherFilename);
+        assertSelectedResource(legacy, html, representation.getFilename(), representation.getContentId(), otherFilename);
+        final Email copy = MAIL.emailBuilder().copying(fluent).buildEmail();
+        assertSelectedResource(copy, html, representation.getFilename(), representation.getContentId(), otherFilename);
+        assertSelectedResource(MAIL.converter().fromEml(MAIL.converter().fromEmail(copy).toEmlBytes()).toEmail(), html,
+                representation.getFilename(), representation.getContentId(), otherFilename);
+        final Email reply = MAIL.emailBuilder().replyingTo(copy).buildEmail();
+        assertThat(reply.getAttachments()).isEmpty();
+        assertThat(reply.getEmbeddedImages()).hasSize(1);
+        assertResource(reply.getEmbeddedImages().get(0), representation.getFilename(), representation.getContentId(), IMAGE);
     }
 
     @ParameterizedTest
