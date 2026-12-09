@@ -61,32 +61,6 @@ class ForwardedTemplateGovernanceTest {
 	}
 
 	@Test
-	void overrideForwardWinsOverSuppliedAndDefaultSources() throws Exception {
-		final MimeMessage overridden = source("Override source");
-		try (Mailer mailer = mailer(forward(source("Default source")).buildEmail(), forward(overridden).buildEmail())) {
-			final Email resolved = govern(mailer, forward(source("Supplied source")).buildEmail());
-
-			assertThat(resolved.getEmailToForward()).isSameAs(overridden);
-			assertThat(resolved.getSubject()).isEqualTo("Fwd: Override source");
-		}
-	}
-
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void suppressingOverridesFallsBackToTheDefaultForward(final boolean globally) throws Exception {
-		final MimeMessage defaultSource = source("Default source");
-		final EmailPopulatingBuilder provided = blank();
-		if (globally) {
-			provided.withTemplateOptions(provided.getTemplateOptions().toBuilder().ignoringOverrides().build());
-		} else {
-			provided.withTemplateOptions(provided.getTemplateOptions().toBuilder().dontApplyOverrideValueFor(MAIL_TO_FORWARD).build());
-		}
-		try (Mailer mailer = mailer(forward(defaultSource).buildEmail(), forward(source("Override source")).buildEmail())) {
-			assertThat(govern(mailer, provided.buildEmail()).getEmailToForward()).isSameAs(defaultSource);
-		}
-	}
-
-	@Test
 	void suppressingTemplatesNeverRemovesTheSuppliedForward() throws Exception {
 		final MimeMessage supplied = source("Supplied source");
 		final Email provided = forward(supplied).withTemplateOptions(EmailTemplateOptions.builder().ignoringDefaults().ignoringOverrides().dontApplyDefaultValueFor(MAIL_TO_FORWARD).dontApplyOverrideValueFor(MAIL_TO_FORWARD).build()).buildEmail();
@@ -133,9 +107,11 @@ class ForwardedTemplateGovernanceTest {
 
 	@Test
 	void rehearsalContainsTheSelectedForwardRatherThanTheSuppliedSource() throws Exception {
+		final MimeMessage defaultSource = source("Default source");
 		final MimeMessage overrideSource = source("Override source");
-		try (Mailer mailer = mailer(forward(source("Default source")).buildEmail(), forward(overrideSource).buildEmail())) {
-			final byte[] rendered = mailer.rehearse(forward(source("Supplied source")).buildEmail()).getEmlBytes();
+		try (Mailer mailer = mailer(forward(defaultSource).buildEmail(), forward(overrideSource).buildEmail())) {
+			final MailRehearsal rehearsal = mailer.rehearse(forward(source("Supplied source")).buildEmail());
+			final byte[] rendered = rehearsal.getEmlBytes();
 			final MimeMessage message = new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(rendered));
 			final Multipart content = (Multipart) message.getContent();
 
@@ -144,6 +120,15 @@ class ForwardedTemplateGovernanceTest {
 			final MimeMessage forwarded = (MimeMessage) content.getBodyPart(1).getContent();
 			assertThat(forwarded.getSubject()).isEqualTo("Override source");
 			assertThat(forwarded.getContent().toString()).contains("Body for Override source");
+			assertThat(rehearsal.getEffectiveEmail().getEmailToForward()).isSameAs(overrideSource);
+			assertThat(rehearsal.getEffectiveEmail().getSubject()).isEqualTo("Fwd: Override source");
+
+			final EmailPopulatingBuilder globallySuppressed = blank();
+			globallySuppressed.withTemplateOptions(globallySuppressed.getTemplateOptions().toBuilder().ignoringOverrides().build());
+			final EmailPopulatingBuilder fieldSuppressed = blank();
+			fieldSuppressed.withTemplateOptions(fieldSuppressed.getTemplateOptions().toBuilder().dontApplyOverrideValueFor(MAIL_TO_FORWARD).build());
+			assertThat(govern(mailer, globallySuppressed.buildEmail()).getEmailToForward()).isSameAs(defaultSource);
+			assertThat(govern(mailer, fieldSuppressed.buildEmail()).getEmailToForward()).isSameAs(defaultSource);
 		}
 	}
 
