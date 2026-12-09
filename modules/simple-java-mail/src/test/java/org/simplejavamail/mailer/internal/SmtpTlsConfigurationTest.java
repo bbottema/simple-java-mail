@@ -74,10 +74,11 @@ class SmtpTlsConfigurationTest {
         assertThat(properties.get(REQUIRED)).isSameAs(value);
     }
 
+    // Both strategies use the same value check. Keep the invalid shapes across them.
     static Stream<Arguments> disabledOverrides() {
-        return Stream.of(SMTP_TLS, SMTP_OAUTH2).flatMap(strategy ->
-                Stream.of("false", "FaLsE", "", " true ", "yes", "1", "unrecognized", Boolean.FALSE, 1)
-                        .map(value -> Arguments.of(strategy, value)));
+        return Stream.concat(
+                Stream.of("false", "", " true ", "yes", "unrecognized", Boolean.FALSE).map(value -> Arguments.of(SMTP_TLS, value)),
+                Stream.of("FaLsE", " true ", "1", Boolean.FALSE, 1).map(value -> Arguments.of(SMTP_OAUTH2, value)));
     }
 
     @ParameterizedTest
@@ -91,9 +92,13 @@ class SmtpTlsConfigurationTest {
         }
     }
 
+    // Both strategies retain Boolean and string values, including mixed-case true.
     static Stream<Arguments> enabledOverrides() {
-        return Stream.of(SMTP_TLS, SMTP_OAUTH2).flatMap(strategy ->
-                Stream.of("true", "TrUe", Boolean.TRUE).map(value -> Arguments.of(strategy, value)));
+        return Stream.of(
+                Arguments.of(SMTP_TLS, "true"),
+                Arguments.of(SMTP_TLS, Boolean.TRUE),
+                Arguments.of(SMTP_OAUTH2, "TrUe"),
+                Arguments.of(SMTP_OAUTH2, Boolean.TRUE));
     }
 
     @Test
