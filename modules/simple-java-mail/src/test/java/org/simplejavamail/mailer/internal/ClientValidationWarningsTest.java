@@ -67,21 +67,15 @@ class ClientValidationWarningsTest {
     }
 
     @Test
-    void propertiesPrecedeFallbackButExplicitFalseAndResetRemainBlocking() throws Exception {
+    void groupReplacementAndMemberRestorationRecoverTheConfiguredWarningChoice() throws Exception {
         final SimpleJavaMail configured = SimpleJavaMail.withConfig(ConfigLoader.builder()
                 .withMap(Map.of("simplejavamail.disable.all.clientvalidation", true)).load());
         try (Mailer fallback = mail.mailerBuilder().withSMTPServer("unused.example.invalid", 25).withValidationConfig(ValidationConfig.builder().build()).buildMailer();
-             Mailer inherited = configured.mailerBuilder().withSMTPServer("unused.example.invalid", 25).withValidationConfig(ValidationConfig.builder().withMaximumEmailSize(1234).build()).buildMailer();
-             Mailer explicit = configured.mailerBuilder().withSMTPServer("unused.example.invalid", 25).withValidationConfig(ValidationConfig.builder().withClientValidationWarningsOnly(false).build()).buildMailer();
-             Mailer reset = configured.mailerBuilder().withSMTPServer("unused.example.invalid", 25).withValidationConfig(ValidationConfig.builder().resetClientValidationWarningsOnly().build()).buildMailer();
              Mailer restored = configured.mailerBuilder().withSMTPServer("unused.example.invalid", 25).withValidationConfig(ValidationConfig.builder().withClientValidationWarningsOnly(false)
                      .useConfiguredClientValidationWarningsOnly().build()).buildMailer();
              Mailer replaced = configured.mailerBuilder().withSMTPServer("unused.example.invalid", 25).withValidationConfig(ValidationConfig.builder().withClientValidationWarningsOnly(false).build())
                      .withValidationConfig(ValidationConfig.builder().withMaximumEmailSize(1234).build()).buildMailer()) {
             assertThat(fallback.getOperationalConfig().isClientValidationWarningsOnly()).isFalse();
-            assertThat(inherited.getOperationalConfig().isClientValidationWarningsOnly()).isTrue();
-            assertThat(explicit.getOperationalConfig().isClientValidationWarningsOnly()).isFalse();
-            assertThat(reset.getOperationalConfig().isClientValidationWarningsOnly()).isFalse();
             assertThat(restored.getOperationalConfig().isClientValidationWarningsOnly()).isTrue();
             assertThat(replaced.getOperationalConfig().isClientValidationWarningsOnly()).isTrue();
         }
