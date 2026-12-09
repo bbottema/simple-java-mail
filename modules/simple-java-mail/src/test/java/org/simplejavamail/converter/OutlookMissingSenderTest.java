@@ -7,9 +7,12 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
+import org.simplejavamail.api.email.EmailAssert;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
 import org.simplejavamail.api.email.EmailSourceProperty;
+import org.simplejavamail.api.email.Recipient;
 import org.simplejavamail.api.mailer.Mailer;
+import org.simplejavamail.api.outlook.OutlookEmailConversionResult;
 import org.simplejavamail.mailer.MailCompletenessException;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
 import org.simplejavamail.internal.modules.OpenPgpModule;
@@ -28,8 +31,10 @@ import java.util.Arrays;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import static jakarta.mail.Message.RecipientType.TO;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.simplejavamail.internal.util.MiscUtil.normalizeNewlines;
 
 class OutlookMissingSenderTest {
     private static final SimpleJavaMail MAIL = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
@@ -42,13 +47,31 @@ class OutlookMissingSenderTest {
         final Path path = directory.resolve("source.msg");
         Files.write(path, bytes);
         final Email imported = route.read(path, bytes);
-        if (!fixture.startsWith("chinese")) {
-            assertThat(imported.getSubject()).isEqualTo(fixture.startsWith("SMIME")
-                    ? "Invio messaggio SMIME (signed and clear text)" : "MSG Test File");
-            assertThat(imported.getPlainText()).isNotEmpty();
-            assertThat(imported.getRecipients()).isNotEmpty();
+        assertThat(imported.getSubject()).isEqualTo(fixture.startsWith("SMIME")
+                ? "Invio messaggio SMIME (signed and clear text)" : "MSG Test File");
+        assertThat(imported.getPlainText()).isNotEmpty();
+        assertThat(imported.getRecipients()).isNotEmpty();
+        if (fixture.equals("unsent draft.msg")) {
+            assertThat(imported.getRecipients()).hasSize(1);
+            EmailAssert.assertThat(imported).hasOnlyRecipients(
+                    new Recipient("time2talk@online-convert.com", "time2talk@online-convert.com", TO, null));
+            assertThat(imported.getAttachments()).isEmpty();
+            assertThat(normalizeNewlines(imported.getHTMLText())).isNotEmpty();
         }
+        assertMissingSenderHistory(imported, fixture, route);
+    }
 
+    @Test
+    void lastModifierRemainsNativeMetadataWhenSenderIsMissing() throws Exception {
+        final String fixture = "chinese message.msg";
+        final Path path = directory.resolve("source.msg");
+        Files.write(path, fixture(fixture));
+        final OutlookEmailConversionResult result = EmailConverter.outlookMsgToEmailBuilderWithOutlookData(path.toFile());
+        assertThat(result.getOutlookMessageData().getLastModifierName()).isEqualTo("haozl@Ctrip.com");
+        assertMissingSenderHistory(result.buildEmail(), fixture, Route.STATIC_METADATA_FILE);
+    }
+
+    private static void assertMissingSenderHistory(final Email imported, final String fixture, final Route route) throws Exception {
         for (final Email email : Arrays.asList(imported, MAIL.emailBuilder().copying(imported).buildEmail(), serializedCopy(imported))) {
             assertThat(email.getFromRecipient()).as("%s via %s", fixture, route).isNull();
             assertThat(email.getSubject()).isEqualTo(imported.getSubject());
@@ -75,8 +98,7 @@ class OutlookMissingSenderTest {
         // The draft anchors every route; distinct native metadata uses the shared stream reader.
         return Stream.concat(
                 Arrays.stream(Route.values()).map(route -> Arguments.of("unsent draft.msg", route)),
-                Stream.of("chinese message.msg", "SMIME (signed and clear text).msg")
-                        .map(fixture -> Arguments.of(fixture, Route.FLUENT_METADATA_STREAM)));
+                Stream.of(Arguments.of("SMIME (signed and clear text).msg", Route.FLUENT_METADATA_STREAM)));
     }
 
     @ParameterizedTest

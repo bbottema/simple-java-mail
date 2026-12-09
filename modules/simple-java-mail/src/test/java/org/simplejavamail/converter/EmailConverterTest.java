@@ -123,17 +123,6 @@ public class EmailConverterTest {
 	}
 
 	@Test
-	public void testOutlookConversionWithOutlookDataExposesLastModifierNameGithubIssue645() {
-		final File msgFile = new File(RESOURCE_TEST_MESSAGES + "/chinese message.msg");
-
-		final OutlookEmailConversionResult result = EmailConverter.outlookMsgToEmailBuilderWithOutlookData(msgFile);
-		final Email msg = result.buildEmail();
-
-		assertThat(result.getOutlookMessageData().getLastModifierName()).isEqualTo("haozl@Ctrip.com");
-		assertThat(msg.getFromRecipient()).isNull();
-	}
-
-	@Test
 	public void testOutlookBasicConversionsGithubIssue482() {
 		final Recipient ramonFrom = new Recipient("Boss Ramon", "ramon.boss@mobi.ch", null, null);
 		final Recipient ramonTo = new Recipient("Boss Ramon", "ramon.boss@mobi.ch", TO, null);
@@ -219,19 +208,6 @@ public class EmailConverterTest {
 				"-/-\n" +
 				"Char-Æ-Char\n" +
 				" \n");
-	}
-
-	@Test
-	public void testOutlookUnsentDraft() {
-		final Recipient time2talk = new Recipient("time2talk@online-convert.com", "time2talk@online-convert.com", TO, null);
-
-		@NotNull Email msg = EmailConverter.outlookMsgToEmail(new File(RESOURCE_TEST_MESSAGES + "/unsent draft.msg"));
-		assertThat(msg.getFromRecipient()).isNull();
-		EmailAssert.assertThat(msg).hasSubject("MSG Test File");
-		EmailAssert.assertThat(msg).hasOnlyRecipients(time2talk);
-		EmailAssert.assertThat(msg).hasNoAttachments();
-		assertThat(msg.getPlainText()).isNotEmpty();
-		assertThat(normalizeNewlines(msg.getHTMLText())).isNotEmpty();
 	}
 
 	@Test
