@@ -15,10 +15,12 @@ import org.simplejavamail.api.mailer.MailerFromSessionBuilder;
 import org.simplejavamail.api.mailer.MailerRegularBuilder;
 import org.simplejavamail.api.mailer.config.ConnectionPoolConfig;
 import org.simplejavamail.api.mailer.config.ValidationConfig;
+import org.simplejavamail.converter.EmailConverter;
 import org.simplejavamail.config.ConfigLoader;
 import testutil.ConfigLoaderTestHelper;
 import testutil.retry.RetryProviderTransport;
 
+import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -125,6 +127,8 @@ class OverrideRecipientValidationTest {
             final MailRehearsal rehearsal = mailer.rehearse(copy);
             assertThat(rehearsal.getEnvelopeRecipients()).containsExactly(first.getAddress(), first.getAddress(), second.getAddress());
             assertThat(rehearsal.getEffectiveEmail().getOverrideReceivers()).containsExactly(first, first, second);
+            assertThat(EmailConverter.emlToMimeMessage(new ByteArrayInputStream(rehearsal.getEmlBytes())).getAllRecipients())
+                    .extracting(Object::toString).containsExactly("visible@internal.test");
             assertThat(inspected).filteredOn(address -> address.startsWith("delivery-"))
                     .containsExactly(first.getAddress(), first.getAddress(), second.getAddress());
         }
