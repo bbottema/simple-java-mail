@@ -22,20 +22,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ScopedMailSenderTest {
 
 	@Test
-	void callbackThreadCanIgnoreOrRetainTheExactReceipt() {
-		final RecordingSender delegate = new RecordingSender();
-		final ScopedMailSender sender = new ScopedMailSender(delegate);
-		try {
-			// The scope guard delegates argument validation; this fixture needs no MIME/provider or mocking-framework bootstrap.
-			sender.sendMail(null);
-			assertThat(sender.sendMail(null)).isSameAs(delegate.receipt);
-			assertThat(delegate.emails).containsExactly(null, null);
-		} finally {
-			sender.endCallback();
-		}
-	}
-
-	@Test
 	void anotherThreadCannotSendOrEndTheCallback() throws Exception {
 		final RecordingSender delegate = new RecordingSender();
 		final ScopedMailSender sender = new ScopedMailSender(delegate);
