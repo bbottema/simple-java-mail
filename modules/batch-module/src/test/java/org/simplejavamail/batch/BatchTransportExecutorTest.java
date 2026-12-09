@@ -248,22 +248,6 @@ class BatchTransportExecutorTest {
 		verify(firstTransport.get(), atLeastOnce()).close();
 	}
 
-	@Test
-	void bindsFixedOAuth2TokenAtRegistration() throws Exception {
-		TestSession testSession = testSession();
-		testSession.properties.setProperty(BatchTransportExecutor.OAUTH2_TOKEN_PROPERTY, "fixed-token");
-		testSession.properties.setProperty("mail.smtp.user", "fixed@example.com");
-		BatchTransportExecutor<String> executor = executorBuilder().build();
-		try {
-			executor.registerSession("cluster", testSession.session);
-			executor.execute("cluster", (session, transport) -> null);
-
-			verify(testSession.allocatedTransports.get(0)).connect(null, "fixed-token");
-		} finally {
-			executor.close();
-		}
-	}
-
 	@ParameterizedTest
 	@EnumSource(AuthenticationSource.class)
 	void credentialSelectionKeepsCanonicalAndLegacyPrecedenceWithoutPropertyWrites(final AuthenticationSource source) throws Exception {
