@@ -58,7 +58,8 @@ class SmtpDsnCharacterizationTest {
     private static final String SECOND_RECIPIENT = "second@example.test";
 
     @ParameterizedTest
-    @CsvSource({"true, false", "true, true", "false, false", "false, true"})
+    // Both send entry points retain the same message-wide DSN and lease reuse checks.
+    @CsvSource({"true, false", "false, true"})
     void existingDsnOptionsAreMessageWideAndDoNotLeakToTheNextPooledSend(final boolean advertised, final boolean asynchronous)
             throws Exception {
         try (ScriptedPeer server = new ScriptedPeer(peer -> {

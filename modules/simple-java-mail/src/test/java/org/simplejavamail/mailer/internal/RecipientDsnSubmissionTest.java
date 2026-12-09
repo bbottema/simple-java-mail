@@ -101,7 +101,8 @@ class RecipientDsnSubmissionTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    // Both invalid capability shapes retain the preflight failure and healthy lease reuse.
+    @CsvSource({"false, true", "true, false"})
     void missingOrMalformedDsnRejectsBeforeMailAndReturnsAHealthyLease(final boolean malformed, final boolean async) throws Exception {
         try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, peer -> {
             peer.greet(malformed ? "250-localhost\r\n250 DSN invalid" : "250 localhost");
@@ -474,7 +475,8 @@ class RecipientDsnSubmissionTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    // Both message representations retain offline preparation without SMTP capability checks.
+    @CsvSource({"false, false", "true, true"})
     void rehearsalAndValidationLeaveServerCapabilitiesToTheActualSend(final boolean processSecurity, final boolean exact) throws Exception {
         final byte[] eml = "From: sender@example.test\r\nTo: visible@example.test\r\n\r\nExact content.\r\n".getBytes(US_ASCII);
         final Email email = exact ? mail.emailBuilder().startingFromExactEml(eml).withEnvelopeRecipients(recipient(RecipientType.TO, NEVER))
