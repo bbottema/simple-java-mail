@@ -20,28 +20,25 @@ class CliCommandLineProducerTest {
     private static final String OPTION = "--mailer:sample";
 
     @Test
-    void commandOptionsOwnTheirSpecsAndKeepOrdinaryAndDetailedHelpSeparate() throws Exception {
-        final CommandLine tree = configure(option(), 120);
-        final OptionSpec send = tree.getSubcommands().get("send").getCommandSpec().findOption(OPTION);
+    void optionOccurrencesStayWithinTheirCommandAndTree() throws Exception {
+        final CliDeclaredOptionSpec option = option();
+        final CommandLine first = configure(option, 120);
+        final CommandLine second = configure(option, 120);
+
+        final OptionSpec send = first.getSubcommands().get("send").getCommandSpec().findOption(OPTION);
         assertThat(send.description()).containsExactly("Configure a sample server. (...more)");
         for (final String command : List.of("connect", "probe", "validate")) {
-            final OptionSpec ordinary = tree.getSubcommands().get(command).getCommandSpec().findOption(OPTION);
-            final OptionSpec detailed = tree.getSubcommands().get(command).getCommandSpec().findOption(OPTION + "--help");
+            final OptionSpec ordinary = first.getSubcommands().get(command).getCommandSpec().findOption(OPTION);
+            final OptionSpec detailed = first.getSubcommands().get(command).getCommandSpec().findOption(OPTION + "--help");
             assertThat(ordinary).isNotSameAs(send).isNotSameAs(detailed);
             assertThat(ordinary.paramLabel()).isEqualTo("host(=String) [port(=Integer)]");
             assertThat(detailed.paramLabel()).isEqualTo(ordinary.paramLabel());
             assertThat(ordinary.description()).containsExactly("Configure a sample server. (...more)");
             assertThat(detailed.description()).contains("Configure a sample server.", "Additional sample details.");
         }
-        assertThat(tree.getSubcommands().get("send").getCommandSpec().findOption(OPTION + "--help").description())
+        assertThat(first.getSubcommands().get("send").getCommandSpec().findOption(OPTION + "--help").description())
                 .contains("Configure a sample server.", "Additional sample details.");
-    }
 
-    @Test
-    void optionOccurrencesStayWithinTheirCommandAndTree() throws Exception {
-        final CliDeclaredOptionSpec option = option();
-        final CommandLine first = configure(option, 120);
-        final CommandLine second = configure(option, 120);
         first.parseArgs("send", OPTION, "first.example.test", "25");
         second.parseArgs("connect", OPTION, "second.example.test", "587");
         assertThat(occurrences(first, "send")).singleElement()
