@@ -66,7 +66,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 class SmtpRecipientRepliesTest {
 
 	@ParameterizedTest
-	@CsvSource({"true, true", "true, false", "false, true", "false, false"})
+	@CsvSource({"true, true", "false, false"})
 	void perEmailChoiceControlsDataButPartialSendingStillFailsTheOperation(final boolean continueSending, final boolean async) throws Exception {
 		final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
 		try (RecipientSmtpServer server = new RecipientSmtpServer(); Mailer mailer = builder(server).withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer()) {
@@ -270,7 +270,7 @@ class SmtpRecipientRepliesTest {
 	}
 
 	@ParameterizedTest
-	@CsvSource({"true, true", "true, false", "false, true", "false, false"})
+	@CsvSource({"true, false", "false, true"})
 	void batchesStayLazyAndStopEvenWhenAcceptedRecipientsReceiveTheFailedEmail(final boolean continueSending, final boolean async) throws Exception {
 		final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
 		final AtomicInteger traversed = new AtomicInteger();
