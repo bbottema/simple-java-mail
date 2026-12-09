@@ -122,7 +122,14 @@ class ConfigurationBuilderCompanionContractTest {
         assertThat(builder.getPassphrase()).isEqualTo("signing-secret".toCharArray());
         assertThat(builder.getSigningKeyId()).isEqualTo(42L);
         assertThat(builder.getHashAlgorithm()).isEqualTo(OpenPgpSigningConfig.HashAlgorithm.SHA512);
-        builder.clearSigningKeyId().resetHashAlgorithm();
+        assertThat(builder.clearSigningKeyId()).isSameAs(builder);
+        assertThat(builder.getSigningKeyId()).isNull();
+        final OpenPgpSigningConfig cleared = builder.build();
+        assertThat(cleared.getSigningKeyId()).isNull();
+        assertThat(cleared.getSecretKeyRing()).containsExactly(3, 4);
+        assertThat(cleared.getPassphrase()).isEqualTo("signing-secret".toCharArray());
+        assertThat(cleared.getHashAlgorithm()).isEqualTo(OpenPgpSigningConfig.HashAlgorithm.SHA512);
+        builder.resetHashAlgorithm();
         assertThat(builder.getSigningKeyId()).isNull();
         assertThat(builder.getHashAlgorithm()).isEqualTo(EmailStartingBuilder.DEFAULT_OPENPGP_SIGNING_HASH_ALGORITHM);
         assertThat(original.getSigningKeyId()).isEqualTo(42L);
@@ -150,6 +157,17 @@ class ConfigurationBuilderCompanionContractTest {
         inspected.clear();
         assertThat(builder.getRecipientPublicKeyRings()).hasSize(1);
         assertThat(builder.getRecipientPublicKeyRings().get(0)).containsExactly(5, 6);
+        assertThat(EmailStartingBuilder.DEFAULT_OPENPGP_ENCRYPTION_SYMMETRIC_ALGORITHM)
+                .isEqualTo(OpenPgpEncryptionConfig.SymmetricAlgorithm.AES_256);
+        assertThat(builder.resetSymmetricAlgorithm()).isSameAs(builder);
+        assertThat(builder.getSymmetricAlgorithm()).isEqualTo(EmailStartingBuilder.DEFAULT_OPENPGP_ENCRYPTION_SYMMETRIC_ALGORITHM);
+        final OpenPgpEncryptionConfig reset = builder.build();
+        assertThat(reset.getSymmetricAlgorithm()).isEqualTo(OpenPgpEncryptionConfig.SymmetricAlgorithm.AES_256);
+        assertThat(reset.getRecipientPublicKeyRings()).hasSize(1);
+        assertThat(reset.getRecipientPublicKeyRings().get(0)).containsExactly(5, 6);
+        assertThat(original.getSymmetricAlgorithm()).isEqualTo(OpenPgpEncryptionConfig.SymmetricAlgorithm.AES_128);
+
+        builder.symmetricAlgorithm(OpenPgpEncryptionConfig.SymmetricAlgorithm.AES_128);
         assertThat(builder.clearRecipientPublicKeyRings()).isSameAs(builder);
         builder.clearRecipientPublicKeyRings();
         assertThat(builder.getRecipientPublicKeyRings()).isEmpty();
