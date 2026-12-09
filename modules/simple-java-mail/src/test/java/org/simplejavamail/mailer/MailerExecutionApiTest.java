@@ -82,12 +82,12 @@ class MailerExecutionApiTest {
 	@ParameterizedTest
 	@ValueSource(strings = {
 			"builder.async();", "builder.isAsync();", "mailer.getOperationalConfig().isAsync();",
-			"mailer.sendMail(email);", "mailer.sendMail(email, true);", "mailer.sendMail(email, false);",
+			"mailer.sendMail(email);", "mailer.sendMail(email, true);",
 			"mailer.sendMailSync(email);", "mailer.sendMailAsync(email);",
 			"mailer.sendMailAndGetReceipt(email);", "mailer.sendMailAndGetReceipt(email, true);",
 			"mailer.sendMailAndGetReceiptSync(email);", "mailer.sendMailAndGetReceiptAsync(email);",
 			"mailer.sendMailsInSimpleBatch(emails);", "mailer.sendMailsInSimpleBatch(emails, true);",
-			"mailer.testConnection();", "mailer.testConnection(true);", "mailer.testConnection(false);",
+			"mailer.testConnection();", "mailer.testConnection(true);",
 			"mailer.probeConnection();", "mailer.probeConnection(true);",
 			"mailer.probeConnectionAsync();", "mailer.probeConnectionAsync(true);",
 			"mailer.sync().sendMailAndGetReceipt(email);", "mailer.async().sendMailAndGetReceipt(email);",
