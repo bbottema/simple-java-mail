@@ -818,7 +818,10 @@ class AuthenticatedSocksDirectRoutingTest {
         return Stream.of(AuthenticatedSocksTestPeer.Protocol.values()).flatMap(protocol ->
                 Stream.of("socketFactory", "socketFactory.transport", "ssl.socketFactory")
                         .filter(slot -> !slot.startsWith("ssl.") || protocol == AuthenticatedSocksTestPeer.Protocol.SMTPS)
-                        .flatMap(slot -> Stream.of(Arguments.of(protocol, slot, false), Arguments.of(protocol, slot, true))));
+                        // STARTTLS shares SMTP factory selection before connecting. Keep both factory forms as upgrade-path controls.
+                        .flatMap(slot -> protocol == AuthenticatedSocksTestPeer.Protocol.STARTTLS
+                                ? Stream.of(Arguments.of(protocol, slot, "socketFactory.transport".equals(slot)))
+                                : Stream.of(Arguments.of(protocol, slot, false), Arguments.of(protocol, slot, true))));
     }
 
     private static Stream<Arguments> customTlsOwnership() {
