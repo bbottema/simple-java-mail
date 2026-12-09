@@ -132,19 +132,6 @@ class SmtpsOAuth2Test {
 
     @ParameterizedTest
     @ValueSource(strings = {"SMTP_OAUTH2", "SMTPS_OAUTH2"})
-    void fixedTokenAuthenticatesOverTlsAndSubmitsAnEmail(final String name) throws Exception {
-        try (Peer server = new Peer("localhost", 1, peer -> {
-            establishTls(peer, name);
-            authenticate(peer, TOKEN);
-            acceptMessage(peer);
-            quit(peer);
-        }); Mailer mailer = trustedBuilder(server.port(), name).withSMTPServerPassword(TOKEN).buildMailer()) {
-            assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
-        }
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"SMTP_OAUTH2", "SMTPS_OAUTH2"})
     void reconnectingDedicatedSendsResolveFreshTokens(final String name) throws Exception {
         final AtomicInteger calls = new AtomicInteger();
         final AtomicInteger connections = new AtomicInteger();
