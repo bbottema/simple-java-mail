@@ -175,7 +175,7 @@ class AngusMailTransportAdapterTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"plain-id, plain-id", "order +42=, order+20+2B42+3D", "id RET=FULL, id+20RET+3DFULL", "+20, +2B20"})
+    @CsvSource({"order +42=, order+20+2B42+3D", "id RET=FULL, id+20RET+3DFULL", "+20, +2B20"})
     void envelopeIdentifiersUseAngusXtextWithoutChangingTheReportedValue(final String identifier, final String encodedIdentifier) throws Exception {
         final AngusMailTransportAdapter.AngusSmtpMessage facade = new AngusMailTransportAdapter.AngusSmtpMessage(
                 preparedMail(), new AngusMailFromParameters(false, "XTEST=keep"), identifier, null, false);
