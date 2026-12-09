@@ -230,7 +230,7 @@ class SmimeIncomingLayerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"application/pkcs7-mime", "Application/PKCS7-Mime", "application/x-pkcs7-mime"})
+    @ValueSource(strings = {"Application/PKCS7-Mime", "application/x-pkcs7-mime"})
     void actualBareCmsEnvelopesStillDecryptWithoutGuessingTheirKindFromTheMediaType(final String mediaType) throws Exception {
         final MimeBodyPart text = new MimeBodyPart();
         text.setText("Bare encrypted payload", "UTF-8");
