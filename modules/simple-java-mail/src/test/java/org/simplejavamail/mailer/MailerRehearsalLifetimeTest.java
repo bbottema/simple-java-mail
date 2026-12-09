@@ -96,7 +96,7 @@ class MailerRehearsalLifetimeTest {
     }
 
     @ParameterizedTest
-    @EnumSource(Preparation.class)
+    @EnumSource(value = Preparation.class, names = {"FULL_REHEARSAL", "BASE_REHEARSAL"})
     void exactPreparationAfterCloseRetainsTheAuthoritativeBytes(final Preparation preparation) throws Exception {
         final byte[] bytes = "Subject: exact\r\nX-Folded: first\r\n second\r\n\r\nbody\r\n".getBytes(StandardCharsets.US_ASCII);
         final Email exact = MAIL.emailBuilder().startingFromExactEml(bytes).withEnvelopeRecipients("recipient@example.org").buildEmail();
@@ -104,11 +104,9 @@ class MailerRehearsalLifetimeTest {
                 .withValidationConfig(ValidationConfig.builder().withMaximumEmailSize(bytes.length).build()).buildMailer();
         mailer.close();
         final MailRehearsal preview = preparation.prepare(mailer, exact);
-        if (preview != null) {
-            assertThat(preview.getEmlBytes()).containsExactly(bytes);
-            assertThat(preview.getEffectiveEmail()).isSameAs(exact);
-            assertThat(preview.getEnvelopeRecipients()).containsExactly("recipient@example.org");
-        }
+        assertThat(preview.getEmlBytes()).containsExactly(bytes);
+        assertThat(preview.getEffectiveEmail()).isSameAs(exact);
+        assertThat(preview.getEnvelopeRecipients()).containsExactly("recipient@example.org");
     }
 
     @Test
