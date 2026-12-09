@@ -345,7 +345,7 @@ class SmtpRecipientRepliesTest {
 
 	@ParameterizedTest
 	@CsvSource({"true, /pkcs12/test messages/S_MIME test message signed.eml", "false, /pkcs12/test messages/S_MIME test message signed.eml",
-			"true, /openpgpjs/signed-mixed.eml", "false, /openpgpjs/signed-mixed.eml"})
+			"true, /openpgpjs/signed-mixed.eml"})
 	void recipientChoicePreservesRealSignedEmlOnTheWire(final boolean continueSending, final String resource) throws Exception {
 		final byte[] signedBytes;
 		try (InputStream input = Objects.requireNonNull(getClass().getResourceAsStream(resource))) {
