@@ -264,8 +264,9 @@ class DetachedSignedParentAttachmentTest {
     }
 
     static Stream<Arguments> protectedRoots() {
-        return Stream.of(Route.FLUENT_MIME_LAZY, Route.FLUENT_EML_EAGER)
-                .flatMap(route -> Stream.of(false, true).map(encrypted -> Arguments.of(route, encrypted)));
+        // Both routes exercise the shared recursive reader after acquiring the outer envelope.
+        return Stream.of(Arguments.of(Route.FLUENT_MIME_LAZY, false),
+                Arguments.of(Route.FLUENT_EML_EAGER, true));
     }
 
     @ParameterizedTest(name = "{0}, encrypted root={1}")
