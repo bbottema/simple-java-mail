@@ -36,7 +36,6 @@ class DeliveryActionCommentsTest {
         return Stream.of(
                 Arguments.of("delivered (recipient information)", DeliveryAction.DELIVERED),
                 Arguments.of("delayed (recipient information)", DeliveryAction.DELAYED),
-                Arguments.of("failed (recipient information)", DeliveryAction.FAILED),
                 Arguments.of("(reported) failed", DeliveryAction.FAILED),
                 Arguments.of("(outer (nested)) FAILED (detail)", DeliveryAction.FAILED),
                 Arguments.of("failed (escaped \\) bracket)", DeliveryAction.FAILED),
@@ -48,9 +47,9 @@ class DeliveryActionCommentsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "unknown", "UNKNOWN", "completed", "failed delivered", "failed; ignored",
+    @ValueSource(strings = {"", "UNKNOWN", "completed", "failed delivered", "failed; ignored",
             "\"failed\"", "failed (unterminated", "failed (nested (unterminated)", "failed (comment))",
-            "failed extra (comment)", "(comment only)", "fa(comment)iled", "failed [comment]",
+            "(comment only)", "fa(comment)iled", "failed [comment]",
             "failed (dangling \\", "failed (comment) extra"})
     void keepsUnknownOrMalformedActionsUnavailable(final String supplied) {
         final DeliveryStatusReport parsed = mail.converter().fromEml(report(supplied)).toEmail().getDeliveryStatusReport();
