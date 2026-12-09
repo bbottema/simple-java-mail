@@ -181,7 +181,7 @@ class MimeSourceContentRecoveryTest {
 
     @Test
     void theOwnedCalendarHandlerKeepsItsAcquiredPrefixAndClosesTheStream() throws Exception {
-        final FailingSource source = new FailingSource(false, "text/calendar; charset=UTF-8; method=REQUEST");
+        final FailingSource source = new FailingSource("text/calendar; charset=UTF-8; method=REQUEST");
         final MimeMessage message = bodyMessage(new DataHandler(source), source.getContentType());
         final Email email = withoutProtection(() -> MAIL.converter().fromMimeMessage(message).toEmail());
 
@@ -295,7 +295,7 @@ class MimeSourceContentRecoveryTest {
 
     @Test
     void acquiredPrefixesRemainInspectableAfterCopiesAndSerializationWithoutAnotherRead() throws Exception {
-        final FailingSource source = new FailingSource(false);
+        final FailingSource source = new FailingSource();
         final MimeMessage message = withAttachment(source);
         final Email imported = withoutProtection(() -> MAIL.converter().fromMimeMessage(message).toEmail());
 
@@ -331,7 +331,7 @@ class MimeSourceContentRecoveryTest {
 
     @Test
     void deferredAttachmentInspectionDoesNotReadOrCreateAProblem() throws Exception {
-        final FailingSource source = new FailingSource(false);
+        final FailingSource source = new FailingSource();
         final MimeMessage message = withAttachment(source);
         final Email email = withoutProtection(() -> MAIL.converter().fromMimeMessage(message).withFetchAttachmentData(false).toEmail());
 
@@ -342,23 +342,6 @@ class MimeSourceContentRecoveryTest {
         assertThatThrownBy(() -> email.getAttachments().get(0).readAllBytes()).hasRootCauseMessage("content read failed");
         assertThat(email.getProblems()).isEmpty();
         assertThat(source.reads).isEqualTo(1);
-    }
-
-    @Test
-    void closingFailureDoesNotHideFullyAcquiredAttachmentContent() throws Exception {
-        final FailingSource source = new FailingSource(true);
-        final MimeMessage message = withAttachment(source);
-        final Email email = withoutProtection(() -> MAIL.converter().fromMimeMessage(message).toEmail());
-
-        assertThat(source.reads).isEqualTo(1);
-        assertThat(source.closes).isEqualTo(1);
-        assertThat(email.getAttachments()).hasSize(1);
-        assertThat(email.getAttachments().get(0).readAllBytes()).isEqualTo("prefix".getBytes(UTF_8));
-        assertThat(retainedParts(email.getSourceData())).isEmpty();
-        assertThat(email.getProblems()).singleElement().satisfies(problem -> {
-            assertThat(problem.getCode()).isEqualTo(EmailProblem.Code.RESOURCE_CLOSE_FAILED);
-            assertThat(problem.getMessage()).contains("close failed");
-        });
     }
 
     @Test
@@ -486,14 +469,12 @@ class MimeSourceContentRecoveryTest {
     }
 
     private static final class FailingSource implements DataSource {
-        private final boolean failClosing;
         private final String contentType;
         private int reads;
         private int closes;
 
-        private FailingSource(final boolean failClosing) { this(failClosing, "application/octet-stream"); }
-        private FailingSource(final boolean failClosing, final String contentType) {
-            this.failClosing = failClosing;
+        private FailingSource() { this("application/octet-stream"); }
+        private FailingSource(final String contentType) {
             this.contentType = contentType;
         }
 
@@ -504,13 +485,9 @@ class MimeSourceContentRecoveryTest {
                 private int position;
                 @Override public int read() throws IOException {
                     if (position < prefix.length) return prefix[position++];
-                    if (failClosing) return -1;
                     throw new IOException("content read failed");
                 }
-                @Override public void close() throws IOException {
-                    closes++;
-                    if (failClosing) throw new IOException("close failed");
-                }
+                @Override public void close() { closes++; }
             };
         }
 

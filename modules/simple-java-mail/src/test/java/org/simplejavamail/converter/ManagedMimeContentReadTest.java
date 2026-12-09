@@ -116,6 +116,15 @@ class ManagedMimeContentReadTest {
 			} else {
 				assertThat(converted.getAttachments()).singleElement()
 						.satisfies(attachment -> assertThat(attachment.readAllBytes()).isEqualTo(ATTACHMENT));
+				assertThat(converted.getProblems()).hasSize(1);
+				assertThat(converted.getSourceData().getParts()).singleElement().satisfies(root -> {
+					assertThat(root.getContent()).isNull();
+					assertThat(root.getText()).isNull();
+					assertThat(root.getChildren()).allSatisfy(part -> {
+						assertThat(part.getContent()).isNull();
+						assertThat(part.getText()).isNull();
+					});
+				});
 			}
 		} else if (calendar) {
 			assertThat(converted.getCalendarText()).isNull();
