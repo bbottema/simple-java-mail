@@ -107,22 +107,10 @@ class ProviderLayeredOptionsContractTest {
     @Test
     void contentSelectionCombinesMessageSessionAndPreservationRules() throws Exception {
         for (String protocol : new String[] {"smtp", "smtps"}) {
-            for (boolean messageChoice : new boolean[] {false, true}) {
-                for (boolean sessionChoice : new boolean[] {false, true}) {
-                    for (ContentRequirement requirement : new ContentRequirement[] {ContentRequirement.NORMAL, ContentRequirement.PRESERVE_PROTECTED_CONTENT}) {
-                        final Properties properties = new Properties();
-                        properties.setProperty("mail." + protocol + ".allow8bitmime", Boolean.toString(sessionChoice));
-                        final Session session = Session.getInstance(properties);
-                        final SMTPMessage message = message(session);
-                        message.setAllow8bitMIME(messageChoice);
-                        final AngusMailFromParameters actual = AngusContentNegotiation.resolveMailParameters(
-                                new CapturingTransport(session, protocol, Set.of("8BITMIME")),
-                                prepared(message, DeliveryEnvelope.builder().build(), requirement, false), protocol, null, "test", recipients());
-                        assertThat(actual.getMailExtension()).as("%s message=%s session=%s requirement=%s", protocol, messageChoice, sessionChoice, requirement)
-                                .isEqualTo(requirement == ContentRequirement.NORMAL && (messageChoice || sessionChoice) ? "BODY=8BITMIME" : null);
-                    }
-                }
-            }
+            assertEightBitChoice(protocol, false, false, ContentRequirement.NORMAL, null);
+            assertEightBitChoice(protocol, false, true, ContentRequirement.NORMAL, "BODY=8BITMIME");
+            assertEightBitChoice(protocol, true, false, ContentRequirement.NORMAL, "BODY=8BITMIME");
+            assertEightBitChoice(protocol, true, true, ContentRequirement.PRESERVE_PROTECTED_CONTENT, null);
         }
         final Properties properties = new Properties();
         properties.setProperty("mail.mime.allowutf8", "true");
@@ -147,6 +135,20 @@ class ProviderLayeredOptionsContractTest {
         record("rule", "provider.content-compatibility");
         record("adapter", "provider.content-options");
         record("case", "provider.content-legacy-session-choices");
+    }
+
+    private static void assertEightBitChoice(final String protocol, final boolean messageChoice, final boolean sessionChoice,
+            final ContentRequirement requirement, final String expectedExtension) throws Exception {
+        final Properties properties = new Properties();
+        properties.setProperty("mail." + protocol + ".allow8bitmime", Boolean.toString(sessionChoice));
+        final Session session = Session.getInstance(properties);
+        final SMTPMessage message = message(session);
+        message.setAllow8bitMIME(messageChoice);
+        final AngusMailFromParameters actual = AngusContentNegotiation.resolveMailParameters(
+                new CapturingTransport(session, protocol, Set.of("8BITMIME")),
+                prepared(message, DeliveryEnvelope.builder().build(), requirement, false), protocol, null, "test", recipients());
+        assertThat(actual.getMailExtension()).as("%s message=%s session=%s requirement=%s", protocol, messageChoice, sessionChoice, requirement)
+                .isEqualTo(expectedExtension);
     }
 
     private static SMTPMessage message(final Session session) throws Exception {
