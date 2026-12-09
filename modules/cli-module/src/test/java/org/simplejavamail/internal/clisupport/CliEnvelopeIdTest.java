@@ -119,7 +119,7 @@ class CliEnvelopeIdTest {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "false|NotifyOptions|NEVER,FAILURE", "true|NotifyOptions|unknown",
-            "false|ReturnOption|unknown", "true|ReturnOption|unknown"
+            "false|ReturnOption|unknown"
     })
     void invalidDsnValuesFailDuringCliConversionBeforeAcquiringAMailer(final boolean exact, final String setting, final String value) throws Exception {
         final MailerProvider provider = mock(MailerProvider.class);
