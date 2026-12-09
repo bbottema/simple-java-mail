@@ -47,15 +47,6 @@ class ReturnPathImportTest {
 			+ "--parts\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<p>HTML body</p>\r\n"
 			+ "--parts\r\nContent-Disposition: attachment\r\n\r\nAttachment bytes\r\n--parts--\r\n";
 
-	@Test
-	void uninterpretableReturnPathKeepsSourceWithoutBounce() throws Exception {
-		final String source = "broken <address";
-		final Email email = convert(ImportRoute.STATIC_EML, "Return-Path: " + source + "\r\n" + CONTENT);
-		assertThat(email.getBounceToRecipient()).isNull();
-		assertThat(email.getHeaders().get("Return-Path")).containsExactly(source);
-		assertReadableContent(email);
-	}
-
 	@ParameterizedTest
 	@EnumSource(ImportRoute.class)
 	void returnPathRecognitionIsCaseInsensitive(final ImportRoute route) throws Exception {

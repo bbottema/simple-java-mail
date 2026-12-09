@@ -82,10 +82,11 @@ class ImportedHeaderScopeTest {
 	}
 
 	@Test
-	void unusableRootReturnPathRemainsSourceEvidenceDespiteUsableChildAddress() {
-		final Email email = MAIL.converter().fromEml(multipart("Return-Path: (root comment)\r\n", CHILD_CHOICES)).toEmail();
+	void unusableRootReturnPathRemainsSourceEvidenceDespiteUsableChildAddress() throws Exception {
+		final String malformed = "broken <address";
+		final Email email = convert(ImportRoute.STATIC_EML, multipart("Return-Path: " + malformed + "\r\n", CHILD_CHOICES));
 		assertThat(email.getBounceToRecipient()).isNull();
-		assertThat(email.getHeaders().get("Return-Path")).containsExactly("(root comment)");
+		assertThat(email.getHeaders().get("Return-Path")).containsExactly(malformed);
 		assertThat(email.getDispositionNotificationToRecipients()).isEmpty();
 		assertThat(email.getReturnReceiptToRecipients()).isEmpty();
 		assertRootHeaders(email);
