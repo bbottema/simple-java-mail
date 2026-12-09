@@ -25,7 +25,8 @@ class SimpleJavaMailSpringOAuth2ProviderTest {
 	void implicitTlsPresetFromPropertiesAcceptsTheProviderBeanWithoutResolvingIt() throws Exception {
 		final DefaultListableBeanFactory beanFactory = new DefaultListableBeanFactory();
 		final AtomicInteger calls = new AtomicInteger();
-		registerProvider(beanFactory, "tokens", () -> { calls.incrementAndGet(); return "synthetic-token"; }, false);
+		final OAuth2AccessTokenProvider provider = () -> { calls.incrementAndGet(); return "synthetic-token"; };
+		registerProvider(beanFactory, "tokens", provider, false);
 		final SimpleJavaMail configured = SimpleJavaMail.withConfig(ConfigLoader.builder().withMap(Map.of(
 				ConfigLoader.Property.TRANSPORT_MODE_LOGGING_ONLY.key(), true,
 				ConfigLoader.Property.TRANSPORT_STRATEGY.key(), "SMTPS_OAUTH2")).load());
@@ -34,6 +35,7 @@ class SimpleJavaMailSpringOAuth2ProviderTest {
 			assertThat(mailer.getTransportStrategy()).isEqualTo(TransportStrategy.SMTPS_OAUTH2);
 			assertThat(mailer.getSession().getProperties()).containsEntry("mail.transport.protocol", "smtps")
 					.containsEntry("mail.smtps.auth.mechanisms", "XOAUTH2").doesNotContainKey("mail.smtp.auth.mechanisms");
+			assertThat(mailer.getOperationalConfig().getOAuth2AccessTokenProvider()).isSameAs(provider);
 			assertThat(calls).hasValue(0);
 		}
 	}
@@ -45,18 +47,6 @@ class SimpleJavaMailSpringOAuth2ProviderTest {
 		try (Mailer mailer = springSupport().defaultMailer(factory(false), beanFactory.getBeanProvider(OAuth2AccessTokenProvider.class),
 				beanFactory.getBeanProvider(MailSendTelemetry.class))) {
 			assertThat(mailer.getOperationalConfig().getOAuth2AccessTokenProvider()).isNull();
-		}
-	}
-
-	@Test
-	void oneProviderBeanShouldBeAppliedToDefaultMailer() throws Exception {
-		final DefaultListableBeanFactory beanFactory = new DefaultListableBeanFactory();
-		final OAuth2AccessTokenProvider provider = () -> "token";
-		registerProvider(beanFactory, "provider", provider, false);
-
-		try (Mailer mailer = springSupport().defaultMailer(factory(true), beanFactory.getBeanProvider(OAuth2AccessTokenProvider.class),
-				beanFactory.getBeanProvider(MailSendTelemetry.class))) {
-			assertThat(mailer.getOperationalConfig().getOAuth2AccessTokenProvider()).isSameAs(provider);
 		}
 	}
 
