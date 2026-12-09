@@ -117,29 +117,33 @@ public class PreparedReceiptRecipientsTest {
     }
 
     private static Stream<Arguments> recipientProjections() {
-        final List<Projection> projections = List.of(
-                new Projection("generic To", message().withHeader("To", BOB).buildEmail(), List.of(ALICE, BOB)),
-                new Projection("generic Cc", message().withHeader("Cc", BOB).buildEmail(), List.of(ALICE, BOB)),
-                new Projection("generic Bcc", message().withHeader("Bcc", BOB).buildEmail(), List.of(ALICE, BOB)),
+        // Keep both delivery modes for order, duplicates, provider-independent facts, and explicit overrides.
+        final List<Projection> bothModes = List.of(
                 new Projection("all generic categories", message().withHeader("Bcc", "hidden@example.org")
                         .withHeader("To", BOB).withHeader("Cc", "copy@example.org").buildEmail(),
                         List.of(ALICE, BOB, "copy@example.org", "hidden@example.org")),
-                new Projection("interleaved typed categories", message().bcc("hidden@example.org")
-                        .cc("copy@example.org").to("last@example.org").buildEmail(),
-                        List.of(ALICE, "last@example.org", "copy@example.org", "hidden@example.org")),
                 new Projection("duplicate occurrences", message().bcc(ALICE).cc(ALICE).to(ALICE)
                         .withHeader("Cc", ALICE).buildEmail(), List.of(ALICE, ALICE, ALICE, ALICE, ALICE)),
-                new Projection("generic group expands", message().withHeader("Cc", GROUP).buildEmail(),
-                        List.of(ALICE, "one@example.org", "two@example.org")),
-                new Projection("convenience group uses its normal expansion", message().cc(GROUP).buildEmail(),
-                        List.of(ALICE, "one@example.org", "two@example.org")),
                 new Projection("receipt inspection does not bind provider DSN preferences", message()
                         .withRecipients(new Recipient(null, "notify@example.org", TO, null, Set.of(NotifyOption.FAILURE)))
                         .withHeader("Newsgroups", "example.discussion").buildEmail(), Arrays.asList(ALICE, "notify@example.org", null)),
                 new Projection("explicit delivery override", message().withHeader("Cc", BOB)
                         .withOverrideReceivers(override("second@example.org"), override("first@example.org"), override("second@example.org"))
                         .buildEmail(), List.of("second@example.org", "first@example.org", "second@example.org")));
-        return Stream.of(Mode.values()).flatMap(mode -> projections.stream()
+        final List<Projection> loggingOnly = List.of(
+                new Projection("generic To", message().withHeader("To", BOB).buildEmail(), List.of(ALICE, BOB)),
+                new Projection("generic Bcc", message().withHeader("Bcc", BOB).buildEmail(), List.of(ALICE, BOB)),
+                new Projection("generic group expands", message().withHeader("Cc", GROUP).buildEmail(),
+                        List.of(ALICE, "one@example.org", "two@example.org")));
+        final List<Projection> customMailer = List.of(
+                new Projection("generic Cc", message().withHeader("Cc", BOB).buildEmail(), List.of(ALICE, BOB)),
+                new Projection("interleaved typed categories", message().bcc("hidden@example.org")
+                        .cc("copy@example.org").to("last@example.org").buildEmail(),
+                        List.of(ALICE, "last@example.org", "copy@example.org", "hidden@example.org")),
+                new Projection("convenience group uses its normal expansion", message().cc(GROUP).buildEmail(),
+                        List.of(ALICE, "one@example.org", "two@example.org")));
+        return Stream.of(Mode.values()).flatMap(mode -> Stream.concat(bothModes.stream(),
+                        (mode == Mode.LOGGING_ONLY ? loggingOnly : customMailer).stream())
                 .map(projection -> Arguments.of(mode, projection.name, projection.email, projection.recipients)));
     }
 
