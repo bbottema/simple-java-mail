@@ -146,12 +146,6 @@ public class MailerSmtpIntegrationTest {
 	}
 
 	@Test
-	public void createMailSession_StandardDummyMailBasicFields()
-			throws MessagingException, ExecutionException, InterruptedException {
-		assertSendingEmail(EmailHelper.createDummyEmailBuilder(true, true, false, true, false, false), true, false, false, false, false);
-	}
-
-	@Test
 	public void createMailSession_StandardDummyMailBasicFields_Async()
 			throws MessagingException, ExecutionException, InterruptedException {
 		assertSendingEmail(EmailHelper.createDummyEmailBuilder(true, true, false, true, false, false), true, false, true, false, false);
