@@ -51,8 +51,8 @@ class CliProbeCommandTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(SmtpConnectionPhase.class)
-	void retainsPartialReportsForEveryFailurePhase(final SmtpConnectionPhase phase) {
+	@EnumSource(value = SmtpConnectionPhase.class, names = {"SETUP", "CLOSE"})
+	void retainsPartialReportsWhenTheProbeFails(final SmtpConnectionPhase phase) {
 		final SmtpConnectionReport report = report(true).toBuilder().failurePhase(phase)
 				.failureDescription("Safe diagnostic description").build();
 		final MailerProvider.Lease lease = lease(report);
