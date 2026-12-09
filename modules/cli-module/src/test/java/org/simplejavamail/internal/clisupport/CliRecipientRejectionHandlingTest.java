@@ -3,7 +3,7 @@ package org.simplejavamail.internal.clisupport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.config.ConfigLoader;
@@ -17,6 +17,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -27,12 +28,12 @@ class CliRecipientRejectionHandlingTest {
     @TempDir Path workingDirectory;
 
     @ParameterizedTest
-    @CsvSource({"true, true", "true, false", "false, true", "false, false"})
-    void generatedComposedAndExactBooleanOptionsPreserveTrueAndFalse(final boolean exact, final boolean choice) throws Exception {
+    @ValueSource(booleans = {true, false})
+    void generatedExactBooleanOptionPreservesTrueAndFalse(final boolean choice) throws Exception {
         final List<Email> sent = new CopyOnWriteArrayList<>();
         try (CliExecutionEnvironment environment = environment(sent)) {
-            final List<String> arguments = arguments(exact);
-            arguments.add(exact ? "--email:withExactSendingToAcceptedRecipients" : "--email:withSendingToAcceptedRecipients");
+            final List<String> arguments = arguments(true);
+            arguments.add("--email:withExactSendingToAcceptedRecipients");
             arguments.add(Boolean.toString(choice));
             final CliExecutionResult result = execute(environment, arguments);
             assertThat(result.exitCode()).as(result.stderr()).isZero();
@@ -60,14 +61,15 @@ class CliRecipientRejectionHandlingTest {
         final List<Email> sent = new CopyOnWriteArrayList<>();
         try (CliExecutionEnvironment environment = environment(sent)) {
             final List<String> first = arguments(false);
-            first.addAll(List.of("--email:withSendingToAcceptedRecipients", "true"));
+            first.addAll(List.of("--email:withSubject", "accept", "--email:withSendingToAcceptedRecipients", "true"));
             final List<String> second = arguments(false);
-            second.addAll(List.of("--email:withSendingToAcceptedRecipients", "false"));
+            second.addAll(List.of("--email:withSubject", "reject", "--email:withSendingToAcceptedRecipients", "false"));
             final CompletableFuture<CliExecutionResult> firstResult = CompletableFuture.supplyAsync(() -> execute(environment, first));
             final CompletableFuture<CliExecutionResult> secondResult = CompletableFuture.supplyAsync(() -> execute(environment, second));
             assertThat(firstResult.join().exitCode()).isZero();
             assertThat(secondResult.join().exitCode()).isZero();
-            assertThat(sent).extracting(Email::getSendingToAcceptedRecipients).containsExactlyInAnyOrder(true, false);
+            assertThat(sent).extracting(Email::getSubject, Email::getSendingToAcceptedRecipients)
+                    .containsExactlyInAnyOrder(tuple("accept", true), tuple("reject", false));
             assertThat(execute(environment, arguments(false)).exitCode()).isZero();
             assertThat(sent.get(2).getSendingToAcceptedRecipients()).isNull();
         }
