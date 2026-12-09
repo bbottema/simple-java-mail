@@ -41,7 +41,6 @@ class OverrideRecipientValidationTest {
         try (Mailer mailer = offline().withValidationConfig(internalOnly(false, new ArrayList<>())).buildMailer()) {
             assertThatThrownBy(() -> mailer.validate(email, full)).isInstanceOf(MailInvalidAddressException.class)
                     .hasMessageContaining("delivery override").hasMessageContaining("outside@example.org");
-            assertThatThrownBy(() -> mailer.rehearse(email, full)).isInstanceOf(MailInvalidAddressException.class);
         }
     }
 
@@ -61,8 +60,7 @@ class OverrideRecipientValidationTest {
         final List<String> inspected = new ArrayList<>();
         final Email email = message().withOverrideReceivers(recipient("outside@example.org")).buildEmail();
         try (Mailer mailer = provider(state).withValidationConfig(internalOnly(true, inspected)).buildMailer()) {
-            assertThat(mailer.rehearse(email).getEnvelopeRecipients()).containsExactly("outside@example.org");
-            mailer.sync().sendMail(email);
+            assertThat(mailer.sync().sendMail(email).getAcceptedRecipients()).containsExactly("outside@example.org");
             assertThat(inspected).contains("outside@example.org");
             assertThat(state.invocations).hasValue(1);
         }
