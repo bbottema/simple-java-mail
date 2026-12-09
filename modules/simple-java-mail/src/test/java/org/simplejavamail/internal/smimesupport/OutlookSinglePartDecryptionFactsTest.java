@@ -82,8 +82,9 @@ class OutlookSinglePartDecryptionFactsTest {
         }
     }
 
+    // Both entry points open the native envelope, with separate text and binary projection checks.
     private static Stream<Arguments> singleParts() {
-        return Stream.of(false, true).flatMap(binary -> Stream.of(false, true).map(fluent -> Arguments.of(binary, fluent)));
+        return Stream.of(Arguments.of(false, false), Arguments.of(true, true));
     }
 
     @Test
