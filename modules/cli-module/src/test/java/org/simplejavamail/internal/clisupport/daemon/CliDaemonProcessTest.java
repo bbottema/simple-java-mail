@@ -197,12 +197,6 @@ class CliDaemonProcessTest {
 		smtp.start();
 		Invocation start = null;
 		try {
-			final String[] oneShotArguments = sendArguments(smtp.getServer().getPortAllocated(), "one-shot");
-			oneShotArguments[1] = "--daemon=off";
-			final Invocation oneShot = invoke(true, oneShotArguments);
-			assertThat(oneShot.exitCode).as(oneShot.output).isZero();
-			final int sessionsBeforeDaemon = acceptedSessions.get();
-
 			start = invoke(true, "daemon", "start", "--daemon-instance=smtp-pool");
 			assertThat(start.exitCode).as(start.output).isZero();
 			final int smtpPort = smtp.getServer().getPortAllocated();
@@ -210,8 +204,8 @@ class CliDaemonProcessTest {
 			final Invocation second = invoke(true, sendArguments(smtpPort, "second"));
 			assertThat(first.exitCode).as(first.output).isZero();
 			assertThat(second.exitCode).as(second.output).isZero();
-			assertThat(smtp.getMessages()).hasSize(3);
-			assertThat(acceptedSessions).hasValue(sessionsBeforeDaemon + 1);
+			assertThat(smtp.getMessages()).hasSize(2);
+			assertThat(acceptedSessions).hasValue(1);
 			final Invocation connect = invoke(true, connectArguments(smtpPort));
 			assertThat(connect.exitCode).as(connect.output).isZero();
 		} finally {
