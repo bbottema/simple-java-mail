@@ -64,6 +64,7 @@ class MissingAttachmentNamingTest {
 		final AtomicInteger reads = new AtomicInteger();
 		final MimeBodyPart attachment = new MimeBodyPart();
 		attachment.setDisposition(Part.ATTACHMENT);
+		attachment.setHeader("Content-Type", "application/octet-stream");
 		attachment.setDataHandler(new DataHandler(new DataSource() {
 			@Override public InputStream getInputStream() {
 				reads.incrementAndGet();
@@ -81,7 +82,9 @@ class MissingAttachmentNamingTest {
 		final ParsedMimeMessageComponents parsed = MimeMessageParser.parseMimeMessage(message, fetchAttachmentData);
 		assertThat(parsed.getAttachmentList()).extracting("name").containsExactly("UnknownAttachment");
 		assertThat(reads.get()).isEqualTo(fetchAttachmentData ? 1 : 0);
-		try (InputStream content = parsed.getAttachmentList().iterator().next().getDataSource().getInputStream()) {
+		final DataSource retained = parsed.getAttachmentList().iterator().next().getDataSource();
+		assertThat(retained.getName()).isEqualTo("UnknownAttachment");
+		try (InputStream content = retained.getInputStream()) {
 			assertThat(content.readAllBytes()).isEqualTo(UNNAMED_BYTES);
 		}
 		assertThat(reads.get()).isEqualTo(1);
@@ -103,7 +106,7 @@ class MissingAttachmentNamingTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"application/octet-stream", "MESSAGE/RFC822", "message/rfc822; charset=UTF-8"})
+	@ValueSource(strings = {"MESSAGE/RFC822", "message/rfc822; charset=UTF-8"})
 	void otherContentTypeHeadersKeepTheExistingFallback(final String contentType) throws Exception {
 		final MimeBodyPart part = new MimeBodyPart();
 		part.setHeader("Content-Type", contentType);
