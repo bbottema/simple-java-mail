@@ -22,8 +22,15 @@ class CliMetadataBuildCacheTest {
     private static final String SECOND = "b".repeat(64);
     @TempDir Path directory;
 
-    private CliGeneratedMetadata metadata() throws Exception {
-        return CliGeneratedMetadata.builder().options(CliDataLocator.readCLIDataFile()).javadoc(CliDataLocator.readTherapiDataFile()).build();
+    private static CliGeneratedMetadata bundledMetadata;
+
+    private static synchronized CliGeneratedMetadata metadata() throws Exception {
+        if (bundledMetadata == null) {
+            bundledMetadata = CliGeneratedMetadata.builder()
+                    .options(CliDataLocator.readCLIDataFile()).javadoc(CliDataLocator.readTherapiDataFile()).build();
+        }
+        return CliGeneratedMetadata.builder()
+                .options(bundledMetadata.getOptions().clone()).javadoc(bundledMetadata.getJavadoc().clone()).build();
     }
 
     @Test
