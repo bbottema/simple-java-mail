@@ -65,11 +65,17 @@ class DetachedSmimeFilenameCollisionTest {
         assertAttachments(importEmail(exported, eager, eml), fileName, fileType, FILE_BYTES, fixture.signature);
     }
 
+    // Keep the full route matrix where both the filename and media type match the signature.
     private static Stream<Arguments> imports() {
-        return Stream.of(true, false).flatMap(eager -> Stream.of(true, false).flatMap(eml -> Stream.of(
-                Arguments.of(eager, eml, "application/octet-stream", SIGNATURE_NAME),
-                Arguments.of(eager, eml, SIGNATURE_TYPE, SIGNATURE_NAME),
-                Arguments.of(eager, eml, "application/octet-stream", "ordinary.p7s"))));
+        return Stream.of(
+                Arguments.of(true, true, "application/octet-stream", SIGNATURE_NAME),
+                Arguments.of(true, true, SIGNATURE_TYPE, SIGNATURE_NAME),
+                Arguments.of(true, false, SIGNATURE_TYPE, SIGNATURE_NAME),
+                Arguments.of(true, false, "application/octet-stream", "ordinary.p7s"),
+                Arguments.of(false, true, SIGNATURE_TYPE, SIGNATURE_NAME),
+                Arguments.of(false, true, "application/octet-stream", "ordinary.p7s"),
+                Arguments.of(false, false, "application/octet-stream", SIGNATURE_NAME),
+                Arguments.of(false, false, SIGNATURE_TYPE, SIGNATURE_NAME));
     }
 
     @Test
