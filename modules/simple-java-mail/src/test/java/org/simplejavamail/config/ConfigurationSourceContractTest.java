@@ -196,9 +196,10 @@ class ConfigurationSourceContractTest {
         final Properties blankHost = new Properties();
         blankHost.setProperty(ConfigKeys.SMTP_HOST.key(), " ");
         final ConfigLoader loader = ConfigLoader.builder().withProperties("lower", direct)
+                .withSource(namedSource("first custom source", Map.of(ConfigKeys.SMTP_HOST.key(), "first.example.test")))
                 .withMap("invalid loser", Map.of(ConfigKeys.SMTP_PORT.key(), "not a number"))
-                .withMap("upper", Map.of(ConfigKeys.SMTP_HOST.key(), "upper.example.test", ConfigKeys.SMTP_PORT.key(), "2525",
-                        ConfigKeys.DEFAULT_SUBJECT.key(), " "))
+                .withMap("upper map", Map.of(ConfigKeys.SMTP_PORT.key(), "2525", ConfigKeys.DEFAULT_SUBJECT.key(), " "))
+                .withSource(namedSource("upper", Map.of(ConfigKeys.SMTP_HOST.key(), "upper.example.test")))
                 .withProperties("blank host", blankHost);
         final SimpleJavaMailConfig config = loader.load();
         assertThat(config.get(ConfigKeys.DEFAULT_SUBJECT)).isEqualTo("inherited subject");

@@ -105,22 +105,6 @@ class ConfigLoaderInstanceTest {
 	}
 
 	@Test
-	void customSourcesAreOrderedAndNamed() {
-		final Map<String, Object> firstValues = new LinkedHashMap<>();
-		firstValues.put(SMTP_HOST.key(), "first.example.test");
-		final ConfigSource first = source("first", firstValues);
-		final ConfigSource second = source("second", Collections.<String, Object>singletonMap(SMTP_HOST.key(), "second.example.test"));
-
-		final SimpleJavaMailConfig config = ConfigLoader.builder()
-				.withSource(first)
-				.withSource(second)
-				.load();
-
-		assertThat(config.get(ConfigKeys.SMTP_HOST)).isEqualTo("second.example.test");
-		assertThat(config.getPropertySource(ConfigKeys.SMTP_HOST)).isEqualTo("second");
-	}
-
-	@Test
 	void inputStreamsAreConsumedAndClosedImmediately() {
 		final CloseTrackingInputStream valid = new CloseTrackingInputStream(
 				(SMTP_HOST.key() + "=smtp.example.test\n").getBytes(StandardCharsets.UTF_8));
@@ -238,20 +222,6 @@ class ConfigLoaderInstanceTest {
 		} finally {
 			executor.shutdownNow();
 		}
-	}
-
-	private static ConfigSource source(final String name, final Map<String, ?> properties) {
-		return new ConfigSource() {
-			@Override
-			public String getName() {
-				return name;
-			}
-
-			@Override
-			public Map<String, ?> getProperties() {
-				return properties;
-			}
-		};
 	}
 
 	private static final class CloseTrackingInputStream extends ByteArrayInputStream {
