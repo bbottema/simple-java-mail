@@ -23,6 +23,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
+import static org.simplejavamail.otel.TelemetryTestSdk.durationKey;
 
 class MailSendTelemetryResolutionTest {
     private static final String SCOPE = "org.simplejavamail.mail";
@@ -76,40 +77,6 @@ class MailSendTelemetryResolutionTest {
                 assertThat(metric(metrics, name).getHistogramData().getPoints())
                         .allSatisfy(point -> assertThat(point.getBoundaries()).containsExactly(0.25, 1.0));
             }
-        }
-    }
-
-    @Test
-    void logicalSpanAndPhaseMetricsShareDurationsWithoutAddingMetricLabels() {
-        try (TelemetryTestSdk telemetry = new TelemetryTestSdk()) {
-            final MailSendTelemetryBridge.Attempt send = runtime(telemetry.sdk).captureContext().beginSend(UUID.randomUUID(), java.time.Instant.now());
-            send.beginSubmission(false).complete(true, MailSubmissionStatus.ACCEPTED, null, null, null);
-            send.complete(MailSendTelemetryReport.builder()
-                    .successful(true)
-                    .elapsed(Duration.ofSeconds(1))
-                    .preparation(Duration.ZERO)
-                    .scheduling(Duration.ofMillis(1))
-                    .rateLimitWait(Duration.ofMillis(2))
-                    .connectionAcquisition(Duration.ofMillis(3))
-                    .mimePreparation(Duration.ofMillis(4))
-                    .submission(Duration.ofMillis(5))
-                    .retryWait(Duration.ofMillis(6))
-                    .cleanup(Duration.ofMillis(7))
-                    .build());
-
-            final SpanData span = telemetry.sends().get(0);
-            final List<String> phases = List.of("preparation", "scheduling", "rate_limit_wait", "connection_acquisition",
-                    "mime_preparation", "submission", "retry_wait", "cleanup");
-            for (int index = 0; index < phases.size(); index++) {
-                assertThat(span.getAttributes().get(durationKey(phases.get(index)))).isEqualTo(index / 1000.0);
-                assertThat(telemetry.submissions().get(0).getAttributes().get(durationKey(phases.get(index)))).isNull();
-            }
-            final Collection<MetricData> metrics = telemetry.metrics.collectAllMetrics();
-            assertThat(metric(metrics, "send.phase.duration").getHistogramData().getPoints()).hasSize(8).allSatisfy(point -> {
-                final String phase = point.getAttributes().get(PHASE);
-                assertThat(point.getSum()).isEqualTo(span.getAttributes().get(durationKey(phase)));
-            });
-            assertMetricLabelsStayBounded(metrics);
         }
     }
 
@@ -181,10 +148,6 @@ class MailSendTelemetryResolutionTest {
                 .elapsed(elapsed)
                 .submission(elapsed)
                 .build());
-    }
-
-    private static AttributeKey<Double> durationKey(final String phase) {
-        return AttributeKey.doubleKey("simplejavamail.send.phase." + phase + ".duration");
     }
 
     private static MetricData metric(final Collection<MetricData> metrics, final String name) {

@@ -1,5 +1,6 @@
 package org.simplejavamail.otel;
 
+import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.trace.SpanContext;
 import io.opentelemetry.sdk.OpenTelemetrySdk;
@@ -127,6 +128,10 @@ final class TelemetryTestSdk implements AutoCloseable {
     static MetricData metric(final Collection<MetricData> metrics, final String name) {
         // Reuse each collected snapshot: SDK exemplar reservoirs are drained by collection, unlike the cumulative counts.
         return metrics.stream().filter(metric -> metric.getName().equals(METRIC_PREFIX + name)).findFirst().orElseThrow();
+    }
+
+    static AttributeKey<Double> durationKey(final String phase) {
+        return AttributeKey.doubleKey("simplejavamail.send.phase." + phase + ".duration");
     }
 
     @Override

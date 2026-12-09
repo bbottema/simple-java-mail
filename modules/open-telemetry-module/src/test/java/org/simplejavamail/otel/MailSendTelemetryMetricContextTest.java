@@ -38,11 +38,13 @@ import static org.simplejavamail.otel.TelemetryTestSdk.assertCounts;
 import static org.simplejavamail.otel.TelemetryTestSdk.assertExemplarsUse;
 import static org.simplejavamail.otel.TelemetryTestSdk.assertSendMeasurementsUse;
 import static org.simplejavamail.otel.TelemetryTestSdk.assertSubmissionMeasurementsUse;
+import static org.simplejavamail.otel.TelemetryTestSdk.durationKey;
 import static org.simplejavamail.otel.TelemetryTestSdk.metric;
 import static org.simplejavamail.otel.TelemetryTestSdk.sum;
 
 @Timeout(25)
 class MailSendTelemetryMetricContextTest {
+    private static final AttributeKey<String> PHASE = AttributeKey.stringKey("simplejavamail.send.phase");
     private static final AttributeKey<String> SUBMISSION_STATUS = AttributeKey.stringKey("simplejavamail.submission.status");
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
 
@@ -70,7 +72,17 @@ class MailSendTelemetryMetricContextTest {
                     .allSatisfy(point -> assertExemplarsUse(point, telemetry.sends().get(0).getSpanContext()));
             assertSendMeasurementsUse(metrics, telemetry.sends().get(0).getSpanContext());
             assertSubmissionMeasurementsUse(metrics, telemetry.submissions().get(0).getSpanContext());
-            assertThat(metric(metrics, "send.phase.duration").getHistogramData().getPoints()).hasSize(8);
+            final SpanData span = telemetry.sends().get(0);
+            final List<String> phases = List.of("preparation", "scheduling", "rate_limit_wait", "connection_acquisition",
+                    "mime_preparation", "submission", "retry_wait", "cleanup");
+            for (int index = 0; index < phases.size(); index++) {
+                assertThat(span.getAttributes().get(durationKey(phases.get(index)))).isEqualTo(index / 1000.0);
+                assertThat(telemetry.submissions().get(0).getAttributes().get(durationKey(phases.get(index)))).isNull();
+            }
+            assertThat(metric(metrics, "send.phase.duration").getHistogramData().getPoints()).hasSize(8).allSatisfy(point -> {
+                final String phase = point.getAttributes().get(PHASE);
+                assertThat(point.getSum()).isEqualTo(span.getAttributes().get(durationKey(phase)));
+            });
             assertCounts(metrics, 1);
         }
     }
