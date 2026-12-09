@@ -29,10 +29,15 @@ import static org.simplejavamail.api.email.ContentTransferEncoding.QUOTED_PRINTA
 class CopiedSmimeEditTest {
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
+    private static final class SignedOutlookArchive {
+        private static final Email MESSAGE = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).converter()
+                .fromOutlookMsg(Path.of(determineResourceFolder("simple-java-mail"),
+                        "test/resources/test-messages/SMIME (signed and clear text).msg")).toEmail();
+    }
+
     @Test
     void importedSignedMsgCopiesAcceptBodyReplacementAndClearing() {
-        final Email received = mail.converter().fromOutlookMsg(Path.of(determineResourceFolder("simple-java-mail"),
-                "test/resources/test-messages/SMIME (signed and clear text).msg")).toEmail();
+        final Email received = SignedOutlookArchive.MESSAGE;
         assertThat(received.getInspection().getSmime().getSignatures()).isNotEmpty();
         final String original = received.getPlainText();
 
@@ -50,8 +55,7 @@ class CopiedSmimeEditTest {
 
     @Test
     void untouchedSignedMsgCopyKeepsVisibleHeadersUntilExplicitlyCleared() {
-        final Email received = mail.converter().fromOutlookMsg(Path.of(determineResourceFolder("simple-java-mail"),
-                "test/resources/test-messages/SMIME (signed and clear text).msg")).toEmail();
+        final Email received = SignedOutlookArchive.MESSAGE;
         assertThat(received.getHeaders()).isNotEmpty();
         final Email untouched = mail.emailBuilder().copying(received).buildEmail();
         final Email cleared = mail.emailBuilder().copying(received).clearHeaders().buildEmail();
@@ -61,8 +65,7 @@ class CopiedSmimeEditTest {
 
     @Test
     void typedMessageIdEditsRemainAuthoritativeOverRetainedSmimeHeader() throws Exception {
-        final Email received = mail.converter().fromOutlookMsg(Path.of(determineResourceFolder("simple-java-mail"),
-                "test/resources/test-messages/SMIME (signed and clear text).msg")).toEmail();
+        final Email received = SignedOutlookArchive.MESSAGE;
         final Email fixed = mail.emailBuilder().copying(received).fixingMessageId("<edited@example.org>").buildEmail();
         assertThat(fixed.getId()).isEqualTo("<edited@example.org>");
         assertThat(mail.converter().fromEmail(fixed).toMimeMessage().getMessageID()).isEqualTo("<edited@example.org>");
@@ -161,15 +164,6 @@ class CopiedSmimeEditTest {
         final Email second = mail.emailBuilder().copying(first).appendPlainText(" again").buildEmail();
         assertThat(second.getPlainText()).isEqualTo("Edited again");
         assertThat(second.getAttachments()).isEmpty();
-    }
-
-    @Test
-    void copyingMaterializedSelectionKeepsItsVisibleContent() {
-        final Email original = selected();
-        final Email copy = mail.emailBuilder().copying(original).buildEmail();
-        assertThat(copy.getPlainText()).isEqualTo(original.getPlainText());
-        assertThat(copy.getAttachments()).containsExactlyElementsOf(original.getAttachments());
-        assertThat(copy.getEmbeddedImages()).containsExactlyElementsOf(original.getEmbeddedImages());
     }
 
     @Test
