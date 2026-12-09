@@ -21,7 +21,6 @@ import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
@@ -110,8 +109,13 @@ class DynamicImageResolutionMimeTypeTest {
     }
 
     private static Stream<Arguments> sourcesAndLocales() {
-        return Arrays.stream(Source.values()).flatMap(source -> Stream.of("en-US", "tr-TR")
-                .map(languageTag -> Arguments.of(source, languageTag)));
+        // Test each filename-based lookup in the locale that distinguishes case folding for GIF.
+        return Stream.of(
+                Arguments.of(Source.CLASSPATH, "tr-TR"),
+                Arguments.of(Source.FILE, "tr-TR"),
+                Arguments.of(Source.URL_WITHOUT_TYPE, "en-US"),
+                Arguments.of(Source.URL_WITHOUT_TYPE, "tr-TR"),
+                Arguments.of(Source.URL_WITH_REPORTED_TYPE, "en-US"));
     }
 
     private static HttpServer imageServer(final Source source, final byte[] content, final AtomicInteger requests) throws Exception {
