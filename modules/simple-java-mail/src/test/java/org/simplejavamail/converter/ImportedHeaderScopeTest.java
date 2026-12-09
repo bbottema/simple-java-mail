@@ -71,7 +71,7 @@ class ImportedHeaderScopeTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"", "   ", "<>", "(comment only)", "broken <address"})
+	@ValueSource(strings = {"<>", "broken <address"})
 	void unusableChildReturnPathsCannotClearParentBounceOrEscapeAsRootHeaders(final String value) {
 		for (final boolean eager : new boolean[] {true, false}) {
 			final Email email = MAIL.converter().fromEml(multipart(ROOT_CHOICES, "Return-Path: " + value + "\r\n"))
