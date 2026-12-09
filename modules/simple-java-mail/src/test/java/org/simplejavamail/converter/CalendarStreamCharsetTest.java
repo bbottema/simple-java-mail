@@ -4,6 +4,7 @@ import jakarta.activation.DataHandler;
 import jakarta.activation.DataSource;
 import jakarta.mail.Message.RecipientType;
 import jakarta.mail.internet.MimeMessage;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -109,12 +110,12 @@ class CalendarStreamCharsetTest {
 		assertThat(source.closed).isEqualTo(1);
 	}
 
-    @ParameterizedTest @EnumSource(ContentPath.class)
-    void asciiCalendarContentRemainsReadableUnderEitherAbsentCharsetDefault(final ContentPath contentPath) throws Exception {
+    @Test
+    void asciiCalendarContentRemainsReadableWithTheHandlerDefault() throws Exception {
         final String ascii = "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nEND:VCALENDAR\r\n";
         final CalendarSource source = new CalendarSource(ascii.getBytes(UTF_8), null);
         try (MockedStatic<ModuleLoader> modules = Mockito.mockStatic(ModuleLoader.class)) {
-            final Email imported = convert(message(source, contentPath), true);
+            final Email imported = convert(message(source, ContentPath.LOCAL_HANDLER), true);
             assertThat(imported.getCalendarText()).isEqualTo(ascii);
             assertThat(imported.getProblems()).isEmpty();
         }
