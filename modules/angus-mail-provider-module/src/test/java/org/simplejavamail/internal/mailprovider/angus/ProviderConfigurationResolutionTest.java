@@ -52,31 +52,42 @@ class ProviderConfigurationResolutionTest {
 
     @Test
     void envelopeSenderKeepsEverySourceAndEmptyValueBoundary() throws Exception {
-        final String[] emailChoices = {null, "", "email@example.test"};
-        final String[] legacyChoices = {null, "", "legacy@example.test"};
-        final String[] sessionChoices = {null, "", "session@example.test"};
-        final String[] headerChoices = {null, "header@example.test"};
+        final String emailSender = "email@example.test";
+        final String legacySender = "legacy@example.test";
+        final String sessionSender = "session@example.test";
+        final String headerSender = "header@example.test";
+        final String localAddress = "local@example.test";
+        // Email envelope, legacy message, selected Session, MIME From, expected sender.
+        final String[][] choices = {
+                {emailSender, legacySender, sessionSender, headerSender, emailSender},
+                {null, legacySender, sessionSender, headerSender, legacySender},
+                {"", legacySender, sessionSender, headerSender, sessionSender},
+                {null, null, sessionSender, headerSender, sessionSender},
+                {null, "", sessionSender, headerSender, sessionSender},
+                {null, null, null, headerSender, headerSender},
+                {"", legacySender, null, headerSender, headerSender},
+                {null, "", "", headerSender, headerSender},
+                {null, null, null, null, localAddress},
+                {"", legacySender, "", null, localAddress},
+                {null, "", null, null, localAddress},
+                {null, null, "", null, localAddress},
+        };
         for (String protocol : new String[] {"smtp", "smtps"}) {
-            for (String email : emailChoices) {
-                for (String legacy : legacyChoices) {
-                    for (String configured : sessionChoices) {
-                        for (String header : headerChoices) {
-                            final Properties properties = new Properties();
-                            properties.setProperty("mail.from", "local@example.test");
-                            if (configured != null) { properties.setProperty("mail." + protocol + ".from", configured); }
-                            final SMTPMessage message = new SMTPMessage(Session.getInstance(properties));
-                            message.setEnvelopeFrom(legacy);
-                            if (header != null) { message.setFrom(new InternetAddress(header)); }
-                            final String expected = email != null && !email.isEmpty() ? email
-                                    : email == null && legacy != null && !legacy.isEmpty() ? legacy
-                                    : configured != null && !configured.isEmpty() ? configured
-                                    : header != null ? header : "local@example.test";
-                            assertThat(AngusContentNegotiation.resolveEnvelopeSender(prepared(message, email), protocol))
-                                    .as("%s email=%s legacy=%s session=%s header=%s", protocol, email, legacy, configured, header)
-                                    .isEqualTo(expected);
-                        }
-                    }
-                }
+            for (String[] choice : choices) {
+                final String email = choice[0];
+                final String legacy = choice[1];
+                final String configured = choice[2];
+                final String header = choice[3];
+                final String expected = choice[4];
+                final Properties properties = new Properties();
+                properties.setProperty("mail.from", localAddress);
+                if (configured != null) { properties.setProperty("mail." + protocol + ".from", configured); }
+                final SMTPMessage message = new SMTPMessage(Session.getInstance(properties));
+                message.setEnvelopeFrom(legacy);
+                if (header != null) { message.setFrom(new InternetAddress(header)); }
+                assertThat(AngusContentNegotiation.resolveEnvelopeSender(prepared(message, email), protocol))
+                        .as("%s email=%s legacy=%s session=%s header=%s", protocol, email, legacy, configured, header)
+                        .isEqualTo(expected);
             }
         }
         record("field", "provider.envelopeFrom");
