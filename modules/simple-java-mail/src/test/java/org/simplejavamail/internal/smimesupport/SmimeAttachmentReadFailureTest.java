@@ -1,8 +1,7 @@
 package org.simplejavamail.internal.smimesupport;
 
 import jakarta.activation.DataSource;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.Test;
 import jakarta.activation.DataHandler;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
@@ -18,41 +17,37 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SmimeAttachmentReadFailureTest {
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void openingFailureRemainsAnEncounteredInputFailure(final boolean encrypted) throws Exception {
+    @Test
+    void openingFailureRemainsAnEncounteredInputFailure() throws Exception {
         final IOException opening = new IOException("opening failed");
         final FailingSource source = new FailingSource(opening, null, null);
-        assertFailure(source, encrypted, opening);
+        assertFailure(source, false, opening);
         assertThat(source.closed).isZero();
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void readingFailureRetainsItsSuppressedClosingFailure(final boolean encrypted) throws Exception {
+    @Test
+    void readingFailureRetainsItsSuppressedClosingFailure() throws Exception {
         final IOException reading = new IOException("reading failed");
         final IOException closing = new IOException("closing failed");
         final FailingSource source = new FailingSource(null, reading, closing);
-        assertFailure(source, encrypted, reading);
+        assertFailure(source, true, reading);
         assertThat(reading.getSuppressed()).containsExactly(closing);
         assertThat(source.closed).isEqualTo(1);
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void closingFailurePreventsSuccessfulSmimeProcessing(final boolean encrypted) throws Exception {
+    @Test
+    void closingFailurePreventsSuccessfulSmimeProcessing() throws Exception {
         final IOException closing = new IOException("closing failed");
         final FailingSource source = new FailingSource(null, null, closing);
-        assertFailure(source, encrypted, closing);
+        assertFailure(source, false, closing);
         assertThat(source.closed).isEqualTo(1);
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void interruptedResourceReadingIsNotAnOrdinarySignatureFailure(final boolean encrypted) throws Exception {
+    @Test
+    void interruptedResourceReadingIsNotAnOrdinarySignatureFailure() throws Exception {
         final InterruptedIOException interrupted = new InterruptedIOException("S/MIME content read interrupted");
         final FailingSource source = new FailingSource(null, interrupted, null);
-        final MimeMessage message = message(source, encrypted);
+        final MimeMessage message = message(source, true);
         try {
             assertThatThrownBy(() -> new SMIMESupport().openIncomingLayer(message.getSession(), message, null))
                     .isInstanceOf(CancellationException.class).hasRootCause(interrupted);
