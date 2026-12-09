@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.MailException;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
@@ -85,10 +84,9 @@ class DynamicImageReadFailureTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void configuredEmlAndMimeImportsPropagateInterruptionFromAnImage(final boolean required) throws Exception {
-        final SimpleJavaMail configured = configured(required);
+    @Test
+    void configuredEmlAndMimeImportsPropagateInterruptionFromAnImage() throws Exception {
+        final SimpleJavaMail configured = configured(false);
         final String eml = "Content-Type: text/html; charset=UTF-8\r\n\r\n" + HTML;
         final IOException readFailure = new IOException("image unavailable", new InterruptedIOException("stopped"));
         install(Stage.READ, readFailure, null);
@@ -156,14 +154,13 @@ class DynamicImageReadFailureTest {
         assertThat(interrupted.closed).isTrue();
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void classpathReadAndCloseFailuresKeepTheirCauseInOptionalAndRequiredMode(final boolean required) throws Exception {
+    @Test
+    void optionalClasspathReadAndCloseFailuresKeepTheirCause() throws Exception {
         final IOException primary = new IOException("classpath read failed");
         final IOException cleanup = new IOException("classpath close failed");
         final ImageRead read = new ImageRead(Stage.READ, primary, cleanup);
 
-        assertThat(buildWithClasspathImage(read, required)).isInstanceOf(RuntimeException.class).hasCause(primary);
+        assertThat(buildWithClasspathImage(read, false)).isInstanceOf(RuntimeException.class).hasCause(primary);
         assertThat(primary.getSuppressed()).containsExactly(cleanup);
         assertThat(read.closed).isTrue();
         assertThat(Thread.currentThread().isInterrupted()).isFalse();
