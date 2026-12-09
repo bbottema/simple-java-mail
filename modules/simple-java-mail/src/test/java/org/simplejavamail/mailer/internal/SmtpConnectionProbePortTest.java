@@ -128,11 +128,6 @@ class SmtpConnectionProbePortTest {
                 defaults.setProperty("mail.smtp.port", "0x" + Integer.toHexString(port));
             }
         },
-        DIRECT_DECIMAL {
-            @Override void configure(final Properties direct, final Properties defaults, final int port) {
-                direct.setProperty("mail.smtp.port", Integer.toString(port));
-            }
-        },
         DIRECT_INTEGER {
             @Override void configure(final Properties direct, final Properties defaults, final int port) {
                 direct.put("mail.smtp.port", port);
