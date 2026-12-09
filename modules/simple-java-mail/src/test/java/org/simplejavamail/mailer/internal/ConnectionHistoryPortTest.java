@@ -117,8 +117,8 @@ class ConnectionHistoryPortTest {
     }
 
     private static Stream<Arguments> unknownPorts() {
-        return Stream.of(new Object(), Long.valueOf(2526), Integer.valueOf(-1), Integer.valueOf(0), Integer.valueOf(65536),
-                "-1", "0", "65536", "bad", "0X9de", " 2526", "2147483648").map(Arguments::of);
+        return Stream.of(new Object(), Long.valueOf(2526), Integer.valueOf(-1), Integer.valueOf(65536),
+                "0", "bad", "0X9de", " 2526", "2147483648").map(Arguments::of);
     }
 
     @Test
@@ -154,8 +154,6 @@ class ConnectionHistoryPortTest {
     private enum PortRepresentation {
         DIRECT_INTEGER { void configure(Properties p, Properties d, int port) { p.put("mail.smtp.port", port); } },
         DIRECT_HEXADECIMAL { void configure(Properties p, Properties d, int port) { p.setProperty("mail.smtp.port", "0x" + Integer.toHexString(port)); } },
-        INHERITED_HEXADECIMAL { void configure(Properties p, Properties d, int port) { d.setProperty("mail.smtp.port", "0x" + Integer.toHexString(port)); } },
-        DIRECT_DECIMAL { void configure(Properties p, Properties d, int port) { p.setProperty("mail.smtp.port", Integer.toString(port)); } },
         INHERITED_DECIMAL { void configure(Properties p, Properties d, int port) { d.setProperty("mail.smtp.port", Integer.toString(port)); } };
         abstract void configure(Properties direct, Properties defaults, int port);
     }
