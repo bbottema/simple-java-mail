@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.simplejavamail.api.email.config.DeliveryStatusNotification.NotifyOption.*;
 import static org.simplejavamail.internal.mailprovider.angus.AngusRecipientCommands.originalRecipientParameter;
+import static testutil.configcontracts.ConfigurationContractCoverage.record;
 
 class AngusRecipientCommandsTest {
 
@@ -30,15 +31,20 @@ class AngusRecipientCommandsTest {
     @Test
     void duplicateOccurrencesKeepSeparatePreferencesAndDoNotMergeWithSharedNotify() throws Exception {
         final String mailbox = "same+tag@example.test";
-        final AngusRecipientCommands commands = prepareRecipientCommands(new String[]{mailbox, mailbox, mailbox},
+        final PreparedMail prepared = preparedMail(new String[]{mailbox, mailbox, mailbox},
                 List.of(new DeliveryRecipient(mailbox, List.of(NEVER)), new DeliveryRecipient(mailbox, List.of(DELAY, FAILURE)),
                         new DeliveryRecipient(mailbox, emptyList())));
+        final AngusRecipientCommands commands = AngusRecipientCommands.prepare(new ManagedAngusTransport(session, null), prepared, true);
         final String original = "RCPT TO:<" + mailbox + "> NOTIFY=SUCCESS";
         assertThat(commands.applyToRecipientCommand(original, 0))
                 .isEqualTo("RCPT TO:<same+tag@example.test> NOTIFY=NEVER ORCPT=rfc822;same+2Btag@example.test");
         assertThat(commands.applyToRecipientCommand(original, 1)).contains(" NOTIFY=FAILURE,DELAY ORCPT=").doesNotContain("SUCCESS");
-        assertThat(commands.applyToRecipientCommand(original, 2)).contains(" NOTIFY=SUCCESS ORCPT=");
+        assertThat(commands.applyToRecipientCommand(original, 2)).contains(" NOTIFY=SUCCESS ORCPT=").doesNotContain("NOTIFY=NEVER");
         assertThat(commands.applyToRecipientCommand(original, 0)).contains(" NOTIFY=NEVER ORCPT="); // No mutable traversal cursor.
+        assertThat(prepared.getDeliveryEnvelope().getRecipientOptions()).hasSize(3);
+        record("rule", "provider.recipient-notify-precedence");
+        record("adapter", "provider.recipient-dsn");
+        record("case", "provider.recipient-notify");
     }
 
     @Test

@@ -13,19 +13,16 @@ import org.simplejavamail.api.email.config.DeliveryStatusNotification;
 import org.simplejavamail.api.mailer.MailSubmissionStatus;
 import org.simplejavamail.api.mailer.spi.ContentRequirement;
 import org.simplejavamail.api.mailer.spi.DeliveryEnvelope;
-import org.simplejavamail.api.mailer.spi.DeliveryRecipient;
 import org.simplejavamail.api.mailer.spi.MailTransportCompatibilityException;
 import org.simplejavamail.api.mailer.spi.MailTransportResult;
 import org.simplejavamail.api.mailer.spi.PreparedMail;
 
-import java.util.List;
 import java.util.Properties;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.simplejavamail.api.email.config.DeliveryStatusNotification.NotifyOption.FAILURE;
-import static org.simplejavamail.api.email.config.DeliveryStatusNotification.NotifyOption.NEVER;
 import static org.simplejavamail.api.email.config.DeliveryStatusNotification.ReturnOption.HEADERS_ONLY;
 import static testutil.configcontracts.ConfigurationContractCoverage.record;
 
@@ -105,26 +102,6 @@ class ProviderLayeredOptionsContractTest {
         assertThat(conflicting.submitted).isNull();
         record("rule", "provider.message-session-options");
         record("case", "provider.email-envelope-over-legacy");
-    }
-
-    @Test
-    void recipientPreferenceReplacesSharedNotifyWhileAnOmissionKeepsIt() throws Exception {
-        final Session session = Session.getInstance(new Properties());
-        final String mailbox = "same@example.test";
-        final Address[] recipients = {new InternetAddress(mailbox), new InternetAddress(mailbox)};
-        final DeliveryEnvelope envelope = DeliveryEnvelope.builder().withRecipientOptions(List.of(
-                new DeliveryRecipient(mailbox, List.of(NEVER)), new DeliveryRecipient(mailbox, List.of()))).build();
-        final PreparedMail mail = PreparedMail.builder().withMimeMessage(message(session)).withRecipients(recipients)
-                .withDeliveryEnvelope(envelope).withContentRequirement(ContentRequirement.NORMAL).build();
-        final AngusRecipientCommands commands = AngusRecipientCommands.prepare(new ManagedAngusTransport(session, null), mail, true);
-        assertThat(commands.applyToRecipientCommand("RCPT TO:<same@example.test> NOTIFY=SUCCESS", 0))
-                .contains(" NOTIFY=NEVER ").doesNotContain("NOTIFY=SUCCESS");
-        assertThat(commands.applyToRecipientCommand("RCPT TO:<same@example.test> NOTIFY=SUCCESS", 1))
-                .contains(" NOTIFY=SUCCESS ").doesNotContain("NOTIFY=NEVER");
-        assertThat(mail.getDeliveryEnvelope().getRecipientOptions()).hasSize(2);
-        record("rule", "provider.recipient-notify-precedence");
-        record("adapter", "provider.recipient-dsn");
-        record("case", "provider.recipient-notify");
     }
 
     @Test
