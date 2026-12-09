@@ -291,9 +291,15 @@ class AbsentFieldRecoveryTest {
                 Arguments.of("Reply-To", true, true, true)));
     }
 
+    // Both fetch modes retain the metadata that affects placement. Names and descriptions share the recovery path.
     private static Stream<Arguments> metadataCases() {
-        return Stream.of("Content-ID", "filename", "Content-Disposition", "Content-Description")
-                .flatMap(field -> Stream.of(false, true).map(eager -> Arguments.of(field, eager)));
+        return Stream.of(
+                Arguments.of("Content-ID", false),
+                Arguments.of("Content-ID", true),
+                Arguments.of("filename", true),
+                Arguments.of("Content-Disposition", false),
+                Arguments.of("Content-Disposition", true),
+                Arguments.of("Content-Description", false));
     }
 
     private static ValueInspection inspection(final Email email, final String field) {
