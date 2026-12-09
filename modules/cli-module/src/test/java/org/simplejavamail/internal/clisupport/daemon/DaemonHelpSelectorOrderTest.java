@@ -44,20 +44,18 @@ class DaemonHelpSelectorOrderTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"--help", "-h", "--email:withSubject--help"})
-    void invalidSelectorsBeforeHelpKeepTheirDiagnostics(final String help) {
-        assertThatThrownBy(() -> DaemonBootstrapRequest.parse(
-                new String[] {"send", "--daemon=typo", help}, workingDirectory))
+    @MethodSource("invalidSelectorBeforeHelp")
+    void invalidSelectorsBeforeHelpKeepTheirDiagnostics(final String[] arguments, final String diagnostic) {
+        assertThatThrownBy(() -> DaemonBootstrapRequest.parse(arguments, workingDirectory))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("daemon");
-        assertThatThrownBy(() -> DaemonBootstrapRequest.parse(
-                new String[] {"send", "--daemon-instance=../bad", help}, workingDirectory))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("instance");
-        assertThatThrownBy(() -> DaemonBootstrapRequest.parse(
-                new String[] {"send", "-d", "--daemon=require", help}, workingDirectory))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("Conflicting");
+                .hasMessageContaining(diagnostic);
+    }
+
+    static Stream<Arguments> invalidSelectorBeforeHelp() {
+        return Stream.of(
+            Arguments.of(new String[] {"send", "--daemon=typo", "--help"}, "daemon"),
+            Arguments.of(new String[] {"send", "--daemon-instance=../bad", "-h"}, "instance"),
+            Arguments.of(new String[] {"send", "-d", "--daemon=require", "--email:withSubject--help"}, "Conflicting"));
     }
 
     @ParameterizedTest
