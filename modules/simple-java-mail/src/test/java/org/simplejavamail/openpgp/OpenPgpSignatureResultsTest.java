@@ -35,7 +35,6 @@ import org.bouncycastle.util.encoders.Hex;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mockStatic;
 
 class OpenPgpSignatureResultsTest {
@@ -165,7 +164,7 @@ class OpenPgpSignatureResultsTest {
     }
 
     @Test
-    void completeUnsignedPacketsAreDifferentFromUnopenedOrUnavailablePackets() throws Exception {
+    void completeUnsignedPacketsAreDifferentFromUnopenedPackets() throws Exception {
         final Email unsigned = read(OpenPgpSignatureFixtures.combined(), OpenPgpSignatureFixtures.receiving(), true);
         assertThat(unsigned.getInspection().getPlainText().getEncryptionStatus()).isEqualTo(EncryptionStatus.DECRYPTED);
         assertThat(unsigned.getInspection().getOpenPgp().getSignatures()).isEmpty();
@@ -176,12 +175,6 @@ class OpenPgpSignatureResultsTest {
         assertThat(unopened.getInspection().getOpenPgp().getSignatures()).isEmpty();
         assertThat(unopened.getInspection().getOpenPgp().getDecryptions()).singleElement()
                 .satisfies(attempt -> assertThat(attempt.getStatus()).isEqualTo(DecryptionStatus.UNAVAILABLE));
-        try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
-            modules.when(ModuleLoader::openPgpModuleAvailable).thenReturn(false);
-            final Email unavailable = SimpleJavaMail.fromDefaults().converter().fromEml(input).toEmail();
-            assertThat(unavailable.getInspection().getPlainText().getSignatureStatus()).isEqualTo(SignatureStatus.UNKNOWN);
-            assertThat(unavailable.getInspection().getOpenPgp().getSignatures()).isEmpty();
-        }
     }
 
     @Test

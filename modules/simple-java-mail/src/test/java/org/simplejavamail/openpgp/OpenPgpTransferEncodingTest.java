@@ -265,6 +265,7 @@ class OpenPgpTransferEncodingTest {
             modules.when(ModuleLoader::openPgpModuleAvailable).thenReturn(false);
             final Email parsed = SimpleJavaMail.fromDefaults().converter().fromEml(incoming).toEmail();
             assertThat(parsed.getInspection().getPlainText().getSignatureStatus()).isEqualTo(SignatureStatus.UNKNOWN);
+            assertThat(parsed.getInspection().getOpenPgp().getSignatures()).isEmpty();
             assertThat(parsed.getInspection().getOriginalMessage().readAllBytes()).containsExactly(incoming);
             if (fixture.startsWith("encrypted")) {
                 assertThat(parsed.getInspection().getOpenPgp().getDecryptions()).singleElement()
