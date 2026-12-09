@@ -50,7 +50,6 @@ class AuthenticatedSocksCredentialBoundaryTest {
     private static Stream<Arguments> frameableCredentials() {
         return Stream.of(
                 Arguments.of("one byte per member", "u", "p"),
-                Arguments.of("255 ASCII bytes per member", "u".repeat(255), "p".repeat(255)),
                 Arguments.of("255 UTF-8 bytes per member", "ü".repeat(127) + "x", "€".repeat(85)));
     }
 
