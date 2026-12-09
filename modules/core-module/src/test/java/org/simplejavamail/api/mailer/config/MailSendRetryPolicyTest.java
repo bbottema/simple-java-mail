@@ -48,8 +48,9 @@ class MailSendRetryPolicyTest {
 
             assertThat(builder.getRetryBackoffMultiplier()).isEqualTo(original.getRetryBackoffMultiplier());
             assertThat(builder.getMaximumRetryDelay()).isNull();
-            assertThat(builder.build()).isEqualTo(original);
-            assertThat(builder.build().isMaximumRetryDelayCleared()).isEqualTo(original.isMaximumRetryDelayCleared());
+            final MailSendRetryPolicy unchanged = builder.build();
+            assertThat(unchanged).isEqualTo(original);
+            assertThat(unchanged.isMaximumRetryDelayCleared()).isEqualTo(original.isMaximumRetryDelayCleared());
         }
     }
 
@@ -76,8 +77,9 @@ class MailSendRetryPolicyTest {
 
     @Test void incompleteSuppliedChoicesAreRetainedForMailerResolution() {
         assertThat(MailSendRetryPolicy.builder().build().isRetryEnabled()).isFalse();
-        assertThat(MailSendRetryPolicy.builder().withMaximumAttempts(3).build().getMaximumAttempts()).isEqualTo(3);
-        assertThat(MailSendRetryPolicy.builder().withMaximumAttempts(3).build().isRetryEnabled()).isFalse();
+        final MailSendRetryPolicy attemptsOnly = MailSendRetryPolicy.builder().withMaximumAttempts(3).build();
+        assertThat(attemptsOnly.getMaximumAttempts()).isEqualTo(3);
+        assertThat(attemptsOnly.isRetryEnabled()).isFalse();
         assertThat(MailSendRetryPolicy.builder().withRetryDelay(Duration.ofSeconds(1)).build().getRetryDelay()).isEqualTo(Duration.ofSeconds(1));
         assertThat(MailSendRetryPolicy.builder().withRetryJitter(0.2).build().getRetryJitter()).isEqualTo(0.2);
         assertThat(MailSendRetryPolicy.builder().withRetryBackoff(2, Duration.ofSeconds(1)).build().getRetryBackoffMultiplier()).isEqualTo(2);

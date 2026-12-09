@@ -18,7 +18,7 @@ class MailSendRetryPolicyCompanionTest {
         final MailSendRetryPolicy original = builder.build();
 
         assertThat(builder.clearRetrySchedule()).isSameAs(builder);
-        final MailSendRetryPolicy cleared = builder.clearRetrySchedule().build();
+        final MailSendRetryPolicy cleared = builder.build();
 
         assertThat(cleared.isRetryEnabled()).isFalse();
         assertThat(cleared.getMaximumAttempts()).isNull();
@@ -40,14 +40,16 @@ class MailSendRetryPolicyCompanionTest {
     void clearingAnIndividualFieldDoesNotSilentlyRemoveTheRestOfTheSchedule() {
         final MailSendRetryPolicy.Builder attempts = configuredSchedule();
         assertThat(attempts.clearMaximumAttempts()).isSameAs(attempts);
-        assertThat(attempts.build().getMaximumAttempts()).isNull();
-        assertThat(attempts.build().isMaximumAttemptsCleared()).isTrue();
+        final MailSendRetryPolicy clearedAttempts = attempts.build();
+        assertThat(clearedAttempts.getMaximumAttempts()).isNull();
+        assertThat(clearedAttempts.isMaximumAttemptsCleared()).isTrue();
         assertThat(attempts.withMaximumAttempts(4).build().getRetryJitter()).isEqualTo(0.2);
 
         final MailSendRetryPolicy.Builder delay = configuredSchedule();
         assertThat(delay.clearRetryDelay()).isSameAs(delay);
-        assertThat(delay.build().getRetryDelay()).isNull();
-        assertThat(delay.build().isRetryDelayCleared()).isTrue();
+        final MailSendRetryPolicy clearedDelay = delay.build();
+        assertThat(clearedDelay.getRetryDelay()).isNull();
+        assertThat(clearedDelay.isRetryDelayCleared()).isTrue();
         assertThat(delay.withRetryDelay(Duration.ofSeconds(3)).build().getMaximumAttempts()).isEqualTo(3);
     }
 
@@ -55,8 +57,9 @@ class MailSendRetryPolicyCompanionTest {
     void clearingBothFieldsRetainsDependentModifiersForEffectiveValidation() {
         final MailSendRetryPolicy.Builder builder = configuredSchedule().clearMaximumAttempts().clearRetryDelay();
 
-        assertThat(builder.build().getRetryBackoffMultiplier()).isEqualTo(2);
-        assertThat(builder.build().getRetryJitter()).isEqualTo(0.2);
+        final MailSendRetryPolicy cleared = builder.build();
+        assertThat(cleared.getRetryBackoffMultiplier()).isEqualTo(2);
+        assertThat(cleared.getRetryJitter()).isEqualTo(0.2);
         assertThat(builder.resetRetryBackoff().resetRetryJitter().build().isRetryEnabled()).isFalse();
         assertThatIllegalArgumentException().isThrownBy(() -> MailSendRetryPolicy.builder()
                 .withMaximumAttempts(1).withRetryDelay(Duration.ofSeconds(1)).build()).withMessageContaining("clearRetrySchedule()");
