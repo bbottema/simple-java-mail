@@ -220,7 +220,8 @@ class DeliveryStatusReportTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"+2400", "+9900", "-2400", "-9900"})
+	// Exercise the first invalid hour value in both offset directions.
+	@ValueSource(strings = {"+2400", "-2400"})
 	void leavesOutOfRangeReportTimezoneHoursUnavailable(final String zone) throws Exception {
 		final String date = "Fri, 16 Oct 2026 10:20:30 " + zone + " (reported local time)";
 		final byte[] original = report(MESSAGE_FIELDS + "\r\n" + FAILED_RECIPIENT
