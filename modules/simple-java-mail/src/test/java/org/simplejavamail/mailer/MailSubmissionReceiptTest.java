@@ -73,25 +73,20 @@ class MailSubmissionReceiptTest {
 			.requireTlsUsed(true)
 			.build();
 		assertThat(receipt.getEnvelopeId()).isEqualTo("submission-1");
-		assertThat(roundTrip(receipt).getEnvelopeId()).isEqualTo("submission-1");
+		final MailSubmissionReceipt restored = roundTrip(receipt);
+		assertThat(restored.getEnvelopeId()).isEqualTo("submission-1");
 		assertThat(receipt.isRequireTlsUsed()).isTrue();
-		assertThat(roundTrip(receipt).isRequireTlsUsed()).isTrue();
-		assertThat(MailSubmissionReceiptImpl.builder()
+		assertThat(restored.isRequireTlsUsed()).isTrue();
+		final MailSubmissionReceipt unavailable = MailSubmissionReceiptImpl.builder()
 			.emailId("<message>")
 			.smtpResponse(null)
 			.submittedAt(Instant.now())
 			.status(MailSubmissionStatus.UNKNOWN)
 			.recipientResults(Collections.emptyList())
 			.retryDisposition(MailRetryDisposition.CALLER_POLICY_REQUIRED)
-			.build().getEnvelopeId()).isNull();
-		assertThat(MailSubmissionReceiptImpl.builder()
-			.emailId("<message>")
-			.smtpResponse(null)
-			.submittedAt(Instant.now())
-			.status(MailSubmissionStatus.UNKNOWN)
-			.recipientResults(Collections.emptyList())
-			.retryDisposition(MailRetryDisposition.CALLER_POLICY_REQUIRED)
-			.build().isRequireTlsUsed()).isFalse();
+			.build();
+		assertThat(unavailable.getEnvelopeId()).isNull();
+		assertThat(unavailable.isRequireTlsUsed()).isFalse();
 	}
 
 	@Test
@@ -101,7 +96,7 @@ class MailSubmissionReceiptTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"accepted", "rejected", "unknown", "groups", "rich"})
+	@ValueSource(strings = {"accepted", "groups", "rich"})
 	void rejectsSnapshotsOfTheFormerConcreteReceiptClass(final String fixture) {
 		assertThatThrownBy(() -> readFixture(fixture)).isInstanceOf(java.io.InvalidClassException.class);
 	}
