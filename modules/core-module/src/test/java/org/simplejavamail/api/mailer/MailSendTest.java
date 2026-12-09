@@ -36,7 +36,8 @@ class MailSendTest {
         send.getCompletion().whenComplete((value, failure) -> observed.set(failure));
         actual.completeExceptionally(original);
         assertThat(observed).hasValue(original);
-        send.getCompletion().whenComplete((value, failure) -> assertThat(failure).isSameAs(original));
+        final Throwable lateFailure = send.getCompletion().handle((value, failure) -> failure).join();
+        assertThat(lateFailure).isSameAs(original);
     }
 
     @Test
