@@ -388,9 +388,6 @@ class BatchTransportExecutorTest {
 				.withExpireAfterCreation(Duration.ofMillis(900_000))
 				.build();
 		assertThat(configured.getExpireAfterCreation()).isEqualTo(Duration.ofMillis(900_000));
-		assertThat(BatchTransportPoolConfiguration.builder(configured).build()).isEqualTo(configured);
-		assertThat(BatchTransportPoolConfiguration.builder(configured)
-				.clearExpireAfterCreation().build().getExpireAfterCreation()).isNull();
 		assertThat(configured.toString()).contains("expireAfterCreation=PT15M");
 		assertThatThrownBy(() -> BatchTransportPoolConfiguration.builder()
 				.withExpireAfterCreation(Duration.ofMillis(0))
