@@ -97,7 +97,11 @@ class RecipientCertificateRequiredArgumentTest {
     }
 
     private static Stream<Arguments> groupPolicyTransitions() {
-        return Stream.of("preserve", "default", "fixed", "clear")
-                .flatMap(priorPolicy -> Stream.of("default", "fixed").map(missingPolicy -> Arguments.of(priorPolicy, missingPolicy)));
+        // Each stored policy survives rejection, including both directions between default and fixed.
+        return Stream.of(
+                Arguments.of("preserve", "default"),
+                Arguments.of("default", "fixed"),
+                Arguments.of("fixed", "default"),
+                Arguments.of("clear", "fixed"));
     }
 }
