@@ -7,15 +7,12 @@ import org.simplejavamail.api.mailer.MailSendHandlers;
 import org.simplejavamail.api.mailer.MailSendOutcome;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailerRegularBuilder;
-import org.simplejavamail.api.mailer.config.MailSendRetryPolicy;
 import testutil.ConfigLoaderTestHelper;
-import testutil.retry.RetryProviderTransport;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
-import java.time.Duration;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -26,38 +23,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 class MailSendHandlersTest {
-
-	@Test
-	void repeatedEmailGetsOneIdentityAndFactoryCallPerSendInFixedThenGeneratedOrder() throws Exception {
-		final List<UUID> generatedIds = new ArrayList<>();
-		final List<String> calls = new CopyOnWriteArrayList<>();
-		final AtomicInteger factoryCalls = new AtomicInteger();
-		final Thread initiatingThread = Thread.currentThread();
-		try (Mailer mailer = builder().withSendIdGenerator(() -> {
-			assertThat(Thread.currentThread()).isSameAs(initiatingThread);
-			final UUID id = UUID.randomUUID();
-			generatedIds.add(id);
-			return id;
-		}).withSendHandlers(MailSendHandlers.builder().withResultObserver(outcome -> {
-			calls.add("fixed:" + outcome.getObservationId());
-			throw new IllegalStateException("isolated fixed observer");
-		}).build()).withSendHandlersFactory(id -> {
-			assertThat(Thread.currentThread()).isSameAs(initiatingThread);
-			factoryCalls.incrementAndGet();
-			return MailSendHandlers.builder().withResultObserver(outcome -> {
-				assertThat(outcome.getObservationId()).isEqualTo(id);
-				calls.add("generated:" + id);
-			}).build();
-		}).buildMailer()) {
-			final Email email = email();
-			mailer.sync().sendMail(email);
-			mailer.async().sendMail(email).getCompletion().join();
-		}
-		assertThat(factoryCalls).hasValue(2);
-		assertThat(generatedIds).doesNotHaveDuplicates().hasSize(2);
-		assertThat(calls).containsExactly("fixed:" + generatedIds.get(0), "generated:" + generatedIds.get(0),
-				"fixed:" + generatedIds.get(1), "generated:" + generatedIds.get(1));
-	}
 
 	@Test
 	void factoryFailureIsTheOriginalFailureAndNotifiesFixedHandlersBeforeAsyncCompletion() throws Exception {
@@ -132,29 +97,6 @@ class MailSendHandlersTest {
 			assertThat(mailer.async().sendMail(email()).getCompletion().handle((receipt, failure) -> failure).join())
 					.isInstanceOf(NullPointerException.class);
 		}
-	}
-
-	@Test
-	void automaticRetriesRetainTheOriginalIdentityAndGeneratedHandlers() throws Exception {
-		final RetryProviderTransport.State state = new RetryProviderTransport.State();
-		final AtomicInteger factories = new AtomicInteger();
-		final AtomicInteger identities = new AtomicInteger();
-		final List<MailSendOutcome> results = new CopyOnWriteArrayList<>();
-		final UUID id = UUID.randomUUID();
-		try (Mailer mailer = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder(RetryProviderTransport.session(state))
-				.withSendIdGenerator(() -> { identities.incrementAndGet(); return id; })
-				.withSendHandlersFactory(observation -> {
-					assertThat(observation).isEqualTo(id); factories.incrementAndGet();
-					return MailSendHandlers.builder().withResultObserver(results::add).build();
-				}).withMailSendRetryPolicy(MailSendRetryPolicy.builder().withMaximumAttempts(3).withRetryDelay(Duration.ofMillis(1)).build())
-				.buildMailer()) {
-			mailer.async().sendMail(email()).getCompletion().join();
-		}
-		assertThat(state.invocations).hasValue(2);
-		assertThat(factories).hasValue(1);
-		assertThat(identities).hasValue(1);
-		assertThat(results).hasSize(1);
-		assertThat(results.get(0).getObservationId()).isEqualTo(id);
 	}
 
 	@Test

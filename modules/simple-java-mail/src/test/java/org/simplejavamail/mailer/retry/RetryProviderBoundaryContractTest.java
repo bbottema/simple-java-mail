@@ -18,6 +18,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.mailer.Mailer;
+import org.simplejavamail.api.mailer.MailerFromSessionBuilder;
 import org.simplejavamail.api.mailer.MailSendOutcome;
 import org.simplejavamail.api.mailer.MailSubmissionException;
 import org.simplejavamail.api.mailer.MailRetryDisposition;
@@ -40,6 +41,7 @@ import org.simplejavamail.api.mailer.config.TransportStrategy;
 import java.time.Duration;
 import java.util.List;
 import java.util.Arrays;
+import java.util.UUID;
 import java.io.File;
 import java.nio.file.Path;
 import java.nio.file.Files;
@@ -47,6 +49,7 @@ import java.util.regex.Pattern;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
@@ -61,10 +64,14 @@ class RetryProviderBoundaryContractTest {
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
 
     private Mailer mailer(final RetryProviderTransport.State state, final List<MailSendOutcome> outcomes) throws Exception {
+        return mailerBuilder(state).withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer();
+    }
+
+    private MailerFromSessionBuilder<?> mailerBuilder(final RetryProviderTransport.State state) throws MessagingException {
         final Session session = RetryProviderTransport.session(state);
-        return mail.mailerBuilder(session).withConnectionPoolConfig(ConnectionPoolConfig.builder().withCoreSize(0).withMaxSize(1).withExpireAfter(Duration.ofMillis(60000)).build())
-                .withMailSendRetryPolicy(MailSendRetryPolicy.builder().withMaximumAttempts(3).withRetryDelay(Duration.ofMillis(1)).build())
-                .withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer();
+        return mail.mailerBuilder(session)
+                .withConnectionPoolConfig(ConnectionPoolConfig.builder().withCoreSize(0).withMaxSize(1).withExpireAfter(Duration.ofMillis(60000)).build())
+                .withMailSendRetryPolicy(MailSendRetryPolicy.builder().withMaximumAttempts(3).withRetryDelay(Duration.ofMillis(1)).build());
     }
 
     private Email email() {
@@ -76,13 +83,28 @@ class RetryProviderBoundaryContractTest {
     void independentProviderFreezesOnceAndRetriesUsingStructuredEvidence() throws Exception {
         final RetryProviderTransport.State state = new RetryProviderTransport.State();
         final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
-        try (Mailer mailer = mailer(state, outcomes)) {
+        final List<MailSendOutcome> generatedOutcomes = new CopyOnWriteArrayList<>();
+        final UUID id = UUID.randomUUID();
+        final AtomicInteger identities = new AtomicInteger();
+        final AtomicInteger factories = new AtomicInteger();
+        try (Mailer mailer = mailerBuilder(state)
+                .withSendIdGenerator(() -> { identities.incrementAndGet(); return id; })
+                .withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build())
+                .withSendHandlersFactory(observation -> {
+                    assertThat(observation).isEqualTo(id);
+                    factories.incrementAndGet();
+                    return MailSendHandlers.builder().withResultObserver(generatedOutcomes::add).build();
+                }).buildMailer()) {
             final var receipt = mailer.async().sendMail(email()).getCompletion().get(10, SECONDS);
             assertThat(state.invocations).hasValue(2);
             assertThat(state.captures).hasValue(1);
             assertThat(state.content.get(1)).isEqualTo(state.content.get(0));
             assertThat(outcomes).hasSize(1);
             assertThat(outcomes.get(0).getSubmissionReceipt()).containsSame(receipt);
+            assertThat(identities).hasValue(1);
+            assertThat(factories).hasValue(1);
+            assertThat(generatedOutcomes).singleElement().isSameAs(outcomes.get(0));
+            assertThat(outcomes.get(0).getObservationId()).isEqualTo(id);
         }
     }
 

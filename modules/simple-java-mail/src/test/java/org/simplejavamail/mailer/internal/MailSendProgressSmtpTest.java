@@ -20,8 +20,10 @@ import testutil.smtp.ScriptedSmtpServer;
 import java.time.Duration;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -270,22 +272,46 @@ class MailSendProgressSmtpTest {
         final CountDownLatch progressQueued = new CountDownLatch(1);
         final List<MailSendProgress> progress = new CopyOnWriteArrayList<>();
         final List<MailSendOutcome> results = new CopyOnWriteArrayList<>();
+        final List<UUID> generatedIds = new ArrayList<>();
+        final List<String> resultOrder = new CopyOnWriteArrayList<>();
+        final AtomicInteger factoryCalls = new AtomicInteger();
+        final Thread initiatingThread = Thread.currentThread();
         try (RecordingSmtpServer server = new RecordingSmtpServer((peer, connection) -> {
             // ADR 0032 permits coalescing straight to FINISHED; capture a nonterminal handoff before letting SMTP complete.
             await(progressQueued);
             connection.greet(peer, "250 localhost");
             connection.acceptMessages(peer);
         });
-                Mailer mailer = builder(server.port()).withSendHandlers(MailSendHandlers.builder().withResultObserver(results::add).withProgressObserver(progress::add, notification -> {
-                            progressExecutor.add(notification);
-                            progressQueued.countDown();
-                        }).build()).buildMailer()) {
+                Mailer mailer = builder(server.port()).withSendIdGenerator(() -> {
+                    assertThat(Thread.currentThread()).isSameAs(initiatingThread);
+                    final UUID id = UUID.randomUUID();
+                    generatedIds.add(id);
+                    return id;
+                }).withSendHandlers(MailSendHandlers.builder().withResultObserver(outcome -> {
+                    results.add(outcome);
+                    resultOrder.add("fixed:" + outcome.getObservationId());
+                    throw new IllegalStateException("isolated fixed observer");
+                }).withProgressObserver(progress::add, notification -> {
+                    progressExecutor.add(notification);
+                    progressQueued.countDown();
+                }).build()).withSendHandlersFactory(id -> {
+                    assertThat(Thread.currentThread()).isSameAs(initiatingThread);
+                    factoryCalls.incrementAndGet();
+                    return MailSendHandlers.builder().withResultObserver(outcome -> {
+                        assertThat(outcome.getObservationId()).isEqualTo(id);
+                        resultOrder.add("generated:" + id);
+                    }).build();
+                }).buildMailer()) {
             final Email email = email();
             mailer.sync().sendMail(email);
             mailer.async().sendMail(email).getCompletion().get(5, SECONDS);
             assertThat(progress).isEmpty();
             assertThat(results).hasSize(2);
-            assertThat(results.get(0).getObservationId()).isNotNull().isNotEqualTo(results.get(1).getObservationId());
+            assertThat(results).extracting(MailSendOutcome::getObservationId).containsExactlyElementsOf(generatedIds);
+            assertThat(generatedIds).hasSize(2).doesNotHaveDuplicates();
+            assertThat(factoryCalls).hasValue(2);
+            assertThat(resultOrder).containsExactly("fixed:" + generatedIds.get(0), "generated:" + generatedIds.get(0),
+                    "fixed:" + generatedIds.get(1), "generated:" + generatedIds.get(1));
             take(progressExecutor).run();
             assertThat(progress).hasSize(1);
             assertThat(progress.get(0).getObservationId()).isEqualTo(results.get(0).getObservationId());
