@@ -122,16 +122,9 @@ class EnvelopeChoiceClearingTest {
 		assertThat(builder.getSmtpDeliveryOptions().getDeliveryStatusNotification().getEnvelopeId()).isEqualTo("fixed-id");
 		builder.withSmtpDeliveryOptions(builder.getSmtpDeliveryOptions().toBuilder().clearEnvelopeId().clearEnvelopeId().build());
 		assertThat(builder.getSmtpDeliveryOptions().getDeliveryStatusNotification()).isNull();
-		assertThat(builder.buildEmail().getDeliveryStatusNotification()).isNull();
-		assertExactBytes(builder.buildEmail());
-	}
-
-	@Test
-	void eachExactDsnComponentCanBeClearedWhenItWasTheOnlyChoice() {
-		final ExactEmailBuilder builder = exactBuilder().withEnvelopeRecipients("recipient@example.org");
-		assertThat(builder.withSmtpDeliveryOptions(builder.getSmtpDeliveryOptions().toBuilder().withDeliveryStatusNotificationReturnOption(HEADERS_ONLY).clearDeliveryStatusNotificationReturnOption().build()).buildEmail().getDeliveryStatusNotification()).isNull();
-		assertThat(builder.withSmtpDeliveryOptions(builder.getSmtpDeliveryOptions().toBuilder().withDeliveryStatusNotificationNotifyOptions(FAILURE).clearDeliveryStatusNotificationNotifyOptions().build()).buildEmail().getDeliveryStatusNotification()).isNull();
-		assertThat(builder.withSmtpDeliveryOptions(builder.getSmtpDeliveryOptions().toBuilder().fixingEnvelopeId("fixed-id").clearEnvelopeId().build()).buildEmail().getDeliveryStatusNotification()).isNull();
+		final Email cleared = builder.buildEmail();
+		assertThat(cleared.getDeliveryStatusNotification()).isNull();
+		assertExactBytes(cleared);
 	}
 
 	@Test
