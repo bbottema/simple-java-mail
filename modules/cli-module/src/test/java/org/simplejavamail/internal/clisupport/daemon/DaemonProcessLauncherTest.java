@@ -180,21 +180,12 @@ class DaemonProcessLauncherTest {
 	}
 
 	@Test
-	void childProcessReceivesLockedScalarAndWildcardSettings() {
-		final Properties properties = new Properties();
-		properties.setProperty("simplejavamail.locked.smtp.password", "secret");
-		properties.setProperty("simplejavamail.locked.extraproperties.mail.smtp.timeout", "1000");
-		final Map<String, String> environment = new HashMap<>();
-		DaemonProcessLauncher.copyConfigurationSystemProperties(environment, properties);
-		assertThat(environment).containsEntry("SIMPLEJAVAMAIL_LOCKED_SMTP_PASSWORD", "secret")
-				.containsEntry("simplejavamail.locked.extraproperties.mail.smtp.timeout", "1000");
-	}
-
-	@Test
 	void detachedChildReceivesSimpleJavaMailSystemPropertyConfigurationWithoutCommandLineSecrets() {
 		final Properties properties = new Properties();
 		final String password = "password-" + UUID.randomUUID();
 		properties.setProperty("simplejavamail.smtp.password", password);
+		properties.setProperty("simplejavamail.locked.smtp.password", "locked-test-value");
+		properties.setProperty("simplejavamail.locked.extraproperties.mail.smtp.timeout", "1000");
 		properties.setProperty("simplejavamail.extraproperties.mail.smtp.auth.mechanisms", "XOAUTH2");
 		properties.setProperty("simplejavamail.defaults.connectionpool.clusters.work.maxsize", "3");
 		properties.setProperty("simplejavamail.cli.daemon.max-mailers", "99");
@@ -205,6 +196,8 @@ class DaemonProcessLauncherTest {
 
 		assertThat(environment)
 				.containsEntry("SIMPLEJAVAMAIL_SMTP_PASSWORD", password)
+				.containsEntry("SIMPLEJAVAMAIL_LOCKED_SMTP_PASSWORD", "locked-test-value")
+				.containsEntry("simplejavamail.locked.extraproperties.mail.smtp.timeout", "1000")
 				.containsEntry("simplejavamail.extraproperties.mail.smtp.auth.mechanisms", "XOAUTH2")
 				.containsEntry("simplejavamail.defaults.connectionpool.clusters.work.maxsize", "3")
 				.doesNotContainKeys("simplejavamail.cli.daemon.max-mailers", "unrelated");
