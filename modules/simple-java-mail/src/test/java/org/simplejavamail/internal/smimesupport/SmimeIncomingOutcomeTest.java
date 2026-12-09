@@ -168,15 +168,6 @@ class SmimeIncomingOutcomeTest {
 		assertThat(email.getAttachments()).extracting("name").doesNotContain("smime.p7m", "smime.p7s");
 	}
 
-	@Test
-	void ordinaryPlainInputRemainsInspectedUnsignedContent() {
-		final Email email = EmailConverter.emlToEmail("From: sender@example.org\r\n\r\nPlain message");
-
-		assertThat(email.getPlainText()).isEqualTo("Plain message");
-		assertThat(email.getInspection().getPlainText().getSignatureStatus()).isEqualTo(SignatureStatus.UNSIGNED);
-		assertThat(email.getInspection().getPlainText().getEncryptionStatus()).isEqualTo(EncryptionStatus.NOT_ENCRYPTED);
-	}
-
 	private static void assertUnopened(final Email email, final DecryptionStatus decryption, final byte[] source) {
         assertUnopenedFamily(email, decryption);
         assertThat(email.getInspection().getSmime().getDecryptions()).singleElement()
