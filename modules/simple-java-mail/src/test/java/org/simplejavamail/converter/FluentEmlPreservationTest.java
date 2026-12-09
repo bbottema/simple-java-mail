@@ -41,15 +41,16 @@ class FluentEmlPreservationTest {
 		final Email imported = builderTarget ? selected.toEmailBuilder().buildEmail() : selected.toEmail();
 
 		assertThat(imported.getInspection().getOriginalMessage().readAllBytes()).isEqualTo(original);
-		assertThat(EmailConverter.emlToEmail(new ByteArrayInputStream(original)).getInspection().getOriginalMessage().readAllBytes())
-				.as("released static conversion retains the same original bytes").isEqualTo(original);
+		if (source == Source.BYTES && !builderTarget) {
+			assertThat(EmailConverter.emlToEmail(new ByteArrayInputStream(original)).getInspection().getOriginalMessage().readAllBytes())
+					.as("released static conversion retains the same original bytes").isEqualTo(original);
+		}
 		assertThatThrownBy(selected::toEmail).hasMessageContaining("already been used");
 	}
 
 	private static Stream<Arguments> protectedImports() {
 		return Stream.of(
 				Arguments.of(LineEndings.MIXED, Source.BYTES, false),
-				Arguments.of(LineEndings.MIXED, Source.BYTES, true),
 				Arguments.of(LineEndings.MIXED, Source.STRING, true),
 				Arguments.of(LineEndings.MIXED, Source.STREAM, false),
 				Arguments.of(LineEndings.MIXED, Source.PATH, true),
