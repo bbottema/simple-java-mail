@@ -30,6 +30,8 @@ import static org.mockito.Mockito.mockStatic;
 
 class TherapiJavadocCacheTest {
 
+	private static Map<String, MethodJavadoc> bundledCache;
+
 	@TempDir
 	File temporaryDirectory;
 
@@ -79,7 +81,7 @@ class TherapiJavadocCacheTest {
 
 	@Test
 	void bundledCacheContainsReadableJavadocsRatherThanRelyingOnFallback() throws Exception {
-        Map<String, MethodJavadoc> cache = TherapiJavadocHelper.loadTherapiCache(CliDataLocator.readTherapiDataFile());
+        Map<String, MethodJavadoc> cache = bundledJavadocs();
 		Method subject = EmailPopulatingBuilder.class.getMethod("withSubject", String.class);
 		assertThat(cache).containsKey(subject.toString());
 		assertThat(cache.get(subject.toString()).getComment().toString()).contains("optional subject");
@@ -88,7 +90,7 @@ class TherapiJavadocCacheTest {
 	@Test
 	void bundledReplyJavadocDescribesInitialAlternativeGeneration() throws Exception {
 		final Method reply = EmailStartingBuilder.class.getMethod("replyingTo", MimeMessage.class, boolean.class, String.class);
-		final Map<String, MethodJavadoc> cache = TherapiJavadocHelper.loadTherapiCache(CliDataLocator.readTherapiDataFile());
+		final Map<String, MethodJavadoc> cache = bundledJavadocs();
 		assertThat(cache).containsKey(reply.toString());
 		assertThat(cache.get(reply.toString()).getComment().toString())
 				.contains("generated once", "Later body changes remain independent");
@@ -96,15 +98,13 @@ class TherapiJavadocCacheTest {
 
 	@Test
 	void legacyAndCorruptCacheFilesAreInstallationErrors() throws Exception {
-		Map<String, MethodJavadoc> cache = subjectCache();
-		File legacy = new File(temporaryDirectory, "legacy.data");
-		Files.write(legacy.toPath(), SerializationUtil.serialize(cache));
-		assertThatThrownBy(() -> TherapiJavadocHelper.loadTherapiCache(Files.readAllBytes(legacy.toPath()))).isInstanceOf(CliMetadataException.class);
+		final Map<String, MethodJavadoc> cache = subjectCache();
+		final byte[] legacy = SerializationUtil.serialize(cache);
+		assertThatThrownBy(() -> TherapiJavadocHelper.loadTherapiCache(legacy)).isInstanceOf(CliMetadataException.class);
 
-		File corrupt = new File(temporaryDirectory, "corrupt.data");
-		byte[] valid = TherapiJavadocHelper.serializeCache(cache);
-		Files.write(corrupt.toPath(), java.util.Arrays.copyOf(valid, valid.length - 1));
-		assertThatThrownBy(() -> TherapiJavadocHelper.loadTherapiCache(Files.readAllBytes(corrupt.toPath()))).isInstanceOf(CliMetadataException.class);
+		final byte[] valid = TherapiJavadocHelper.serializeCache(cache);
+		final byte[] corrupt = java.util.Arrays.copyOf(valid, valid.length - 1);
+		assertThatThrownBy(() -> TherapiJavadocHelper.loadTherapiCache(corrupt)).isInstanceOf(CliMetadataException.class);
 	}
 
 	@Test
@@ -114,6 +114,13 @@ class TherapiJavadocCacheTest {
 			locator.when(CliDataLocator::readTherapiDataFile).thenThrow(new IOException("Unreadable optional cache"));
 			assertThatThrownBy(TherapiJavadocHelper::loadTherapiCache).isInstanceOf(CliMetadataException.class);
 		}
+	}
+
+	private static synchronized Map<String, MethodJavadoc> bundledJavadocs() throws IOException {
+		if (bundledCache == null) {
+			bundledCache = TherapiJavadocHelper.loadTherapiCache(CliDataLocator.readTherapiDataFile());
+		}
+		return bundledCache;
 	}
 
 	private void runCacheProcess(String mode, File cacheFile) throws Exception {
