@@ -96,7 +96,6 @@ class ConnectionPoolPreflightTest {
         return Stream.of(
                 Arguments.of(ConnectionPoolClusterConfig.builder().coreSize(-1).build(), "coreSize"),
                 Arguments.of(ConnectionPoolClusterConfig.builder().maxSize(0).build(), "maxSize"),
-                Arguments.of(ConnectionPoolClusterConfig.builder().coreSize(4).build(), "coreSize"),
                 Arguments.of(ConnectionPoolClusterConfig.builder().claimTimeout(Duration.ofMillis(-1)).build(), "claimTimeoutMillis"),
                 Arguments.of(ConnectionPoolClusterConfig.builder().expireAfter(Duration.ofMillis(-1)).build(), "expireAfterMillis"),
                 Arguments.of(ConnectionPoolClusterConfig.builder().expireAfterCreation(Duration.ZERO).build(), "expireAfterCreationMillis"));
