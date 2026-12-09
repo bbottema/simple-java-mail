@@ -189,13 +189,14 @@ class MailSendRetrySmtpContractTest {
 
     @Test
     void selectedFailoverMailerOwnsPolicyAndDoesNotInheritInitiatorsPolicy() throws Exception {
-        for (boolean selectedHasPolicy : new boolean[] { true, false }) {
-            final AtomicInteger submissions = new AtomicInteger();
-            try (RecordingSmtpServer unavailable = new RecordingSmtpServer((peer, connection) -> { peer.close(); });
-                 RecordingSmtpServer destination = new RecordingSmtpServer((peer, connection) -> {
-                     connection.greet(peer, "250 localhost");
-                     connection.acceptMessages(peer, ignored -> submissions.incrementAndGet() == 1 ? "451 temporary" : "250 queued");
-                 })) {
+        final AtomicInteger submissions = new AtomicInteger();
+        try (RecordingSmtpServer unavailable = new RecordingSmtpServer((peer, connection) -> peer.close());
+             RecordingSmtpServer destination = new RecordingSmtpServer((peer, connection) -> {
+                 connection.greet(peer, "250 localhost");
+                 connection.acceptMessages(peer, ignored -> submissions.incrementAndGet() % 2 == 1 ? "451 temporary" : "250 queued");
+             })) {
+            for (boolean selectedHasPolicy : new boolean[] { true, false }) {
+                final int previousMessages = destination.messages().size();
                 final MailerRegularBuilder<?> selectedBuilder = builder(destination.port());
                 if (selectedHasPolicy) { selectedBuilder.withMailSendRetryPolicy(policy(Duration.ofMillis(5))); }
                 try (Mailer selected = selectedBuilder.buildMailer()) {
@@ -207,7 +208,7 @@ class MailSendRetrySmtpContractTest {
                         } else {
                             assertThatThrownBy(() -> source.sync().sendMail(email())).isInstanceOf(MailSubmissionException.class);
                         }
-                        assertThat(destination.messages()).hasSize(selectedHasPolicy ? 2 : 1);
+                        assertThat(destination.messages()).hasSize(previousMessages + (selectedHasPolicy ? 2 : 1));
                     }
                 }
             }
@@ -216,26 +217,27 @@ class MailSendRetrySmtpContractTest {
 
     @Test
     void initiatingResourceOnlyPolicyBoundsReplayWhileSelectedPolicySuppliesTheSchedule() throws Exception {
-        for (boolean sourceCanRetainMessage : new boolean[] {false, true}) {
-            final AtomicInteger submissions = new AtomicInteger();
-            try (RecordingSmtpServer unavailable = new RecordingSmtpServer((peer, connection) -> peer.close());
-                 RecordingSmtpServer destination = new RecordingSmtpServer((peer, connection) -> {
-                     connection.greet(peer, "250 localhost");
-                     connection.acceptMessages(peer, ignored -> submissions.incrementAndGet() == 1 ? "451 temporary" : "250 queued");
-                 });
-                 Mailer selected = builder(destination.port()).withMailSendRetryPolicy(MailSendRetryPolicy.builder()
-                         .withMaximumAttempts(3).withRetryDelay(Duration.ofMillis(5)).withMaximumMessageSize(100).withMemoryLimit(100).build())
-                         .buildMailer();
-                 Mailer source = builder(unavailable.port()).withFailoverMailer(selected, FailoverPolicy.builder().build())
-                         .withMailSendRetryPolicy(MailSendRetryPolicy.builder().withMaximumMessageSize(sourceCanRetainMessage ? 8192 : 100)
-                                 .withMemoryLimit(sourceCanRetainMessage ? 8192 : 100).build()).buildMailer()) {
-                assertThat(source.getOperationalConfig().getMailSendRetryPolicy().isRetryEnabled()).isFalse();
-                if (sourceCanRetainMessage) {
-                    assertThat(source.async().sendMail(email()).getCompletion().get(10, SECONDS).getStatus()).isEqualTo(MailSubmissionStatus.ACCEPTED);
-                    assertThat(destination.messages()).hasSize(2);
-                } else {
-                    assertThatThrownBy(() -> source.sync().sendMail(email())).hasMessageContaining("replay limit");
-                    assertThat(destination.commands()).noneMatch(command -> command.startsWith("MAIL FROM:"));
+        final AtomicInteger submissions = new AtomicInteger();
+        try (RecordingSmtpServer unavailable = new RecordingSmtpServer((peer, connection) -> peer.close());
+             RecordingSmtpServer destination = new RecordingSmtpServer((peer, connection) -> {
+                 connection.greet(peer, "250 localhost");
+                 connection.acceptMessages(peer, ignored -> submissions.incrementAndGet() == 1 ? "451 temporary" : "250 queued");
+             })) {
+            for (boolean sourceCanRetainMessage : new boolean[] {false, true}) {
+                try (Mailer selected = builder(destination.port()).withMailSendRetryPolicy(MailSendRetryPolicy.builder()
+                             .withMaximumAttempts(3).withRetryDelay(Duration.ofMillis(5)).withMaximumMessageSize(100).withMemoryLimit(100).build())
+                             .buildMailer();
+                     Mailer source = builder(unavailable.port()).withFailoverMailer(selected, FailoverPolicy.builder().build())
+                             .withMailSendRetryPolicy(MailSendRetryPolicy.builder().withMaximumMessageSize(sourceCanRetainMessage ? 8192 : 100)
+                                     .withMemoryLimit(sourceCanRetainMessage ? 8192 : 100).build()).buildMailer()) {
+                    assertThat(source.getOperationalConfig().getMailSendRetryPolicy().isRetryEnabled()).isFalse();
+                    if (sourceCanRetainMessage) {
+                        assertThat(source.async().sendMail(email()).getCompletion().get(10, SECONDS).getStatus()).isEqualTo(MailSubmissionStatus.ACCEPTED);
+                        assertThat(destination.messages()).hasSize(2);
+                    } else {
+                        assertThatThrownBy(() -> source.sync().sendMail(email())).hasMessageContaining("replay limit");
+                        assertThat(destination.commands()).noneMatch(command -> command.startsWith("MAIL FROM:"));
+                    }
                 }
             }
         }
