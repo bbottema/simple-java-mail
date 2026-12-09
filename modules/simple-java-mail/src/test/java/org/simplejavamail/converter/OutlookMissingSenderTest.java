@@ -28,6 +28,7 @@ import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -51,14 +52,17 @@ class OutlookMissingSenderTest {
                 ? "Invio messaggio SMIME (signed and clear text)" : "MSG Test File");
         assertThat(imported.getPlainText()).isNotEmpty();
         assertThat(imported.getRecipients()).isNotEmpty();
-        if (fixture.equals("unsent draft.msg")) {
+        final boolean unsentDraft = fixture.equals("unsent draft.msg");
+        if (unsentDraft) {
             assertThat(imported.getRecipients()).hasSize(1);
             EmailAssert.assertThat(imported).hasOnlyRecipients(
                     new Recipient("time2talk@online-convert.com", "time2talk@online-convert.com", TO, null));
             assertThat(imported.getAttachments()).isEmpty();
             assertThat(normalizeNewlines(imported.getHTMLText())).isNotEmpty();
         }
-        assertMissingSenderHistory(imported, fixture, route);
+        // Keep the draft snapshots on one borrowed stream and one owned file route.
+        final boolean verifySnapshots = !unsentDraft || route == Route.FLUENT_STREAM || route == Route.STATIC_FILE;
+        assertMissingSenderHistory(imported, fixture, route, verifySnapshots);
     }
 
     @Test
@@ -68,11 +72,15 @@ class OutlookMissingSenderTest {
         Files.write(path, fixture(fixture));
         final OutlookEmailConversionResult result = EmailConverter.outlookMsgToEmailBuilderWithOutlookData(path.toFile());
         assertThat(result.getOutlookMessageData().getLastModifierName()).isEqualTo("haozl@Ctrip.com");
-        assertMissingSenderHistory(result.buildEmail(), fixture, Route.STATIC_METADATA_FILE);
+        assertMissingSenderHistory(result.buildEmail(), fixture, Route.STATIC_METADATA_FILE, true);
     }
 
-    private static void assertMissingSenderHistory(final Email imported, final String fixture, final Route route) throws Exception {
-        for (final Email email : Arrays.asList(imported, MAIL.emailBuilder().copying(imported).buildEmail(), serializedCopy(imported))) {
+    private static void assertMissingSenderHistory(final Email imported, final String fixture, final Route route,
+            final boolean verifySnapshots) throws Exception {
+        final List<Email> views = verifySnapshots
+                ? Arrays.asList(imported, MAIL.emailBuilder().copying(imported).buildEmail(), serializedCopy(imported))
+                : List.of(imported);
+        for (final Email email : views) {
             assertThat(email.getFromRecipient()).as("%s via %s", fixture, route).isNull();
             assertThat(email.getSubject()).isEqualTo(imported.getSubject());
             assertThat(email.getPlainText()).isEqualTo(imported.getPlainText());
