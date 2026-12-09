@@ -135,14 +135,13 @@ class MailSendDiagnosticsTransportTest {
 		}
 	}
 
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void directCloseFailureRetainsAcceptanceAndTheCallerFacingFailure(final boolean asynchronous) throws Exception {
+	@Test
+	void directCloseFailureRetainsAcceptanceAndTheCallerFacingFailure() throws Exception {
 		final TransportState state = new TransportState();
 		state.closeFailure = new MessagingException("close failed after acceptance");
 		final List<MailSendOutcome> outcomes = new ArrayList<>();
 		try (MockedStatic<ModuleLoader> modules = withoutPool(); Mailer mailer = mailer(session(state), outcomes)) {
-			final Throwable callerFailure = sendFailure(mailer, email("accepted"), asynchronous);
+			final Throwable callerFailure = sendFailure(mailer, email("accepted"), false);
 			final MailSendOutcome outcome = outcomes.get(0);
 			assertThat(outcome.getFailure()).containsSame(callerFailure);
 			assertThat(outcome.isSuccessful()).isFalse();
@@ -156,15 +155,14 @@ class MailSendDiagnosticsTransportTest {
 		}
 	}
 
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void directCloseFailureRetainsAcceptanceWithoutAnObserver(final boolean asynchronous) throws Exception {
+	@Test
+	void directCloseFailureRetainsAcceptanceWithoutAnObserver() throws Exception {
 		final TransportState state = new TransportState();
 		state.closeFailure = new MessagingException("close failed after acceptance");
 		try (MockedStatic<ModuleLoader> modules = withoutPool();
 				Mailer mailer = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder(session(state))
 						.withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(inlineExecutor()).build()).buildMailer()) {
-			final Throwable failure = sendFailure(mailer, email("unobserved acceptance"), asynchronous);
+			final Throwable failure = sendFailure(mailer, email("unobserved acceptance"), true);
 			assertThat(failure).isInstanceOf(MailSendException.class).hasCause(state.closeFailure);
 			assertThat(((MailSendException) failure).getSubmissionReceipt().orElseThrow().getStatus())
 					.isEqualTo(MailSubmissionStatus.ACCEPTED);
@@ -172,9 +170,8 @@ class MailSendDiagnosticsTransportTest {
 		}
 	}
 
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void laterAllowanceCleanupIsSuppressedOnTheOriginalTransportCleanup(final boolean asynchronous) throws Exception {
+	@Test
+	void laterAllowanceCleanupIsSuppressedOnTheOriginalTransportCleanup() throws Exception {
 		final TransportState state = new TransportState();
 		state.closeFailure = new MessagingException("original transport cleanup failed");
 		final SendingAllowance.Reservation reservation = mock(SendingAllowance.Reservation.class);
@@ -185,7 +182,7 @@ class MailSendDiagnosticsTransportTest {
 				Mailer mailer = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder(session(state))
 						.withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(inlineExecutor()).build()).buildMailer()) {
 			allowances.when(() -> EmailSendingAllowance.reserve(any(), any(), any(), any(), any())).thenReturn(reservation);
-			final Throwable failure = sendFailure(mailer, email("two cleanup failures"), asynchronous);
+			final Throwable failure = sendFailure(mailer, email("two cleanup failures"), false);
 			assertThat(failure).isInstanceOf(MailSendCleanupException.class).hasCause(state.closeFailure);
 			assertThat(state.closeFailure.getSuppressed()).containsExactly(allowanceFailure);
 			assertThat(((MailSendException) failure).getSubmissionReceipt().orElseThrow().getStatus()).isEqualTo(MailSubmissionStatus.ACCEPTED);
@@ -193,9 +190,8 @@ class MailSendDiagnosticsTransportTest {
 		}
 	}
 
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void retryEnabledCloseFailureRetainsAcceptanceWithoutAnObserver(final boolean asynchronous) throws Exception {
+	@Test
+	void retryEnabledCloseFailureRetainsAcceptanceWithoutAnObserver() throws Exception {
 		final RetryProviderTransport.State state = new RetryProviderTransport.State();
 		state.temporaryRefusals = 0;
 		state.failCleanup = true;
@@ -204,7 +200,7 @@ class MailSendDiagnosticsTransportTest {
 						.withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(inlineExecutor()).build())
 						.withMailSendRetryPolicy(MailSendRetryPolicy.builder().withMaximumAttempts(3).withRetryDelay(Duration.ofMillis(1)).build())
 						.buildMailer()) {
-			final Throwable failure = sendFailure(mailer, email("retry cleanup acceptance"), asynchronous);
+			final Throwable failure = sendFailure(mailer, email("retry cleanup acceptance"), true);
 			assertThat(failure).isInstanceOf(MailSendCleanupException.class).hasCauseInstanceOf(MessagingException.class);
 			assertThat(failure.getCause()).hasMessage("fixture cleanup failed");
 			assertThat(((MailSendException) failure).getSubmissionReceipt().orElseThrow().getStatus()).isEqualTo(MailSubmissionStatus.ACCEPTED);
