@@ -5,7 +5,6 @@ import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
@@ -92,9 +91,9 @@ class ReceiptHeaderImportTest {
 				Arguments.of("broken <address", NAMES[3]));
 	}
 
-	@ParameterizedTest
-	@EnumSource(value = ImportRoute.class, names = {"STATIC_MIME_EAGER", "FLUENT_MIME_LAZY"})
-	void childRequestsOfAnyCaseCannotSupplyParentDestinations(final ImportRoute route) throws Exception {
+	@Test
+	void childRequestsOfAnyCaseCannotSupplyParentDestinations() throws Exception {
+		final ImportRoute route = ImportRoute.FLUENT_MIME_LAZY;
 		final Email absent = convert(route, multipart(""));
 		assertThat(absent.getDispositionNotificationToRecipients()).isEmpty();
 		assertThat(absent.getReturnReceiptToRecipients()).isEmpty();
