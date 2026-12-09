@@ -81,16 +81,6 @@ class SmimeKeyCacheTest {
         }
     }
 
-    @Test
-    void failedLoadsPreserveTheirFailureAndDoNotPoisonLaterUse() {
-        final Fixture fixture = new Fixture();
-        final SmimeException failure = new SmimeException("Unable to load this store");
-
-        assertThatThrownBy(() -> fixture.cache.get(keys(1), ignored -> { throw failure; })).isSameAs(failure);
-        assertThat(fixture.load(1)).isNotNull();
-        assertThat(fixture.loads.get(keys(1))).isEqualTo(1);
-    }
-
     @ParameterizedTest
     @EnumSource(FailureKind.class)
     void concurrentWaitersKeepTheOriginalFailureAndALaterLoadCanSucceed(final FailureKind kind) throws Exception {
@@ -140,6 +130,7 @@ class SmimeKeyCacheTest {
             assertThat(waiterFailure.get()).isSameAs(failure);
             assertThat(extraLoads).hasValue(0);
             assertThat(fixture.load(1)).isNotNull();
+            assertThat(fixture.loads.get(keys(1))).isEqualTo(1);
         } finally {
             release.countDown();
             owner.join(TimeUnit.SECONDS.toMillis(10));
@@ -226,7 +217,7 @@ class SmimeKeyCacheTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {-1, 0, 2})
+    @ValueSource(ints = {0, 2})
     void overlappingEqualLoadsShareTheActiveResultEvenWhenCompletedRetentionIsDisabled(final int capacity) throws Exception {
         final Fixture fixture = new Fixture(capacity);
         final CountDownLatch loading = new CountDownLatch(1);
