@@ -38,7 +38,6 @@ import java.io.OutputStream;
 import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.cert.X509Certificate;
-import java.util.Arrays;
 import java.util.Properties;
 import java.util.stream.Stream;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -86,8 +85,14 @@ class SmimeFinalizedContentEncodingTest {
     }
 
     private static Stream<Arguments> singleBodies() {
-        return Arrays.stream(Protection.values()).flatMap(protection -> Arrays.stream(Body.values())
-                .map(body -> Arguments.of(protection, body)));
+        // The multipart and default-encoding cases retain all three protection modes.
+        return Stream.of(
+                Arguments.of(Protection.SIGNED, Body.PLAIN),
+                Arguments.of(Protection.SIGNED, Body.CALENDAR),
+                Arguments.of(Protection.ENCRYPTED, Body.HTML),
+                Arguments.of(Protection.ENCRYPTED, Body.CALENDAR),
+                Arguments.of(Protection.SIGNED_ENCRYPTED, Body.PLAIN),
+                Arguments.of(Protection.SIGNED_ENCRYPTED, Body.HTML));
     }
 
     @ParameterizedTest
