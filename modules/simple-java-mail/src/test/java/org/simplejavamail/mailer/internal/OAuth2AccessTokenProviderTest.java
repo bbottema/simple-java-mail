@@ -22,7 +22,18 @@ class OAuth2AccessTokenProviderTest {
 	@Test
 	void regularMailerShouldStoreProviderWithoutResolvingIt() {
 		AtomicInteger calls = new AtomicInteger();
-		OAuth2AccessTokenProvider provider = () -> "token-" + calls.incrementAndGet();
+		OAuth2AccessTokenProvider provider = new OAuth2AccessTokenProvider() {
+			@Override
+			public String getAccessToken() {
+				return "token-" + calls.incrementAndGet();
+			}
+
+			@Override
+			public String toString() {
+				return "provider-diagnostic-marker";
+			}
+		};
+
 
 		Mailer mailer = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder()
 				.withSMTPServer("smtp.example.com", 587, "user@example.com", null)
@@ -33,6 +44,7 @@ class OAuth2AccessTokenProviderTest {
 		assertThat(calls).hasValue(0);
 		assertThat(mailer.getSession().getProperties().get(OAUTH2_TOKEN_PROVIDER_PROPERTY)).isSameAs(provider);
 		assertThat(mailer.getOperationalConfig().getOAuth2AccessTokenProvider()).isSameAs(provider);
+		assertThat(mailer.getOperationalConfig().toString()).doesNotContain("provider-diagnostic-marker");
 	}
 
 	@Test
@@ -46,29 +58,6 @@ class OAuth2AccessTokenProviderTest {
 				.buildMailer();
 
 		assertThat(mailer.getSession().getProperties().get(OAUTH2_TOKEN_PROVIDER_PROPERTY)).isSameAs(provider);
-	}
-
-	@Test
-	void providerShouldStayOutOfOperationalConfigDiagnostics() {
-		OAuth2AccessTokenProvider provider = new OAuth2AccessTokenProvider() {
-			@Override
-			public String getAccessToken() {
-				return "token";
-			}
-
-			@Override
-			public String toString() {
-				return "provider-diagnostic-marker";
-			}
-		};
-
-		Mailer mailer = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder()
-				.withSMTPServer("smtp.example.com", 587, "user@example.com", null)
-				.withTransportStrategy(SMTP_OAUTH2)
-				.withOAuth2AccessTokenProvider(provider)
-				.buildMailer();
-
-		assertThat(mailer.getOperationalConfig().toString()).doesNotContain("provider-diagnostic-marker");
 	}
 
 	@Test
