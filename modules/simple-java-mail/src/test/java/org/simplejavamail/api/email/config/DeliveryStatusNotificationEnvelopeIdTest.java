@@ -152,9 +152,10 @@ class DeliveryStatusNotificationEnvelopeIdTest {
 
     @Test
     void exactBuilderCanResumeAutomaticIdentifiersWithoutLosingOtherOptions() {
-        assertThat(exactBuilder().withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().fixingEnvelopeId("fixed").fixingEnvelopeId(null).build()).buildEmail().getDeliveryStatusNotification()).isNull();
-        assertThat(exactBuilder().withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withDeliveryStatusNotification(DeliveryStatusNotification.builder().envelopeId("fixed").build()).fixingEnvelopeId(null).build()).buildEmail().getDeliveryStatusNotification()).isNull();
-        assertThat(exactBuilder().withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withDeliveryStatusNotificationNotifyOptions(FAILURE).fixingEnvelopeId("fixed").fixingEnvelopeId(null).build()).buildEmail().getDeliveryStatusNotification()).isEqualTo(DeliveryStatusNotification.of(FAILURE));
+        final ExactEmailBuilder builder = exactBuilder();
+        assertThat(builder.withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().fixingEnvelopeId("fixed").fixingEnvelopeId(null).build()).buildEmail().getDeliveryStatusNotification()).isNull();
+        assertThat(builder.withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withDeliveryStatusNotification(DeliveryStatusNotification.builder().envelopeId("fixed").build()).fixingEnvelopeId(null).build()).buildEmail().getDeliveryStatusNotification()).isNull();
+        assertThat(builder.withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withDeliveryStatusNotificationNotifyOptions(FAILURE).fixingEnvelopeId("fixed").fixingEnvelopeId(null).build()).buildEmail().getDeliveryStatusNotification()).isEqualTo(DeliveryStatusNotification.of(FAILURE));
     }
 
     private ExactEmailBuilder exactBuilder() {
