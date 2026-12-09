@@ -53,16 +53,6 @@ class DaemonSelectorValuesTest {
     }
 
     @Test
-    void genuineHelpAfterLiteralSelectorsStillCutsOffLaterMalformedSelectors() {
-        final DaemonBootstrapRequest request = DaemonBootstrapRequest.parse(new String[] {"send", "--daemon=require",
-                "--email:withSubject", "--daemon=off", "--email:withSubject--help", "--daemon=typo"}, workingDirectory);
-
-        assertThat(request.route()).isEqualTo(DaemonBootstrapRequest.Route.LOCAL);
-        assertThat(request.commandArguments()).containsExactly("send", "--email:withSubject", "--daemon=off",
-                "--email:withSubject--help");
-    }
-
-    @Test
     void argumentFileValuesKeepTheirOwnershipAfterExpansion() throws Exception {
         Files.writeString(workingDirectory.resolve("values.args"), "send --daemon=require --daemon-instance=selected\n"
                 + "--email:withSubject '--daemon=off disables persistence'\n"

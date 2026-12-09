@@ -25,13 +25,13 @@ class DaemonHelpSelectorOrderTest {
     @ParameterizedTest
     @MethodSource("helpAndLaterSelectors")
     void genuineHelpIgnoresLaterDaemonSelectors(final String help, final String[] laterSelectors) {
-        final List<String> arguments = new ArrayList<>(List.of("send", "-d", help));
+        final List<String> arguments = new ArrayList<>(List.of("send", "-d", "--email:withSubject", "--daemon=off", help));
         arguments.addAll(List.of(laterSelectors));
 
         final DaemonBootstrapRequest request = DaemonBootstrapRequest.parse(arguments.toArray(new String[0]), workingDirectory);
 
         assertThat(request.route()).isEqualTo(DaemonBootstrapRequest.Route.LOCAL);
-        assertThat(request.commandArguments()).containsExactly("send", help);
+        assertThat(request.commandArguments()).containsExactly("send", "--email:withSubject", "--daemon=off", help);
     }
 
     static Stream<Arguments> helpAndLaterSelectors() {
