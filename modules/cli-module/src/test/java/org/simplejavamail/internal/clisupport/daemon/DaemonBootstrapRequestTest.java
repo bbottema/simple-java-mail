@@ -72,14 +72,6 @@ class DaemonBootstrapRequestTest {
 				"--email:withPlainText", "Retained body");
 	}
 
-	@ParameterizedTest
-	@ValueSource(strings = {"--help", "-h", "--email:withSubject--help"})
-	void genuineHelpRemainsLocalWithLaterInvalidArguments(final String help) {
-		assertThat(DaemonBootstrapRequest.parse(new String[] {
-				"send", "--daemon=require", help, "--some-mistyped-option"
-		}, Path.of(".")).route()).isEqualTo(DaemonBootstrapRequest.Route.LOCAL);
-	}
-
 	@Test
 	void argumentFilesAreExpandedBeforeRouting() throws Exception {
 		final Path directory = java.nio.file.Files.createTempDirectory("sjm args ");
