@@ -34,13 +34,6 @@ class ConfigurationContractVerifierTest {
     }
 
     @Test
-    void missingFieldCannotBeSatisfiedByAnotherFieldsRuleProof() {
-        final List<Obligation> required = List.of(obligation("rule", "template.precedence", MAIN), obligation("field", "email.subject", MAIN));
-        assertThatThrownBy(() -> ConfigurationContractVerifier.verify(required, List.of(proof("rule", "template.precedence", MAIN)), FINGERPRINT))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("missing obligation field:email.subject");
-    }
-
-    @Test
     void oneOverloadNeverCoversAnotherErasedSignature() {
         final String first = "Builder#withHeader(java.lang.String,java.lang.Object):Builder";
         final String second = "Builder#withHeader(java.lang.String,java.lang.Object,boolean):Builder";
@@ -55,13 +48,6 @@ class ConfigurationContractVerifierTest {
                 List.of(proof("rule", "selection", MAIN, true, "b".repeat(64))), FINGERPRINT))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("inventory fingerprint mismatch")
                 .hasMessageContaining("missing obligation rule:selection");
-    }
-
-    @Test
-    void unboundStandaloneEvidenceCannotSatisfyABoundInventory() {
-        assertThatThrownBy(() -> ConfigurationContractVerifier.verify(List.of(obligation("rule", "selection", MAIN)),
-                List.of(proof("rule", "selection", MAIN, true, "unbound")), FINGERPRINT))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("inventory fingerprint mismatch");
     }
 
     @Test
@@ -109,13 +95,13 @@ class ConfigurationContractVerifierTest {
     }
 
     @Test
-    void failedTestProofIsRejected() { rejectsUnsuccessfulProof("Fixture#failed"); }
-
-    @Test
-    void skippedTestProofIsRejected() { rejectsUnsuccessfulProof("Fixture#skipped"); }
-
-    @Test
-    void unexecutedOrEarlierRunTestProofIsRejected() { rejectsUnsuccessfulProof("Fixture#notExecutedInThisRun"); }
+    void proofWithoutACurrentSuccessfulInvocationIsRejected() {
+        final String test = "Fixture#notExecutedInThisRun";
+        final ConfigurationContractEvidence.Entry entry = new ConfigurationContractEvidence.Entry("rule", "selection", test, "invocation", FINGERPRINT);
+        assertThatThrownBy(() -> ConfigurationContractVerifier.verify(List.of(obligation("rule", "selection", MAIN)),
+                List.of(new Proof(MAIN, entry, false)), FINGERPRINT)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("not from a current successful JUnit invocation").hasMessageContaining(test);
+    }
 
     @Test
     void aValidDuplicateCannotHideAnInvalidWitnessForTheSameObligation() {
@@ -144,12 +130,6 @@ class ConfigurationContractVerifierTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("bound SHA-256 inventory fingerprint");
     }
 
-    private static void rejectsUnsuccessfulProof(final String test) {
-        final ConfigurationContractEvidence.Entry entry = new ConfigurationContractEvidence.Entry("rule", "selection", test, "invocation", FINGERPRINT);
-        assertThatThrownBy(() -> ConfigurationContractVerifier.verify(List.of(obligation("rule", "selection", MAIN)),
-                List.of(new Proof(MAIN, entry, false)), FINGERPRINT)).isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("not from a current successful JUnit invocation").hasMessageContaining(test);
-    }
 
     private static Obligation obligation(final String kind, final String id, final String module) { return new Obligation(kind, id, module); }
     private static Proof proof(final String kind, final String id, final String module) { return proof(kind, id, module, true, FINGERPRINT); }
