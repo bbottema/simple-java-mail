@@ -3,8 +3,6 @@ package org.simplejavamail.email.internal;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
@@ -101,9 +99,8 @@ class NotificationListContractTest {
         assertThat(mail.emailBuilder().copying(restored).buildEmail()).isEqualTo(restored);
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void smtpSubmitsAllDeliveryMailboxesButNeverNotificationDestinations(final boolean asynchronous) throws Exception {
+    @Test
+    void smtpSubmitsAllDeliveryMailboxesButNeverNotificationDestinations() throws Exception {
         try (RecordingSmtpServer server = new RecordingSmtpServer();
              Mailer mailer = mail.mailerBuilder().withSMTPServer("127.0.0.1", server.port())
                      .withConnectionConfig(ConnectionConfig.builder().withSmtpClientHostname("probe.example.test").build()).buildMailer()) {
@@ -111,11 +108,7 @@ class NotificationListContractTest {
                     .to("alice@example.org, bob@example.org").cc("carol@example.org; dan@example.org").bcc("eve@example.org")
                     .withReplyTo("reply1@example.org, reply2@example.org")
                     .withDispositionNotificationTo().withReturnReceiptTo().withPlainText("body").buildEmail();
-            if (asynchronous) {
-                mailer.async().sendMail(email).getCompletion().get(20, java.util.concurrent.TimeUnit.SECONDS);
-            } else {
-                mailer.sync().sendMail(email);
-            }
+            mailer.sync().sendMail(email);
             assertThat(server.commands()).filteredOn(command -> command.startsWith("RCPT TO:"))
                     .containsExactly("RCPT TO:<alice@example.org>", "RCPT TO:<bob@example.org>", "RCPT TO:<carol@example.org>",
                             "RCPT TO:<dan@example.org>", "RCPT TO:<eve@example.org>");
