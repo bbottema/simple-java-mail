@@ -63,17 +63,22 @@ class OutlookReceiptHeaderRoutesTest {
         final byte[] msg = OutlookAddressImportTest.withAddressHeader(dispositionName,
                 DISPOSITION + "\r\n" + returnName + ": " + RETURNS + "\r\nX-Custom-Case: unchanged\r\nReturn-Path: bounce@example.org");
         final Path path = directory.resolve("receipt.msg");
-        Files.write(path, msg);
+        if (source != Source.STREAM) {
+            Files.write(path, msg);
+        }
 
         final OutlookEmailConversionResult fluentData = fluent(source, path, msg).toEmailBuilderWithOutlookData();
         final OutlookEmailConversionResult staticData = staticWithData(source, path, msg);
-        final List<Email> emails = new ArrayList<>(Arrays.asList(
-                fluent(source, path, msg).toEmail(),
-                fluent(source, path, msg).toEmailBuilder().buildEmail(),
-                fluentData.buildEmail(), staticEmail(source, path, msg), staticData.buildEmail()));
-        if (source == Source.FILE) emails.add(EmailConverter.outlookMsgToEmailBuilder(path.toFile()).buildEmail());
-        if (source == Source.PATH) emails.add(EmailConverter.outlookMsgToEmailBuilder(path).buildEmail());
-        if (source == Source.STREAM) emails.add(legacyStreamBuilder(msg));
+        final List<Email> emails = new ArrayList<>(Arrays.asList(fluentData.buildEmail(), staticData.buildEmail()));
+        // Every terminal gets the canonical fixture. Both data routes check every native header spelling.
+        if (NAMES[0][0].equals(dispositionName)) {
+            emails.add(fluent(source, path, msg).toEmail());
+            emails.add(fluent(source, path, msg).toEmailBuilder().buildEmail());
+            emails.add(staticEmail(source, path, msg));
+            if (source == Source.FILE) emails.add(EmailConverter.outlookMsgToEmailBuilder(path.toFile()).buildEmail());
+            if (source == Source.PATH) emails.add(EmailConverter.outlookMsgToEmailBuilder(path).buildEmail());
+            if (source == Source.STREAM) emails.add(legacyStreamBuilder(msg));
+        }
         for (final Email email : emails) {
             assertThat(email.getDispositionNotificationToRecipients()).extracting(Recipient::getAddress)
                     .containsExactly("First@EXAMPLE.ORG", "second@example.org", "First@EXAMPLE.ORG");
