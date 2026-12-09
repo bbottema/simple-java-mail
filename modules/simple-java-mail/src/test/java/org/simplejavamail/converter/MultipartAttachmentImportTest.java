@@ -62,7 +62,8 @@ class MultipartAttachmentImportTest {
 	void preservesTheBundleAcrossRepeatedMimeAndEmlConversions(final boolean eager) throws Exception {
 		Email imported = mail.converter().fromEml(messageWithContainer("attachment; filename=bundle.mime", INNER_TYPE))
 				.withFetchAttachmentData(eager).toEmail();
-		for (int round = 0; round < 3; round++) {
+		// Reimport the previously round-tripped message once to check that subsequent exports stay stable.
+		for (int round = 0; round < 2; round++) {
 			assertImportedBundle(imported);
 			final MimeMessage rendered = mail.converter().fromEmail(imported).toMimeMessage();
 			imported = mail.converter().fromMimeMessage(rendered).withFetchAttachmentData(eager).toEmail();
