@@ -65,13 +65,4 @@ public class GenerateCliHelpTest {
 				.contains("defaults or overrides")
 				.contains("MAIL_TO_FORWARD");
 	}
-
-	@Test
-	public void testListHelpForAsyncWithoutError() {
-		CliSupport.runCLI(new String[] {"send", "--mailer:withSMTPServer--help",});
-
-		assertThat(new String(outContent.toByteArray(), UTF_8))
-				.contains("https://www.simplejavamail.org/cli.html")
-				.doesNotContain("https://www.simplejavamail.org/#/cli");
-	}
 }

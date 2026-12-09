@@ -31,6 +31,11 @@ class CliHelpConfigurationProcessTest {
         if (expected != null) {
             assertThat(invocation.output()).contains(expected);
         }
+        if ("--mailer:withSMTPServer".equals(expected)) {
+            assertThat(invocation.output())
+                    .contains("https://www.simplejavamail.org/cli.html")
+                    .doesNotContain("https://www.simplejavamail.org/#/cli");
+        }
     }
 
     static Stream<Arguments> helpRequests() {
