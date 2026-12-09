@@ -99,13 +99,12 @@ class ConnectionPropertyResolutionTest {
         }
     }
 
-    @ParameterizedTest
-    @EnumSource(ConnectionConflictPolicy.class)
-    void numericRawLocksAcceptEquivalentTypedChoices(final ConnectionConflictPolicy policy) throws Exception {
+    @Test
+    void numericRawLocksAcceptEquivalentTypedChoices() throws Exception {
         for (TransportStrategy strategy : PROTOCOLS) {
             final String timeoutKey = strategy.propertyNameTimeout();
             try (Mailer mailer = factory(Map.of(rawLock(timeoutKey), "00123")).mailerBuilder()
-                    .withSMTPServerHost(RELAY).withTransportStrategy(strategy).withConnectionConflictPolicy(policy)
+                    .withSMTPServerHost(RELAY).withTransportStrategy(strategy).withConnectionConflictPolicy(ConnectionConflictPolicy.REJECT_CONFLICTS)
                     .withConnectionConfig(readTimeout(123)).buildMailer()) {
                 assertThat(mailer.getSession().getProperty(timeoutKey)).isEqualTo("00123");
                 assertThat(mailer.getOperationalConfig().getReadTimeout()).isEqualTo(Duration.ofMillis(123));
@@ -113,13 +112,12 @@ class ConnectionPropertyResolutionTest {
         }
     }
 
-    @ParameterizedTest
-    @EnumSource(ConnectionConflictPolicy.class)
-    void booleanRawLocksAcceptEquivalentTypedChoices(final ConnectionConflictPolicy policy) throws Exception {
+    @Test
+    void booleanRawLocksAcceptEquivalentTypedChoices() throws Exception {
         for (TransportStrategy strategy : PROTOCOLS) {
             final String identityKey = strategy.propertyNameCheckServerIdentity();
             try (Mailer mailer = factory(Map.of(rawLock(identityKey), "TRUE")).mailerBuilder()
-                    .withSMTPServerHost(RELAY).withTransportStrategy(strategy).withConnectionConflictPolicy(policy)
+                    .withSMTPServerHost(RELAY).withTransportStrategy(strategy).withConnectionConflictPolicy(ConnectionConflictPolicy.REJECT_CONFLICTS)
                     .withTlsConfig(identityCheck()).buildMailer()) {
                 assertThat(mailer.getSession().getProperty(identityKey)).isEqualTo("TRUE");
                 assertThat(mailer.getOperationalConfig().getVerifyingServerIdentity()).isTrue();

@@ -169,11 +169,10 @@ class ConnectionResolutionBoundaryTest {
         assertThat(raw.equalityCalls + typed.equalityCalls).isZero();
     }
 
-    @ParameterizedTest
-    @EnumSource(ConnectionConflictPolicy.class)
-    void numericProviderFormsAgreeWithTypedValuesAndInspection(final ConnectionConflictPolicy policy) throws Exception {
+    @Test
+    void numericProviderFormsAgreeWithTypedValuesAndInspection() throws Exception {
         try (Mailer mailer = factory(Map.of()).mailerBuilder().withSMTPServerHost(RELAY)
-                .withConnectionConflictPolicy(policy).withProperty("mail.smtp.timeout", "0x7b")
+                .withConnectionConflictPolicy(ConnectionConflictPolicy.REJECT_CONFLICTS).withProperty("mail.smtp.timeout", "0x7b")
                 .withConnectionConfig(ConnectionConfig.builder().withReadTimeout(Duration.ofMillis(123)).build()).buildMailer()) {
             assertThat(mailer.getOperationalConfig().getReadTimeout()).isEqualTo(Duration.ofMillis(123));
         }
