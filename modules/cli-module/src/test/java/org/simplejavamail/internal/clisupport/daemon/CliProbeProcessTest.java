@@ -43,7 +43,9 @@ class CliProbeProcessTest {
 				assertSuccess(invoke("daemon", "start", "--daemon-instance=probe"));
 			}
 			try {
-				for (int attempt = 0; attempt < 4; attempt++) {
+				// Only the daemon can carry authentication state into a later request.
+				final int attempts = daemon ? 4 : 3;
+				for (int attempt = 0; attempt < attempts; attempt++) {
 					final boolean authenticate = attempt == 1 || attempt == 2;
 					final boolean accepted = attempt != 1;
 					final Future<?> conversation = peers.submit(() -> {
