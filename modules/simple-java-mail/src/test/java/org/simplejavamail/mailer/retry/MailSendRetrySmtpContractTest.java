@@ -85,26 +85,6 @@ class MailSendRetrySmtpContractTest {
     }
 
     @Test
-    void temporaryDataRefusalReplaysIdenticalBytesAndPublishesOneOutcome() throws Exception {
-        final AtomicInteger submissions = new AtomicInteger();
-        final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
-        try (RecordingSmtpServer server = new RecordingSmtpServer((peer, connection) -> {
-            connection.greet(peer, "250 localhost");
-            connection.acceptMessages(peer, ignored -> submissions.incrementAndGet() < 3 ? "451 retry later" : "250 queued");
-        }); Mailer mailer = builder(server.port()).withMailSendRetryPolicy(policy(Duration.ofMillis(5)))
-                .withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer()) {
-            final MailSubmissionReceipt receipt = mailer.sync().sendMail(email());
-            assertThat(receipt.getStatus()).isEqualTo(MailSubmissionStatus.ACCEPTED);
-            assertThat(server.messages()).hasSize(3);
-            assertThat(server.messages().get(1)).isEqualTo(server.messages().get(0));
-            assertThat(server.messages().get(2)).isEqualTo(server.messages().get(0));
-            assertThat(outcomes).hasSize(1);
-            assertThat(outcomes.get(0).getSubmissionReceipt()).containsSame(receipt);
-            assertThat(outcomes.get(0).getDiagnostics().orElseThrow().getSubmissionHistory()).hasSize(3);
-        }
-    }
-
-    @Test
     void permanentOrUncertainSubmissionIsNeverReplayed() throws Exception {
         for (String reply : new String[] { "550 rejected", null }) {
             try (RecordingSmtpServer server = new RecordingSmtpServer((peer, connection) -> {
@@ -521,16 +501,26 @@ class MailSendRetrySmtpContractTest {
     private int attachmentReadsAfterTemporaryRefusals(final int refusedAttempts) throws Exception {
         final AtomicInteger reads = new AtomicInteger();
         final AtomicInteger submissions = new AtomicInteger();
+        final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
         try (RecordingSmtpServer server = new RecordingSmtpServer((peer, connection) -> {
             connection.greet(peer, "250 localhost");
             connection.acceptMessages(peer, ignored -> submissions.incrementAndGet() <= refusedAttempts ? "451 temporary" : "250 queued");
-        }); Mailer mailer = builder(server.port()).withMailSendRetryPolicy(policy(Duration.ofMillis(5))).buildMailer()) {
+        }); Mailer mailer = builder(server.port()).withMailSendRetryPolicy(policy(Duration.ofMillis(5)))
+                .withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer()) {
             final Email composed = mail.emailBuilder().startingBlank().from("sender@example.test")
                     .withRecipients(SimpleJavaMail.fromDefaults().recipientBuilder().withName(null).withAddress("receiver@example.test").withType(RecipientType.TO).build(), SimpleJavaMail.fromDefaults().recipientBuilder().withName(null).withAddress("archive@example.test").withType(RecipientType.BCC).build())
                     .withAttachment("report.bin", countingAttachment(reads)).withPlainText("body").buildEmail();
-            mailer.sync().sendMail(composed);
-            assertThat(server.messages()).hasSize(refusedAttempts + 1).allSatisfy(bytes ->
-                    assertThat(new String(bytes, StandardCharsets.ISO_8859_1)).doesNotContain("Bcc:"));
+            final MailSubmissionReceipt receipt = mailer.sync().sendMail(composed);
+            assertThat(receipt.getStatus()).isEqualTo(MailSubmissionStatus.ACCEPTED);
+            final List<byte[]> messages = server.messages();
+            assertThat(messages).hasSize(refusedAttempts + 1).allSatisfy(bytes -> {
+                assertThat(bytes).isEqualTo(messages.get(0));
+                assertThat(new String(bytes, StandardCharsets.ISO_8859_1)).doesNotContain("Bcc:");
+            });
+            assertThat(outcomes).singleElement().satisfies(outcome -> {
+                assertThat(outcome.getSubmissionReceipt()).containsSame(receipt);
+                assertThat(outcome.getDiagnostics().orElseThrow().getSubmissionHistory()).hasSize(refusedAttempts + 1);
+            });
             assertThat(server.commands()).anyMatch(command -> command.contains("archive@example.test"));
             return reads.get();
         }
