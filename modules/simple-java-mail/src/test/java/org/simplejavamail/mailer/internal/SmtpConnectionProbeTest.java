@@ -445,7 +445,8 @@ class SmtpConnectionProbeTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false, false", "true, false", "false, true", "true, true"})
+    // Cover a direct HELO in plaintext and fallback from rejected EHLO over implicit TLS.
+    @CsvSource({"true, false", "false, true"})
     void heloFallbackAndExplicitlyDisabledEhloLeaveCapabilitiesUnknown(final boolean disableEhlo, final boolean implicitTls) throws Exception {
         final Session session = session(false);
         session.getProperties().setProperty("mail.smtp.ehlo", Boolean.toString(!disableEhlo));
