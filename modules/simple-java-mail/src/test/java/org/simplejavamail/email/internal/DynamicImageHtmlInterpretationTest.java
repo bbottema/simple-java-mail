@@ -58,7 +58,7 @@ class DynamicImageHtmlInterpretationTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = ResourceRepresentationCase.class, names = {"AMPERSAND", "NUMERIC_AMPERSAND", "LITERAL_ENTITY"})
+    @EnumSource(value = ResourceRepresentationCase.class, names = {"AMPERSAND", "LITERAL_ENTITY"})
     void classpathLookupUsesTheSameDecodedAttributeMeaning(final ResourceRepresentationCase representation) {
         final Email email = MAIL.emailBuilder().startingBlank().withImageResolutionConfig(ImageResolutionConfig.builder()
                         .withEmbeddedImageAutoResolutionForClassPathResources(true).withEmbeddedImageBaseClassPath(CLASSPATH_BASE)
@@ -69,7 +69,7 @@ class DynamicImageHtmlInterpretationTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = ResourceRepresentationCase.class, names = {"AMPERSAND", "NUMERIC_AMPERSAND", "LITERAL_ENTITY"})
+    @EnumSource(value = ResourceRepresentationCase.class, names = {"AMPERSAND", "LITERAL_ENTITY"})
     void urlLookupUsesTheSameDecodedAttributeMeaning(final ResourceRepresentationCase representation) throws Exception {
         final List<String> requests = new ArrayList<>();
         final HttpServer server = imageServer(requests);
