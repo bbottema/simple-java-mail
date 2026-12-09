@@ -50,7 +50,9 @@ class CliUnusedNamedKeyProcessTest {
                 daemonStarted = true;
             }
             final Map<String, String> clientProperties = daemonStarted ? Map.of() : properties;
-            for (int request = 0; request < 2; request++) {
+            // Repeat only when the daemon can reuse the retained Mailer.
+            final int requests = daemonStarted ? 2 : 1;
+            for (int request = 0; request < requests; request++) {
                 assertSuccess(invoke(clientProperties, "connect", "--daemon=" + mode, "--daemon-instance=" + instance));
             }
             assertSuccess(invoke(clientProperties, "connect", "--daemon=" + mode, "--daemon-instance=" + instance,
