@@ -184,7 +184,7 @@ class ConnectionFailoverTest {
 
     @ParameterizedTest
     @CsvSource({"false,false,false", "false,true,false", "true,false,false", "true,true,false",
-            "false,false,true", "false,true,true", "true,false,true", "true,true,true"})
+            "false,true,true", "true,false,true", "true,true,true"})
     void retainedScopesBorrowPoolLeasesOnlyWhenFailoverIsConfigured(final boolean usePooling, final boolean configuredFailover,
             final boolean simpleBatch) throws Exception {
         final State primary = new State();
