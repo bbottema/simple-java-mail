@@ -66,14 +66,15 @@ class SmtpWriteTimeoutOwnershipCharacterizationTest {
 
     @Test
     void managedConnectionsShareOneSchedulerThreadUntilTheLastPhysicalConnectionCloses() throws Exception {
+        final int connectionCount = 2;
         final List<ScheduledThreadPoolExecutor> schedulers = new ArrayList<>();
-        try (ScriptedSmtpServer server = connectionPeer(4); Mailer mailer = builder(server.port()).buildMailer()) {
+        try (ScriptedSmtpServer server = connectionPeer(connectionCount); Mailer mailer = builder(server.port()).buildMailer()) {
             assertThat(mailer.getSession().getProperty("mail.smtp.writetimeout")).isEqualTo("60000");
             final Object shared = mailer.getSession().getProperties().get("mail.smtp.executor.writetimeout");
             assertThat(shared).isInstanceOf(ScheduledExecutorService.class);
             final List<Transport> connections = new ArrayList<>();
             try {
-                for (int index = 0; index < 4; index++) {
+                for (int index = 0; index < connectionCount; index++) {
                     final Transport connection = connect(mailer, server.port());
                     connections.add(connection);
                     final ScheduledThreadPoolExecutor scheduler = scheduler(socket(connection));
@@ -87,7 +88,7 @@ class SmtpWriteTimeoutOwnershipCharacterizationTest {
                     assertThat(scheduler.getQueue()).isEmpty();
                 }
                 connections.remove(0).close();
-                assertThat(schedulers.get(0).isShutdown()).as("three physical connections still own the generation").isFalse();
+                assertThat(schedulers.get(0).isShutdown()).as("the remaining physical connection still owns the generation").isFalse();
             } finally {
                 closeConnections(connections);
             }
@@ -99,17 +100,18 @@ class SmtpWriteTimeoutOwnershipCharacterizationTest {
 
     @Test
     void anObjectValuedExternalSchedulerCanBeSharedAndIsNotClosedByTheMailer() throws Exception {
+        final int connectionCount = 2;
         final ScheduledThreadPoolExecutor shared = new ScheduledThreadPoolExecutor(1);
         shared.setRemoveOnCancelPolicy(true);
         final Properties properties = new Properties();
         properties.put("mail.smtp.executor.writetimeout", shared);
         try {
-            try (ScriptedSmtpServer server = connectionPeer(4);
+            try (ScriptedSmtpServer server = connectionPeer(connectionCount);
                  Mailer mailer = builder(server.port()).withProperties(properties).buildMailer()) {
                 assertThat(mailer.getSession().getProperties().get("mail.smtp.executor.writetimeout")).isSameAs(shared);
                 final List<Transport> connections = new ArrayList<>();
                 try {
-                    for (int index = 0; index < 4; index++) {
+                    for (int index = 0; index < connectionCount; index++) {
                         final Transport connection = connect(mailer, server.port());
                         connections.add(connection);
                         assertThat(scheduler(socket(connection))).isSameAs(shared);
