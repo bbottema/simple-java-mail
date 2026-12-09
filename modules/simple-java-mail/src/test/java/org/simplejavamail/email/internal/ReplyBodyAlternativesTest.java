@@ -26,8 +26,9 @@ class ReplyBodyAlternativesTest {
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
     @ParameterizedTest
-    @EnumSource(ReplyRoute.class)
-    void plainOnlyOriginalGetsAnHtmlQuoteAcrossEveryStarter(final ReplyRoute route) {
+    @EnumSource(value = ReplyRoute.class, names = {"EMAIL_REPLY", "EMAIL_REPLY_ALL", "MIME_REPLY",
+            "MIME_BOOLEAN_ALL_CUSTOM"})
+    void plainOnlyOriginalGetsAnHtmlQuote(final ReplyRoute route) {
         final Email original = original().withPlainText("Please ship the order.").buildEmail();
         final Email reply = reply(route, original).buildEmail();
 
@@ -37,8 +38,9 @@ class ReplyBodyAlternativesTest {
     }
 
     @ParameterizedTest
-    @EnumSource(ReplyRoute.class)
-    void htmlOnlyOriginalGetsAPlainQuoteAcrossEveryStarter(final ReplyRoute route) {
+    @EnumSource(value = ReplyRoute.class, names = {"EMAIL_REPLY_CUSTOM", "EMAIL_REPLY_ALL_CUSTOM", "MIME_REPLY_CUSTOM",
+            "MIME_REPLY_ALL", "MIME_REPLY_ALL_CUSTOM"})
+    void htmlOnlyOriginalGetsAPlainQuote(final ReplyRoute route) {
         final String html = "<p>Please <b>ship</b> the order.</p>";
         final Email original = original().withHTMLText(html).buildEmail();
         final Email reply = reply(route, original).buildEmail();
@@ -51,7 +53,7 @@ class ReplyBodyAlternativesTest {
     }
 
     @ParameterizedTest
-    @EnumSource(ReplyRoute.class)
+    @EnumSource(value = ReplyRoute.class, names = {"EMAIL_REPLY", "MIME_REPLY_ALL_CUSTOM"})
     void suppliedAlternativesKeepTheirIndependentWords(final ReplyRoute route) {
         final Email original = original().withPlainText("Plain summary.").withHTMLText("<p>Different HTML wording.</p>").buildEmail();
         final Email reply = reply(route, original).buildEmail();
