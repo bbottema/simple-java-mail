@@ -48,16 +48,24 @@ class EmailCompletionHistoryTest {
     void completionPreservesSubmittedHistoryWithoutReadingBorrowedContent(final boolean repeatedResources) {
         final CountingSource content = new CountingSource();
         final Email historical = historicalEmail(content, repeatedResources);
+        assertThat(historical.getProblems()).hasSize(1);
+        assertThat(historical.getSourceData().getHeaders()).isNotEmpty();
         final EmailGovernanceImpl combined = governance(historical, historical);
-        for (final EmailGovernanceImpl governance : List.of(governance(null, null), governance(historical, null),
+        final EmailGovernanceImpl withoutTemplates = governance(null, null);
+        for (final EmailGovernanceImpl governance : List.of(withoutTemplates, governance(historical, null),
                 governance(null, historical), combined)) {
             final Email direct = governance.produceEmailApplyingDefaultsAndOverrides(historical);
+            if (governance == withoutTemplates) {
+                assertThat(direct.getInspection().getSubject()).isSameAs(historical.getInspection().getSubject());
+            }
             final Email completed = mail.emailBuilder().copying(historical).buildEmailCompletedWithDefaultsAndOverrides(governance);
             final List<Email> results = governance == combined
                     ? List.of(direct, completed, governance.produceEmailApplyingDefaultsAndOverrides(direct))
                     : List.of(direct, completed);
             for (final Email result : results) {
-                assertHistory(result, historical);
+                assertThat(result.getSourceData()).isSameAs(historical.getSourceData());
+                assertThat(result.getProblems()).containsExactlyElementsOf(historical.getProblems());
+                assertThat(result.getInspection().getOriginalMessage()).isSameAs(historical.getInspection().getOriginalMessage());
                 assertThat(result.getPlainText()).isEqualTo(historical.getPlainText());
                 assertThat(result.getAttachments()).containsExactlyElementsOf(historical.getAttachments());
                 assertThat(result.getEmbeddedImages()).containsExactlyElementsOf(historical.getEmbeddedImages());
@@ -97,17 +105,21 @@ class EmailCompletionHistoryTest {
         final CountingSource content = new CountingSource();
         final Email original = historicalEmail(content, true);
         final Email copy = mail.emailBuilder().copying(original).buildEmail();
+        final Email copiedAgain = mail.emailBuilder().copying(copy).buildEmail();
+        assertThat(copiedAgain.getSourceData()).isSameAs(original.getSourceData());
+        assertThat(copiedAgain.getSourceData().getHeaders()).isSameAs(original.getSourceData().getHeaders());
+        assertThat(copiedAgain.getProblems()).containsExactlyElementsOf(original.getProblems());
         assertThat(copy.getInspection().getPlainText()).isSameAs(original.getInspection().getPlainText());
         assertThat(copy.getInspection().getOriginalMessage()).isSameAs(original.getInspection().getOriginalMessage());
         assertThat(content.reads).isZero();
         final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (ObjectOutputStream output = new ObjectOutputStream(bytes)) { output.writeObject(copy); }
+        try (ObjectOutputStream output = new ObjectOutputStream(bytes)) { output.writeObject(copiedAgain); }
         final Email restored;
         try (ObjectInputStream input = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
             restored = (Email) input.readObject();
         }
         assertThat(content.reads).isPositive();
-        for (final Email result : List.of(copy, restored, governance(null, null).produceEmailApplyingDefaultsAndOverrides(restored))) {
+        for (final Email result : List.of(copy, copiedAgain, restored, governance(null, null).produceEmailApplyingDefaultsAndOverrides(restored))) {
             assertHistory(result, original);
             assertThat(result.getAttachments()).extracting(AttachmentResource::getName)
                     .containsExactly("outer.txt", "second.txt");

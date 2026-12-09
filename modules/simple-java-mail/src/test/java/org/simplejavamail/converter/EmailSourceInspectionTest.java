@@ -7,7 +7,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.*;
-import org.simplejavamail.api.mailer.Mailer;
 import testutil.ConfigLoaderTestHelper;
 
 import java.io.*;
@@ -118,19 +117,6 @@ class EmailSourceInspectionTest {
         assertThatThrownBy(() -> email.getProblems().add(null)).isInstanceOf(UnsupportedOperationException.class);
     }
 
-    @Test void completionPreservesSubmittedHistoryAndUnchangedFieldAssociations() throws Exception {
-        Email input = convert(Route.FLUENT_EML, message("Subject: " + BAD + "\r\n"));
-        try (Mailer mailer = MAIL.mailerBuilder().withTransportModeLoggingOnly(true).buildMailer()) {
-            Email completed = mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(input);
-            assertThat(completed.getSourceData()).isSameAs(input.getSourceData());
-            assertThat(completed.getProblems()).containsExactlyElementsOf(input.getProblems());
-            assertThat(completed.getInspection().getSubject()).isSameAs(input.getInspection().getSubject());
-            assertThat(completed.getInspection().getOriginalMessage()).isSameAs(input.getInspection().getOriginalMessage());
-            assertThat(input.getProblems()).hasSize(1);
-            assertThat(input.getSourceData().getHeaders()).isNotEmpty();
-        }
-    }
-
     @Test void freshCompositionHasEmptyInspection() {
         Email email = MAIL.emailBuilder().startingBlank().buildEmail();
         assertThat(email.getSourceData().getHeaders()).isEmpty();
@@ -167,23 +153,6 @@ class EmailSourceInspectionTest {
         };
         Email email = MAIL.converter().fromMimeMessage(input).toEmail();
         assertThat(headerValues(email.getSourceData(), "X-Null")).hasSize(1).containsNull();
-    }
-
-    @Test void sourceAccessAndCopyingDoNotConsumeBorrowedContent() throws Exception {
-        Email imported = convert(Route.FLUENT_EML, message("Subject: " + BAD + "\r\n"));
-        jakarta.activation.DataSource unreadable = new jakarta.activation.DataSource() {
-            public InputStream getInputStream() { throw new AssertionError("unexpected content read"); }
-            public OutputStream getOutputStream() { throw new AssertionError("unexpected content write"); }
-            public String getName() { return "borrowed"; }
-            public String getContentType() { return "application/octet-stream"; }
-        };
-        Email email = MAIL.emailBuilder().copying(imported)
-                .withAttachments(List.of(AttachmentResource.builder().withName("borrowed").withDataSource(unreadable).build())).buildEmail();
-        for (int i = 0; i < 3; i++) {
-            assertThat(headerValues(email.getSourceData(), "Subject")).containsExactly(BAD);
-            assertThat(email.getProblems()).hasSize(1);
-            email = MAIL.emailBuilder().copying(email).buildEmail();
-        }
     }
 
     @Test void exactInspectionKeepsAuthoritativeBytesDespiteRecoveredHeaders() throws Exception {
