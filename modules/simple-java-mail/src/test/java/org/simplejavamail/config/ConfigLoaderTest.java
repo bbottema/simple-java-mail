@@ -90,6 +90,12 @@ class ConfigLoaderTest {
 				.hasMessageContaining("unrelated.property").hasMessageContaining("application");
 		assertThat(ConfigLoader.builder().withSystemProperties(supplied).load().get(ConfigKeys.SMTP_HOST))
 				.isEqualTo("inherited.example.test");
+		assertThatThrownBy(() -> ConfigLoader.builder()
+				.withMap(singleton("simplejavamail.unknown", "value"))
+				.load())
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("simplejavamail.unknown")
+				.hasMessageContaining("map");
 	}
 
 	@Test
@@ -269,22 +275,6 @@ class ConfigLoaderTest {
 		assertThat(second.get(ConfigKeys.CONNECTION_POOL_EXPIRE_AFTER_CREATION)).isEqualTo(Duration.ofMillis(2));
 		assertThat(blankOverride.get(ConfigKeys.CONNECTION_POOL_EXPIRE_AFTER_CREATION)).isEqualTo(Duration.ofMillis(2));
 		assertThat(ConfigLoader.builder().load().get(ConfigKeys.CONNECTION_POOL_EXPIRE_AFTER_CREATION)).isNull();
-	}
-
-	@Test
-	void ignoresUnknownProcessPropertiesButRejectsUnknownCallerProperties() {
-		final Properties process = new Properties();
-		process.setProperty("unrelated.jvm.property", "ignored");
-		process.setProperty(SMTP_HOST.key(), "smtp.example.test");
-
-		assertThat(ConfigLoader.builder().withSystemProperties(process).load().get(ConfigKeys.SMTP_HOST))
-				.isEqualTo("smtp.example.test");
-		assertThatThrownBy(() -> ConfigLoader.builder()
-				.withMap(singleton("simplejavamail.unknown", "value"))
-				.load())
-				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("simplejavamail.unknown")
-				.hasMessageContaining("map");
 	}
 
 	@Test
