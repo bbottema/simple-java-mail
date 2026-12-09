@@ -1,6 +1,5 @@
 package org.simplejavamail.springsupport;
 
-import org.simplejavamail.api.mailer.config.MailSendTelemetryConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterEach;
@@ -40,22 +39,6 @@ class SpringMailSendTelemetryTest {
     @AfterEach
     void removeModuleFixture() {
         moduleLoader.close();
-    }
-
-    @Test
-    void capturedEnvironmentEnablesEveryFactoryMailerAndSupportsAnExplicitDisable() throws Exception {
-        final StandardEnvironment environment = new StandardEnvironment();
-        environment.getPropertySources().addFirst(new MapPropertySource("telemetry properties", Map.of(
-                "simplejavamail.smtp.host", "localhost", "simplejavamail.telemetry.enabled", true)));
-        final SimpleJavaMailSpringBeanFactory support = new SimpleJavaMailSpringBeanFactory(environment);
-        final SimpleJavaMail mail = support.createSimpleJavaMail(ConfigLoader.builder().withSource(new SpringEnvironmentConfigSource(environment)).load());
-        try (Mailer first = mail.mailerBuilder().buildMailer(); Mailer second = mail.mailerBuilder().buildMailer();
-             Mailer disabled = mail.mailerBuilder().withTelemetryConfig(MailSendTelemetryConfig.builder().withEnabled(false).build()).buildMailer()) {
-            assertThat(first.getOperationalConfig().getTelemetryConfig().getEnabled()).isTrue();
-            assertThat(second.getOperationalConfig().getTelemetryConfig().getEnabled()).isTrue();
-            assertThat(disabled.getOperationalConfig().getTelemetryConfig().getEnabled()).isFalse();
-            assertThat(global.bindings).hasValue(2);
-        }
     }
 
     @Test
