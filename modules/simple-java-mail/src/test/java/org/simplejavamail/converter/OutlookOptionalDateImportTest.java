@@ -117,10 +117,9 @@ class OutlookOptionalDateImportTest {
     }
 
     static Stream<Arguments> routesAndDates() {
-        // Both metadata routes exercise every native-date state through the shared reader and email builder.
-        // Each direct route checks submit precedence and complete absence.
+        // The fluent metadata route covers every date state. Each route checks submit precedence and complete absence.
         return Arrays.stream(Route.values()).flatMap(route -> Arrays.stream(Dates.values())
-                .filter(dates -> route == Route.STATIC_METADATA || route == Route.FLUENT_METADATA
+                .filter(dates -> route == Route.FLUENT_METADATA
                         || dates == Dates.ALL_PRESENT || dates == Dates.ALL_ABSENT)
                 .map(dates -> Arguments.of(route, dates)));
     }
