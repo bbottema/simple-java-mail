@@ -10,11 +10,9 @@ import org.junit.jupiter.api.Test;
 import org.simplejavamail.api.mailer.spi.ContentRequirement;
 import org.simplejavamail.api.mailer.spi.DeliveryEnvelope;
 import org.simplejavamail.api.mailer.spi.DeliveryRecipient;
-import org.simplejavamail.api.mailer.spi.MailTransportAdapter;
 import org.simplejavamail.api.mailer.spi.MailTransportCompatibilityException;
 import org.simplejavamail.api.mailer.spi.PreparedMail;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 
@@ -22,8 +20,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Collections.emptyList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.CALLS_REAL_METHODS;
-import static org.mockito.Mockito.mock;
 import static org.simplejavamail.api.email.config.DeliveryStatusNotification.NotifyOption.*;
 import static org.simplejavamail.internal.mailprovider.angus.AngusRecipientCommands.originalRecipientParameter;
 
@@ -139,27 +135,6 @@ class AngusRecipientCommandsTest {
         assertThat(originalRecipientParameter("é".repeat(245), true)).isNull();
         assertThat(originalRecipientParameter("\uD83D\uDE00".repeat(122), true).getBytes(UTF_8)).hasSize(500);
         assertThat(originalRecipientParameter("\uD83D\uDE00".repeat(123), true)).isNull();
-    }
-
-    @Test
-    void deliveryEnvelopeDefensivelyCopiesRecipientPolicies() {
-        final List<DeliveryRecipient> recipientPolicies = new ArrayList<>(List.of(new DeliveryRecipient("a@example.test", List.of(NEVER))));
-        final DeliveryEnvelope envelope = DeliveryEnvelope.builder().withRecipientOptions(recipientPolicies).build();
-
-        recipientPolicies.clear();
-
-        assertThat(envelope.getRecipientOptions()).hasSize(1);
-        assertThatThrownBy(() -> envelope.getRecipientOptions().clear()).isInstanceOf(UnsupportedOperationException.class);
-        assertThat(envelope.hasProviderSpecificOptions()).isTrue();
-    }
-
-    @Test
-    void recipientPoliciesRequireAdapterOptIn() {
-        final DeliveryEnvelope envelope = DeliveryEnvelope.builder()
-            .withRecipientOptions(List.of(new DeliveryRecipient("a@example.test", List.of(NEVER))))
-            .build();
-
-        assertThat(mock(MailTransportAdapter.class, CALLS_REAL_METHODS).supportsDeliveryEnvelope(envelope)).isFalse();
     }
 
     @Test

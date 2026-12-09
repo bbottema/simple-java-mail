@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.simplejavamail.api.mailer.spi.ContentRequirement;
 import org.simplejavamail.api.mailer.spi.DeliveryEnvelope;
 import org.simplejavamail.api.mailer.spi.DeliveryRecipient;
+import org.simplejavamail.api.mailer.spi.MailTransportAdapter;
 import org.simplejavamail.api.mailer.spi.PreparedMail;
 
 import java.util.ArrayList;
@@ -16,6 +17,9 @@ import java.util.Properties;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
+import static org.simplejavamail.api.email.config.DeliveryStatusNotification.NotifyOption.NEVER;
 
 class ProviderValueBuilderTest {
     @Test
@@ -35,17 +39,26 @@ class ProviderValueBuilderTest {
 
     @Test
     void envelopeBuilderCopiesPoliciesAndPreservesAnExplicitFalse() {
-        final List<DeliveryRecipient> recipients = new ArrayList<>(List.of(new DeliveryRecipient("reader@example.org", List.of())));
-        final DeliveryEnvelope.Builder builder = DeliveryEnvelope.builder().withRecipientOptions(recipients).withSendingToAcceptedRecipients(false);
+        final DeliveryRecipient preference = new DeliveryRecipient("reader@example.org", List.of(NEVER));
+        final List<DeliveryRecipient> recipients = new ArrayList<>(List.of(preference));
+        final DeliveryEnvelope.Builder builder = DeliveryEnvelope.builder().withRecipientOptions(recipients);
         final DeliveryEnvelope first = builder.build();
         recipients.clear();
-        assertThat(first.getRecipientOptions()).hasSize(1);
-        assertThat(first.getSendingToAcceptedRecipients()).isFalse();
+        assertThat(first.getRecipientOptions()).containsExactly(preference);
         assertThat(first.hasProviderSpecificOptions()).isTrue();
         assertThatThrownBy(() -> first.getRecipientOptions().clear()).isInstanceOf(UnsupportedOperationException.class);
-        assertThat(builder.withSendingToAcceptedRecipients(null).withRecipientOptions(List.of()).build().hasProviderSpecificOptions()).isFalse();
+        assertThat(mock(MailTransportAdapter.class, CALLS_REAL_METHODS).supportsDeliveryEnvelope(first)).isFalse();
+
+        final DeliveryEnvelope explicitFalse = builder.withRecipientOptions(List.of(new DeliveryRecipient("reader@example.org", List.of())))
+                .withSendingToAcceptedRecipients(false).build();
+        assertThat(explicitFalse.getSendingToAcceptedRecipients()).isFalse();
+        assertThat(explicitFalse.hasRecipientNotifyOptions()).isFalse();
+        assertThat(explicitFalse.hasProviderSpecificOptions()).isTrue();
+        builder.withSendingToAcceptedRecipients(null).withRecipientOptions(List.of());
         assertThatThrownBy(() -> builder.withDeliveryStatusNotificationRequired(true).build()).isInstanceOf(IllegalArgumentException.class);
-        assertThat(builder.withDeliveryStatusNotificationRequired(false).build().isDeliveryStatusNotificationRequired()).isFalse();
+        final DeliveryEnvelope cleared = builder.withDeliveryStatusNotificationRequired(false).build();
+        assertThat(cleared.hasProviderSpecificOptions()).isFalse();
+        assertThat(cleared.isDeliveryStatusNotificationRequired()).isFalse();
         assertThat(DeliveryEnvelope.builder().build().getRecipientOptions()).isEmpty();
     }
 }
