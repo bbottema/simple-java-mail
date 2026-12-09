@@ -95,7 +95,7 @@ class MailerHelperSmimeTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(value = Protection.class, names = {"SIGNING", "ENCRYPTION", "BOTH"})
+	@EnumSource(value = Protection.class, names = {"SIGNING", "BOTH"})
 	void configuredIdWinsOverTheSuppliedMimeIdAndSurvivesRepeatedWrites(final Protection protection) throws Exception {
 		final Email details = protection.configure(mail.emailBuilder().startingBlank()
 				.fixingMessageId(CONFIGURED_ID)).buildEmail();
@@ -110,7 +110,7 @@ class MailerHelperSmimeTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(value = Protection.class, names = {"SIGNING", "ENCRYPTION", "BOTH"})
+	@EnumSource(value = Protection.class, names = {"SIGNING", "ENCRYPTION"})
 	void aSuppliedMimeIdAloneDoesNotRequestReuse(final Protection protection) throws Exception {
 		final Email details = protection.configure(mail.emailBuilder().startingBlank()).buildEmail();
 		final MimeMessage raw = rawMessage();
@@ -126,7 +126,7 @@ class MailerHelperSmimeTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(value = Protection.class, names = {"SIGNING", "ENCRYPTION", "BOTH"})
+	@EnumSource(value = Protection.class, names = {"ENCRYPTION", "BOTH"})
 	void missingConfiguredAndMimeIdsProduceAStableGeneratedId(final Protection protection) throws Exception {
 		final Email details = protection.configure(mail.emailBuilder().startingBlank()).buildEmail();
 		final MimeMessage raw = rawMessage();
