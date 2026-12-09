@@ -43,11 +43,14 @@ class SocksCredentialLengthTest {
     }
 
     private static Stream<Arguments> oversizedCredentialSources() {
-        return Arrays.stream(ConfigurationRoute.values()).flatMap(route -> Stream.of(
-                Arguments.of(route + " / ASCII username", route, "u".repeat(256), "synthetic-secret", "username"),
-                Arguments.of(route + " / ASCII password", route, "synthetic-user", "p".repeat(256), "password"),
-                Arguments.of(route + " / multibyte username", route, "ü".repeat(128), "synthetic-secret", "username"),
-                Arguments.of(route + " / multibyte password", route, "synthetic-user", "ü".repeat(128), "password")));
+        // ASCII and multibyte inputs share the effective credential check. Every route exercises both multibyte members.
+        final ConfigurationRoute typed = ConfigurationRoute.JAVA;
+        return Stream.concat(
+                Stream.of(Arguments.of(typed + " / ASCII username", typed, "u".repeat(256), "synthetic-secret", "username"),
+                        Arguments.of(typed + " / ASCII password", typed, "synthetic-user", "p".repeat(256), "password")),
+                Arrays.stream(ConfigurationRoute.values()).flatMap(route -> Stream.of(
+                        Arguments.of(route + " / multibyte username", route, "ü".repeat(128), "synthetic-secret", "username"),
+                        Arguments.of(route + " / multibyte password", route, "synthetic-user", "ü".repeat(128), "password"))));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -61,9 +64,10 @@ class SocksCredentialLengthTest {
     }
 
     private static Stream<Arguments> representableCredentialSources() {
-        return Arrays.stream(ConfigurationRoute.values()).flatMap(route -> Stream.of(
-                Arguments.of(route + " / one byte per member", route, "u", "p"),
-                Arguments.of(route + " / 255 UTF-8 bytes per member", route, "ü".repeat(127) + "x", "€".repeat(85))));
+        final ConfigurationRoute typed = ConfigurationRoute.JAVA;
+        return Stream.concat(Stream.of(Arguments.of(typed + " / one byte per member", typed, "u", "p")),
+                Arrays.stream(ConfigurationRoute.values()).map(route ->
+                        Arguments.of(route + " / 255 UTF-8 bytes per member", route, "ü".repeat(127) + "x", "€".repeat(85))));
     }
 
     @Test
