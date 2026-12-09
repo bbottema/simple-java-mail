@@ -33,20 +33,11 @@ public class MailerHelperTest {
         assertThatThrownBy(() -> MailerHelper.validate(emailMissingFrom, JMail.strictValidator()))
                 .isInstanceOf(MailCompletenessException.class)
                 .hasMessageContaining("Email is not valid: missing sender.");
-    }
 
-    @Test
-    public void validateLenient() {
-        val emailMissingFrom = newBuilder().clearFromRecipient().buildEmail();
         assertThatNoException().isThrownBy(() -> MailerHelper.validateLenient(emailMissingFrom, JMail.strictValidator()));
-        val emailInvalidFrom = newBuilder().from("invalid", "invalid").buildEmail();
         assertThatNoException().isThrownBy(() -> MailerHelper.validateLenient(emailInvalidFrom));
         assertThatNoException().isThrownBy(() -> MailerHelper.validateLenient(emailInvalidFrom, JMail.strictValidator()));
-    }
 
-    @Test
-    public void validateCompleteness() {
-        val emailMissingFrom = newBuilder().clearFromRecipient().buildEmail();
         assertThatThrownBy(() -> MailerHelper.validateCompleteness(emailMissingFrom))
                 .isInstanceOf(MailCompletenessException.class)
                 .hasMessageContaining("Email is not valid: missing sender.");
