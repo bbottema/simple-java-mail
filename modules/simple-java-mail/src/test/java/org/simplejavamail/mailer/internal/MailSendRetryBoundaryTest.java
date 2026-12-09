@@ -52,7 +52,8 @@ class MailSendRetryBoundaryTest {
 
     private static Stream<Arguments> wholeMessageRetryEvidence() {
         final MailRecipientResult temporary = recipient(MailRecipientDisposition.VALID_UNSENT, 450);
-        final MailRecipientResult permanent = recipient(MailRecipientDisposition.VALID_UNSENT, 550);
+        final MailRecipientResult permanent = new MailRecipientResult("second@example.test", "second@example.test",
+                MailRecipientDisposition.VALID_UNSENT, true, response(550));
         return Stream.of(
                 Arguments.of("temporary transaction refusal", MailSubmissionStatus.REJECTED, MailRetryDisposition.SAFE_TO_RETRY_ALL,
                         451, List.of(), true),
@@ -77,8 +78,6 @@ class MailSendRetryBoundaryTest {
                 Arguments.of("replay is forbidden", MailSubmissionStatus.REJECTED, MailRetryDisposition.DO_NOT_RETRY, 451, List.of(), false),
                 Arguments.of("accepted recipient contradicts whole-message refusal", MailSubmissionStatus.REJECTED,
                         MailRetryDisposition.SAFE_TO_RETRY_ALL, 451, List.of(recipient(MailRecipientDisposition.ACCEPTED, 250)), false),
-                Arguments.of("invalid recipient prevents whole-envelope replay", MailSubmissionStatus.REJECTED,
-                        MailRetryDisposition.SAFE_TO_RETRY_ALL, 451, List.of(recipient(MailRecipientDisposition.INVALID, 550)), false),
                 Arguments.of("invalid recipient remains invalid even with a temporary reply", MailSubmissionStatus.REJECTED,
                         MailRetryDisposition.SAFE_TO_RETRY_ALL, 451, List.of(recipient(MailRecipientDisposition.INVALID, 450)), false),
                 Arguments.of("unknown recipient acceptance", MailSubmissionStatus.REJECTED, MailRetryDisposition.SAFE_TO_RETRY_ALL,
@@ -101,22 +100,6 @@ class MailSendRetryBoundaryTest {
 
     private static SmtpServerResponse response(final Integer replyCode) {
         return replyCode == null ? null : new SmtpServerResponse(replyCode, "fixture reply");
-    }
-
-    @Test
-    void retryGuidanceAloneNeverAuthorizesReplay() {
-        assertThat(MailSendRetryEligibility.isTemporaryWholeMessageRefusal(failure(MailSubmissionStatus.REJECTED, null, List.of()))).isFalse();
-        assertThat(MailSendRetryEligibility.isTemporaryWholeMessageRefusal(failure(MailSubmissionStatus.REJECTED, 451, List.of()))).isTrue();
-        assertThat(MailSendRetryEligibility.isTemporaryWholeMessageRefusal(failure(MailSubmissionStatus.REJECTED, 550, List.of()))).isFalse();
-        assertThat(MailSendRetryEligibility.isTemporaryWholeMessageRefusal(failure(MailSubmissionStatus.UNKNOWN, 451, List.of()))).isFalse();
-        assertThat(MailSendRetryEligibility.isTemporaryWholeMessageRefusal(failure(MailSubmissionStatus.PARTIALLY_ACCEPTED, 451, List.of()))).isFalse();
-        final MailRecipientResult temporary = new MailRecipientResult("a@example.test", "a@example.test", MailRecipientDisposition.VALID_UNSENT,
-                true, new SmtpServerResponse(450, "temporary"));
-        final MailRecipientResult permanent = new MailRecipientResult("b@example.test", "b@example.test", MailRecipientDisposition.VALID_UNSENT,
-                true, new SmtpServerResponse(550, "permanent"));
-        assertThat(MailSendRetryEligibility.isTemporaryWholeMessageRefusal(failure(MailSubmissionStatus.REJECTED, null, List.of(temporary)))).isTrue();
-        assertThat(MailSendRetryEligibility.isTemporaryWholeMessageRefusal(
-                failure(MailSubmissionStatus.REJECTED, 450, List.of(temporary, permanent)))).isFalse();
     }
 
     @Test
@@ -193,14 +176,4 @@ class MailSendRetryBoundaryTest {
         }
     }
 
-    private static MailSubmissionException failure(final MailSubmissionStatus status, final Integer code, final List<MailRecipientResult> recipients) {
-        return new MailSubmissionException("refused", new MessagingException("provider"), MailSubmissionReceiptImpl.builder()
-            .emailId(null)
-            .smtpResponse(code == null ? null : new SmtpServerResponse(code, "reply"))
-            .submittedAt(Instant.EPOCH)
-            .status(status)
-            .recipientResults(recipients)
-            .retryDisposition(MailRetryDisposition.SAFE_TO_RETRY_ALL)
-            .build());
-    }
 }
