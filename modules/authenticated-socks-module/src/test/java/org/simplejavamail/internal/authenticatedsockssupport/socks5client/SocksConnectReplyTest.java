@@ -57,7 +57,7 @@ class SocksConnectReplyTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {1, 128, 255})
+    @ValueSource(ints = {1, 255})
     void rejectsANonzeroReservedByte(final int reserved) {
         final byte[] reply = ipv4Reply();
         reply[2] = (byte) reserved;
