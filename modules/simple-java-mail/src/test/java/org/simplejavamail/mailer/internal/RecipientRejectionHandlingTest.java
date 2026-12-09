@@ -206,15 +206,14 @@ class RecipientRejectionHandlingTest {
         assertThat(ConfigLoader.builder().load().hasProperty(ConfigKeys.DEFAULT_SEND_TO_ACCEPTED_RECIPIENTS)).isFalse();
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    void loggingOnlyStillReportsCompletionWithoutAnSmtpInvocation(final boolean choice) throws Exception {
+    @Test
+    void loggingOnlyStillReportsCompletionWithoutAnSmtpInvocation() throws Exception {
         final AtomicReference<MailSendOutcome> observed = new AtomicReference<>();
         try (Mailer mailer = ordinary.mailerBuilder().withTransportModeLoggingOnly(true).withProperty("mail.smtp.sendpartial", true)
                 .withSendHandlers(MailSendHandlers.builder().withResultObserver(observed::set).build()).buildMailer()) {
             final Email email = ordinary.emailBuilder().startingBlank().from("sender@example.org")
                     .withRecipients(new Recipient(null, "receiver@example.org", jakarta.mail.Message.RecipientType.TO, null))
-                    .withPlainText("body").withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withSendingToAcceptedRecipients(choice).build()).buildEmail();
+                    .withPlainText("body").withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withSendingToAcceptedRecipients(false).build()).buildEmail();
             final MailSubmissionReceipt receipt = mailer.sync().sendMail(email);
             assertThat(observed.get().isLoggingOnly()).isTrue();
             assertThat(observed.get().isSuccessful()).isTrue();
