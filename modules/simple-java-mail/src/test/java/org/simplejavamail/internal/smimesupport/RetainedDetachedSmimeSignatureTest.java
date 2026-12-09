@@ -35,7 +35,9 @@ class RetainedDetachedSmimeSignatureTest {
         assertThat(input.closed).isFalse();
         assertRetainedSignature(email, original);
         assertRetainedSignature(mail.emailBuilder().copying(email).buildEmail(), original);
-        assertRetainedSignature(roundTrip(email), original);
+        final Email restored = roundTrip(email);
+        assertRetainedSignature(restored, original);
+        assertReimportedSignature(restored);
     }
 
     private static void assertRetainedSignature(Email email, byte[] original) throws Exception {
@@ -49,8 +51,10 @@ class RetainedDetachedSmimeSignatureTest {
         assertThat(email.getHTMLText()).contains("cid:part1.0B245DA7.F5872CD5@bennybottema.com");
         assertThat(email.getInspection().getOriginalAttachment(0).readAllBytes())
                 .containsExactly(email.getAttachments().get(0).readAllBytes());
+    }
 
-        // The retained original is MSG, not generated EML. Its unchanged ciphertext still opens to an independently verifiable signature.
+    private static void assertReimportedSignature(final Email email) throws Exception {
+        // Reopen the stored MSG after verifying the original bytes at each snapshot boundary.
         BorrowedInput again = new BorrowedInput(email.getInspection().getOriginalMessage().readAllBytes());
         Email reimported = SimpleJavaMail.fromDefaults().converter().fromOutlookMsg(again).withSmimeDecryption(loadPkcs12KeyStore()).toEmail();
         assertThat(again.closed).isFalse();
