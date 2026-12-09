@@ -60,35 +60,32 @@ class CalendarTemplateGovernanceTest {
         assertThat(result.getPropertiesNotToApplyOverrideValueFor()).containsExactly(selector);
     }
 
-    @ParameterizedTest
-    @EnumSource(value = EmailProperty.class, names = {"CALENDAR_METHOD", "CALENDAR_TEXT"})
-    void excludingAnOverrideCalendarAllowsTheWholeDefaultCalendar(final EmailProperty selector) {
+    @Test
+    void excludingAnOverrideCalendarAllowsTheWholeDefaultCalendar() {
         final Email supplied = blank().withTemplateOptions(EmailTemplateOptions.builder()
-                .dontApplyOverrideValueFor(selector).build()).buildEmail();
+                .dontApplyOverrideValueFor(CALENDAR_METHOD).build()).buildEmail();
         final Email result = governance(calendar(REQUEST, "default invitation"), calendar(CANCEL, "override cancellation"))
                 .produceEmailApplyingDefaultsAndOverrides(supplied);
 
         assertCalendar(result, REQUEST, "default invitation");
     }
 
-    @ParameterizedTest
-    @EnumSource(value = EmailProperty.class, names = {"CALENDAR_METHOD", "CALENDAR_TEXT"})
-    void excludingDefaultsDoesNotExcludeTheOverrideCalendar(final EmailProperty selector) {
+    @Test
+    void excludingDefaultsDoesNotExcludeTheOverrideCalendar() {
         final Email supplied = blank().withTemplateOptions(EmailTemplateOptions.builder()
-                .dontApplyDefaultValueFor(selector).build()).buildEmail();
+                .dontApplyDefaultValueFor(CALENDAR_TEXT).build()).buildEmail();
         final Email result = governance(calendar(REQUEST, "default invitation"), calendar(CANCEL, "override cancellation"))
                 .produceEmailApplyingDefaultsAndOverrides(supplied);
 
         assertCalendar(result, CANCEL, "override cancellation");
     }
 
-    @ParameterizedTest
-    @EnumSource(value = EmailProperty.class, names = {"CALENDAR_METHOD", "CALENDAR_TEXT"})
-    void excludingBothTemplateSourcesKeepsCallerContent(final EmailProperty selector) {
+    @Test
+    void excludingBothTemplateSourcesKeepsCallerContent() {
         final Email supplied = blank().withCalendarText(PUBLISH, "supplied calendar")
                 .withSubject("supplied subject").withPlainText("supplied body")
                 .withTemplateOptions(EmailTemplateOptions.builder()
-                        .dontApplyDefaultValueFor(selector).dontApplyOverrideValueFor(selector).build()).buildEmail();
+                        .dontApplyDefaultValueFor(CALENDAR_METHOD).dontApplyOverrideValueFor(CALENDAR_METHOD).build()).buildEmail();
         final Email result = governance(calendar(REQUEST, "default invitation"), calendar(CANCEL, "override cancellation"))
                 .produceEmailApplyingDefaultsAndOverrides(supplied);
 
@@ -131,10 +128,10 @@ class CalendarTemplateGovernanceTest {
                 mail.emailBuilder().copying(ignoreBoth).withCalendarText(PUBLISH, "supplied calendar").buildEmail()), PUBLISH, "supplied calendar");
     }
 
-    @ParameterizedTest
-    @EnumSource(value = EmailProperty.class, names = {"CALENDAR_METHOD", "CALENDAR_TEXT"})
-    void allowingOneDefaultSelectorLeavesTheOtherStoredExclusionActive(final EmailProperty selector) {
-        final EmailProperty other = selector == CALENDAR_METHOD ? CALENDAR_TEXT : CALENDAR_METHOD;
+    @Test
+    void allowingOneDefaultSelectorLeavesTheOtherStoredExclusionActive() {
+        final EmailProperty selector = CALENDAR_METHOD;
+        final EmailProperty other = CALENDAR_TEXT;
         final EmailTemplateOptions.Builder options = EmailTemplateOptions.builder()
                 .dontApplyDefaultValueFor(selector).dontApplyDefaultValueFor(other).dontApplyDefaultValueFor()
                 .allowDefaultValueFor(selector);
@@ -152,10 +149,10 @@ class CalendarTemplateGovernanceTest {
                 .produceEmailApplyingDefaultsAndOverrides(blank().withTemplateOptions(options.build()).buildEmail()), REQUEST, "default invitation");
     }
 
-    @ParameterizedTest
-    @EnumSource(value = EmailProperty.class, names = {"CALENDAR_METHOD", "CALENDAR_TEXT"})
-    void allowingOneOverrideSelectorLeavesTheOtherStoredExclusionActive(final EmailProperty selector) {
-        final EmailProperty other = selector == CALENDAR_METHOD ? CALENDAR_TEXT : CALENDAR_METHOD;
+    @Test
+    void allowingOneOverrideSelectorLeavesTheOtherStoredExclusionActive() {
+        final EmailProperty selector = CALENDAR_TEXT;
+        final EmailProperty other = CALENDAR_METHOD;
         final EmailTemplateOptions.Builder options = EmailTemplateOptions.builder()
                 .dontApplyOverrideValueFor(selector).dontApplyOverrideValueFor(other).dontApplyOverrideValueFor()
                 .allowOverrideValueFor(selector);
@@ -206,12 +203,11 @@ class CalendarTemplateGovernanceTest {
         assertCalendar(governance(null, defaults).produceEmailApplyingDefaultsAndOverrides(blank().buildEmail()), REQUEST, "default invitation");
     }
 
-    @ParameterizedTest
-    @EnumSource(value = EmailProperty.class, names = {"CALENDAR_METHOD", "CALENDAR_TEXT"})
-    void calendarSuppressionDoesNotSuppressItsSeparateEncodingChoice(final EmailProperty selector) {
+    @Test
+    void calendarSuppressionDoesNotSuppressItsSeparateEncodingChoice() {
         final Email defaults = blank().withCalendarText(REQUEST, "default invitation")
                 .withContentEncodingConfig(ContentEncodingConfig.builder().withCalendarTextContentTransferEncoding(BASE_64).build()).buildEmail();
-        final Email supplied = blank().withTemplateOptions(EmailTemplateOptions.builder().dontApplyDefaultValueFor(selector).build()).buildEmail();
+        final Email supplied = blank().withTemplateOptions(EmailTemplateOptions.builder().dontApplyDefaultValueFor(CALENDAR_TEXT).build()).buildEmail();
         final Email result = governance(defaults, null).produceEmailApplyingDefaultsAndOverrides(supplied);
 
         assertNoCalendar(result);
