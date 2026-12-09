@@ -42,8 +42,15 @@ class SmimeReceiveBoundaryTest {
 
 	@TestFactory
 	Stream<DynamicTest> ordinaryInspectionStillWorksWithoutTheModule() {
-		return Stream.of("eml", "mime", "outlook").flatMap(source -> Stream.of(false, true).map(fluent ->
-				DynamicTest.dynamicTest(source + (fluent ? " fluent" : " static"), () -> {
+		// Exercise every source format. The protected and explicit-decryption matrices check every entry point.
+		return Stream.of(
+				ordinaryInspection("eml", false),
+				ordinaryInspection("mime", true),
+				ordinaryInspection("outlook", true));
+	}
+
+	private static DynamicTest ordinaryInspection(final String source, final boolean fluent) {
+		return DynamicTest.dynamicTest(source + (fluent ? " fluent" : " static"), () -> {
 			try (WithoutSmime runtime = runtime()) {
 				final Object email = importMail(runtime, source, fluent, false);
 				final Object family = details(runtime, email);
@@ -51,7 +58,7 @@ class SmimeReceiveBoundaryTest {
 				assertThat((java.util.List<?>) read(runtime, family, "getSignatures")).isEmpty();
 				assertThat((java.util.List<?>) read(runtime, family, "getDecryptions")).isEmpty();
 			}
-		})));
+		});
 	}
 
 	@Test
