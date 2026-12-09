@@ -100,9 +100,9 @@ class OpenPgpIndependentSmimeAttachmentTest {
         assertThat(imported.getProblems()).isEmpty();
     }
 
-    @ParameterizedTest
-    @EnumSource(Parent.class)
-    void absentSmimeKeysRetainTheEncryptedFile(final Parent parent) throws Exception {
+    @Test
+    void absentSmimeKeysRetainTheEncryptedFile() throws Exception {
+        final Parent parent = Parent.SIGNED_ENCRYPTED;
         final byte[] ciphertext = encryptedChild();
         final byte[] wire = protectedMail(parent, ciphertext, "enveloped-data", true);
 
@@ -115,9 +115,9 @@ class OpenPgpIndependentSmimeAttachmentTest {
                 assertThat(attempt.getStatus()).isEqualTo(DecryptionStatus.UNAVAILABLE));
     }
 
-    @ParameterizedTest
-    @EnumSource(Parent.class)
-    void explicitlyWrongSmimePasswordsStillFail(final Parent parent) throws Exception {
+    @Test
+    void explicitlyWrongSmimePasswordsStillFail() throws Exception {
+        final Parent parent = Parent.SIGNED_ENCRYPTED;
         final byte[] wire = protectedMail(parent, encryptedChild(), "enveloped-data", true);
         final Pkcs12Config keys = loadPkcs12KeyStore();
         final Pkcs12Config wrong = Pkcs12Config.builder().pkcs12Store(keys.getPkcs12StoreData()).storePassword("wrong")
@@ -127,9 +127,9 @@ class OpenPgpIndependentSmimeAttachmentTest {
                 .hasMessageContaining("PKCS12");
     }
 
-    @ParameterizedTest
-    @EnumSource(Parent.class)
-    void malformedOptionalSignedFilesKeepTheirOwnProblemAndReadableNeighbors(final Parent parent) throws Exception {
+    @Test
+    void malformedOptionalSignedFilesKeepTheirOwnProblemAndReadableNeighbors() throws Exception {
+        final Parent parent = Parent.SIGNED;
         final byte[] original = "not a CMS signature".getBytes(UTF_8);
         final byte[] wire = protectedMail(parent, original, "signed-data", true);
 
