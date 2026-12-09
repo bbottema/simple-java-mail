@@ -22,6 +22,7 @@ public class MailerHelperTest {
         val email = newBuilder().buildEmail();
         assertThatNoException().isThrownBy(() -> MailerHelper.validate(email));
         assertThatNoException().isThrownBy(() -> MailerHelper.validate(email, JMail.strictValidator()));
+        assertThatNoException().isThrownBy(() -> MailerHelper.scanForInjectionAttacks(email));
 
         val emailInvalidFrom = newBuilder().from("invalid", "invalid").buildEmail();
         assertThatNoException().isThrownBy(() -> MailerHelper.validate(emailInvalidFrom));
@@ -46,6 +47,12 @@ public class MailerHelperTest {
         assertThatThrownBy(() -> MailerHelper.validateCompleteness(emailMissingRecipients))
                 .isInstanceOf(MailCompletenessException.class)
                 .hasMessageContaining("Email is not valid: missing recipients");
+
+        assertThatNoException().isThrownBy(() -> MailerHelper.validateAddresses(emailMissingFrom, null));
+
+        assertThatThrownBy(() -> MailerHelper.validateAddresses(emailInvalidFrom, JMail.validator()))
+                .isInstanceOf(MailInvalidAddressException.class)
+                .hasMessageContaining("Invalid FROM address: invalid");
     }
 
     @Test
@@ -69,14 +76,6 @@ public class MailerHelperTest {
         assertThatNoException().isThrownBy(() -> MailerHelper.validateAddresses(emailWithEncodedWordInDisplayName, JMail.validator()));
 
         // problem cases
-        val emailMissingFrom = newBuilder().clearFromRecipient().buildEmail();
-        assertThatNoException().isThrownBy(() -> MailerHelper.validateAddresses(emailMissingFrom, null));
-
-        val emailInvalidFrom = newBuilder().from("invalid", "invalid").buildEmail();
-        assertThatThrownBy(() -> MailerHelper.validateAddresses(emailInvalidFrom, JMail.validator()))
-                .isInstanceOf(MailInvalidAddressException.class)
-                .hasMessageContaining("Invalid FROM address: invalid");
-
         val emailInvalidBcc = newBuilder().withRecipients(new Recipient("invalid", "invalid", BCC, null)).buildEmail();
         assertThatThrownBy(() -> MailerHelper.validateAddresses(emailInvalidBcc, JMail.validator()))
                 .isInstanceOf(MailInvalidAddressException.class)
@@ -135,14 +134,7 @@ public class MailerHelperTest {
     }
 
     @Test
-    public void scanForInjectionAttacks() {
-    }
-
-    @Test
     public void scanForInjectionAttack() {
-        val safeEmail = newBuilder().buildEmail();
-        assertThatNoException().isThrownBy(() -> MailerHelper.scanForInjectionAttacks(safeEmail));
-
         assertThatThrownBy(() -> MailerHelper.scanForInjectionAttacks(newBuilder()
                 .withSubject("hmm \n ee")
                 .buildEmail()))
