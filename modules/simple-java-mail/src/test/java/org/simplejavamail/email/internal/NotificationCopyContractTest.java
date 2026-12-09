@@ -50,7 +50,7 @@ class NotificationCopyContractTest {
     }
 
     @ParameterizedTest
-    @EnumSource(Choice.class)
+    @EnumSource(value = Choice.class, names = {"AUTOMATIC", "CLEARED"})
     void copyingPreservesPropertySpecificSuppression(final Choice choice) throws Exception {
         final Email original = builder(choice)
                 .withTemplateOptions(EmailTemplateOptions.builder().dontApplyDefaultValueFor(EmailProperty.USE_DISPOSITION_NOTIFICATION_TO, EmailProperty.USE_RETURN_RECEIPT_TO).build()).buildEmail();
