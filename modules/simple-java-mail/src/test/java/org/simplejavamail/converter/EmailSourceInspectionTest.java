@@ -56,7 +56,9 @@ class EmailSourceInspectionTest {
     @ParameterizedTest @EnumSource(Route.class)
     void retainsCompleteUndecodableSubjectAndItsOrigin(Route route) throws Exception {
         String subject = "=?UTF-8?Q?Known?= " + BAD;
-        Email email = convert(route, message("Subject: " + subject + "\r\n"));
+        final String fields = "Subject: " + subject + "\r\n";
+        final String eml = message(route == Route.EXACT ? fields + "Comments: " + BAD + "\r\n" : fields);
+        Email email = convert(route, eml);
         assertThat(email.getSubject()).isEqualTo(subject);
         assertThat(email.getPlainText()).isEqualTo("Readable body\r\n");
         assertThat(headerValues(email.getSourceData(), "Subject")).containsExactly(subject);
@@ -70,6 +72,10 @@ class EmailSourceInspectionTest {
             assertThat(problem.getSources()).singleElement().isSameAs(firstHeader(email.getSourceData(), "Subject"));
             assertThat(problem.getOrigin()).isSameAs(email.getSourceData().getOrigin());
         });
+        if (route == Route.EXACT) {
+            assertThat(headerValues(email.getSourceData(), "Comments")).containsExactly(BAD);
+            assertThat(MAIL.converter().fromEmail(email).toEmlBytes()).containsExactly(eml.getBytes(UTF_8));
+        }
     }
 
     @Test void repeatedCopiesAndSerializationKeepTheFirstOriginDespiteNewIds() throws Exception {
@@ -153,13 +159,6 @@ class EmailSourceInspectionTest {
         };
         Email email = MAIL.converter().fromMimeMessage(input).toEmail();
         assertThat(headerValues(email.getSourceData(), "X-Null")).hasSize(1).containsNull();
-    }
-
-    @Test void exactInspectionKeepsAuthoritativeBytesDespiteRecoveredHeaders() throws Exception {
-        String eml = message("Subject: " + BAD + "\r\nComments: " + BAD + "\r\n");
-        Email exact = convert(Route.EXACT, eml);
-        assertThat(MAIL.converter().fromEmail(exact).toEmlBytes()).containsExactly(eml.getBytes(UTF_8));
-        assertThat(exact.getProblems()).hasSize(1);
     }
 
     @Test void oldSnapshotsWithoutCapturedFieldsDoNotInventSourceHistory() throws Exception {
