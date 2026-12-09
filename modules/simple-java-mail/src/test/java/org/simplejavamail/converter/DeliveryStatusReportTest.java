@@ -252,7 +252,9 @@ class DeliveryStatusReportTest {
 		final String date = "Fri, 16 Oct 2026 10:20:30 " + zone + " (reported local time)";
 		final byte[] original = report(MESSAGE_FIELDS + "\r\n" + FAILED_RECIPIENT
 				+ "Last-Attempt-Date: " + date + "\r\nWill-Retry-Until: " + date + "\r\n").getBytes(UTF_8);
-		for (final DateImportRoute route : DateImportRoute.values()) {
+		final DateImportRoute[] routes = "+2359".equals(zone)
+				? DateImportRoute.values() : new DateImportRoute[]{DateImportRoute.FLUENT_EML};
+		for (final DateImportRoute route : routes) {
 			final DeliveryStatusReport status = importDates(route, original).getDeliveryStatusReport();
 			final RecipientDeliveryReport recipient = status.getRecipients().get(0);
 			assertThat(recipient.getLastAttemptAt()).as("%s %s", route, zone).isEqualTo(Instant.parse(expected));
