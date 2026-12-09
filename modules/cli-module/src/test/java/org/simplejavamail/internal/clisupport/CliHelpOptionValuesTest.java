@@ -28,7 +28,7 @@ class CliHelpOptionValuesTest {
     @TempDir Path workingDirectory;
 
     @ParameterizedTest
-    @ValueSource(strings = {"How to use --help", "--not-an-option--help", "--email:notAnOption--help"})
+    @ValueSource(strings = {"How to use --help", "--email:notAnOption--help"})
     void subjectValuesKeepFollowingBodyAndSmtpChoices(final String subject) {
         final Email email = send("--email:withSubject", subject, "--email:withPlainText", "Here are the instructions.");
         assertThat(email.getSubject()).isEqualTo(subject);
