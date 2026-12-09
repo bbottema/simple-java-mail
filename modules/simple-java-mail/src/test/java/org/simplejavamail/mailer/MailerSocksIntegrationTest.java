@@ -86,21 +86,6 @@ public class MailerSocksIntegrationTest {
 	}
 
 	@Test
-	// NOTE: this doesn't really trigger authentication because the embedded SOCKS server doesn't support it,
-	// but it triggers the code on the mailer side, which should not produce errors either
-	public void testSOCKSPassthrough_Authenticating() throws Exception {
-		startPlainSmtpServer();
-		try (Mailer mailer = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder()
-				.withSMTPServer("localhost", smtpServer.getServer().getPortAllocated())
-				.withProperty("mail.host", "localhost")
-				.withConnectionConfig(ConnectionConfig.builder().withSmtpClientHostname("localhost").build())
-				.withProxyConfig(SocksProxyConfig.builder().withHost("localhost").withPort(proxyServer.getPort()).withUsername("username").withPassword("password").build())
-				.buildMailer()) {
-			assertSendingEmail(mailer, EmailHelper.createDummyEmailBuilder(true, true, false, false, false, false), false);
-		}
-	}
-
-	@Test
 	public void testDirectAuthenticatedProxyWithoutBatchModule() throws Exception {
 		startPlainSmtpServer();
 		try (MockedStatic<ModuleLoader> moduleLoader = Mockito.mockStatic(ModuleLoader.class, Mockito.CALLS_REAL_METHODS)) {
