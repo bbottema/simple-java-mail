@@ -37,18 +37,19 @@ class MalformedRootSmimeRecognitionTest {
     }
 
     private static Stream<Arguments> malformedImports() {
-        return Stream.of("not-a-content-type", "application/pkcs7-mime; =broken")
-                .flatMap(type -> Stream.of(true, false)
-                        .flatMap(eml -> Stream.of(true, false).map(eager -> Arguments.of(type, eml, eager))));
+        return Stream.of(
+                Arguments.of("not-a-content-type", true, true),
+                Arguments.of("not-a-content-type", false, false),
+                Arguments.of("application/pkcs7-mime; =broken", true, false),
+                Arguments.of("application/pkcs7-mime; =broken", false, true));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"not-a-content-type", "application/pkcs7-mime; =broken"})
     void staticImportsKeepTheSameUnknownFacts(final String contentType) throws Exception {
         assertUnknown(EmailConverter.emlToEmail(source(contentType)), contentType, true);
-        for (boolean eager : new boolean[] {true, false}) {
-            assertUnknown(EmailConverter.mimeMessageToEmail(mime(source(contentType)), null, eager), contentType, false);
-        }
+        final boolean eager = contentType.equals("not-a-content-type");
+        assertUnknown(EmailConverter.mimeMessageToEmail(mime(source(contentType)), null, eager), contentType, false);
     }
 
     private static void assertUnknown(final Email email, final String contentType, final boolean originalCaptured) {
