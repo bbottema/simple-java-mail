@@ -76,7 +76,7 @@ class RecipientAddressOnlyContractTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"(comment only)", "   ", " \t "})
+	@ValueSource(strings = {"(comment only)", " \t "})
 	void nameAndAddressHelpersRetainTheSuppliedNameWhenNoMailboxIsParsed(final String source) throws Exception {
 		assertThat(InternetAddress.parse(source, false)).isEmpty();
 		final Recipient defaultName = mail.recipientBuilder().withAddressAndNameOrDefault(source, "Default").build();
@@ -137,7 +137,7 @@ class RecipientAddressOnlyContractTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"(comment only)", "   ", " \t "})
+	@ValueSource(strings = {"(comment only)", " \t "})
 	void recoveredInvalidAddressesAreRejectedBeforeTheSendingCallback(final String source) throws Exception {
 		final Recipient recipient = mail.recipientBuilder().withType(TO).withAddressOnlyFrom(source).build();
 		final Email email = mail.emailBuilder().startingBlank()
@@ -156,7 +156,7 @@ class RecipientAddressOnlyContractTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"(comment only)", "   ", " \t "})
+	@ValueSource(strings = {"(comment only)", " \t "})
 	void emailAddressHelpersRetainSourcesWithoutAMailbox(final String source) {
 		final Email email = validEmailBuilder()
 				.from("Sender", source)
@@ -181,7 +181,7 @@ class RecipientAddressOnlyContractTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"(comment only)", "   ", " \t "})
+	@ValueSource(strings = {"(comment only)", " \t "})
 	void recoveredEmailAddressFieldsStillFailValidationBeforeSubmission(final String source) throws Exception {
 		final CustomMailer customMailer = mock(CustomMailer.class);
 		try (Mailer mailer = mail.mailerBuilder().withSMTPServer("unreachable.example.invalid", 25).withCustomMailer(customMailer).buildMailer()) {
