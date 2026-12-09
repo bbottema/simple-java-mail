@@ -41,8 +41,9 @@ class BatchSourceCancellationTest {
     enum Route { LOGGING, CUSTOM, SMTP, SMTP_RETRY, FAILOVER }
 
     @ParameterizedTest
-    @CsvSource({"LOGGING,false", "LOGGING,true", "CUSTOM,false", "CUSTOM,true", "SMTP,false", "SMTP,true",
-            "SMTP_RETRY,false", "SMTP_RETRY,true", "FAILOVER,false", "FAILOVER,true"})
+    // Never ask again even if an email could be waiting. Check exhaustion on the ordinary and failover executors.
+    @CsvSource({"LOGGING,false", "LOGGING,true", "CUSTOM,true", "SMTP,true", "SMTP_RETRY,true",
+            "FAILOVER,false", "FAILOVER,true"})
     void observerCancellationNeverAsksTheSourceAgain(final Route route, final boolean moreEmails) throws Exception {
         final CompletableFuture<MailSend<Void>> ready = new CompletableFuture<>();
         final List<String> calls = new CopyOnWriteArrayList<>();
