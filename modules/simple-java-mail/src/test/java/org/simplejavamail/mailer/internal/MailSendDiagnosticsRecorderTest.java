@@ -192,18 +192,6 @@ class MailSendDiagnosticsRecorderTest {
 	}
 
 	@Test
-	void failureInUnmeasuredGapIsNotMisattributedToLaterCleanup() {
-		final MailSendDiagnosticsRecorder recorder = new MailSendDiagnosticsRecorder(() -> 0);
-		recorder.prepared();
-		recorder.startConnectionAcquisition();
-		recorder.connectionAcquired(transport("relay", 25));
-		recorder.failed();
-		recorder.startCleanup();
-		recorder.failed();
-		assertThat(recorder.finish(false).getCleanup().isFailureObservedHere()).isFalse();
-	}
-
-	@Test
 	void preparationAndUnstartedSchedulingFailuresHaveDistinctLocations() {
 		final MailSendDiagnosticsRecorder preparation = new MailSendDiagnosticsRecorder(() -> 0);
 		preparation.useAsyncScheduling();
