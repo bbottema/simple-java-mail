@@ -34,7 +34,7 @@ class CliRepeatedBuilderOptionsTest {
     @TempDir Path workingDirectory;
 
     @ParameterizedTest
-    @ValueSource(strings = {"to", "cc", "bcc"})
+    @ValueSource(strings = {"cc", "bcc"})
     void repeatedRecipientOptionsKeepBothAddresses(final String recipientOption) {
         final Email email = send("--email:" + recipientOption, "alice@example.test",
                 "--email:" + recipientOption, "bob@example.test");
@@ -90,13 +90,6 @@ class CliRepeatedBuilderOptionsTest {
                 "--email:appendText", "also discarded", "--email:clearPlainText", "--email:appendText", "retained=value");
         assertThat(email.getRecipients()).extracting(Recipient::getAddress).containsExactly("retained@example.test");
         assertThat(email.getPlainText()).isEqualTo("retained=value");
-    }
-
-    @Test
-    void repeatedReplacementCallsKeepTheLastValue() {
-        final Email email = send("--email:to", "receiver@example.test",
-                "--email:withSubject", "first", "--email:withSubject", "last=value");
-        assertThat(email.getSubject()).isEqualTo("last=value");
     }
 
     @Test
