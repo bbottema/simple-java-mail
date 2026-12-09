@@ -36,27 +36,20 @@ class ConfidentialHelperOutputTest {
     private static final SimpleJavaMail MAIL = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
     private static Email receivedFixture;
 
-    @Test
-    void aReplyQuotingActuallyDecryptedContentRequiresProtectionAtTheArtifactBoundary() throws Exception {
-        final Email received = decryptedMessage();
-        assertThat(received.getPlainText()).isEqualTo("confidential document");
-        final Email reply = MAIL.emailBuilder().replyingTo(received).from("reader@example.org").buildEmail();
-        assertThat(reply.getPlainText()).contains("confidential document");
-        assertThatThrownBy(() -> MAIL.converter().fromEmail(reply).toEmlBytes())
-                .isInstanceOf(MailException.class).hasMessageContaining("confidential");
-    }
-
     @ParameterizedTest
     @EnumSource(Output.class)
     void conversionConsentAppliesToEveryTerminalWithoutChangingTheDraft(final Output output) throws Exception {
         final Email source = decryptedMessage();
+        assertThat(source.getPlainText()).isEqualTo("confidential document");
         final Email reply = MAIL.emailBuilder().replyingTo(source).from("reader@example.org").buildEmail();
+        assertThat(reply.getPlainText()).contains("confidential document");
         final EmailConversion conversion = MAIL.converter().fromEmail(reply);
         assertThat(conversion.isUnencryptedContentAllowed()).isFalse();
         conversion.allowUnencryptedContent();
         assertThat(conversion.isUnencryptedContentAllowed()).isTrue();
         output.assertUsable(conversion);
-        assertThatThrownBy(() -> MAIL.converter().fromEmail(reply).toEmlBytes()).isInstanceOf(MailException.class);
+        assertThatThrownBy(() -> MAIL.converter().fromEmail(reply).toEmlBytes())
+                .isInstanceOf(MailException.class).hasMessageContaining("confidential");
         assertThat(source.getProblems()).isEmpty();
         assertThat(reply.getProblems()).isEmpty();
     }
