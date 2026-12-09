@@ -76,8 +76,27 @@ class ResultScalarSnapshotTest {
     }
 
     @Test
-    void wholeSectionsStayOptionalAndRetainIdentityAndProtocolFacts() throws Exception {
+    void writingNewSnapshotsPreservesFieldTypesAndRoundTripsAllResults() throws Exception {
         final Map<String, Object> values = beforeChange();
+        assertLegacySections(values);
+        for (final Object value : values.values()) {
+            assertThat(ObjectStreamClass.lookup(value.getClass()).getSerialVersionUID()).as(value.getClass().getName()).isEqualTo(1L);
+        }
+        assertThat(ObjectStreamClass.lookup(SmtpConnectionReport.class).getField("port").getType()).isEqualTo(int.class);
+        assertThat(ObjectStreamClass.lookup(values.get("outcome").getClass()).getField("readyAt").getType()).isEqualTo(Instant.class);
+        assertThat(ObjectStreamClass.lookup(values.get("progress").getClass()).getField("bytesWritten").getType()).isEqualTo(Long.class);
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ObjectOutputStream output = new ObjectOutputStream(bytes)) { output.writeObject(values); }
+        final Map<String, Object> restored = read(bytes.toByteArray());
+        assertThat(((MailSendOutcome) restored.get("outcome")).getStartedAt()).isEqualTo(Instant.EPOCH);
+        assertThat(((MailSendOutcome) restored.get("unstarted")).getStartedAt()).isNull();
+        assertThat(((MailSendProgress) restored.get("progress")).getBytesWritten()).isZero();
+        assertThat(((MailSendProgress) restored.get("noBytes")).getBytesWritten()).isNull();
+        assertThat(((SmtpConnectionReport) restored.get("failedProbe")).getPort()).isNull();
+        assertThat(restored.keySet()).containsExactlyElementsOf(values.keySet());
+    }
+
+    private static void assertLegacySections(final Map<String, Object> values) {
         final MailSendOutcome outcome = (MailSendOutcome) values.get("outcome");
         assertThat(outcome.getDiagnostics()).containsSame((MailSendDiagnostics) values.get("diagnostics"));
         assertThat(outcome.getFailure()).isEmpty();
@@ -105,26 +124,6 @@ class ResultScalarSnapshotTest {
         assertThat(unstarted.getDiagnostics()).isEmpty();
         assertThat(unstarted.getFailure()).hasValueSatisfying(failure ->
                 assertThat(failure).isInstanceOf(IllegalStateException.class).hasMessage("Admission rejected."));
-    }
-
-    @Test
-    void writingNewSnapshotsPreservesFieldTypesAndRoundTripsAllResults() throws Exception {
-        final Map<String, Object> values = beforeChange();
-        for (final Object value : values.values()) {
-            assertThat(ObjectStreamClass.lookup(value.getClass()).getSerialVersionUID()).as(value.getClass().getName()).isEqualTo(1L);
-        }
-        assertThat(ObjectStreamClass.lookup(SmtpConnectionReport.class).getField("port").getType()).isEqualTo(int.class);
-        assertThat(ObjectStreamClass.lookup(values.get("outcome").getClass()).getField("readyAt").getType()).isEqualTo(Instant.class);
-        assertThat(ObjectStreamClass.lookup(values.get("progress").getClass()).getField("bytesWritten").getType()).isEqualTo(Long.class);
-        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (ObjectOutputStream output = new ObjectOutputStream(bytes)) { output.writeObject(values); }
-        final Map<String, Object> restored = read(bytes.toByteArray());
-        assertThat(((MailSendOutcome) restored.get("outcome")).getStartedAt()).isEqualTo(Instant.EPOCH);
-        assertThat(((MailSendOutcome) restored.get("unstarted")).getStartedAt()).isNull();
-        assertThat(((MailSendProgress) restored.get("progress")).getBytesWritten()).isZero();
-        assertThat(((MailSendProgress) restored.get("noBytes")).getBytesWritten()).isNull();
-        assertThat(((SmtpConnectionReport) restored.get("failedProbe")).getPort()).isNull();
-        assertThat(restored.keySet()).containsExactlyElementsOf(values.keySet());
     }
 
     private static Map<String, Object> beforeChange() throws Exception {
