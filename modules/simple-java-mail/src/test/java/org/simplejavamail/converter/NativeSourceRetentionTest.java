@@ -13,6 +13,9 @@ import org.simplejavamail.api.email.EmailSourceContent;
 import org.simplejavamail.api.email.EmailSourceData;
 import org.simplejavamail.api.email.EmailSourcePart;
 import org.simplejavamail.api.email.EmailSourceProperty;
+import org.simplejavamail.api.email.ValueDerivation;
+import org.simplejavamail.api.email.ValueOrigin;
+import org.simplejavamail.api.outlook.OutlookEmailConversionResult;
 import org.simplejavamail.internal.outlooksupport.internal.model.OutlookMessageProxy;
 import org.simplejavamail.outlookmessageparser.OutlookMessageParser;
 import org.simplejavamail.outlookmessageparser.model.OutlookMessage;
@@ -47,7 +50,13 @@ class NativeSourceRetentionTest {
         assertThat(reader.getBodyRTF()).isNotEmpty();
         assertThat(reader.getBodyHTML()).isNull();
 
-        final Email email = MAIL.converter().fromOutlookMsg(new ByteArrayInputStream(msg)).toEmail();
+        final OutlookEmailConversionResult converted = MAIL.converter().fromOutlookMsg(new ByteArrayInputStream(msg))
+                .toEmailBuilderWithOutlookData();
+        assertThat(converted.getOutlookMessageData().getBodyHTML()).isNull();
+        assertThat(converted.getOutlookMessageData().getBodyRTF()).startsWith("{\\rtf").isEqualTo(reader.getBodyRTF());
+        final Email email = converted.buildEmail();
+        assertThat(email.getInspection().getHTMLText().getDerivation()).isEqualTo(ValueDerivation.RTF_RENDERED_HTML);
+        assertThat(email.getInspection().getHTMLText().getOrigin()).isEqualTo(ValueOrigin.DERIVED);
         assertThat(email.getHTMLText()).isEqualTo(reader.getConvertedBodyHTML()).isNotEmpty();
         assertThat(email.getHTMLText()).contains(expectedHtmlContent).doesNotContain("{\\rtf", "\\fromtext", "\\pard");
         assertThat(email.getPlainText()).isEqualTo(reader.getBodyText()).isNotEmpty();

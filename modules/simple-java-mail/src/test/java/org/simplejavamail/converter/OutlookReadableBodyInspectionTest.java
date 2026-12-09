@@ -2,8 +2,6 @@ package org.simplejavamail.converter;
 
 import org.apache.poi.poifs.filesystem.POIFSFileSystem;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.AttachmentResource;
 import org.simplejavamail.api.email.Email;
@@ -74,20 +72,17 @@ class OutlookReadableBodyInspectionTest {
         assertThat(email.getInspection().getHTMLText().getOrigin()).isEqualTo(ValueOrigin.DERIVED);
     }
 
-    @ParameterizedTest
-    @CsvSource({"'simple email with TO and CC.msg',RTF_ENCAPSULATED_HTML,EXTRACTED",
-            "'#576 RtfSampleEmail.msg',RTF_RENDERED_HTML,DERIVED"})
-    void readerDerivedHtmlRetainsItsRealNativeSource(final String fixture, final ValueDerivation derivation,
-            final ValueOrigin origin) throws Exception {
-        final byte[] msg = fixture(fixture);
+    @Test
+    void encapsulatedHtmlRetainsTheNativeRtfSource() throws Exception {
+        final byte[] msg = fixture("simple email with TO and CC.msg");
         final OutlookEmailConversionResult converted = MAIL.converter().fromOutlookMsg(new ByteArrayInputStream(msg))
                 .toEmailBuilderWithOutlookData();
         final Email email = converted.buildEmail();
         assertThat(converted.getOutlookMessageData().getBodyHTML()).isNull();
         assertThat(converted.getOutlookMessageData().getBodyRTF()).startsWith("{\\rtf");
         assertThat(email.getHTMLText()).isNotEmpty().doesNotContain("{\\rtf");
-        assertThat(email.getInspection().getHTMLText().getDerivation()).isEqualTo(derivation);
-        assertThat(email.getInspection().getHTMLText().getOrigin()).isEqualTo(origin);
+        assertThat(email.getInspection().getHTMLText().getDerivation()).isEqualTo(ValueDerivation.RTF_ENCAPSULATED_HTML);
+        assertThat(email.getInspection().getHTMLText().getOrigin()).isEqualTo(ValueOrigin.EXTRACTED);
     }
 
     @Test
