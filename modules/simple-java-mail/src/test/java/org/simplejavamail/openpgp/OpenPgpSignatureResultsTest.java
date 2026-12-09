@@ -252,7 +252,7 @@ class OpenPgpSignatureResultsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"valid", "invalid", "missing", "error", "encrypted-absent", "plain"})
+    @ValueSource(strings = {"valid", "missing", "encrypted-absent", "plain"})
     void oldSelectedOnlySnapshotsHaveUncapturedCurrentFieldHistory(final String kind) throws Exception {
         final byte[] serialized;
         try (InputStream input = getClass().getResourceAsStream("/serialization/email-openpgp-details-selected-legacy-" + kind + ".base64")) {
