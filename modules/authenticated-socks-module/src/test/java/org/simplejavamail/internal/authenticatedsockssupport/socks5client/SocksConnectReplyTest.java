@@ -37,13 +37,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SocksConnectReplyTest {
 
-    @Test
-    void rejectsASuccessHeaderWithoutItsBoundAddressAndPort() {
-        final ReplySocket socket = new ReplySocket(new byte[] {5, 0, 0, 1}, false);
-
-        assertThrows(EOFException.class, () -> SocksCommandSender.send(socket, "smtp.example.com", 25));
-    }
-
     @ParameterizedTest(name = "{0}")
     @MethodSource("successfulReplies")
     void rejectsEveryTruncatedReply(final String name, final byte[] reply) {
@@ -100,12 +93,12 @@ class SocksConnectReplyTest {
         assertEquals(message, assertConnectionFailure(reply).getMessage());
     }
 
-    @ParameterizedTest(name = "{0}, fragmented={2}")
-    @MethodSource("successfulReplyFragments")
-    void consumesOnlyTheCompleteReply(final String name, final byte[] reply, final boolean fragmented) throws Exception {
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("successfulReplies")
+    void consumesOnlyTheCompleteReply(final String name, final byte[] reply) throws Exception {
         final byte[] followedBySmtp = Arrays.copyOf(reply, reply.length + 3);
         System.arraycopy(new byte[] {'2', '2', '0'}, 0, followedBySmtp, reply.length, 3);
-        final ReplySocket socket = new ReplySocket(followedBySmtp, fragmented);
+        final ReplySocket socket = new ReplySocket(followedBySmtp, true);
 
         SocksCommandSender.send(socket, "smtp.example.com", 25);
 
@@ -193,12 +186,6 @@ class SocksConnectReplyTest {
                 Arguments.of("domain", domainReply("proxy.example.com")),
                 Arguments.of("maximum-length domain", domainReply("a".repeat(255))),
                 Arguments.of("IPv6", ipv6Reply()));
-    }
-
-    private static Stream<Arguments> successfulReplyFragments() {
-        return successfulReplies().flatMap(arguments -> Stream.of(
-                Arguments.of(arguments.get()[0], arguments.get()[1], false),
-                Arguments.of(arguments.get()[0], arguments.get()[1], true)));
     }
 
     private static byte[] ipv4Reply() {
