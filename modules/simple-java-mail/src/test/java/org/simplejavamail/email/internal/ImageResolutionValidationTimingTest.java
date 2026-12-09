@@ -80,19 +80,12 @@ class ImageResolutionValidationTimingTest {
         }
     }
 
-    @ParameterizedTest
-    @EnumSource(Repair.class)
-    void finalChoicesCanDisableReplaceOrClearTheMalformedInheritedBase(final Repair repair) throws Exception {
+    @Test
+    void aFreshDraftCanReplaceTheMalformedInheritedBase() throws Exception {
         final EmailPopulatingBuilder draft = malformedFactory(true).emailBuilder().startingBlank();
-        applyRepair(draft, repair);
+        applyRepair(draft, Repair.REPLACE);
 
-        final Email result = draft.buildEmail();
-        if (repair == Repair.DISABLE) {
-            assertThat(result.getPlainText()).isEqualTo("Disabled");
-            assertThat(result.getEmbeddedImages()).isEmpty();
-        } else {
-            assertImage(result);
-        }
+        assertImage(draft.buildEmail());
     }
 
     @ParameterizedTest
@@ -106,6 +99,7 @@ class ImageResolutionValidationTimingTest {
         assertThatCode(draft::buildEmail).doesNotThrowAnyException();
         if (repair == Repair.DISABLE) {
             assertThat(result.getPlainText()).isEqualTo("Disabled");
+            assertThat(result.getEmbeddedImages()).isEmpty();
         } else {
             assertImage(result);
         }
