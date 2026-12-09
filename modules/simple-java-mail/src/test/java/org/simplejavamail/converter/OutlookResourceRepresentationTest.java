@@ -29,7 +29,8 @@ class OutlookResourceRepresentationTest {
     private static final byte[] DOCUMENT = {4, 5, 6};
 
     @ParameterizedTest
-    @EnumSource(ResourceRepresentationCase.class)
+    // Both ampersand variants give this fixture the same literal filename. The HTML variants still run separately below.
+    @EnumSource(value = ResourceRepresentationCase.class, mode = EnumSource.Mode.EXCLUDE, names = "NUMERIC_AMPERSAND")
     void msgNamesStayLiteralAndDistinctFromTheContentIdAcrossImportCopyAndMimeExport(final ResourceRepresentationCase representation)
             throws Exception {
         final byte[] msg = source(representation.getFilename());
