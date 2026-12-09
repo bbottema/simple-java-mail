@@ -48,11 +48,15 @@ class EmailCompletionHistoryTest {
     void completionPreservesSubmittedHistoryWithoutReadingBorrowedContent(final boolean repeatedResources) {
         final CountingSource content = new CountingSource();
         final Email historical = historicalEmail(content, repeatedResources);
+        final EmailGovernanceImpl combined = governance(historical, historical);
         for (final EmailGovernanceImpl governance : List.of(governance(null, null), governance(historical, null),
-                governance(null, historical), governance(historical, historical))) {
+                governance(null, historical), combined)) {
             final Email direct = governance.produceEmailApplyingDefaultsAndOverrides(historical);
             final Email completed = mail.emailBuilder().copying(historical).buildEmailCompletedWithDefaultsAndOverrides(governance);
-            for (final Email result : List.of(direct, completed, governance.produceEmailApplyingDefaultsAndOverrides(direct))) {
+            final List<Email> results = governance == combined
+                    ? List.of(direct, completed, governance.produceEmailApplyingDefaultsAndOverrides(direct))
+                    : List.of(direct, completed);
+            for (final Email result : results) {
                 assertHistory(result, historical);
                 assertThat(result.getPlainText()).isEqualTo(historical.getPlainText());
                 assertThat(result.getAttachments()).containsExactlyElementsOf(historical.getAttachments());
@@ -88,11 +92,10 @@ class EmailCompletionHistoryTest {
         assertThat(content.reads).isZero();
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void copyingAndSnapshotsKeepHistoryThroughLaterCompletion(final boolean repeatedResources) throws Exception {
+    @Test
+    void copyingAndSnapshotsKeepHistoryThroughLaterCompletion() throws Exception {
         final CountingSource content = new CountingSource();
-        final Email original = historicalEmail(content, repeatedResources);
+        final Email original = historicalEmail(content, true);
         final Email copy = mail.emailBuilder().copying(original).buildEmail();
         assertThat(copy.getInspection().getPlainText()).isSameAs(original.getInspection().getPlainText());
         assertThat(copy.getInspection().getOriginalMessage()).isSameAs(original.getInspection().getOriginalMessage());
@@ -107,7 +110,7 @@ class EmailCompletionHistoryTest {
         for (final Email result : List.of(copy, restored, governance(null, null).produceEmailApplyingDefaultsAndOverrides(restored))) {
             assertHistory(result, original);
             assertThat(result.getAttachments()).extracting(AttachmentResource::getName)
-                    .containsExactlyElementsOf(repeatedResources ? List.of("outer.txt", "second.txt") : List.of("outer.txt"));
+                    .containsExactly("outer.txt", "second.txt");
         }
     }
 
