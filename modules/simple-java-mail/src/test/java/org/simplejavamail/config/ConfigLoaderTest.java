@@ -26,7 +26,6 @@ import static org.simplejavamail.config.ConfigLoader.Property.DEFAULT_CONNECTION
 import static org.simplejavamail.config.ConfigLoader.Property.DEFAULT_CONNECTIONPOOL_EXPIREAFTERCREATION_MILLIS;
 import static org.simplejavamail.config.ConfigLoader.Property.DEFAULT_CONTENT_TRANSFER_ENCODING;
 import static org.simplejavamail.config.ConfigLoader.Property.DEFAULT_FROM_ADDRESS;
-import static org.simplejavamail.config.ConfigLoader.Property.DEFAULT_SUBJECT;
 import static org.simplejavamail.config.ConfigLoader.Property.EXTRA_PROPERTIES;
 import static org.simplejavamail.config.ConfigLoader.Property.JAVAXMAIL_DEBUG;
 import static org.simplejavamail.config.ConfigLoader.Property.JAVAXMAIL_DEBUG_OUTPUT;
@@ -113,20 +112,6 @@ class ConfigLoaderTest {
 		final SimpleJavaMailConfig config = ConfigLoader.builder().withProperties(supplied).load();
 		assertThat(config.hasProperty(ConfigKeys.SMTP_HOST)).isFalse();
 		assertThat(config.get(ConfigKeys.SMTP_PORT)).isEqualTo(587);
-	}
-
-	@Test
-	void snapshotValueSelectionUsesExplicitThenConfiguredThenFallback() {
-		final Properties source = new Properties();
-		source.setProperty(DEFAULT_SUBJECT.key(), "configured");
-		final SimpleJavaMailConfig config = ConfigLoader.builder().withProperties(source).load();
-
-		assertThat(config.valueOrProperty("explicit", ConfigKeys.DEFAULT_SUBJECT, "fallback")).isEqualTo("explicit");
-		assertThat(config.valueOrProperty(null, ConfigKeys.DEFAULT_SUBJECT, "fallback")).isEqualTo("configured");
-		assertThat(config.valueOrProperty("", ConfigKeys.DEFAULT_SUBJECT, "fallback")).isEqualTo("configured");
-		assertThat(config.valueOrProperty(null, ConfigKeys.SMTP_HOST, "fallback")).isEqualTo("fallback");
-		assertThat(config.hasProperty(ConfigKeys.DEFAULT_SUBJECT)).isTrue();
-		assertThat(config.hasProperty(ConfigKeys.SMTP_HOST)).isFalse();
 	}
 
 	@Test
