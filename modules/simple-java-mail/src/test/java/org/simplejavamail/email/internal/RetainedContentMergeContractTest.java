@@ -222,31 +222,6 @@ class RetainedContentMergeContractTest {
         assertThat(reads).hasValue(0);
     }
 
-    @Test
-    void explicitSerializationMayCaptureBorrowedDataWithoutGivingThatIoToMerge() throws Exception {
-        AtomicInteger opens = new AtomicInteger();
-        AtomicInteger closes = new AtomicInteger();
-        DataSource source = new DataSource() {
-            public InputStream getInputStream() {
-                opens.incrementAndGet();
-                return new ByteArrayInputStream("snapshot".getBytes(UTF_8)) {
-                    @Override public void close() throws IOException { closes.incrementAndGet(); super.close(); }
-                };
-            }
-            public OutputStream getOutputStream() { throw new AssertionError("readonly"); }
-            public String getContentType() { return "text/plain"; }
-            public String getName() { return "snapshot"; }
-        };
-        AttachmentResource resource = AttachmentResource.builder().withDataSource(source).build();
-        Email email = MAIL.emailBuilder().startingBlank().withAttachments(List.of(resource)).buildEmail();
-        Email copy = MAIL.emailBuilder().copying(email).buildEmail();
-        assertThat(opens).hasValue(0);
-        Email restored = roundTrip(copy);
-        assertThat(opens.get()).isPositive();
-        assertThat(closes.get()).isEqualTo(opens.get());
-        assertThat(restored.getAttachments().get(0).readAllData()).isEqualTo("snapshot");
-    }
-
     private static void assertSelected(Email outer, Email inner, Email result, boolean restored) throws Exception {
         org.assertj.core.api.SoftAssertions checks = new org.assertj.core.api.SoftAssertions();
         for (String getter : OUTER_GETTERS) {

@@ -23,6 +23,7 @@ import testutil.ConfigLoaderTestHelper;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
@@ -119,6 +120,14 @@ class EmailCompletionHistoryTest {
             restored = (Email) input.readObject();
         }
         assertThat(content.reads).isPositive();
+        final int capturedReads = content.reads;
+        assertThat(content.closes).isEqualTo(capturedReads);
+        assertThat(restored.getAttachments()).allSatisfy(attachment ->
+                assertThat(attachment.readAllBytes()).containsExactly(1, 2, 3));
+        assertThat(restored.getEmbeddedImages()).singleElement().satisfies(image ->
+                assertThat(image.readAllBytes()).containsExactly(1, 2, 3));
+        assertThat(content.reads).isEqualTo(capturedReads);
+        assertThat(content.closes).isEqualTo(capturedReads);
         for (final Email result : List.of(copy, copiedAgain, restored, governance(null, null).produceEmailApplyingDefaultsAndOverrides(restored))) {
             assertHistory(result, original);
             assertThat(result.getAttachments()).extracting(AttachmentResource::getName)
@@ -205,7 +214,18 @@ class EmailCompletionHistoryTest {
 
     private static final class CountingSource implements DataSource {
         private int reads;
-        @Override public InputStream getInputStream() { reads++; return new ByteArrayInputStream(new byte[]{1, 2, 3}); }
+        private int closes;
+
+        @Override
+        public InputStream getInputStream() {
+            reads++;
+            return new ByteArrayInputStream(new byte[]{1, 2, 3}) {
+                @Override public void close() throws IOException {
+                    closes++;
+                    super.close();
+                }
+            };
+        }
         @Override public OutputStream getOutputStream() { throw new AssertionError("Read-only source"); }
         @Override public String getContentType() { return "application/octet-stream"; }
         @Override public String getName() { return "borrowed-content"; }
