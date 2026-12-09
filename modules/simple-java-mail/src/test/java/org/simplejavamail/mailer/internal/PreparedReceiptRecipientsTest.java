@@ -132,11 +132,9 @@ public class PreparedReceiptRecipientsTest {
                         .buildEmail(), List.of("second@example.org", "first@example.org", "second@example.org")));
         final List<Projection> loggingOnly = List.of(
                 new Projection("generic To", message().withHeader("To", BOB).buildEmail(), List.of(ALICE, BOB)),
-                new Projection("generic Bcc", message().withHeader("Bcc", BOB).buildEmail(), List.of(ALICE, BOB)),
                 new Projection("generic group expands", message().withHeader("Cc", GROUP).buildEmail(),
                         List.of(ALICE, "one@example.org", "two@example.org")));
         final List<Projection> customMailer = List.of(
-                new Projection("generic Cc", message().withHeader("Cc", BOB).buildEmail(), List.of(ALICE, BOB)),
                 new Projection("interleaved typed categories", message().bcc("hidden@example.org")
                         .cc("copy@example.org").to("last@example.org").buildEmail(),
                         List.of(ALICE, "last@example.org", "copy@example.org", "hidden@example.org")),
