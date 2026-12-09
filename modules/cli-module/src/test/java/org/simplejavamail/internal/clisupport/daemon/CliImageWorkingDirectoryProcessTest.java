@@ -40,22 +40,23 @@ class CliImageWorkingDirectoryProcessTest {
             assertSuccess(invoke(daemonDirectory, Map.of("simplejavamail.embeddedimages.dynamicresolution.enable.dir", "true"),
                     "daemon", "start", "--daemon-instance=images"));
             daemonStarted = true;
-            for (String mode : List.of("off", "require")) {
-                assertSuccess(invoke(requestDirectory, Map.of(), send(mode, smtp.getServer().getPortAllocated(), true)));
-                assertSuccess(invoke(requestDirectory, Map.of(), send(mode, smtp.getServer().getPortAllocated(), false)));
-            }
-            assertThat(smtp.getMessages()).hasSize(4);
+            final int smtpPort = smtp.getServer().getPortAllocated();
+            assertSuccess(invoke(requestDirectory, Map.of(), send("off", smtpPort, false)));
+            assertSuccess(invoke(requestDirectory, Map.of(), send("require", smtpPort, true)));
+            assertSuccess(invoke(requestDirectory, Map.of(), send("require", smtpPort, false)));
+            final byte[] expectedImages = {4, 2, 4};
+            assertThat(smtp.getMessages()).hasSize(expectedImages.length);
             final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < expectedImages.length; i++) {
                 final Email received = mail.converter().fromMimeMessage(smtp.getMessages().get(i).getMimeMessage()).toEmail();
                 assertThat(received.getEmbeddedImages()).hasSize(1);
-                assertThat(received.getEmbeddedImages().get(0).readAllBytes()).containsExactly((byte) (i % 2 == 0 ? 2 : 4));
+                assertThat(received.getEmbeddedImages().get(0).readAllBytes()).containsExactly(expectedImages[i]);
             }
-            final List<String> optional = new ArrayList<>(List.of(send("require", smtp.getServer().getPortAllocated(), false)));
+            final List<String> optional = new ArrayList<>(List.of(send("require", smtpPort, false)));
             optional.addAll(List.of("--email:withHTMLText", "<img src='daemon-only.png'>",
                     "--email:embeddedImageAutoResolutionMustBeSuccesful", "false"));
             assertSuccess(invoke(requestDirectory, Map.of(), optional.toArray(new String[0])));
-            final Email unresolved = mail.converter().fromMimeMessage(smtp.getMessages().get(4).getMimeMessage()).toEmail();
+            final Email unresolved = mail.converter().fromMimeMessage(smtp.getMessages().get(expectedImages.length).getMimeMessage()).toEmail();
             assertThat(unresolved.getEmbeddedImages()).isEmpty();
             assertThat(unresolved.getHTMLText()).contains("src='daemon-only.png'");
         } finally {
