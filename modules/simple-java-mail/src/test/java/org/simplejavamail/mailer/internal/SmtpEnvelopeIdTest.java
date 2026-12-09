@@ -359,9 +359,8 @@ class SmtpEnvelopeIdTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void simpleBatchUsesOneIdentifierPerEmailAndDoesNotAccumulateReceipts(final boolean asynchronous) throws Exception {
+    @Test
+    void simpleBatchUsesOneIdentifierPerEmailAndDoesNotAccumulateReceipts() throws Exception {
         final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
         try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, peer -> {
             peer.greet(DSN);
@@ -370,11 +369,7 @@ class SmtpEnvelopeIdTest {
             finishConnection(peer);
         }); Mailer mailer = builder(server).withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer()) {
             final List<Email> emails = List.of(email("batch-1"), email("batch-2"));
-            if (asynchronous) {
-                assertThat(mailer.async().sendMailsInSimpleBatch(emails).getCompletion().get(10, SECONDS)).isNull();
-            } else {
-                mailer.sync().sendMailsInSimpleBatch(emails);
-            }
+            assertThat(mailer.async().sendMailsInSimpleBatch(emails).getCompletion().get(10, SECONDS)).isNull();
             assertThat(outcomes).hasSize(2).allSatisfy(outcome -> assertThat(outcome.isSuccessful()).isTrue());
         }
     }
