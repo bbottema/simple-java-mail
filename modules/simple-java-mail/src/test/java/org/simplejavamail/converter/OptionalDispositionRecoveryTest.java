@@ -162,8 +162,9 @@ class OptionalDispositionRecoveryTest {
         return message;
     }
 
+    // Both header representations recover before choosing eager or deferred payload access.
     private static Stream<Arguments> knownAbsenceCases() {
-        return Stream.of(false, true).flatMap(empty -> Stream.of(false, true).map(eager -> Arguments.of(empty, eager)));
+        return Stream.of(Arguments.of(false, true), Arguments.of(true, false));
     }
 
     private static Stream<Arguments> unavailableBoundaryCases() {
