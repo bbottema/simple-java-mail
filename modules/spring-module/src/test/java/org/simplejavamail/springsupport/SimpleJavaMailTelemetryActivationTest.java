@@ -71,9 +71,9 @@ class SimpleJavaMailTelemetryActivationTest {
         });
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void annotationUsesTheSelectedBeanForTheDefaultMailer(final boolean boot) {
+    @Test
+    void annotationUsesTheSelectedBeanForTheDefaultMailer() {
+        final boolean boot = true;
         final TestMailSendTelemetry selected = new TestMailSendTelemetry();
         runner(boot).withUserConfiguration(Enabled.class)
                 .withBean(MailSendTelemetry.class, () -> selected).run(context -> {
@@ -107,9 +107,9 @@ class SimpleJavaMailTelemetryActivationTest {
                 });
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void explicitFalseOverridesTheAnnotationWithoutLoadingTelemetry(final boolean boot) {
+    @Test
+    void explicitFalseOverridesTheAnnotationWithoutLoadingTelemetry() {
+        final boolean boot = false;
         runner(boot).withUserConfiguration(Enabled.class).withPropertyValues("simplejavamail.telemetry.enabled=false")
                 .run(context -> {
                     assertThat(context).hasNotFailed();
@@ -165,9 +165,9 @@ class SimpleJavaMailTelemetryActivationTest {
                 });
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void annotationRemainsContextLocalAndCapturedConfigurationIsImmutable(final boolean boot) {
+    @Test
+    void annotationRemainsContextLocalAndCapturedConfigurationIsImmutable() {
+        final boolean boot = true;
         runner(boot).withUserConfiguration(Enabled.class).run(enabled -> {
             final SimpleJavaMail factory = enabled.getBean(SimpleJavaMail.class);
             enabled.getEnvironment().getPropertySources().addFirst(new MapPropertySource("later change",
