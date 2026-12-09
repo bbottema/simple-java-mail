@@ -130,6 +130,8 @@ class Java11ApiConvenienceTest {
 		final Path certificatePath = Files.copy(
 				TEST_RESOURCES.resolve("pkcs12/smime_test_user.pem.standard.crt"), tempDir.resolve("recipient.pem"));
 
+		final byte[] dkimBytes = Files.readAllBytes(dkimPath);
+		final byte[] pkcs12Bytes = Files.readAllBytes(pkcs12Path);
 		final DkimConfig dkimConfig = DkimConfig.builder().dkimPrivateKeyPath(dkimPath)
 				.dkimSigningDomain("example.org")
 				.dkimSelector("selector")
@@ -140,38 +142,38 @@ class Java11ApiConvenienceTest {
 				.keyPassword("letmein")
 				.build();
 		final SmimeSigningConfig signingConfig = SmimeSigningConfig.builder()
-				.pkcs12Config(pkcs12Path, "letmein", "smime_test_user_alias_rsa", "letmein")
+				.pkcs12Config(pkcs12Path, "letmein", "smime_test_user_alias_rsa", "letmein").signatureAlgorithm(null)
 				.build();
-		final SmimeEncryptionConfig encryptionConfig = SmimeEncryptionConfig.builder().x509Certificate(certificatePath).build();
+		final SmimeEncryptionConfig encryptionConfig = SmimeEncryptionConfig.builder().x509Certificate(certificatePath).keyEncapsulationAlgorithm(null).cipherAlgorithm(null).build();
 		final DkimConfig fileDkimConfig = DkimConfig.builder().dkimPrivateKeyPath(dkimPath.toFile()).build();
 		final Pkcs12Config.Pkcs12ConfigBuilder filePkcs12Config = Pkcs12Config.builder().pkcs12Store(pkcs12Path.toFile());
 		final SmimeSigningConfig fileSigningConfig = SmimeSigningConfig.builder()
-				.pkcs12Config(pkcs12Path.toFile(), "letmein", "smime_test_user_alias_rsa", "letmein")
+				.pkcs12Config(pkcs12Path.toFile(), "letmein", "smime_test_user_alias_rsa", "letmein").signatureAlgorithm(null)
 				.build();
 		final SmimeEncryptionConfig fileEncryptionConfig = SmimeEncryptionConfig.builder()
-				.x509Certificate(certificatePath.toFile())
+				.x509Certificate(certificatePath.toFile()).keyEncapsulationAlgorithm(null).cipherAlgorithm(null)
 				.build();
 		final SimpleJavaMail simpleJavaMail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
-		assertThat(dkimConfig.getDkimPrivateKeyData()).containsExactly(Files.readAllBytes(dkimPath));
-		assertThat(pkcs12Config.getPkcs12StoreData()).containsExactly(Files.readAllBytes(pkcs12Path));
-		assertThat(signingConfig.getPkcs12Config().getPkcs12StoreData()).containsExactly(Files.readAllBytes(pkcs12Path));
+		assertThat(dkimConfig.getDkimPrivateKeyData()).containsExactly(dkimBytes);
+		assertThat(pkcs12Config.getPkcs12StoreData()).containsExactly(pkcs12Bytes);
+		assertThat(signingConfig.getPkcs12Config().getPkcs12StoreData()).containsExactly(pkcs12Bytes);
 		assertThat(encryptionConfig.getX509Certificate()).isNotNull();
-		assertThat(fileDkimConfig.getDkimPrivateKeyData()).containsExactly(Files.readAllBytes(dkimPath));
-		assertThat(filePkcs12Config.getPkcs12StoreData()).containsExactly(Files.readAllBytes(pkcs12Path));
-		assertThat(fileSigningConfig.getPkcs12Config().getPkcs12StoreData()).containsExactly(Files.readAllBytes(pkcs12Path));
+		assertThat(fileDkimConfig.getDkimPrivateKeyData()).containsExactly(dkimBytes);
+		assertThat(filePkcs12Config.getPkcs12StoreData()).containsExactly(pkcs12Bytes);
+		assertThat(fileSigningConfig.getPkcs12Config().getPkcs12StoreData()).containsExactly(pkcs12Bytes);
 		assertThat(fileEncryptionConfig.getX509Certificate()).isNotNull();
 		assertThat(simpleJavaMail.emailBuilder().startingBlank()
-				.signWithSmime(SmimeSigningConfig.builder().pkcs12Config(pkcs12Path, "letmein", "smime_test_user_alias_rsa", "letmein").signatureAlgorithm(null).build())
+				.signWithSmime(signingConfig)
 				.buildEmail().getSmimeSigningConfig()).isNotNull();
 		assertThat(simpleJavaMail.emailBuilder().startingBlank()
-				.encryptWithSmime(SmimeEncryptionConfig.builder().x509Certificate(certificatePath).keyEncapsulationAlgorithm(null).cipherAlgorithm(null).build())
+				.encryptWithSmime(encryptionConfig)
 				.buildEmail().getSmimeEncryptionConfig()).isNotNull();
 		assertThat(simpleJavaMail.emailBuilder().startingBlank()
-				.signWithSmime(SmimeSigningConfig.builder().pkcs12Config(pkcs12Path.toFile(), "letmein", "smime_test_user_alias_rsa", "letmein").signatureAlgorithm(null).build())
+				.signWithSmime(fileSigningConfig)
 				.buildEmail().getSmimeSigningConfig()).isNotNull();
 		assertThat(simpleJavaMail.emailBuilder().startingBlank()
-				.encryptWithSmime(SmimeEncryptionConfig.builder().x509Certificate(certificatePath.toFile()).keyEncapsulationAlgorithm(null).cipherAlgorithm(null).build())
+				.encryptWithSmime(fileEncryptionConfig)
 				.buildEmail().getSmimeEncryptionConfig()).isNotNull();
 
 		assertThat(Files.deleteIfExists(dkimPath)).isTrue();
