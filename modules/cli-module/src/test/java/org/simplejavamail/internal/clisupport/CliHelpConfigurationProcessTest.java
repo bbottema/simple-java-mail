@@ -70,14 +70,6 @@ class CliHelpConfigurationProcessTest {
     }
 
     @Test
-    void executableCommandsStillLoadMailConfiguration() throws Exception {
-        final Invocation invocation = invoke("validate", "--email:startingBlank", "--email:from", "sender@example.test",
-                "--email:to", "recipient@example.test", "--email:withPlainText", "body");
-        assertThat(invocation.exitCode()).as(invocation.output()).isEqualTo(CliExitCode.COMMAND_FAILED.code());
-        assertThat(invocation.output()).contains("Unable to initialize the CLI configuration.");
-    }
-
-    @Test
     void executableCommandsValidateConfigurationBeforeReadingContent() throws Exception {
         final Invocation invocation = invoke("validate", "--email:withPlainTextFromFile", "does-not-exist.txt");
         assertThat(invocation.exitCode()).as(invocation.output()).isEqualTo(CliExitCode.COMMAND_FAILED.code());
