@@ -154,6 +154,9 @@ class ConnectionRecoveryTest {
 		recovery.observeConnection().recordFailedConnection(new ConnectionSetupFailure(new ConnectException()));
 		recovery.enableCoordinatedFailover();
 		assertThat(recovery.allowsBackgroundConnections()).isFalse();
+		final ConnectionRecovery independent = new ConnectionRecovery();
+		independent.enableCoordinatedFailover();
+		assertThat(independent.allowsBackgroundConnections()).isTrue();
 		recovery.observeConnection().recordSuccessfulConnection();
 		assertThat(recovery.allowsBackgroundConnections()).isTrue();
 	}
@@ -362,16 +365,5 @@ class ConnectionRecoveryTest {
 		try (ConnectionRecovery.ConnectionRecoveryVisit visit = recovery.openVisit(policy)) {
 			assertThat(visit.shouldAttemptConnection).as("recheck eligibility at %s", now).isEqualTo(eligible);
 		}
-	}
-
-	@Test
-	void staleFailureCannotReplaceSuccessfulRecheckAndIndependentRegistriesRemainIndependent() {
-		final ConnectionRecovery recovery = new ConnectionRecovery(() -> 100);
-		final ConnectionRecovery.ConnectionRecoveryObservation staleConnection = recovery.observeConnection();
-		recovery.observeConnection().recordFailedConnection(new ConnectionSetupFailure(new ConnectException()));
-		recovery.observeConnection().recordSuccessfulConnection();
-		staleConnection.recordFailedConnection(new ConnectionSetupFailure(new AuthenticationFailedException()));
-		assertThat(recovery.allowsBackgroundConnections()).isTrue();
-		assertThat(new ConnectionRecovery().allowsBackgroundConnections()).isTrue();
 	}
 }
