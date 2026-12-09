@@ -32,13 +32,20 @@ class ConnectionProviderGrammarContractTest {
     @Test
     void actualSocketFetcherInterpretsInlineAndSeparateSocksPortsLikeThePreparedRoute() throws Exception {
         // Inline ports use decimal only; separate ports use Angus PropUtil's decimal/hex grammar.
-        final Object[][] cases = {{"1082", null, 1082}, {"0x43a", null, 1080}, {"02000", null, 2000},
-                {"invalid", null, 1080}, {"2147483648", null, 1080}, {"", null, 1080},
-                {"1082", "0x43c", 1084}, {"1082", "02000", 2000}, {"1082", "invalid", 1082},
-                {"1082", "2147483648", 1082}};
+        final Object[][] cases = {
+                // Both protocol namespaces retain inline success and fallback, separate precedence and rejection.
+                {"1082", null, 1082}, {"0x43a", null, 1080}, {"1082", "0x43c", 1084},
+                {"1082", "invalid", 1082}, {"1082", "2147483648", 1082},
+                // The shared grammar has additional decimal, empty and overflow examples under SMTP.
+                {"02000", null, 2000}, {"invalid", null, 1080}, {"2147483648", null, 1080},
+                {"", null, 1080}, {"1082", "02000", 2000},
+        };
+        final int casesForBothProtocols = 5;
         for (String protocol : new String[] {"smtp", "smtps"}) {
             final String prefix = "mail." + protocol;
-            for (Object[] sample : cases) {
+            final int count = "smtp".equals(protocol) ? cases.length : casesForBothProtocols;
+            for (int index = 0; index < count; index++) {
+                final Object[] sample = cases[index];
                 final Properties properties = ConnectionProviderAccessContractTest.base(protocol);
                 properties.setProperty(prefix + ".connectiontimeout", "1");
                 properties.setProperty(prefix + ".socks.host", "127.0.0.1:" + sample[0]);
