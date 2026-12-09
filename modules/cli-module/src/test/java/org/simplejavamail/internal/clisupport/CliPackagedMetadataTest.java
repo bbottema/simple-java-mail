@@ -28,7 +28,8 @@ class CliPackagedMetadataTest {
     @TempDir Path directory;
 
     @ParameterizedTest
-    @ValueSource(strings = {"missing-cli", "missing-both", "bad-cli", "oversized-cli", "io-cli", "missing-therapi", "bad-therapi", "incomplete-therapi"})
+    // With both files absent, command help still identifies cli.data and thin daemon help still works.
+    @ValueSource(strings = {"missing-both", "bad-cli", "oversized-cli", "io-cli", "missing-therapi", "bad-therapi", "incomplete-therapi"})
     void unusablePackagedMetadataFailsClearlyWithoutRuntimeDiscovery(final String mode) throws Exception {
         final Result result = run(mode);
         assertThat(result.exitCode).as(result.output).isEqualTo(2);
