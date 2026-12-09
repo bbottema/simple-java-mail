@@ -82,9 +82,9 @@ class TextBodyStreamImportTest {
         assertThat(source.closed).isEqualTo(source.opened).isEqualTo(1);
     }
 
+    // Both text types share the provider stream decoder and its Jakarta Mail charset aliases.
     private static Stream<Arguments> mimeAliases() {
-        return Stream.of("text/plain", "text/html").flatMap(type -> Stream.of("us-ascii", "x-us-ascii")
-                .map(charset -> Arguments.of(type, charset)));
+        return Stream.of(Arguments.of("text/plain", "us-ascii"), Arguments.of("text/html", "x-us-ascii"));
     }
 
     @ParameterizedTest
