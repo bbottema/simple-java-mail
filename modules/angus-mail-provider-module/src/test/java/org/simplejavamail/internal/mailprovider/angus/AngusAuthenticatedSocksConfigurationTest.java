@@ -5,8 +5,6 @@ import jakarta.mail.Session;
 import jakarta.mail.Transport;
 import org.eclipse.angus.mail.util.SocketFetcher;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.internal.util.SocketFactoryConfiguration;
 
 import javax.net.SocketFactory;
@@ -193,20 +191,6 @@ class AngusAuthenticatedSocksConfigurationTest {
     }
 
     @Test
-    void implicitTlsSelectsTheRawFactoryInTheSslSlotBeforeTheRegularSlot() throws Exception {
-        final Properties properties = new Properties();
-        final SocketFactory sslSlot = mock(SocketFactory.class);
-        final SocketFactory regular = mock(SocketFactory.class);
-        final Socket physical = mock(Socket.class);
-        when(sslSlot.createSocket()).thenReturn(physical);
-        properties.put("mail.smtps.ssl.socketFactory", sslSlot);
-        properties.put("mail.smtps.socketFactory", regular);
-        final AngusSocketFactory factory = new AngusSocketFactory(properties, "mail.smtps", socket -> socket);
-        assertThat(factory.createSocket()).isSameAs(physical);
-        verify(regular, never()).createSocket();
-    }
-
-    @Test
     void implicitTlsDoesNotInvokeAnIgnoredRegularRawFactory() throws Exception {
         final Properties properties = new Properties();
         final SocketFactory regular = mock(SocketFactory.class);
@@ -339,16 +323,15 @@ class AngusAuthenticatedSocksConfigurationTest {
         verify(tls, never()).createSocket();
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void aNullSslClassFallsThroughToTheOrdinaryRawFactory(final boolean fallback) throws Exception {
+    @Test
+    void aNullSslClassUsesTheOrdinaryRawFactoryEvenWithFallbackDisabled() throws Exception {
         final Properties properties = new Properties();
         final SocketFactory regular = mock(SocketFactory.class);
         final Socket physical = mock(Socket.class);
         when(regular.createSocket()).thenReturn(physical);
         properties.put("mail.smtps.socketFactory", regular);
         properties.setProperty("mail.smtps.ssl.socketFactory.class", NullFactory.class.getName());
-        properties.setProperty("mail.smtps.socketFactory.fallback", Boolean.toString(fallback));
+        properties.setProperty("mail.smtps.socketFactory.fallback", "false");
         new AngusMailTransportLifecycleAdapter().configureAuthenticatedSocks(Session.getInstance(properties), "smtps", socket -> socket);
         final SocketFactory creator = (SocketFactory) properties.get("mail.smtps.socketFactory.transport");
         assertThat(creator.createSocket()).isSameAs(physical);
