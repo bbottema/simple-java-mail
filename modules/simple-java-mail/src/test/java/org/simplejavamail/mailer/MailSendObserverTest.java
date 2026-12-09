@@ -14,6 +14,7 @@ import org.simplejavamail.api.mailer.MailRetryDisposition;
 import org.simplejavamail.api.mailer.MailSendResultObserver;
 import org.simplejavamail.api.mailer.MailSendProgressObserver;
 import org.simplejavamail.api.mailer.MailSendOutcome;
+import org.simplejavamail.api.mailer.MailSendRejectedException;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
 import org.simplejavamail.api.mailer.MailSubmissionStatus;
 import org.simplejavamail.api.mailer.Mailer;
@@ -146,7 +147,10 @@ class MailSendObserverTest {
 	@Test
 	void schedulingFailureReportsOneReadyButUnstartedAttemptAndLeavesBatchIterableLazy() throws Exception {
 		final ExecutorService executorService = Executors.newSingleThreadExecutor();
+		executorService.shutdown();
 		final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
+		final List<MailSendOutcome> generatedOutcomes = new CopyOnWriteArrayList<>();
+		final AtomicInteger factories = new AtomicInteger();
 		final Thread callerThread = Thread.currentThread();
 		final AtomicReference<Thread> callbackThread = new AtomicReference<>();
 		try (Mailer mailer = mailerBuilder(new SuccessfulCustomMailer())
@@ -155,12 +159,17 @@ class MailSendObserverTest {
 					callbackThread.set(Thread.currentThread());
 					outcomes.add(outcome);
 				}).build())
-				.buildMailer()) {
-			executorService.shutdown();
+				.withSendHandlersFactory(ignored -> {
+					factories.incrementAndGet();
+					return MailSendHandlers.builder().withResultObserver(generatedOutcomes::add).build();
+				}).buildMailer()) {
 			final Throwable schedulingFailure = futureFailure(mailer.async().sendMail(
 					completeEmail("scheduling-failure@example.org", "scheduling failure")).getCompletion());
 			assertThat(outcomes).hasSize(1);
 			final MailSendOutcome outcome = outcomes.get(0);
+			assertThat(schedulingFailure).isInstanceOf(MailSendRejectedException.class);
+			assertThat(factories).hasValue(1);
+			assertThat(generatedOutcomes).singleElement().isSameAs(outcome);
 			assertThat(outcome.getFailure()).containsSame(schedulingFailure);
 			assertThat(outcome.getReadyAt()).isNotNull();
 			assertThat(outcome.getStartedAt()).isNull();
@@ -175,6 +184,8 @@ class MailSendObserverTest {
 			futureFailure(mailer.async().sendMailsInSimpleBatch(emails).getCompletion());
 			assertThat(emails.iteratorCalls).hasValue(0);
 			assertThat(outcomes).isEmpty();
+			assertThat(factories).hasValue(1);
+			assertThat(generatedOutcomes).hasSize(1);
 		} finally {
 			executorService.shutdownNow();
 		}
