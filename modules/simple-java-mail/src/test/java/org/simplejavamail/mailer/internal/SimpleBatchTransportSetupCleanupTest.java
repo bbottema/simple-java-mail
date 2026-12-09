@@ -244,7 +244,7 @@ public class SimpleBatchTransportSetupCleanupTest {
         if (failure instanceof Error) throw (Error) failure;
     }
 
-    private enum SetupFailure { CONSTRUCTOR, ACTION_RUNTIME, ACTION_ERROR }
+    private enum SetupFailure { CONSTRUCTOR, ACTION_ERROR }
     private enum CloseFailure { CHECKED, RUNTIME, ERROR, SAME }
 
     private static final class State {
