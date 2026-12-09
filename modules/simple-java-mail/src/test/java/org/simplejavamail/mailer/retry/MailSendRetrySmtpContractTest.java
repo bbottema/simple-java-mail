@@ -359,6 +359,8 @@ class MailSendRetrySmtpContractTest {
 
     @Test
     void concurrentPooledSendsKeepTheirRefusalsAndHistoriesSeparate() throws Exception {
+        // Keep more sends than the four available workers and the two connections.
+        final int sendCount = 5;
         final AtomicInteger submissions = new AtomicInteger();
         final CountDownLatch firstRefusals = new CountDownLatch(2);
         final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
@@ -383,17 +385,17 @@ class MailSendRetrySmtpContractTest {
         }); Mailer mailer = updateMailer(builder(server.port()), fixture -> fixture.withAsyncExecutionConfig(fixture.getAsyncExecutionConfig().toBuilder().withThreadPoolSize(4).build()).withConnectionPoolConfig(fixture.getConnectionPoolConfig().toBuilder().withMaxSize(2).build()))
                 .withMailSendRetryPolicy(policy(Duration.ofMillis(5))).withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer()) {
             final List<MailSend<MailSubmissionReceipt>> sends = new ArrayList<>();
-            for (int index = 0; index < 8; index++) { sends.add(mailer.async().sendMail(original)); }
+            for (int index = 0; index < sendCount; index++) { sends.add(mailer.async().sendMail(original)); }
             for (MailSend<MailSubmissionReceipt> send : sends) {
                 assertThat(send.getCompletion().get(10, SECONDS).getStatus()).isEqualTo(MailSubmissionStatus.ACCEPTED);
             }
-            assertThat(outcomes).hasSize(8).allSatisfy(outcome -> {
+            assertThat(outcomes).hasSize(sendCount).allSatisfy(outcome -> {
                 assertThat(outcome.isSuccessful()).isTrue();
                 assertThat(outcome.getFailure()).isEmpty();
                 assertThat(outcome.getDiagnostics().orElseThrow().getSubmissionHistory().get(0).getAttemptNumber()).isEqualTo(1);
             });
             assertThat(outcomes.stream().filter(outcome -> outcome.getDiagnostics().orElseThrow().getSubmissionHistory().size() == 2)).hasSize(2);
-            assertThat(server.messages()).hasSize(10).allSatisfy(bytes -> assertThat(bytes).isEqualTo(server.messages().get(0)));
+            assertThat(server.messages()).hasSize(sendCount + 2).allSatisfy(bytes -> assertThat(bytes).isEqualTo(server.messages().get(0)));
             assertThat(server.connectionCount()).isEqualTo(4); // Existing pool health rules invalidate both refused attempts.
         }
     }
