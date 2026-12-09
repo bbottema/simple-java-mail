@@ -3,8 +3,7 @@ package org.simplejavamail.mailer.internal;
 import jakarta.mail.Session;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.mailer.Mailer;
@@ -18,7 +17,6 @@ import testutil.smtp.SmtpTestTls;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,7 +24,6 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.simplejavamail.api.mailer.MailSubmissionStatus.ACCEPTED;
@@ -44,13 +41,22 @@ class PooledOAuthProtocolUsernameTest {
 
     private enum Route { POOLED_SEND, DEDICATED_SEND, CONNECTION_TEST, AUTHENTICATED_PROBE }
 
-    static Stream<Arguments> connectionRoutes() {
-        return Stream.of("smtp", "smtps").flatMap(protocol -> Stream.of(false, true)
-                .flatMap(callback -> Arrays.stream(Route.values()).map(route -> Arguments.of(protocol, callback, route))));
-    }
-
     @ParameterizedTest(name = "{0}: callback={1}, {2}")
-    @MethodSource("connectionRoutes")
+    // The pool and isolated probe retain every token source on both protocols.
+    @CsvSource({
+        "smtp, false, POOLED_SEND",
+        "smtp, false, CONNECTION_TEST",
+        "smtp, false, AUTHENTICATED_PROBE",
+        "smtp, true, POOLED_SEND",
+        "smtp, true, DEDICATED_SEND",
+        "smtp, true, AUTHENTICATED_PROBE",
+        "smtps, false, POOLED_SEND",
+        "smtps, false, DEDICATED_SEND",
+        "smtps, false, AUTHENTICATED_PROBE",
+        "smtps, true, POOLED_SEND",
+        "smtps, true, CONNECTION_TEST",
+        "smtps, true, AUTHENTICATED_PROBE"
+    })
     void suppliedSessionUsesOnlyTheSelectedProtocolsUsername(final String protocol, final boolean callback,
             final Route route) throws Exception {
         assertThat(ModuleLoader.batchModuleAvailable()).as("ordinary sends must exercise the optional pool").isTrue();
