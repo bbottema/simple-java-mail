@@ -357,18 +357,6 @@ class ArtifactConversionResultTest {
     }
 
     @Test
-    void exactEmlStillUsesItsAuthoritativeBytes() {
-        final byte[] bytes = new String(EML, UTF_8).replace("To: reader@example.org", "To: reader@example.org\r\nBcc: hidden@example.org").getBytes(UTF_8);
-        final Email exact = mail.emailBuilder().startingFromExactEml(bytes).withEnvelopeRecipients("reader@example.org").buildEmail();
-
-        final EmailConversionResult<byte[]> result = mail.converter().fromEmail(exact).toEmlBytesResult();
-
-        assertThat(result.hasValue()).isTrue();
-        assertThat(result.getValue()).isEqualTo(bytes);
-        assertThat(result.getProblems()).isEmpty();
-    }
-
-    @Test
     void outlookOutputResultsRetainTheirImportedSources() {
         final Path source = Path.of(determineResourceFolder("simple-java-mail"), "test/resources/test-messages/simple email with TO and CC.msg");
 

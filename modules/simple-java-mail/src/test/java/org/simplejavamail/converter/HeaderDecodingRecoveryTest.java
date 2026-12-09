@@ -9,6 +9,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
+import org.simplejavamail.api.converter.EmailConversionResult;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.SignatureVerification;
 import org.simplejavamail.api.email.config.SmimeSigningConfig;
@@ -76,11 +77,15 @@ class HeaderDecodingRecoveryTest {
 
 	@Test
 	void exactInspectionRecoveryDoesNotChangeTheAuthoritativeFoldedBytes() throws Exception {
-		final byte[] original = multipart("X-Legacy: " + UNDECODABLE + "\r\n\tunchanged source folding\r\n").getBytes(UTF_8);
+		final byte[] original = multipart("Bcc: hidden@example.org\r\n"
+				+ "X-Legacy: " + UNDECODABLE + "\r\n\tunchanged source folding\r\n").getBytes(UTF_8);
 		final Email exact = MAIL.emailBuilder().startingFromExactEml(original).withEnvelopeRecipients("reader@example.org").buildEmail();
 
 		assertThat(exact.getHeaders().get("X-Legacy")).containsExactly(UNDECODABLE + "\tunchanged source folding");
-		assertThat(MAIL.converter().fromEmail(exact).toEmlBytes()).isEqualTo(original);
+		final EmailConversionResult<byte[]> result = MAIL.converter().fromEmail(exact).toEmlBytesResult();
+		assertThat(result.hasValue()).isTrue();
+		assertThat(result.getValue()).isEqualTo(original);
+		assertThat(result.getProblems()).isEmpty();
 		try (Mailer mailer = MAIL.mailerBuilder().withSMTPServer("unused.example.org", 25).buildMailer()) {
 			assertThat(mailer.rehearse(exact).getEmlBytes()).isEqualTo(original);
 		}
