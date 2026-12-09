@@ -281,25 +281,29 @@ class MailSendRetrySmtpContractTest {
 
     @Test
     void automaticEnvelopeIdsChangePerTransactionButFixedIdsRemainFixed() throws Exception {
-        for (boolean fixed : new boolean[] { false, true }) {
-            final AtomicInteger attempts = new AtomicInteger();
-            try (RecordingSmtpServer server = new RecordingSmtpServer((peer, connection) -> {
-                connection.greet(peer, "250-localhost\r\n250 DSN");
-                connection.acceptMessages(peer, ignored -> attempts.incrementAndGet() < 3 ? "451 temporary" : "250 queued");
-            }); Mailer mailer = builder(server.port()).withMailSendRetryPolicy(policy(Duration.ofMillis(5))).buildMailer()) {
+        final AtomicInteger attempts = new AtomicInteger();
+        try (RecordingSmtpServer server = new RecordingSmtpServer((peer, connection) -> {
+            connection.greet(peer, "250-localhost\r\n250 DSN");
+            connection.acceptMessages(peer, ignored -> attempts.incrementAndGet() % 3 == 0 ? "250 queued" : "451 temporary");
+        }); Mailer mailer = builder(server.port()).withMailSendRetryPolicy(policy(Duration.ofMillis(5))).buildMailer()) {
+            for (boolean fixed : new boolean[] { false, true }) {
+                final int previousTransactions = server.messages().size();
                 final var source = mail.emailBuilder().startingBlank().from("sender@example.test")
                         .withRecipients(SimpleJavaMail.fromDefaults().recipientBuilder().withName(null).withAddress("receiver@example.test").withType(RecipientType.TO).build())
                         .withPlainText("body").withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withDeliveryStatusNotificationNotifyOptions(
                                 DeliveryStatusNotification.NotifyOption.FAILURE).build());
                 if (fixed) { source.withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().fixingEnvelopeId("fixed-envelope").build()); }
                 final var receipt = mailer.sync().sendMail(source.buildEmail());
-                final List<String> identifiers = server.commands().stream().filter(command -> command.startsWith("MAIL FROM:"))
+                final List<String> allIdentifiers = server.commands().stream().filter(command -> command.startsWith("MAIL FROM:"))
                         .map(command -> command.replaceAll(".* ENVID=([^ ]+).*", "$1")).collect(toList());
+                final List<String> identifiers = allIdentifiers.subList(previousTransactions, allIdentifiers.size());
                 assertThat(identifiers).hasSize(3);
                 if (fixed) { assertThat(identifiers).containsOnly("fixed-envelope"); }
                 else { assertThat(new HashSet<>(identifiers)).hasSize(3); }
                 assertThat(receipt.getEnvelopeId()).isEqualTo(identifiers.get(2));
-                assertThat(server.messages()).hasSize(3).allSatisfy(bytes -> assertThat(bytes).isEqualTo(server.messages().get(0)));
+                final List<byte[]> messages = server.messages();
+                final List<byte[]> replays = messages.subList(previousTransactions, messages.size());
+                assertThat(replays).hasSize(3).allSatisfy(bytes -> assertThat(bytes).isEqualTo(replays.get(0)));
             }
         }
     }
