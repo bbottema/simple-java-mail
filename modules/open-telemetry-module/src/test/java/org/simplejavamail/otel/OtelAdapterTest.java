@@ -3,18 +3,14 @@ package org.simplejavamail.otel;
 import org.simplejavamail.api.mailer.config.MailSendTelemetryConfig;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.GlobalOpenTelemetry;
-import io.opentelemetry.api.common.AttributeKey;
-import io.opentelemetry.api.trace.StatusCode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.mailer.MailSendTelemetry;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailerGenericBuilder;
-import org.simplejavamail.api.mailer.MailSubmissionStatus;
 import org.simplejavamail.config.ConfigDiagnosticGroup;
 import org.simplejavamail.config.ConfigLoader;
-import org.simplejavamail.internal.telemetry.MailSendTelemetryReport;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
 import org.simplejavamail.internal.telemetry.otel.OtelTelemetry;
 
@@ -23,11 +19,9 @@ import javax.tools.JavaFileObject;
 import javax.tools.ToolProvider;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
-import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
@@ -38,28 +32,6 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 class OtelAdapterTest {
     @TempDir Path output;
-
-    @Test
-    void acceptedInvocationRemainsAcceptedWhenTheLogicalSendFailsDuringCleanup() {
-        try (TelemetryTestSdk sdk = new TelemetryTestSdk()) {
-            final var runtime = ModuleLoader.loadOpenTelemetryModule().bind(OtelAdapter.wrap(sdk.sdk), true);
-            final var send = runtime.captureContext().beginSend(UUID.randomUUID(), java.time.Instant.now());
-            final var child = send.beginSubmission(false);
-            child.complete(true, MailSubmissionStatus.ACCEPTED, null, "relay\\n.example.test", 587);
-            send.complete(MailSendTelemetryReport.builder()
-                    .successful(false)
-                    .submissionStatus(MailSubmissionStatus.ACCEPTED)
-                    .failure(new IllegalStateException("private cleanup detail"))
-                    .elapsed(Duration.ofMillis(50))
-                    .build());
-            assertThat(sdk.submissions().get(0).getStatus().getStatusCode()).isEqualTo(StatusCode.UNSET);
-            assertThat(sdk.sends().get(0).getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
-            assertThat(sdk.sends().get(0).getAttributes().get(AttributeKey.stringKey("simplejavamail.submission.status")))
-                    .isEqualTo("accepted");
-            assertThat(sdk.sends().get(0).getEvents()).isEmpty();
-            assertThat(sdk.sum("simplejavamail.mail.send.active")).isZero();
-        }
-    }
 
     @Test
     void wrappingRetainsTheInstanceWithoutStartingRuntimeWorkOrExposingIt() {

@@ -135,8 +135,9 @@ class MailSendTelemetryResolutionTest {
     @Test
     void primaryFailureLocationBelongsOnlyToTheLogicalSpan() {
         try (TelemetryTestSdk telemetry = new TelemetryTestSdk()) {
-            final MailSendTelemetryBridge.Attempt send = runtime(telemetry.sdk).captureContext().beginSend(UUID.randomUUID(), java.time.Instant.now());
-            send.beginSubmission(false).complete(true, MailSubmissionStatus.ACCEPTED, null, null, null);
+            final MailSendTelemetryBridge.Attempt send = ModuleLoader.loadOpenTelemetryModule().bind(OtelAdapter.wrap(telemetry.sdk), true)
+                    .captureContext().beginSend(UUID.randomUUID(), java.time.Instant.now());
+            send.beginSubmission(false).complete(true, MailSubmissionStatus.ACCEPTED, null, "relay.example.test", 587);
             send.complete(MailSendTelemetryReport.builder()
                     .successful(false)
                     .submissionStatus(MailSubmissionStatus.ACCEPTED)
@@ -147,7 +148,10 @@ class MailSendTelemetryResolutionTest {
                     .cleanup(Duration.ofMillis(5))
                     .build());
             assertThat(telemetry.sends().get(0).getAttributes().get(FAILURE_PHASE)).isEqualTo("cleanup");
-            assertThat(telemetry.submissions().get(0).getAttributes().get(FAILURE_PHASE)).isNull();
+            final SpanData submission = telemetry.submissions().get(0);
+            assertThat(submission.getAttributes().get(FAILURE_PHASE)).isNull();
+            assertThat(submission.getAttributes().get(AttributeKey.stringKey("server.address"))).isEqualTo("relay.example.test");
+            assertThat(submission.getAttributes().get(AttributeKey.longKey("server.port"))).isEqualTo(587L);
             assertMetricLabelsStayBounded(telemetry.metrics.collectAllMetrics());
         }
     }
