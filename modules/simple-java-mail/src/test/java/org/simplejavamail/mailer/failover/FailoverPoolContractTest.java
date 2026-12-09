@@ -140,7 +140,8 @@ class FailoverPoolContractTest {
                 connection.greet(peer, "250 localhost");
                 connection.acceptMessages(peer);
             }
-        }); RecordingSmtpServer secondary = new RecordingSmtpServer(); Mailer selected = builder(secondary.port()).buildMailer()) {
+        }); RecordingSmtpServer secondary = cleared ? new RecordingSmtpServer() : null;
+             Mailer selected = cleared ? builder(secondary.port()).buildMailer() : null) {
             final var configured = updateMailer(builder(primary.port()), fixture -> fixture.withConnectionPoolConfig(fixture.getConnectionPoolConfig().toBuilder().withCoreSize(1).withMaxSize(1).build()));
             if (cleared) {
                 configured.withFailoverMailer(selected, policy()).clearFailoverMailer();
@@ -153,7 +154,9 @@ class FailoverPoolContractTest {
                     assertThat(primary.messages()).isEmpty();
                     ordinary.sync().sendMail(email());
                     assertThat(primary.messages()).hasSize(1);
-                    assertThat(secondary.connectionCount()).isZero();
+                    if (cleared) {
+                        assertThat(secondary.connectionCount()).isZero();
+                    }
                 } finally {
                     failInitial.countDown();
                 }
