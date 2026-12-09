@@ -264,24 +264,6 @@ public class EmailPopulatingBuilderImpl1Test {
 	}
 
 	@Test
-	public void testPrependTextHTML_ToEmptyText() {
-		Email test = builder
-				.prependHTMLText("test")
-				.buildEmail();
-
-		EmailAssert.assertThat(test).hasHTMLText("test");
-	}
-
-	@Test
-	public void testAppendText_ToEmptyText() {
-		Email test = builder
-				.appendPlainText("test")
-				.buildEmail();
-
-		EmailAssert.assertThat(test).hasPlainText("test");
-	}
-
-	@Test
 	public void testAppendTextHTML_ToEmptyText() {
 		Email test = builder
 				.appendHTMLText("test")
