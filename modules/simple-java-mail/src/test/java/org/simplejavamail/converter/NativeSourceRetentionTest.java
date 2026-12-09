@@ -39,9 +39,9 @@ class NativeSourceRetentionTest {
     private static final String NESTED_SAMPLE = "#298 Email with nested msg with own attachment.msg";
 
     @ParameterizedTest
-    @CsvSource({"'" + RTF_SAMPLE + "', BOOK ONE: 1805",
-            "'" + RTF_ATTACHMENT_SAMPLE + "', This is a sample RTF email with an attachment"})
-    void expectedRtfConversionKeepsTheExactReaderOriginalWithoutAProblem(final String fixture, final String expectedHtmlContent) throws Exception {
+    @CsvSource({"'" + RTF_SAMPLE + "', BOOK ONE: 1805, false",
+            "'" + RTF_ATTACHMENT_SAMPLE + "', This is a sample RTF email with an attachment, true"})
+    void expectedRtfConversionKeepsTheExactReaderOriginalWithoutAProblem(final String fixture, final String expectedHtmlContent, final boolean hasAttachments) throws Exception {
         final byte[] msg = resource(fixture);
         final OutlookMessage reader = parse(msg);
         assertThat(reader.getBodyRTF()).isNotEmpty();
@@ -57,19 +57,8 @@ class NativeSourceRetentionTest {
         assertThat(email.getProblems()).isEmpty();
         assertThat(original.getOrigin()).isSameAs(email.getSourceData().getOrigin());
 
-        assertNoDuplicatedBodyProperties(email.getSourceData());
-        final Email copy = MAIL.emailBuilder().copying(email).withHTMLText("<p>Application replacement</p>").buildEmail();
-        assertThat(copy.getSourceData()).isSameAs(email.getSourceData());
-        assertThat(nativeBody(copy.getSourceData(), "rtf").getText()).isEqualTo(reader.getBodyRTF());
-        assertThat(copy.getProblems()).isEmpty();
-    }
-
-    @Test
-    void healthyNativeFilePartsHaveMetadataWithoutAnotherCanonicalPayload() throws Exception {
-        final byte[] msg = resource(RTF_ATTACHMENT_SAMPLE);
-        final OutlookMessage reader = parse(msg);
-        final Email email = MAIL.converter().fromOutlookMsg(new ByteArrayInputStream(msg)).toEmail();
-        assertThat(email.getAttachments()).hasSize(reader.fetchTrueAttachments().size()).isNotEmpty();
+        assertThat(email.getAttachments()).hasSize(reader.fetchTrueAttachments().size());
+        assertThat(email.getAttachments().isEmpty()).isEqualTo(!hasAttachments);
 
         final List<EmailSourcePart> fileParts = parts(email.getSourceData()).stream()
                 .filter(part -> property(part, "filename") != null || property(part, "longFilename") != null)
@@ -80,6 +69,10 @@ class NativeSourceRetentionTest {
             assertThat(part.getText()).isNull();
         }
         assertNoDuplicatedBodyProperties(email.getSourceData());
+        final Email copy = MAIL.emailBuilder().copying(email).withHTMLText("<p>Application replacement</p>").buildEmail();
+        assertThat(copy.getSourceData()).isSameAs(email.getSourceData());
+        assertThat(nativeBody(copy.getSourceData(), "rtf").getText()).isEqualTo(reader.getBodyRTF());
+        assertThat(copy.getProblems()).isEmpty();
     }
 
     @Test
