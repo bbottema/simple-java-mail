@@ -184,23 +184,33 @@ class CliUnusedDefaultFilesTest {
     @ParameterizedTest
     @ValueSource(strings = {"", "file:"})
     void dkimPrefixesAndConfigurationDirectoryRetainTheirFingerprintMeaning(final String prefix) throws Exception {
-        Files.writeString(directory.resolve("relative.key"), "configuration key");
+        final Path key = Files.writeString(directory.resolve("relative.key"), "configuration key");
         final Path other = Files.createDirectory(directory.resolve("other"));
         Files.writeString(other.resolve("relative.key"), "request key");
         final SimpleJavaMailConfig config = config(Material.DKIM.properties(prefix + "relative.key"));
-        assertThat(profile(config, options(RESTORE)))
-                .isNotEqualTo(CliMailerProfile.create(config, options(RESTORE), new byte[32], other));
+        final List<CliReceivedOptionData> restored = options(RESTORE);
+        final CliMailerProfile configuredKey = profile(config, restored);
+        final CliMailerProfile requestKey = CliMailerProfile.create(config, restored, new byte[32], other);
+        assertThat(configuredKey).isNotEqualTo(requestKey);
         assertThat(profile(config, options(WITHOUT)))
                 .isEqualTo(CliMailerProfile.create(config, options(WITHOUT), new byte[32], other));
+
+        Files.writeString(key, "replacement configuration key");
+        assertThat(profile(config, restored)).isNotEqualTo(configuredKey);
+        assertThat(CliMailerProfile.create(config, restored, new byte[32], other)).isEqualTo(requestKey);
     }
 
     @Test
     void explicitInlineDkimDataRemainsIndependentOfFileContents() throws Exception {
         final Path file = Files.writeString(directory.resolve("unrelated.key"), "first");
         final SimpleJavaMailConfig config = config(Material.DKIM.properties("base64:aW5saW5lIG1hdGVyaWFs"));
-        final CliMailerProfile first = profile(config, options(RESTORE));
+        final List<CliReceivedOptionData> restored = options(RESTORE);
+        final CliMailerProfile first = profile(config, restored);
         Files.writeString(file, "second");
-        assertThat(profile(config, options(RESTORE))).isEqualTo(first);
+        assertThat(profile(config, restored)).isEqualTo(first);
+        final SimpleJavaMailConfig replacement = config(Material.DKIM.properties("base64:c2Vjb25k"));
+        assertThat(profile(replacement, restored)).isNotEqualTo(first);
+        assertThat(first.toString()).isEqualTo("CliMailerProfile{<redacted>}");
     }
 
     private CliMailerProfile profile(final SimpleJavaMailConfig config, final List<CliReceivedOptionData> options) {

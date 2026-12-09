@@ -5,8 +5,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.config.ConfigLoader;
 import org.simplejavamail.config.SimpleJavaMailConfig;
@@ -85,21 +83,6 @@ class CliDkimKeyRotationTest {
     }
 
     @Test
-    void relativePrefixedPathsUseTheConfigurationDirectory() throws Exception {
-        final Path otherDirectory = Files.createDirectory(directory.resolve("other"));
-        final Path file = Files.writeString(directory.resolve("key.der"), "first key");
-        Files.writeString(otherDirectory.resolve("key.der"), "other key");
-        final SimpleJavaMailConfig configuration = configuration("file:key.der");
-        final CliMailerProfile first = profile(configuration);
-        final CliMailerProfile other = CliMailerProfile.create(configuration, List.of(), new byte[32], otherDirectory);
-
-        assertThat(first).isNotEqualTo(other);
-        Files.writeString(file, "replacement key");
-        assertThat(profile(configuration)).isNotEqualTo(first);
-        assertThat(CliMailerProfile.create(configuration, List.of(), new byte[32], otherDirectory)).isEqualTo(other);
-    }
-
-    @Test
     void selectedTransitivePrefixedKeysRetainContentAndLockIdentity() throws Exception {
         final Path selected = Files.writeString(directory.resolve("selected.der"), "selected key");
         final Path unused = Files.writeString(directory.resolve("unused.der"), "unused key");
@@ -133,12 +116,11 @@ class CliDkimKeyRotationTest {
         assertThat(profile(locked)).isNotEqualTo(lockedProfile);
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"", "base64:"})
-    void inlineKeyChangesStillSeparateProfiles(final String prefix) throws Exception {
+    @Test
+    void inlineKeyChangesStillSeparateProfiles() throws Exception {
         final Path unrelated = Files.writeString(directory.resolve("unrelated.der"), "unrelated key");
-        final String firstValue = prefix + Base64.getEncoder().encodeToString("first inline key".getBytes(StandardCharsets.UTF_8));
-        final String secondValue = prefix + Base64.getEncoder().encodeToString("second inline key".getBytes(StandardCharsets.UTF_8));
+        final String firstValue = Base64.getEncoder().encodeToString("first inline key".getBytes(StandardCharsets.UTF_8));
+        final String secondValue = Base64.getEncoder().encodeToString("second inline key".getBytes(StandardCharsets.UTF_8));
         final SimpleJavaMailConfig firstConfiguration = configuration(firstValue);
         final CliMailerProfile first = profile(firstConfiguration);
         Files.writeString(unrelated, "replacement unrelated key");
