@@ -71,7 +71,9 @@ class AttachmentContentTypeTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(ImportRoute.class)
+	// Supplied MIME uses the same eager and deferred reader as EML. Retain each public MIME entry point.
+	@EnumSource(value = ImportRoute.class, names = {"STATIC_EML", "FLUENT_EML_EAGER", "FLUENT_EML_LAZY",
+			"STATIC_MIME_EAGER", "FLUENT_MIME_LAZY"})
 	void importRetainsTheSameTypeRegardlessOfAttachmentReadTiming(final ImportRoute route) throws Exception {
 		final Email imported = convert(route);
 		final AttachmentResource resource = imported.getAttachments().get(0);
