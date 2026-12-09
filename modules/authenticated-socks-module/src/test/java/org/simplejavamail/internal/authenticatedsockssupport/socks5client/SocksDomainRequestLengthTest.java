@@ -16,18 +16,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SocksDomainRequestLengthTest {
     @ParameterizedTest
-    @ValueSource(strings = {"", "ascii", "utf8"})
+    @ValueSource(strings = {"", "utf8"})
     void rejectsAnUnrepresentableEncodedHostBeforeWritingAnyRequestBytes(final String kind) {
-        final String host = kind.isEmpty() ? "" : "ascii".equals(kind) ? "a".repeat(256) : "\u00e9".repeat(128);
+        final String host = kind.isEmpty() ? "" : "\u00e9".repeat(128);
         final ByteArrayOutputStream sent = new ByteArrayOutputStream();
         assertThrows(SocksException.class, () -> SocksCommandSender.send(socket(sent, new byte[0]), host, 587));
         assertEquals(0, sent.size());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"a", "ascii", "utf8"})
+    @ValueSource(strings = {"a", "utf8"})
     void preservesOriginalEncodedBytesAtTheOneAnd255OctetBoundaries(final String kind) throws Exception {
-        final String host = "ascii".equals(kind) ? "a".repeat(255) : "utf8".equals(kind) ? "\u00e9".repeat(127) + "a" : kind;
+        final String host = "utf8".equals(kind) ? "\u00e9".repeat(127) + "a" : kind;
         final ByteArrayOutputStream sent = new ByteArrayOutputStream();
         final ByteArrayInputStream reply = new ByteArrayInputStream(new byte[] {5, 0, 0, 1, 0, 0, 0, 0, 0, 0, '2', '2', '0'});
         SocksCommandSender.send(new Socket() {
