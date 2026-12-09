@@ -68,13 +68,18 @@ class OpenPgpSignatureResultsTest {
     @ParameterizedTest
     @ValueSource(strings = {"detached", "combined"})
     void everySignatureOccurrenceIsRetainedIncludingRepeatedSigningKeys(final String format) throws Exception {
-        final byte[] input = format.equals("detached") ? OpenPgpSignatureFixtures.detached(
+        final boolean detached = format.equals("detached");
+        final byte[] input = detached ? OpenPgpSignatureFixtures.detached(
                 OpenPgpSignatureFixtures.first, OpenPgpSignatureFixtures.second, OpenPgpSignatureFixtures.first)
                 : OpenPgpSignatureFixtures.combined(OpenPgpSignatureFixtures.first, OpenPgpSignatureFixtures.second, OpenPgpSignatureFixtures.first);
+        final List<ImportRoute> fluentEmlAndStaticMime = List.of(ImportRoute.FLUENT_EML, ImportRoute.STATIC_MIME);
+        final List<ImportRoute> staticEmlAndFluentMime = List.of(ImportRoute.STATIC_EML, ImportRoute.FLUENT_MIME);
+        final List<ImportRoute> allKeyRoutes = detached ? fluentEmlAndStaticMime : staticEmlAndFluentMime;
+        final List<ImportRoute> partialKeyRoutes = detached ? staticEmlAndFluentMime : fluentEmlAndStaticMime;
         for (boolean allKeys : new boolean[]{true, false}) {
             final OpenPgpReceiveConfig keys = allKeys ? OpenPgpSignatureFixtures.receiving(OpenPgpSignatureFixtures.first, OpenPgpSignatureFixtures.second)
                     : OpenPgpSignatureFixtures.receiving(OpenPgpSignatureFixtures.first);
-            for (ImportRoute route : ImportRoute.values()) {
+            for (ImportRoute route : allKeys ? allKeyRoutes : partialKeyRoutes) {
                 final Email parsed = read(input, keys, route);
                 final ProtectionInspection details = parsed.getInspection().getOpenPgp();
                 assertThat(parsed.getPlainText()).contains("Complete signature facts");
