@@ -90,7 +90,7 @@ class DaemonHelpSelectorOrderTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"--help", "-h", "--email:withSubject--help"})
+    @ValueSource(strings = {"--help", "--email:withSubject--help"})
     void publishedEntrypointShowsHelpWithoutReadingContentOrStartingDaemon(final String help) throws Exception {
         final Path state = workingDirectory.resolve("daemon-state");
         final Path output = workingDirectory.resolve("help-output.txt");

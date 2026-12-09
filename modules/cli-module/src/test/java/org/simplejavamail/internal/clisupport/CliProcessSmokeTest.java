@@ -66,16 +66,21 @@ public class CliProcessSmokeTest {
 	void helpInAnArgumentFileIgnoresLaterRemovedOptionsAndStaysLocal(final String help) throws Exception {
 		final Path arguments = temporaryDirectory.resolve("help-before-removed.args");
 		final Path outputFile = temporaryDirectory.resolve("help-before-removed.log");
+		final Path state = temporaryDirectory.resolve("help-daemon-state");
 		Files.writeString(arguments, "send\n--daemon=require\n--daemon-instance=help-does-not-connect\n"
-				+ help + "\n--mailer:async\n");
-		final Process process = new ProcessBuilder(cliCommand("@" + arguments))
+				+ "--email:withPlainTextFromFile missing.txt\n--mailer:withSMTPServer smtp.example.test not-a-port\n"
+				+ help + "\n--mailer:async\n--daemon=typo\n");
+		final List<String> command = cliCommand("@" + arguments);
+		command.add(1, "-Dsimplejavamail.cli.daemon.state-dir=" + state);
+		final Process process = new ProcessBuilder(command).directory(temporaryDirectory.toFile())
 				.redirectErrorStream(true).redirectOutput(outputFile.toFile()).start();
 		try {
 			assertThat(process.waitFor(20, TimeUnit.SECONDS)).isTrue();
 			final String output = Files.readString(outputFile);
 			assertThat(process.exitValue()).as(output).isEqualTo(CliExitCode.SUCCESS.code());
 			assertThat(output).contains("Usage", "--email:withSubject")
-					.doesNotContain("--mailer:async was removed", "No daemon", "Connection refused");
+					.doesNotContain("--mailer:async was removed", "No daemon", "Connection refused", "Unable to read", "Unknown daemon execution mode");
+			assertThat(state).doesNotExist();
 		} finally {
 			if (process.isAlive()) {
 				process.destroyForcibly();
