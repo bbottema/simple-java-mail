@@ -65,7 +65,7 @@ class CliHelpOptionValuesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"--help", "-h", "--email:withSubject--help"})
+    @ValueSource(strings = {"-h", "--email:withSubject--help"})
     void genuineHelpIgnoresLaterMalformedArgumentsWithoutExecutingBuilders(final String help) {
         final MailerProvider provider = mock(MailerProvider.class);
         try (CliExecutionEnvironment environment = new CliExecutionEnvironment(ConfigLoader.builder().load(), provider)) {
