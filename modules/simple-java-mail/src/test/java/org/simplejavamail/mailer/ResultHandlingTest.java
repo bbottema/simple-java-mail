@@ -57,11 +57,6 @@ public class ResultHandlingTest {
 	}
 
 	@Test
-	public void emailSentSuccesfullyShouldInvokeOnSuccessHandler() throws Exception {
-		emailSentSuccesfullyShouldInvokeOnSuccessHandler(sendAsyncMailUsingMailerAPI(true));
-	}
-
-	@Test
 	public void emailSentUsingCustomMailerShouldProvideDkimHeader() throws Exception {
 		String privateDERkeyBase64 =
 				"MIICdgIBADANBgkqhkiG9w0BAQEFAASCAmAwggJcAgEAAoGBAMYuC7ZjFBSWJtP6JH8w1deJE+5sLwkUacZcW4MTVQXTM33BzN8Ec64KO1Hk2B9oxkpdunKt"
@@ -107,18 +102,6 @@ public class ResultHandlingTest {
 			}
 			System.out.println("-----------------------");
         }
-	}
-
-	private void emailSentSuccesfullyShouldInvokeOnSuccessHandler(CompletableFuture<?> f) throws InterruptedException, ExecutionException {
-		// set handlers, then wait for result
-		final AtomicReference<Boolean> successHandlerInvoked = new AtomicReference<>(false);
-		final AtomicReference<Boolean> exceptionHandlerInvoked = new AtomicReference<>(false);
-
-		CompletableFuture<?> handledFuture = f.whenComplete((unused, e) -> (e != null ? exceptionHandlerInvoked : successHandlerInvoked).set(true));
-		handledFuture.get();
-
-		assertThat(successHandlerInvoked).hasValue(true);
-		assertThat(exceptionHandlerInvoked).hasValue(false);
 	}
 
 	@Test
@@ -270,8 +253,14 @@ public class ResultHandlingTest {
 				assertThat(blockingMailer.awaitSendStarted()).isTrue();
 				final CompletableFuture<?> sendResult = invocation.get(250, TimeUnit.MILLISECONDS);
 				assertThat(sendResult.isDone()).isFalse();
+				final AtomicReference<Boolean> successHandlerInvoked = new AtomicReference<>(false);
+				final AtomicReference<Boolean> exceptionHandlerInvoked = new AtomicReference<>(false);
+				final CompletableFuture<?> observed = sendResult.whenComplete((unused, e) -> (e != null ? exceptionHandlerInvoked : successHandlerInvoked).set(true));
 				blockingMailer.releaseSend();
 				sendResult.get(2, TimeUnit.SECONDS);
+				observed.get(2, TimeUnit.SECONDS);
+				assertThat(successHandlerInvoked).hasValue(true);
+				assertThat(exceptionHandlerInvoked).hasValue(false);
 			} finally {
 				blockingMailer.releaseSend();
 			}
