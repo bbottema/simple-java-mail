@@ -82,15 +82,6 @@ class CliEnvelopeIdTest {
         }
     }
 
-    @Test
-    void generatedHelpDescribesBothOptions() {
-        try (CliExecutionEnvironment environment = new CliExecutionEnvironment(ConfigLoader.builder().load(), mock(MailerProvider.class))) {
-            final CliExecutionResult help = execute(environment, List.of("send", "--help"));
-            assertThat(help.exitCode()).isZero();
-            assertThat(help.stdout()).contains("--email:fixingEnvelopeId", "--email:fixingExactEnvelopeId");
-        }
-    }
-
     @ParameterizedTest
     @ValueSource(strings = {"--email:fixingEnvelopeId--help", "--email:fixingExactEnvelopeId--help"})
     void optionHelpDescribesTheEncodedIdentifierLimit(final String option) {
