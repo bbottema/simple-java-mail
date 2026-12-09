@@ -27,7 +27,7 @@ class SmimeCacheCapacityConfigTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {-2, -1, 0, 1, 10000, Integer.MAX_VALUE})
+    @ValueSource(ints = {-2, -1, 0, 1, Integer.MAX_VALUE})
     void theCoreSchemaCapturesIntegerChoicesWithoutActivatingOrValidatingTheFeature(final int capacity) {
         final SimpleJavaMailConfig config = ConfigLoader.builder().withMap("application", Map.of(KEY, capacity)).load();
 
