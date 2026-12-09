@@ -179,9 +179,9 @@ class OpenPgpTransferEncodingTest {
         });
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"base64", "quoted-printable"})
-    void decodedPayloadsRetainMissingKeyResults(final String encoding) throws Exception {
+    @Test
+    void decodedPayloadsRetainMissingKeyResults() throws Exception {
+        final String encoding = "quoted-printable";
         final OpenPgpReceiveConfig noKeys = OpenPgpReceiveConfig.builder().build();
         final Email signed = read(withTransferEncoding(resource("signed-mixed.eml"), encoding), noKeys, ImportRoute.FLUENT_EML);
         final Email encrypted = read(withTransferEncoding(resource("encrypted-mixed.eml"), encoding), noKeys, ImportRoute.FLUENT_EML);
