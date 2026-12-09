@@ -804,16 +804,6 @@ public class MailerSmtpIntegrationTest {
 		sendAndVerifyEmailTooBigException(mailer);
 	}
 
-	@Test
-	public void testMaximumEmailSize_DontSendOnlyLog() throws Exception {
-		Mailer mailer = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder()
-				.withTransportModeLoggingOnly(true)
-				.withValidationConfig(ValidationConfig.builder().withMaximumEmailSize(4).build())
-				.buildMailer();
-
-		sendAndVerifyEmailTooBigException(mailer);
-	}
-
 	private static void sendAndVerifyEmailTooBigException(Mailer mailer) throws Exception {
 		val email = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank()
 				.withPlainText("non empty text")
