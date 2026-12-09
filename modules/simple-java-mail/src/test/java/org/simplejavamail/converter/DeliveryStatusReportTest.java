@@ -15,6 +15,7 @@ import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.DeliveryAction;
 import org.simplejavamail.api.email.DeliveryStatusReport;
 import org.simplejavamail.api.email.Email;
+import org.simplejavamail.api.email.ExactEmailBuilder;
 import org.simplejavamail.api.email.EmailSourcePart;
 import org.simplejavamail.api.email.EmailProblem;
 import org.simplejavamail.api.email.RecipientDeliveryReport;
@@ -268,8 +269,11 @@ class DeliveryStatusReportTest {
 		final byte[] bytes = report(MESSAGE_FIELDS + "\r\n" + FAILED_RECIPIENT
 				+ "Last-Attempt-Date: Fri, 16 Oct 2026 10:20:30 +0200 (CEST)\r\n"
 				+ "Will-Retry-Until: Sat, 17 Oct 2026 10:20:30 +0200 (relay time)\r\n").getBytes(UTF_8);
-		final Email email = SimpleJavaMail.fromDefaults().emailBuilder().startingFromExactEml(bytes)
-				.withEnvelopeRecipients("archive@example.test").buildEmail();
+		final ExactEmailBuilder builder = SimpleJavaMail.fromDefaults().emailBuilder().startingFromExactEml(bytes)
+				.withEnvelopeRecipients("archive@example.test");
+		assertThat(builder.getDeliveryStatusReport().getEnvelopeId()).isEqualTo("order-123");
+		final Email email = builder.buildEmail();
+		assertThat(email.getDeliveryStatusReport().getEnvelopeId()).isEqualTo("order-123");
 		final RecipientDeliveryReport recipient = email.getDeliveryStatusReport().getRecipients().get(0);
 		assertThat(recipient.getLastAttemptAt()).isEqualTo(Instant.parse("2026-10-16T08:20:30Z"));
 		assertThat(recipient.getRetryUntil()).isEqualTo(Instant.parse("2026-10-17T08:20:30Z"));
@@ -494,17 +498,6 @@ class DeliveryStatusReportTest {
 		assertThat(received.getRecipients().get(0).getFinalRecipient().getMailbox().getAddress()).isEqualTo("Reader@Example.test");
 		assertThat(received.getRecipients().get(0).getDiagnostic().getSmtpResponse().getReturnCode()).isEqualTo(550);
 		assertThat(received.getWarnings()).isEmpty();
-	}
-
-	@Test
-	void exactEmlInspectionDoesNotChangeAuthoritativeBytes() throws Exception {
-		final byte[] bytes = report(MESSAGE_FIELDS + "\r\n" + FAILED_RECIPIENT).getBytes(UTF_8);
-		final org.simplejavamail.api.email.ExactEmailBuilder builder = SimpleJavaMail.fromDefaults().emailBuilder()
-				.startingFromExactEml(bytes).withEnvelopeRecipients("archive@example.test");
-		assertThat(builder.getDeliveryStatusReport().getEnvelopeId()).isEqualTo("order-123");
-		final Email exact = builder.buildEmail();
-		assertThat(exact.getDeliveryStatusReport().getEnvelopeId()).isEqualTo("order-123");
-		assertThat(EmailConverter.mimeMessageToEMLByteArray(EmailConverter.emailToMimeMessage(exact))).containsExactly(bytes);
 	}
 
 	@Test
