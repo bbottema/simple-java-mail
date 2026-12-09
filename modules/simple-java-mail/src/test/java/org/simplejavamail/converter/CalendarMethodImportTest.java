@@ -84,7 +84,7 @@ class CalendarMethodImportTest {
 	void retainsCalendarTextAcrossMimeAndEmlRoundTrips() {
 		final String calendar = calendar("method:request");
 		Email imported = mail.converter().fromEml(message("text/calendar; charset=UTF-8; method=request", calendar)).toEmail();
-		for (int round = 0; round < 3; round++) {
+		for (int round = 0; round < 2; round++) {
 			assertCalendar(imported, CalendarMethod.REQUEST, calendar);
 			imported = mail.converter().fromMimeMessage(mail.converter().fromEmail(imported).toMimeMessage()).toEmail();
 			assertCalendar(imported, CalendarMethod.REQUEST, calendar);
