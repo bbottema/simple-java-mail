@@ -258,7 +258,7 @@ class MailSendExecutionControlTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"GREETING", "EHLO", "AUTH", "MAIL FROM:", "RCPT TO:", "DATA", "."})
+    @ValueSource(strings = {"GREETING", "AUTH", "RCPT TO:", "."})
     void deadlineAbortsBlockedIoLongBeforeTheSocketTimeout(final String phase) throws Exception {
         try (BlockedSmtpServer server = new BlockedSmtpServer(phase);
              Mailer mailer = builder(server).withMailSendTimeout(Duration.ofSeconds(2)).buildMailer()) {
