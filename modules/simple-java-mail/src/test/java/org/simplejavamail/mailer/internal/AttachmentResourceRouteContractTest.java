@@ -9,6 +9,7 @@ import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.AttachmentResource;
 import org.simplejavamail.api.email.ContentTransferEncoding;
 import org.simplejavamail.config.ConfigLoader;
+import org.simplejavamail.config.SimpleJavaMailConfig;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -31,6 +32,7 @@ import static testutil.configcontracts.ConfigurationContractCoverage.record;
 /** Input representation and MIME metadata have separate replacement and validation contracts. */
 class AttachmentResourceRouteContractTest {
     private static final byte[] CONTENT = "resource content".getBytes(StandardCharsets.UTF_8);
+    private static final SimpleJavaMailConfig CONFIG = ConfigLoader.builder().load();
 
     static Stream<Method> extraRoutes() {
         return Arrays.stream(AttachmentResource.Builder.class.getDeclaredMethods())
@@ -93,10 +95,9 @@ class AttachmentResourceRouteContractTest {
 
     private static void clearContent(final Method method, final Path directory) throws Exception {
         final TrackingSource borrowed = new TrackingSource(CONTENT);
-        final Path path = Files.write(directory.resolve("content.txt"), CONTENT);
         final AttachmentResource.Builder builder = AttachmentResource.builder().withName("kept.txt").withDescription("kept description");
         if (method.getName().equals("clearData")) { builder.withData(CONTENT, "text/plain"); }
-        else if (method.getName().equals("clearPath")) { builder.withPath(path); }
+        else if (method.getName().equals("clearPath")) { builder.withPath(Files.write(directory.resolve("content.txt"), CONTENT)); }
         else { builder.withDataSource(borrowed); }
         final AttachmentResource prior = builder.build();
         assertThat(invoke(builder, method)).isSameAs(builder);
@@ -164,7 +165,7 @@ class AttachmentResourceRouteContractTest {
     }
 
     private static void assertConsumerContent(final AttachmentResource resource, final byte[] expected) {
-        final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
+        final SimpleJavaMail mail = SimpleJavaMail.withConfig(CONFIG);
         final AttachmentResource captured = mail.emailBuilder().startingBlank().withAttachment(resource).buildEmail().getAttachments().get(0);
         assertThat(captured.getDataSource()).isSameAs(resource.getDataSource());
         assertThat(captured.readAllBytes()).containsExactly(expected);
