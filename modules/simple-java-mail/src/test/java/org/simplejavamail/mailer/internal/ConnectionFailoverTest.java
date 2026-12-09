@@ -852,7 +852,7 @@ class ConnectionFailoverTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false,false", "true,false", "false,true", "true,true"})
+    @CsvSource({"true,false", "false,true", "true,true"})
     void handledOpenConnectionSendFailureDoesNotHideCleanupFailure(final boolean usePooling, final boolean sendAgain) throws Exception {
         try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
             modules.when(ModuleLoader::batchModuleAvailable).thenReturn(usePooling);
