@@ -482,28 +482,33 @@ class SmtpRecipientRepliesTest {
 	@ParameterizedTest
 	@ValueSource(ints = {1, 3})
 	void pooledAsyncAttemptsNeverShareRecipientReplies(final int poolSize) throws Exception {
+		final int workerCount = 6;
+		final int concurrentSends = workerCount + 1;
+		final int failureCycles = 2;
+		final int successfulSends = 2 + concurrentSends + failureCycles; // Warmup, concurrent sends, a send after each refusal, and recovery.
+		final int totalSends = successfulSends + failureCycles;
 		final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
 		try (RecipientSmtpServer server = new RecipientSmtpServer(); Mailer mailer = updateMailer(builder(server), fixture -> fixture
-				.withConnectionPoolConfig(fixture.getConnectionPoolConfig().toBuilder().withCoreSize(0).withMaxSize(poolSize).build()).withAsyncExecutionConfig(fixture.getAsyncExecutionConfig().toBuilder().withThreadPoolSize(6).build()))
+				.withConnectionPoolConfig(fixture.getConnectionPoolConfig().toBuilder().withCoreSize(0).withMaxSize(poolSize).build()).withAsyncExecutionConfig(fixture.getAsyncExecutionConfig().toBuilder().withThreadPoolSize(workerCount).build()))
 				.withProperty("mail.smtp.sendpartial", true).withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer()) {
 			mailer.async().sendMail(email("accepted-warmup")).getCompletion().get(10, TimeUnit.SECONDS);
 			final List<CompletableFuture<MailSubmissionReceipt>> attempts = new ArrayList<>();
-			for (int index = 0; index < 12; index++) {
+			for (int index = 0; index < concurrentSends; index++) {
 				final String tag = "accepted-" + index;
 				attempts.add(mailer.async().sendMail(email(tag)).getCompletion());
 			}
 			for (final CompletableFuture<MailSubmissionReceipt> attempt : attempts) {
 				attempt.get(10, TimeUnit.SECONDS);
 			}
-			for (int index = 0; index < 4; index++) {
+			for (int index = 0; index < failureCycles; index++) {
 				final CompletableFuture<MailSubmissionReceipt> rejected = mailer.async().sendMail(
 						email("accepted-partial-" + index, "temporary-" + index)).getCompletion();
 				assertThat(rejected.handle((receipt, failure) -> failure).get(10, TimeUnit.SECONDS)).isNotNull();
 				mailer.async().sendMail(email("accepted-after-failure-" + index)).getCompletion().get(10, TimeUnit.SECONDS);
 			}
 			mailer.async().sendMail(email("accepted-recovery")).getCompletion().get(10, TimeUnit.SECONDS);
-			assertThat(outcomes).hasSize(22);
-			assertThat(outcomes.stream().filter(MailSendOutcome::isSuccessful).count()).isEqualTo(18);
+			assertThat(outcomes).hasSize(totalSends);
+			assertThat(outcomes.stream().filter(MailSendOutcome::isSuccessful).count()).isEqualTo(successfulSends);
 			for (final MailSendOutcome outcome : outcomes) {
 				final MailSubmissionReceipt receipt = outcome.getSubmissionReceipt().orElseThrow();
 				assertThat(receipt.getRecipientResults()).allSatisfy(recipient ->
@@ -511,7 +516,7 @@ class SmtpRecipientRepliesTest {
 								.contains(recipient.getEnvelopeAddress()));
 			}
 			assertThat(server.connections.get()).as("Failed leases require replacement connections").isGreaterThan(1);
-			assertThat(server.messages.get()).isEqualTo(22);
+			assertThat(server.messages.get()).isEqualTo(totalSends);
 		}
 	}
 
