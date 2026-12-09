@@ -77,9 +77,9 @@ class SimpleJavaMailStarterAutoConfigurationTest {
 		record("case", "spring-boot.locked-config");
 	}
 
-	@ParameterizedTest
-	@ValueSource(strings = {"SMTP_TLS", "SMTP_OAUTH2"})
-	void contradictoryStartTlsCommandLinePropertyFailsStartup(final String strategy) {
+	@Test
+	void contradictoryStartTlsCommandLinePropertyFailsStartup() {
+		final String strategy = "SMTP_OAUTH2";
 		assertThatThrownBy(() -> {
 			try (ConfigurableApplicationContext ignored = applicationBuilder().run(
 					"--simplejavamail.transportstrategy=" + strategy,

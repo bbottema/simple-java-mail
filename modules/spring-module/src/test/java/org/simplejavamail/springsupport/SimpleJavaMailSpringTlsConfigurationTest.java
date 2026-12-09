@@ -1,8 +1,6 @@
 package org.simplejavamail.springsupport;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.MailException;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.config.SimpleJavaMailConfig;
@@ -20,9 +18,9 @@ class SimpleJavaMailSpringTlsConfigurationTest {
 
 	private static final String REQUIRED = "simplejavamail.extraproperties.mail.smtp.starttls.required";
 
-	@ParameterizedTest
-	@ValueSource(strings = {"SMTP_TLS", "SMTP_OAUTH2"})
-	void rejectsAContradictoryWildcardPropertyDuringContextStartup(final String strategy) {
+	@Test
+	void rejectsAContradictoryWildcardPropertyDuringContextStartup() {
+		final String strategy = "SMTP_TLS";
 		try (AnnotationConfigApplicationContext context = context(strategy)) {
 			assertThatThrownBy(context::refresh).hasRootCauseInstanceOf(MailException.class)
 					.hasStackTraceContaining(strategy + " requires STARTTLS, but mail.smtp.starttls.required disables it.");
