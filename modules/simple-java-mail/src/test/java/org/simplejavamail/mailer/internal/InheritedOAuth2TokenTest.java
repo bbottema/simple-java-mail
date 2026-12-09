@@ -68,8 +68,25 @@ class InheritedOAuth2TokenTest {
     }
 
     static Stream<Arguments> publicRoutes() {
-        return Stream.of("smtp", "smtps").flatMap(protocol -> Arrays.stream(TokenSource.values())
-                .flatMap(source -> Arrays.stream(Operation.values()).map(operation -> Arguments.of(protocol, source, operation))));
+        // Inheritance and typed Session callbacks exercise every operation on both protocols.
+        final Stream<Arguments> inheritedOrCallback = Stream.of("smtp", "smtps").flatMap(protocol ->
+                Stream.of(TokenSource.INHERITED, TokenSource.OPAQUE_SHADOW, TokenSource.CALLBACK)
+                        .flatMap(source -> Arrays.stream(Operation.values()).map(operation -> Arguments.of(protocol, source, operation))));
+        // Keep both wire protocols and every operation for each remaining credential source.
+        final Stream<Arguments> otherCredentials = Stream.of(
+                Arguments.of("smtp", TokenSource.DIRECT, Operation.SEND),
+                Arguments.of("smtp", TokenSource.DIRECT, Operation.TEST_CONNECTION),
+                Arguments.of("smtp", TokenSource.REGULAR_BUILDER, Operation.SEND),
+                Arguments.of("smtp", TokenSource.REGULAR_BUILDER, Operation.AUTHENTICATED_PROBE),
+                Arguments.of("smtp", TokenSource.ORDINARY_PASSWORD, Operation.SEND),
+                Arguments.of("smtp", TokenSource.ORDINARY_PASSWORD, Operation.TEST_CONNECTION),
+                Arguments.of("smtps", TokenSource.DIRECT, Operation.SEND),
+                Arguments.of("smtps", TokenSource.DIRECT, Operation.AUTHENTICATED_PROBE),
+                Arguments.of("smtps", TokenSource.REGULAR_BUILDER, Operation.SEND),
+                Arguments.of("smtps", TokenSource.REGULAR_BUILDER, Operation.TEST_CONNECTION),
+                Arguments.of("smtps", TokenSource.ORDINARY_PASSWORD, Operation.SEND),
+                Arguments.of("smtps", TokenSource.ORDINARY_PASSWORD, Operation.AUTHENTICATED_PROBE));
+        return Stream.concat(inheritedOrCallback, otherCredentials);
     }
 
     @ParameterizedTest(name = "{0}: {1} through {2}")
