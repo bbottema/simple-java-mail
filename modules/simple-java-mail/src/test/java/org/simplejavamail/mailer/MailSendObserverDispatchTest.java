@@ -12,7 +12,6 @@ import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailerRegularBuilder;
 import testutil.ConfigLoaderTestHelper;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.RejectedExecutionException;
@@ -84,17 +83,6 @@ class MailSendObserverDispatchTest {
             mailer.sync().sendMail(email());
             assertThat(calls).hasValue(2);
         }
-    }
-
-    @Test
-    void deadlineCanBeResetAndInvalidValuesNeverReplaceIt() throws Exception {
-        final MailerRegularBuilder<?> builder = builder().withMailSendTimeout(Duration.ofSeconds(2));
-        assertThatThrownBy(() -> builder.withMailSendTimeout(Duration.ZERO)).isInstanceOf(IllegalArgumentException.class);
-        assertThat(builder.getMailSendTimeout()).isEqualTo(Duration.ofSeconds(2));
-        try (Mailer mailer = builder.buildMailer()) {
-            assertThat(mailer.getOperationalConfig().getMailSendTimeout()).isEqualTo(Duration.ofSeconds(2));
-        }
-        assertThat(builder.resetMailSendTimeout().getMailSendTimeout()).isNull();
     }
 
     private static MailerRegularBuilder<?> builder() {

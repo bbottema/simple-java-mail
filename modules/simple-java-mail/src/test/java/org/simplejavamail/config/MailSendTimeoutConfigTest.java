@@ -5,6 +5,7 @@ import org.simplejavamail.config.ConfigKeys;
 import org.junit.jupiter.api.Test;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.mailer.Mailer;
+import org.simplejavamail.api.mailer.MailerRegularBuilder;
 
 import java.time.Duration;
 import java.util.Map;
@@ -22,7 +23,11 @@ class MailSendTimeoutConfigTest {
                 .withMap("application", Map.of(DEFAULT_MAIL_SEND_TIMEOUT.key(), Duration.ofMillis(12500)))
                 .load();
         final SimpleJavaMail mail = SimpleJavaMail.withConfig(config);
-        try (Mailer mailer = mail.mailerBuilder().withSMTPServer("localhost", 25).withMailSendTimeout(Duration.ofSeconds(2)).buildMailer()) {
+        final MailerRegularBuilder<?> builder = mail.mailerBuilder().withSMTPServer("localhost", 25)
+                .withMailSendTimeout(Duration.ofSeconds(2));
+        assertThatThrownBy(() -> builder.withMailSendTimeout(Duration.ZERO)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(builder.getMailSendTimeout()).isEqualTo(Duration.ofSeconds(2));
+        try (Mailer mailer = builder.buildMailer()) {
             assertThat(config.get(ConfigKeys.DEFAULT_MAIL_SEND_TIMEOUT)).isEqualTo(Duration.ofMillis(12500));
             assertThat(config.getDiagnostics().getProperties(ConfigDiagnosticGroup.EXECUTION_AND_POOLING))
                     .singleElement().satisfies(property -> {
@@ -31,8 +36,8 @@ class MailSendTimeoutConfigTest {
                         assertThat(property.isRedacted()).isFalse();
                     });
             assertThat(mailer.getOperationalConfig().getMailSendTimeout()).isEqualTo(Duration.ofSeconds(2));
-            assertThat(mail.mailerBuilder().resetMailSendTimeout().getMailSendTimeout()).isNull();
         }
+        assertThat(builder.resetMailSendTimeout().getMailSendTimeout()).isNull();
     }
 
     @Test
