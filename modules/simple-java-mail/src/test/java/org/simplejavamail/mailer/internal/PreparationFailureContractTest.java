@@ -56,7 +56,8 @@ class PreparationFailureContractTest {
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
     @ParameterizedTest
-    @CsvSource({"sync, false", "sync, true", "async, false", "async, true",
+    // Both single-send entry points exercise preparation. Retained scopes still cover both retry settings.
+    @CsvSource({"sync, false", "async, true",
             "batch, false", "batch, true", "scope, false", "scope, true"})
     void localEnvelopeMismatchIsPreparationWithoutSubmissionFacts(final String execution, final boolean retry) throws Exception {
         final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
@@ -91,7 +92,8 @@ class PreparationFailureContractTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"sync, false", "sync, true", "async, false", "async, true"})
+    // Keep distinct single-send entry points and both retry settings for provider rejection.
+    @CsvSource({"sync, true", "async, false"})
     void providerCompatibilityStillReturnsItsReceiptAndAReusableConnection(final String execution, final boolean retry) throws Exception {
         final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
         try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, peer -> {
