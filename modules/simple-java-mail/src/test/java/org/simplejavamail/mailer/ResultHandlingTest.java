@@ -105,60 +105,31 @@ public class ResultHandlingTest {
 	}
 
 	@Test
-	public void emailSentSuccesfullyShouldInvokeOnSuccessHandlerAfterDelay() throws Exception {
-		emailSentSuccesfullyShouldInvokeOnSuccessHandlerAfterDelay(sendAsyncMailUsingMailerAPI(true));
-	}
-
-	private void emailSentSuccesfullyShouldInvokeOnSuccessHandlerAfterDelay(CompletableFuture<?> f) throws InterruptedException, ExecutionException {
-		// wait for result, then set handlers
-		f.get();
-		final AtomicReference<Boolean> successHandlerInvoked = new AtomicReference<>(false);
-		final AtomicReference<Boolean> exceptionHandlerInvoked = new AtomicReference<>(false);
-
-		CompletableFuture<?> handledFuture = f.whenComplete((unused, e) -> (e != null ? exceptionHandlerInvoked : successHandlerInvoked).set(true));
-		handledFuture.get();
-
-		assertThat(successHandlerInvoked).hasValue(true);
-		assertThat(exceptionHandlerInvoked).hasValue(false);
-	}
-
-	@Test
-	public void emailSentSuccesfullyShouldInvokeOnExceptionHandler() {
-		emailSentSuccesfullyShouldInvokeOnExceptionHandler(sendAsyncMailUsingMailerAPI(false));
-	}
-
-	private void emailSentSuccesfullyShouldInvokeOnExceptionHandler(CompletableFuture<?> f) {
-		// set handlers, then wait for result
-		final AtomicReference<Boolean> successHandlerInvoked = new AtomicReference<>(false);
-		final AtomicReference<Boolean> exceptionHandlerInvoked = new AtomicReference<>(false);
-
-		CompletableFuture<?> handledFuture = f.whenComplete((unused, e) -> (e != null ? exceptionHandlerInvoked : successHandlerInvoked).set(true));
-
-		try {
-			handledFuture.get();
-		} catch (Exception e) {
-			// good
-		}
-
-		assertThat(successHandlerInvoked).hasValue(false);
-		assertThat(exceptionHandlerInvoked).hasValue(true);
-	}
-
-	@Test
-	public void asyncSendFailureShouldCompleteFutureWithoutFrameworkErrorLog() {
-		try (ErrorLogCaptor errorLogCaptor = ErrorLogCaptor.forLogger(NamedRunnable.class.getName())) {
-			final CompletableFuture<?> f = sendAsyncMailUsingMailerAPI(false);
-
-			assertThatThrownBy(f::get).isInstanceOf(ExecutionException.class);
-
+	public void asyncSendFailureShouldCompleteFutureWithoutFrameworkErrorLog() throws Exception {
+		final BlockingSendMailer blockingMailer = new BlockingSendMailer(new RuntimeException("simulating fail..."));
+		try (ErrorLogCaptor errorLogCaptor = ErrorLogCaptor.forLogger(NamedRunnable.class.getName());
+			 Mailer mailer = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder()
+					 .withSMTPServer("localhost", 0).withProperty("mail.host", "localhost")
+					 .withCustomMailer(blockingMailer).buildMailer()) {
+			final CompletableFuture<?> send = mailer.async().sendMail(createCompleteEmail()).getCompletion();
+			final AtomicReference<Throwable> earlyFailure = new AtomicReference<>();
+			final CompletableFuture<?> early;
+			try {
+				assertThat(blockingMailer.awaitSendStarted()).isTrue();
+				assertThat(send.isDone()).isFalse();
+				early = send.whenComplete((unused, failure) -> earlyFailure.set(failure));
+			} finally {
+				blockingMailer.releaseSend();
+			}
+			assertThatThrownBy(() -> send.get(5, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class);
 			assertThat(errorLogCaptor.errorEvents()).isEmpty();
 
-			final AtomicReference<Boolean> successHandlerInvoked = new AtomicReference<>(false);
-			final AtomicReference<Boolean> exceptionHandlerInvoked = new AtomicReference<>(false);
-			final CompletableFuture<?> handled = f.whenComplete((unused, e) -> (e != null ? exceptionHandlerInvoked : successHandlerInvoked).set(true));
-			assertThatThrownBy(handled::get).isInstanceOf(ExecutionException.class);
-			assertThat(successHandlerInvoked).hasValue(false);
-			assertThat(exceptionHandlerInvoked).hasValue(true);
+			final AtomicReference<Throwable> lateFailure = new AtomicReference<>();
+			final CompletableFuture<?> late = send.whenComplete((unused, failure) -> lateFailure.set(failure));
+			assertThatThrownBy(() -> late.get(5, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class);
+			assertThat(lateFailure.get()).isNotNull();
+			assertThatThrownBy(() -> early.get(5, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class);
+			assertThat(earlyFailure).hasValue(lateFailure.get());
 		}
 	}
 
@@ -240,10 +211,15 @@ public class ResultHandlingTest {
 				final AtomicReference<Boolean> exceptionHandlerInvoked = new AtomicReference<>(false);
 				final CompletableFuture<?> observed = sendResult.whenComplete((unused, e) -> (e != null ? exceptionHandlerInvoked : successHandlerInvoked).set(true));
 				blockingMailer.releaseSend();
-				sendResult.get(2, TimeUnit.SECONDS);
+				final Object receipt = sendResult.get(2, TimeUnit.SECONDS);
+				assertThat(receipt).isNotNull();
 				observed.get(2, TimeUnit.SECONDS);
 				assertThat(successHandlerInvoked).hasValue(true);
 				assertThat(exceptionHandlerInvoked).hasValue(false);
+
+				final AtomicReference<Object> lateReceipt = new AtomicReference<>();
+				sendResult.whenComplete((value, failure) -> lateReceipt.set(value)).get(2, TimeUnit.SECONDS);
+				assertThat(lateReceipt).hasValue(receipt);
 			} finally {
 				blockingMailer.releaseSend();
 			}
@@ -449,6 +425,16 @@ public class ResultHandlingTest {
 		private final CountDownLatch sendStarted = new CountDownLatch(1);
 		private final CountDownLatch releaseSend = new CountDownLatch(1);
 
+		private final RuntimeException failure;
+
+		private BlockingSendMailer() {
+			this(null);
+		}
+
+		private BlockingSendMailer(final RuntimeException failure) {
+			this.failure = failure;
+		}
+
 		boolean awaitSendStarted() throws InterruptedException {
 			return sendStarted.await(2, TimeUnit.SECONDS);
 		}
@@ -472,6 +458,9 @@ public class ResultHandlingTest {
 			} catch (final InterruptedException interrupted) {
 				Thread.currentThread().interrupt();
 				throw new RuntimeException(interrupted);
+			}
+			if (failure != null) {
+				throw failure;
 			}
 		}
 	}
