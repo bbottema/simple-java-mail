@@ -196,7 +196,9 @@ class CliUnusedDefaultFilesTest {
                 .isEqualTo(CliMailerProfile.create(config, options(WITHOUT), new byte[32], other));
 
         Files.writeString(key, "replacement configuration key");
-        assertThat(profile(config, restored)).isNotEqualTo(configuredKey);
+        final CliMailerProfile changedKey = profile(config, restored);
+        assertThat(changedKey).isNotEqualTo(configuredKey);
+        assertThat(changedKey.toString()).doesNotContain(key.toString(), "replacement configuration key");
         assertThat(CliMailerProfile.create(config, restored, new byte[32], other)).isEqualTo(requestKey);
     }
 

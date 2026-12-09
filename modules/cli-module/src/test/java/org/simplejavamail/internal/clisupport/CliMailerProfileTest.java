@@ -36,22 +36,6 @@ class CliMailerProfileTest {
 	}
 
 	@Test
-	void changingSecurityFileContentsChangesTheProfileWithoutExposingThePathOrBytes() throws Exception {
-		final Path keyFile = workingDirectory.resolve("signing-key.pem");
-		Files.writeString(keyFile, "first-key-material");
-		final Properties properties = new Properties();
-		properties.setProperty(ConfigLoader.Property.DKIM_PRIVATE_KEY_FILE_OR_DATA.key(), keyFile.getFileName().toString());
-		final SimpleJavaMailConfig config = ConfigLoader.builder().withProperties(properties).load();
-		final CliMailerProfile first = profile(config, new byte[32]);
-
-		Files.writeString(keyFile, "replacement-key-material");
-		final CliMailerProfile changed = profile(config, new byte[32]);
-
-		assertThat(first).isNotEqualTo(changed);
-		assertThat(changed.toString()).doesNotContain(keyFile.toString(), "replacement-key-material");
-	}
-
-	@Test
 	void legacyContentPermissionSeparatesDaemonMailerProfiles() {
 		final ConfigLoader.Property property = ConfigLoader.Property.SMTP_LEGACY_CONTENT_SUPPORT;
 		final CliMailerProfile strict = profile(ConfigLoader.builder().withMap(Map.of(property.key(), false)).load(), new byte[32]);
