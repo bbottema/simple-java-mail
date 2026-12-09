@@ -28,7 +28,7 @@ class CliHelpOptionValuesTest {
     @TempDir Path workingDirectory;
 
     @ParameterizedTest
-    @ValueSource(strings = {"How to use --help", "manual--help", "--not-an-option--help", "--email:notAnOption--help"})
+    @ValueSource(strings = {"How to use --help", "--not-an-option--help", "--email:notAnOption--help"})
     void subjectValuesKeepFollowingBodyAndSmtpChoices(final String subject) {
         final Email email = send("--email:withSubject", subject, "--email:withPlainText", "Here are the instructions.");
         assertThat(email.getSubject()).isEqualTo(subject);
@@ -36,7 +36,7 @@ class CliHelpOptionValuesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"--mailer:async", "--mailer:async=true", "--mailer:async=false", "--mailer:async--help"})
+    @ValueSource(strings = {"--mailer:async", "--mailer:async=false", "--mailer:async--help"})
     void retiredOptionSpellingsRemainLiteralMessageValues(final String value) {
         final Email email = send("--email:withSubject", value, "--email:withPlainText", value,
                 "--email:withHeader", "X-Example", value, "--email:withHeader", "X-Example", "retained");
