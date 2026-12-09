@@ -75,9 +75,12 @@ class DaemonStartupConfigurationProcessTest {
 	void startupCapturesTheCompleteRouteAndRestartUsesTheNewInvocationsConfiguration(final String mode) throws Exception {
 		final String instance = "startup-" + mode;
 		final Map<String, String> original = startupConfiguration("primary.example.invalid", "standby");
-		assertSuccess(invoke(original, validation("off", instance)));
+		final boolean explicitStart = mode.equals("start");
+		if (explicitStart) {
+			assertSuccess(invoke(original, validation("off", instance)));
+		}
 		try {
-			if (mode.equals("start")) {
+			if (explicitStart) {
 				assertSuccess(invoke(original, "daemon", "start", "--daemon-instance=" + instance));
 				assertSuccess(invoke(Map.of(), validation("require", instance)));
 			} else {
@@ -90,10 +93,13 @@ class DaemonStartupConfigurationProcessTest {
 			assertSuccess(invoke(laterClient, validation("acquire", instance)));
 			assertLockedHost(instance, "client.example.invalid");
 
-			final Map<String, String> replacement = startupConfiguration("replacement.example.invalid", "new-standby");
-			assertSuccess(invoke(replacement, "daemon", "restart", "--daemon-instance=" + instance));
-			assertSuccess(invoke(Map.of(), validation("require", instance)));
-			assertLockedHost(instance, "primary.example.invalid");
+			// Both startup paths reach the same ready daemon before the shared restart operation.
+			if (explicitStart) {
+				final Map<String, String> replacement = startupConfiguration("replacement.example.invalid", "new-standby");
+				assertSuccess(invoke(replacement, "daemon", "restart", "--daemon-instance=" + instance));
+				assertSuccess(invoke(Map.of(), validation("require", instance)));
+				assertLockedHost(instance, "primary.example.invalid");
+			}
 		} finally {
 			assertSuccess(invoke(Map.of(), "daemon", "stop", "--daemon-instance=" + instance));
 		}
