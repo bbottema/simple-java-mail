@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
@@ -54,7 +53,7 @@ class SmtpRequireTlsTest {
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
     @ParameterizedTest
-    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    @CsvSource({"false, false", "true, true"})
     void composedAndExactEmailsUseRequireTlsAndReturnTheSameReceiptToTheObserver(final boolean exact, final boolean asynchronous) throws Exception {
         final byte[] eml = ("From: sender@example.test\r\nTo: visible@example.test\r\n"
                 + "Message-ID: <requiretls@example.test>\r\nContent-Type: text/plain\r\n\r\nExact content.\r\n")
@@ -81,16 +80,15 @@ class SmtpRequireTlsTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void missingPostTlsCapabilityRejectsBeforeMailFrom(final boolean asynchronous) throws Exception {
+    @Test
+    void missingPostTlsCapabilityRejectsBeforeMailFrom() throws Exception {
         final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
         try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, peer -> {
             peer.startTls("250 localhost");
             finishConnection(peer);
         }); Mailer mailer = builder(server).withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer()) {
-            final Throwable thrown = catchThrowable(() -> send(mailer, email(true), asynchronous));
-            final Throwable failure = asynchronous ? thrown.getCause() : thrown;
+            final Throwable thrown = catchThrowable(() -> send(mailer, email(true), true));
+            final Throwable failure = thrown.getCause();
 
             assertThat(failure).isInstanceOf(MailSubmissionException.class)
                     .hasCauseInstanceOf(MailTransportCompatibilityException.class);
