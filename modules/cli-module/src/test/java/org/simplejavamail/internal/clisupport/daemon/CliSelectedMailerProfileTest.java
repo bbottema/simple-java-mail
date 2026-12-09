@@ -68,22 +68,6 @@ class CliSelectedMailerProfileTest {
     }
 
     @Test
-    void selectedTransitiveKeyUsesTheRootRegistryAndRetainsContentAndLockIdentity() throws Exception {
-        final Path key = Files.writeString(directory.resolve("last.pem"), "first key");
-        final Properties properties = route("first");
-        properties.setProperty("simplejavamail.mailers.first.failover.mailer", "last");
-        namedKey(properties, "last", key.getFileName().toString());
-        final SimpleJavaMailConfig original = config(properties);
-        final CliMailerProfile first = profile(original);
-        Files.writeString(key, "replacement key");
-        assertThat(profile(original)).isNotEqualTo(first);
-        Files.writeString(key, "first key");
-        assertThat(profile(original)).isEqualTo(first);
-        properties.setProperty("simplejavamail.locked.mailers.last.smtp.host", "last.example.org");
-        assertThat(profile(config(properties))).isNotEqualTo(first);
-    }
-
-    @Test
     void lastExplicitSelectionReplacesConfiguredAndEarlierCliRoutes() throws Exception {
         final Path unused = Files.writeString(directory.resolve("unused.pem"), "unused");
         final Path earlier = Files.writeString(directory.resolve("earlier.pem"), "earlier");

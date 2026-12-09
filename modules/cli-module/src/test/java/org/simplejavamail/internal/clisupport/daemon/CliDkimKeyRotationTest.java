@@ -120,6 +120,11 @@ class CliDkimKeyRotationTest {
         Files.writeString(selected, "selected key");
         assertThat(profile(configuration)).isEqualTo(first);
 
+        final String hostLock = "simplejavamail.locked.mailers.last.smtp.host";
+        properties.setProperty(hostLock, "last.example.org");
+        assertThat(profile(ConfigLoader.builder().withProperties(properties).load())).isNotEqualTo(first);
+        properties.remove(hostLock);
+
         properties.setProperty("simplejavamail.locked.mailers.last.dkim.signing.private_key_file_or_data", "file:selected.der");
         final SimpleJavaMailConfig locked = ConfigLoader.builder().withProperties(properties).load();
         final CliMailerProfile lockedProfile = profile(locked);
