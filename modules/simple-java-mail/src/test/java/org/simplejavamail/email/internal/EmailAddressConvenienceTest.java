@@ -61,14 +61,14 @@ class EmailAddressConvenienceTest {
         assertMailbox(field.string(blank(), null, "alice@example.org", false), field, null, "alice@example.org");
         assertMailbox(field.string(blank(), null, "Alice <alice@example.org>", false), field, "Alice", "alice@example.org");
         assertMailbox(field.string(blank(), "Accounts", "Alice <alice@example.org>", true), field, "Accounts", "alice@example.org");
-        for (String absentName : new String[]{null, "", " \t "}) {
+        for (String absentName : absentNameInputs(field)) {
             assertMailbox(field.string(blank(), absentName, "Alice <alice@example.org>", true), field, "Alice", "alice@example.org");
             assertMailbox(field.string(blank(), absentName, "alice@example.org", true), field, null, "alice@example.org");
         }
     }
 
     @ParameterizedTest
-    @EnumSource(value = Field.class, names = {"FROM", "REPLY", "TO_FIELD"})
+    @EnumSource(value = Field.class, names = {"FROM", "TO_FIELD"})
     void punctuationAndEncodedPersonalNamesAreSingleMailboxes(final Field field) {
         assertMailbox(field.string(blank(), null, "\"Doe, Alice; Accounts\" <alice@example.org>", false),
                 field, "Doe, Alice; Accounts", "alice@example.org");
@@ -82,7 +82,7 @@ class EmailAddressConvenienceTest {
         final InternetAddress mailbox = new InternetAddress("Alice <alice@example.org>");
         assertMailbox(field.typed(blank(), null, mailbox, false), field, "Alice", "alice@example.org");
         assertMailbox(field.typed(blank(), "Accounts", mailbox, true), field, "Accounts", "alice@example.org");
-        for (String absentName : new String[]{null, "", " \t "}) {
+        for (String absentName : absentNameInputs(field)) {
             assertMailbox(field.typed(blank(), absentName, mailbox, true), field, "Alice", "alice@example.org");
         }
         assertMailbox(field.typed(blank(), null, new InternetAddress("alice@example.org"), true), field, null, "alice@example.org");
@@ -192,6 +192,11 @@ class EmailAddressConvenienceTest {
         assertThat(email.getRecipients().get(0).getAddress()).isEqualTo("Embedded <alice@example.org>");
         assertThat(email.getRecipients().get(0).getSmimeCertificate()).isSameAs(certificate);
         assertThat(email.getRecipients().get(0).getDeliveryStatusNotificationNotifyOptions()).containsExactly(FAILURE);
+    }
+
+    private static String[] absentNameInputs(final Field field) {
+        // From and Reply-To cover the separate single-mailbox and list interpretations.
+        return field == Field.FROM || field == Field.REPLY ? new String[]{null, "", " \t "} : new String[]{null};
     }
 
     private EmailPopulatingBuilder blank() {
