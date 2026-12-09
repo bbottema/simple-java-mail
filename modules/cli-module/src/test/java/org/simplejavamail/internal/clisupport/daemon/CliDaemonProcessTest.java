@@ -2,6 +2,9 @@ package org.simplejavamail.internal.clisupport.daemon;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
+import org.simplejavamail.internal.clisupport.CliExecutionResult;
 import org.simplejavamail.internal.clisupport.CliExitCode;
 import org.subethamail.smtp.server.SMTPServer;
 import org.subethamail.smtp.server.Session;
@@ -31,6 +34,7 @@ class CliDaemonProcessTest {
 	Path stateRoot;
 
 	@Test
+	@ResourceLock(Resources.SYSTEM_PROPERTIES)
 	void startStatusRoutedValidationMailerReuseAndStopWorkOverLoopback() throws Exception {
 		final Invocation absent = invoke(true, "daemon", "status", "--daemon-instance=integration");
 		assertThat(absent.exitCode).as(absent.output).isEqualTo(CliExitCode.DAEMON_ABSENT.code());
@@ -52,35 +56,36 @@ class CliDaemonProcessTest {
 			final Invocation secretBearing = invoke(true, secretProfile);
 			assertThat(secretBearing.exitCode).as(secretBearing.output).isZero();
 			assertDaemonMailerCount("integration", 0);
+			final DaemonClient statusClient = statusClient("integration");
 
 			// Real sends construct the retained Mailers; validation only leases a ready matching profile.
 			final Invocation primarySend = invoke(true, asSendCommand(primaryProfile));
 			assertThat(primarySend.exitCode).as(primarySend.output).isZero();
-			assertDaemonMailerCount("integration", 1);
+			assertDaemonMailerCount(statusClient, 1);
 			final Invocation readyPrimary = invoke(true, primaryProfile);
 			assertThat(readyPrimary.exitCode).as(readyPrimary.output).isZero();
 			final Invocation stillColdOtherHost = invoke(true, otherHostProfile);
 			assertThat(stillColdOtherHost.exitCode).as(stillColdOtherHost.output).isZero();
-			assertDaemonMailerCount("integration", 1);
+			assertDaemonMailerCount(statusClient, 1);
 
 			final Invocation otherHostSend = invoke(true, asSendCommand(otherHostProfile));
 			assertThat(otherHostSend.exitCode).as(otherHostSend.output).isZero();
-			assertDaemonMailerCount("integration", 2);
+			assertDaemonMailerCount(statusClient, 2);
 			final Invocation readyOtherHost = invoke(true, otherHostProfile);
 			assertThat(readyOtherHost.exitCode).as(readyOtherHost.output).isZero();
 			final Invocation stillColdSecret = invoke(true, secretProfile);
 			assertThat(stillColdSecret.exitCode).as(stillColdSecret.output).isZero();
-			assertDaemonMailerCount("integration", 2);
+			assertDaemonMailerCount(statusClient, 2);
 
 			// Logging-only sends log their body, so seed this profile without the validation-only secret body.
 			final Invocation secretProfileSend = invoke(true,
 					asSendCommand(withLoggingOnlyMode(secretValidationArguments(password, "Mailer seed"))));
 			assertThat(secretProfileSend.exitCode).as(secretProfileSend.output).isZero();
-			assertDaemonMailerCount("integration", 3);
+			assertDaemonMailerCount(statusClient, 3);
 			final Invocation readySecret = invoke(true, secretProfile);
 			assertThat(readySecret.exitCode).as(readySecret.output).isZero();
 
-			assertDaemonMailerCount("integration", 3);
+			assertDaemonMailerCount(statusClient, 3);
 			try (java.util.stream.Stream<Path> files = Files.walk(stateRoot)) {
 				for (Path file : files.filter(Files::isRegularFile)
 						.filter(path -> !path.getFileName().toString().equals("instance.lock")).toList()) {
@@ -599,8 +604,32 @@ class CliDaemonProcessTest {
 		final Invocation status = invoke(command(true,
 				new String[] { "daemon", "status", "--daemon-instance=" + instance }, classPath));
 		assertThat(status.exitCode).as(status.output).isZero();
-		assertThat(status.output).contains("state=READY", "transport=TCP", "activeMailerLeases=0", "mailerCloseFailures=0");
-		assertThat(value(status.output, "mailers")).as(status.output).isEqualTo(Integer.toString(count));
+		assertReadyMailerCount(status.output, count);
+	}
+
+	private static void assertDaemonMailerCount(final DaemonClient client, final int count) {
+		final CliExecutionResult status = client.status();
+		assertThat(status.category()).as(status.stderr()).isEqualTo(CliExitCode.SUCCESS);
+		assertReadyMailerCount(status.stdout(), count);
+	}
+
+	private static void assertReadyMailerCount(final String output, final int count) {
+		assertThat(output).contains("state=READY", "transport=TCP", "activeMailerLeases=0", "mailerCloseFailures=0");
+		assertThat(value(output, "mailers")).as(output).isEqualTo(Integer.toString(count));
+	}
+
+	private DaemonClient statusClient(final String instance) {
+		final String previous = System.getProperty(DaemonPaths.STATE_DIRECTORY_PROPERTY);
+		try {
+			System.setProperty(DaemonPaths.STATE_DIRECTORY_PROPERTY, stateRoot.toString());
+			return new DaemonClient(instance);
+		} finally {
+			if (previous == null) {
+				System.clearProperty(DaemonPaths.STATE_DIRECTORY_PROPERTY);
+			} else {
+				System.setProperty(DaemonPaths.STATE_DIRECTORY_PROPERTY, previous);
+			}
+		}
 	}
 
 	private static void assertThinClassLoading(final Invocation invocation) {
