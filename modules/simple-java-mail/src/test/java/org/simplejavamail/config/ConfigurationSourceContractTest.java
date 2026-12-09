@@ -193,15 +193,25 @@ class ConfigurationSourceContractTest {
         inherited.setProperty(ConfigKeys.DEFAULT_SUBJECT.key(), "inherited subject");
         final Properties direct = new Properties(inherited);
         direct.setProperty(ConfigKeys.SMTP_HOST.key(), "lower.example.test");
-        final SimpleJavaMailConfig config = ConfigLoader.builder().withProperties("lower", direct)
+        final Properties blankHost = new Properties();
+        blankHost.setProperty(ConfigKeys.SMTP_HOST.key(), " ");
+        final ConfigLoader loader = ConfigLoader.builder().withProperties("lower", direct)
                 .withMap("invalid loser", Map.of(ConfigKeys.SMTP_PORT.key(), "not a number"))
                 .withMap("upper", Map.of(ConfigKeys.SMTP_HOST.key(), "upper.example.test", ConfigKeys.SMTP_PORT.key(), "2525",
-                        ConfigKeys.DEFAULT_SUBJECT.key(), " ")).load();
+                        ConfigKeys.DEFAULT_SUBJECT.key(), " "))
+                .withProperties("blank host", blankHost);
+        final SimpleJavaMailConfig config = loader.load();
         assertThat(config.get(ConfigKeys.DEFAULT_SUBJECT)).isEqualTo("inherited subject");
         assertThat(config.getPropertySource(ConfigKeys.DEFAULT_SUBJECT)).isEqualTo("lower");
         assertThat(config.get(ConfigKeys.SMTP_HOST)).isEqualTo("upper.example.test");
         assertThat(config.getPropertySource(ConfigKeys.SMTP_HOST)).isEqualTo("upper");
         assertThat(config.get(ConfigKeys.SMTP_PORT)).isEqualTo(2525);
+        final Properties invalidWinner = new Properties();
+        invalidWinner.setProperty(ConfigKeys.SMTP_PORT.key(), "not a number");
+        assertThatThrownBy(() -> loader.withProperties("invalid winner", invalidWinner).load())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining(ConfigKeys.SMTP_PORT.key())
+                .hasMessageContaining("invalid winner");
         record("rule", "source.precedence");
         record("rule", "source.blank-inheritance");
         record("rule", "source.winning-parse");

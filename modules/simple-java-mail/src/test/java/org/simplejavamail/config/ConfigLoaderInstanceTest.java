@@ -42,7 +42,6 @@ import static org.simplejavamail.config.ConfigLoader.Property.JAVAXMAIL_DEBUG;
 import static org.simplejavamail.config.ConfigLoader.Property.JAVAXMAIL_DEBUG_OUTPUT;
 import static org.simplejavamail.config.ConfigLoader.Property.SMTP_HOST;
 import static org.simplejavamail.config.ConfigLoader.Property.SMTP_PASSWORD;
-import static org.simplejavamail.config.ConfigLoader.Property.SMTP_PORT;
 import static org.simplejavamail.config.ConfigLoader.Property.TRANSPORT_STRATEGY;
 
 class ConfigLoaderInstanceTest {
@@ -73,21 +72,6 @@ class ConfigLoaderInstanceTest {
 		assertThat(config.get(ConfigKeys.JAVAXMAIL_DEBUG)).isTrue();
 		assertThat(config.get(ConfigKeys.TRANSPORT_STRATEGY)).isEqualTo(TransportStrategy.SMTP_TLS);
 		assertThat(config.get(ConfigKeys.DEFAULT_REQUIRE_TLS)).isTrue();
-	}
-
-	@Test
-	void blankHigherPriorityValueDoesNotHideLowerPriorityValue() {
-		final Properties lowPriority = new Properties();
-		lowPriority.setProperty(SMTP_HOST.key(), "smtp.example.test");
-		final Properties highPriority = new Properties();
-		highPriority.setProperty(SMTP_HOST.key(), "  ");
-
-		final SimpleJavaMailConfig config = ConfigLoader.builder()
-				.withProperties("low", lowPriority)
-				.withProperties("high", highPriority)
-				.load();
-
-		assertThat(config.get(ConfigKeys.SMTP_HOST)).isEqualTo("smtp.example.test");
 	}
 
 	@Test
@@ -149,28 +133,6 @@ class ConfigLoaderInstanceTest {
 
 		assertThat(configA.get(ConfigKeys.SMTP_HOST)).isEqualTo("a.example.test");
 		assertThat(configB.get(ConfigKeys.SMTP_HOST)).isEqualTo("b.example.test");
-	}
-
-	@Test
-	void parsesOnlyTheWinningValue() {
-		final Properties invalidLowPriority = new Properties();
-		invalidLowPriority.setProperty(SMTP_PORT.key(), "not-an-integer");
-		final Properties validHighPriority = new Properties();
-		validHighPriority.setProperty(SMTP_PORT.key(), "2525");
-
-		assertThat(ConfigLoader.builder()
-				.withProperties("invalid but overridden", invalidLowPriority)
-				.withProperties("winner", validHighPriority)
-				.load()
-				.get(ConfigKeys.SMTP_PORT)).isEqualTo(2525);
-
-		assertThatThrownBy(() -> ConfigLoader.builder()
-				.withProperties("valid but overridden", validHighPriority)
-				.withProperties("invalid winner", invalidLowPriority)
-				.load())
-				.isInstanceOf(IllegalArgumentException.class)
-				.hasMessageContaining(SMTP_PORT.key())
-				.hasMessageContaining("invalid winner");
 	}
 
 	@Test
