@@ -66,19 +66,6 @@ class ConfigDiagnosticsTest {
 	}
 
 	@Test
-	void keepsTheEarlierWinnerWhenAHigherPriorityValueIsBlank() {
-		final SimpleJavaMailConfig config = ConfigLoader.builder()
-				.withMap("base configuration", singleton(SMTP_HOST.key(), "smtp.example.test"))
-				.withMap("blank override", singleton(SMTP_HOST.key(), "  "))
-				.load();
-
-		final ConfigPropertyDiagnostic diagnostic = diagnostic(config.getDiagnostics(), SMTP_HOST.key());
-
-		assertThat(config.get(ConfigKeys.SMTP_HOST)).isEqualTo("smtp.example.test");
-		assertThat(diagnostic.getSourceName()).isEqualTo("base configuration");
-	}
-
-	@Test
 	void omitsAbsentGroupsAndKeepsEveryCollectionImmutable() {
 		final ConfigDiagnostics diagnostics = ConfigLoader.builder()
 				.withMap(singleton(SMTP_HOST.key(), "smtp.example.test"))
@@ -267,30 +254,6 @@ class ConfigDiagnosticsTest {
 		assertThat(clusterPropertyNames).containsExactly(clusterKeyProperty, clusterSizeProperty);
 		assertThat(diagnostic(reused.getDiagnostics(), clusterSizeProperty).getDisplayValue()).isEqualTo("3");
 		assertThat(reused.get(ConfigKeys.DEFAULT_CONNECTIONPOOL_CLUSTER_CONFIGS)).containsKey(clusterKey);
-	}
-
-	@Test
-	void customConfigSourcesUseTheirGeneralNameByDefault() {
-		final ConfigSource source = new ConfigSource() {
-			@Override
-			public String getName() {
-				return "custom source";
-			}
-
-			@Override
-			public Map<String, ?> getProperties() {
-				return singleton(SMTP_HOST.key(), "smtp.example.test");
-			}
-		};
-
-		final ConfigPropertyDiagnostic diagnostic = ConfigLoader.builder()
-				.withSource(source)
-				.load()
-				.getDiagnostics()
-				.getProperties(SMTP_CONNECTION)
-				.get(0);
-
-		assertThat(diagnostic.getSourceName()).isEqualTo("custom source");
 	}
 
 	@Test

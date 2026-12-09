@@ -218,6 +218,14 @@ class ConfigurationSourceContractTest {
         assertThat(config.getPropertySource(ConfigKeys.DEFAULT_SUBJECT)).isEqualTo("lower");
         assertThat(config.get(ConfigKeys.SMTP_HOST)).isEqualTo("upper.example.test");
         assertThat(config.getPropertySource(ConfigKeys.SMTP_HOST)).isEqualTo("upper");
+        assertThat(config.getDiagnostics().getProperties(ConfigDiagnosticGroup.SMTP_CONNECTION))
+                .filteredOn(diagnostic -> diagnostic.getPropertyName().equals(ConfigKeys.SMTP_HOST.key()))
+                .extracting(ConfigPropertyDiagnostic::getSourceName)
+                .containsExactly("upper");
+        assertThat(config.getDiagnostics().getProperties(ConfigDiagnosticGroup.EMAIL_DEFAULTS))
+                .filteredOn(diagnostic -> diagnostic.getPropertyName().equals(ConfigKeys.DEFAULT_SUBJECT.key()))
+                .extracting(ConfigPropertyDiagnostic::getSourceName)
+                .containsExactly("lower");
         assertThat(config.get(ConfigKeys.SMTP_PORT)).isEqualTo(2525);
         final Properties invalidWinner = new Properties();
         invalidWinner.setProperty(ConfigKeys.SMTP_PORT.key(), "not a number");
