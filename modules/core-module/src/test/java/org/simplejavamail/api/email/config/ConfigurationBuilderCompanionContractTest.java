@@ -6,7 +6,6 @@ import org.simplejavamail.api.mailer.config.Pkcs12Config;
 
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -176,24 +175,6 @@ class ConfigurationBuilderCompanionContractTest {
         assertThat(original.getRecipientPublicKeyRings().get(0)).containsExactly(5, 6);
         builder.resetSymmetricAlgorithm();
         assertThat(builder.getSymmetricAlgorithm()).isEqualTo(EmailStartingBuilder.DEFAULT_OPENPGP_ENCRYPTION_SYMMETRIC_ALGORITHM);
-    }
-
-    @Test
-    void receiveInspectionDoesNotValidateUnfinishedVerificationMaterialOrInvokeCallbacks() {
-        final AtomicInteger callbackCalls = new AtomicInteger();
-        final OpenPgpReceiveConfig.PassphraseProvider provider = keyId -> {
-            callbackCalls.incrementAndGet();
-            return new char[] {'s'};
-        };
-        final OpenPgpReceiveConfig.OpenPgpReceiveConfigBuilder builder = OpenPgpReceiveConfig.builder();
-        assertThat(builder.getVerificationKeyRings()).isEmpty();
-        assertThat(builder.getDecryptionKeyRings()).isEmpty();
-        assertThat(builder.getPassphraseProvider()).isNull();
-        builder.addVerificationKeyRing(new byte[0]).passphraseProvider(provider);
-        assertThat(builder.getVerificationKeyRings().get(0)).isEmpty();
-        assertThat(builder.getPassphraseProvider()).isSameAs(provider);
-        assertThat(callbackCalls).hasValue(0);
-        assertThatThrownBy(builder::build).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

@@ -142,14 +142,29 @@ class OpenPgpReceiveDraftTest {
 
     @Test
     void unfinishedVerificationKeysStillFailAtConstructionAndCanBeCleared() {
-        final OpenPgpReceiveConfig.OpenPgpReceiveConfigBuilder builder = OpenPgpReceiveConfig.builder()
-                .addVerificationKeyRing(new byte[0]).addDecryptionKeyRing(new byte[] {1}, new char[0]);
+        final AtomicInteger callbackCalls = new AtomicInteger();
+        final OpenPgpReceiveConfig.PassphraseProvider provider = keyId -> {
+            callbackCalls.incrementAndGet();
+            return new char[] {'s'};
+        };
+        final OpenPgpReceiveConfig.OpenPgpReceiveConfigBuilder builder = OpenPgpReceiveConfig.builder();
+        assertThat(builder.getVerificationKeyRings()).isEmpty();
+        assertThat(builder.getDecryptionKeyRings()).isEmpty();
+        assertThat(builder.getPassphraseProvider()).isNull();
+
+        builder.addVerificationKeyRing(new byte[0]).addDecryptionKeyRing(new byte[] {1}, new char[0])
+                .passphraseProvider(provider);
 
         assertThat(builder.getVerificationKeyRings().get(0)).isEmpty();
+        assertThat(builder.getPassphraseProvider()).isSameAs(provider);
+        assertThat(callbackCalls).hasValue(0);
         assertThatThrownBy(builder::build).isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("OpenPGP key rings cannot be null or empty");
         builder.clearVerificationKeyRings();
 
-        assertThat(builder.build().getDecryptionKeyRings().get(0).getKeyRing()).containsExactly(1);
+        final OpenPgpReceiveConfig repaired = builder.build();
+        assertThat(repaired.getDecryptionKeyRings().get(0).getKeyRing()).containsExactly(1);
+        assertThat(repaired.getPassphraseProvider()).isSameAs(provider);
+        assertThat(callbackCalls).hasValue(0);
     }
 }
