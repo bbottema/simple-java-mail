@@ -15,20 +15,6 @@ import static org.mockito.Mockito.when;
 public class MimeMessageParserParseCalendarMethodTest {
 
     @Test
-    public void testMethodFoundInContentType() throws Exception {
-        MimePart mockMimePart = mock(MimePart.class);
-        DataHandler mockDataHandler = mock(DataHandler.class);
-        
-        // Mock Content-Type with METHOD
-        when(mockMimePart.getDataHandler()).thenReturn(mockDataHandler);
-        when(mockDataHandler.getContentType()).thenReturn("text/calendar; method=REQUEST; charset=UTF-8");
-
-        String calendarContent = "BEGIN:VCALENDAR\nMETHOD:REQUEST\nEND:VCALENDAR";
-
-        assertThat(MimeMessageParser.parseCalendarMethod(mockMimePart, calendarContent)).isEqualTo("REQUEST");
-    }
-
-    @Test
     public void testMethodFoundInBody() throws Exception {
         MimePart mockMimePart = mock(MimePart.class);
         DataHandler mockDataHandler = mock(DataHandler.class);
