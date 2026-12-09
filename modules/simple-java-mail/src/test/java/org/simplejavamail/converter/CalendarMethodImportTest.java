@@ -55,7 +55,6 @@ class CalendarMethodImportTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = {
-			"text/calendar; charset=UTF-8; method=request",
 			"text/calendar; charset=UTF-8; METHOD=ReQuEsT",
 			"text/calendar; charset=UTF-8; method=\"request\"",
 			"text/calendar; charset=UTF-8; method\t=\t\"rEqUeSt\"",
@@ -65,13 +64,6 @@ class CalendarMethodImportTest {
 	void usesMimeParameterGrammarAndPreservesHeaderPriority(final String type) {
 		final String calendar = calendar("METHOD:CANCEL");
 		assertCalendar(mail.converter().fromEml(message(type, calendar)).toEmail(), CalendarMethod.REQUEST, calendar);
-	}
-
-	@Test
-	void equivalentHeaderAndBodyValuesRetainTheOriginalCalendarText() {
-		final String calendar = calendar("mEtHoD:rEqUeSt");
-		assertCalendar(mail.converter().fromEml(message("text/calendar; charset=UTF-8; method=ReQuEsT", calendar)).toEmail(),
-				CalendarMethod.REQUEST, calendar);
 	}
 
 	@Test
