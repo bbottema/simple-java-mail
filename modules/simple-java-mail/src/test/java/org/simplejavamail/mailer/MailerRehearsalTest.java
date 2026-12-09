@@ -100,29 +100,14 @@ class MailerRehearsalTest {
 	}
 
 	@Test
-	void rehearsalResultDefensivelyOwnsItsBytesAndRecipientList() throws Exception {
-		final MailRehearsal rehearsal;
-		try (Mailer mailer = mailerBuilder().buildMailer()) {
-			rehearsal = mailer.rehearse(validEmail(), false);
-		}
-
-		final byte[] firstRead = rehearsal.getEmlBytes();
-		final byte[] expectedBytes = firstRead.clone();
-		firstRead[0] = (byte) (firstRead[0] + 1);
-
-		assertThat(rehearsal.getEmlBytes()).containsExactly(expectedBytes);
-		assertThatThrownBy(() -> rehearsal.getEnvelopeRecipients().add("other@example.com"))
-				.isInstanceOf(UnsupportedOperationException.class);
-	}
-
-	@Test
 	void fastRehearsalReturnsBaseMimeFactsWithoutEnforcingTheMaximumSize() throws Exception {
 		final Email draft = validEmail();
+		final MailRehearsal rehearsal;
 
 		try (Mailer mailer = mailerBuilder()
 				.withValidationConfig(ValidationConfig.builder().withMaximumEmailSize(4).build())
 				.buildMailer()) {
-			final MailRehearsal rehearsal = mailer.rehearse(draft, false);
+			rehearsal = mailer.rehearse(draft, false);
 
 			assertThat(rehearsal.isFullRehearsal()).isFalse();
 			assertThat(rehearsal.getEncodedSize()).isGreaterThan(4);
@@ -133,6 +118,14 @@ class MailerRehearsalTest {
 					.isInstanceOf(EmailTooBigException.class)
 					.hasMessageContaining("exceeds maximum allowed size of 4 bytes");
 		}
+
+		final byte[] firstRead = rehearsal.getEmlBytes();
+		final byte[] expectedBytes = firstRead.clone();
+		firstRead[0] = (byte) (firstRead[0] + 1);
+
+		assertThat(rehearsal.getEmlBytes()).containsExactly(expectedBytes);
+		assertThatThrownBy(() -> rehearsal.getEnvelopeRecipients().add("other@example.com"))
+				.isInstanceOf(UnsupportedOperationException.class);
 
 		assertThat(draft.getId()).isNull();
 	}
