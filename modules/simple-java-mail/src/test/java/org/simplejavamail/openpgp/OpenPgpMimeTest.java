@@ -99,6 +99,7 @@ class OpenPgpMimeTest {
 
     private static final Provider BC = new BouncyCastleProvider();
     private static final char[] PASSPHRASE = "test-passphrase".toCharArray();
+    private static final String PROVIDER_FIXTURE_BODY = "provider secret";
     private static final char[] OPENPGP_JS_PASSPHRASE = "openpgpjs-fixture-passphrase".toCharArray();
     private static final int SIGNING_AND_ENCRYPTION_KEY_FLAGS = KeyFlags.CERTIFY_OTHER | KeyFlags.SIGN_DATA
             | KeyFlags.ENCRYPT_COMMS | KeyFlags.ENCRYPT_STORAGE;
@@ -477,8 +478,7 @@ class OpenPgpMimeTest {
 
 	@Test
 	void passphraseProviderOverridesTheKeyRingFallbackWithoutConsumingItsArray() throws Exception {
-		final MimeMessage protectedMessage = EmailConverter.emailToMimeMessage(
-				basicEmail("provider secret").encryptWithOpenPgp(encryption(firstKey)).buildEmail());
+		final MimeMessage protectedMessage = encryptedProviderMessage();
 		final AtomicLong requestedKeyId = new AtomicLong();
 		final char[] providedPassphrase = PASSPHRASE.clone();
 		final OpenPgpReceiveConfig receiveConfig = OpenPgpReceiveConfig.builder()
@@ -491,7 +491,7 @@ class OpenPgpMimeTest {
 
 		final Email parsed = EmailConverter.mimeMessageToEmail(protectedMessage, null, receiveConfig);
 
-		assertThat(parsed.getPlainText()).isEqualTo("provider secret");
+		assertThat(parsed.getPlainText()).isEqualTo(PROVIDER_FIXTURE_BODY);
 		assertThat(parsed.getInspection().getOpenPgp().getDecryptions().get(0).getStatus()).isEqualTo(DecryptionStatus.DECRYPTED);
 		assertThat(requestedKeyId).hasValue(firstKey.keyId);
 		assertThat(providedPassphrase).containsExactly(PASSPHRASE);
@@ -564,8 +564,8 @@ class OpenPgpMimeTest {
 	@ParameterizedTest
 	@ValueSource(strings = {"signed", "encrypted"})
 	void passphraseProviderFailureEscapesOuterProtectionRecovery(final String outerProtection) throws Exception {
-		final Email source = basicEmail("nested provider exception").encryptWithOpenPgp(encryption(firstKey)).buildEmail();
-		final MimeMessage encrypted = EmailConverter.emailToMimeMessage(source);
+		final Email source = encryptedProviderSource();
+		final MimeMessage encrypted = encryptedProviderMessage();
 		final OpenPgpSupport openPgp = new OpenPgpSupport();
 		final MimeMessage outer = "signed".equals(outerProtection)
 				? openPgp.signMessage(encrypted.getSession(), source, encrypted, signing(secondKey))
@@ -602,12 +602,11 @@ class OpenPgpMimeTest {
 		assertThat(receiveConfig.getPassphraseProvider()).isNotNull();
 		assertThat(receiveConfig.getDecryptionKeyRings()).hasSize(1);
 		assertThat(requests).hasValue(0);
-		final MimeMessage encrypted = EmailConverter.emailToMimeMessage(
-				basicEmail("fallback secret").encryptWithOpenPgp(encryption(firstKey)).buildEmail());
+		final MimeMessage encrypted = encryptedProviderMessage();
 
 		final Email parsed = EmailConverter.mimeMessageToEmail(encrypted, null, receiveConfig);
 
-		assertThat(parsed.getPlainText()).isEqualTo("fallback secret");
+		assertThat(parsed.getPlainText()).isEqualTo(PROVIDER_FIXTURE_BODY);
 		assertThat(parsed.getInspection().getOpenPgp().getDecryptions().get(0).getStatus()).isEqualTo(DecryptionStatus.DECRYPTED);
 		assertThat(requests.get()).isGreaterThan(0);
 	}
@@ -923,10 +922,14 @@ class OpenPgpMimeTest {
                 .withPlainText(body);
     }
 
+    private static Email encryptedProviderSource() {
+        return basicEmail(PROVIDER_FIXTURE_BODY).encryptWithOpenPgp(encryption(firstKey)).buildEmail();
+    }
+
     private static synchronized byte[] encryptedProviderFixture() {
         if (encryptedProviderBytes == null) {
             encryptedProviderBytes = EmailConverter.mimeMessageToEMLByteArray(EmailConverter.emailToMimeMessage(
-                    basicEmail("provider exception").encryptWithOpenPgp(encryption(firstKey)).buildEmail()));
+                    encryptedProviderSource()));
         }
         return encryptedProviderBytes.clone();
     }
