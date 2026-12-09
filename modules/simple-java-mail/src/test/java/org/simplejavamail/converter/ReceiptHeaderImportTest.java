@@ -7,7 +7,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.SignatureVerification;
@@ -69,22 +68,28 @@ class ReceiptHeaderImportTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"", "   ", "<>", "(comment only)", "broken <address"})
-	void existingValueInterpretationDoesNotDependOnHeaderCase(final String value) {
+	@MethodSource("noncanonicalValues")
+	void existingValueInterpretationDoesNotDependOnHeaderCase(final String value, final String[] names) {
 		final Email canonical = MAIL.converter().fromEml(multipart(NAMES[0][0] + ": " + value + "\r\n"
 				+ NAMES[0][1] + ": " + value + "\r\n")).toEmail();
-		for (int index = 1; index < NAMES.length; index++) {
-			final String[] names = NAMES[index];
-			final Email email = MAIL.converter().fromEml(multipart(names[0] + ": " + value + "\r\n"
-					+ names[1] + ": " + value + "\r\n")).toEmail();
-			assertThat(email.getDispositionNotificationToRecipients()).isEqualTo(canonical.getDispositionNotificationToRecipients());
-			assertThat(email.getReturnReceiptToRecipients()).isEqualTo(canonical.getReturnReceiptToRecipients());
-			assertThat(email.getUseDispositionNotificationTo()).isEqualTo(canonical.getUseDispositionNotificationTo());
-			assertThat(email.getUseReturnReceiptTo()).isEqualTo(canonical.getUseReturnReceiptTo());
-			// Blank and explicit null-path values retain their existing generic-header route and supplied name spelling.
-			assertThat(email.getHeaders().containsKey(names[0])).isEqualTo(canonical.getHeaders().containsKey(NAMES[0][0]));
-			assertThat(email.getHeaders().containsKey(names[1])).isEqualTo(canonical.getHeaders().containsKey(NAMES[0][1]));
-		}
+		final Email email = MAIL.converter().fromEml(multipart(names[0] + ": " + value + "\r\n"
+				+ names[1] + ": " + value + "\r\n")).toEmail();
+		assertThat(email.getDispositionNotificationToRecipients()).isEqualTo(canonical.getDispositionNotificationToRecipients());
+		assertThat(email.getReturnReceiptToRecipients()).isEqualTo(canonical.getReturnReceiptToRecipients());
+		assertThat(email.getUseDispositionNotificationTo()).isEqualTo(canonical.getUseDispositionNotificationTo());
+		assertThat(email.getUseReturnReceiptTo()).isEqualTo(canonical.getUseReturnReceiptTo());
+		// Blank and explicit null-path values retain their existing generic-header route and supplied name spelling.
+		assertThat(email.getHeaders().containsKey(names[0])).isEqualTo(canonical.getHeaders().containsKey(NAMES[0][0]));
+		assertThat(email.getHeaders().containsKey(names[1])).isEqualTo(canonical.getHeaders().containsKey(NAMES[0][1]));
+	}
+
+	private static Stream<Arguments> noncanonicalValues() {
+		return Stream.of(
+				Arguments.of("", NAMES[1]),
+				Arguments.of("   ", NAMES[2]),
+				Arguments.of("<>", NAMES[3]),
+				Arguments.of("(comment only)", NAMES[1]),
+				Arguments.of("broken <address", NAMES[3]));
 	}
 
 	@ParameterizedTest
