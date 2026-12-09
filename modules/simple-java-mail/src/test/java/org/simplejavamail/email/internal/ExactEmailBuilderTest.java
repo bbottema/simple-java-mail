@@ -79,14 +79,17 @@ class ExactEmailBuilderTest {
 	@Test
 	void requireTlsIsExactEnvelopeMetadataAndCanBeCleared() {
 		final ExactEmailBuilder builder = simpleJavaMail.emailBuilder().startingFromExactEml(EXACT_EML)
-				.withEnvelopeRecipients("recipient@example.org")
-				.withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withTlsRequiredForOnwardDelivery().build());
+				.withEnvelopeRecipients("recipient@example.org");
+		assertThat(builder.getSmtpDeliveryOptions().isTlsRequiredForOnwardDelivery()).isFalse();
+		builder.withSmtpDeliveryOptions(builder.getSmtpDeliveryOptions().toBuilder().withTlsRequiredForOnwardDelivery().build());
+		assertThat(builder.getSmtpDeliveryOptions().isTlsRequiredForOnwardDelivery()).isTrue();
 
 		final Email required = builder.buildEmail();
 		assertThat(required.isTlsRequiredForOnwardDelivery()).isTrue();
 		assertThat(EmailConverter.emailToEMLByteArray(required)).containsExactly(EXACT_EML);
 
 		final Email cleared = builder.withSmtpDeliveryOptions(builder.getSmtpDeliveryOptions().toBuilder().clearTlsRequiredForOnwardDelivery().build()).buildEmail();
+		assertThat(builder.getSmtpDeliveryOptions().isTlsRequiredForOnwardDelivery()).isFalse();
 		assertThat(cleared.isTlsRequiredForOnwardDelivery()).isFalse();
 		assertThat(EmailConverter.emailToEMLByteArray(cleared)).containsExactly(EXACT_EML);
 	}

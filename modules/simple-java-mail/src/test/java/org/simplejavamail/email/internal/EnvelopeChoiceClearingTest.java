@@ -152,14 +152,6 @@ class EnvelopeChoiceClearingTest {
 	}
 
 	@Test
-	void exactTlsGetterReflectsOnlyTheBuildersOwnRequirement() {
-		final ExactEmailBuilder builder = exactBuilder().withEnvelopeRecipients("recipient@example.org");
-		assertThat(builder.getSmtpDeliveryOptions().isTlsRequiredForOnwardDelivery()).isFalse();
-		assertThat(builder.withSmtpDeliveryOptions(builder.getSmtpDeliveryOptions().toBuilder().withTlsRequiredForOnwardDelivery().build()).getSmtpDeliveryOptions().isTlsRequiredForOnwardDelivery()).isTrue();
-		assertThat(builder.withSmtpDeliveryOptions(builder.getSmtpDeliveryOptions().toBuilder().clearTlsRequiredForOnwardDelivery().build()).getSmtpDeliveryOptions().isTlsRequiredForOnwardDelivery()).isFalse();
-	}
-
-	@Test
 	void clearingComposedDsnRestoresOrdinaryDefaultsUnlessTheyAreSuppressed() {
 		final SimpleJavaMail configured = SimpleJavaMail.withConfig(ConfigLoader.builder().withMap(Map.of(
 				"simplejavamail.defaults.delivery.status.notification.return.option", "HDRS")).load());
