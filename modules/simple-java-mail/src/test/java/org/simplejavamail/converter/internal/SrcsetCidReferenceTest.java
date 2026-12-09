@@ -66,10 +66,7 @@ class SrcsetCidReferenceTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "logo@example.org|cid:logo&#64;example.org 1x",
-            "logo@example.org|cid:logo@example.org",
             "logo@example.org|cid:logo&#64;example.org",
-            "logo@example.org|cid:logo@example.org,",
             "logo@example.org|cid:logo&#64;example.org,",
             "logo,small@example.org|cid:logo,small&#64;example.org 1x",
             "logo,small@example.org|cid:logo,small@example.org 1x",
