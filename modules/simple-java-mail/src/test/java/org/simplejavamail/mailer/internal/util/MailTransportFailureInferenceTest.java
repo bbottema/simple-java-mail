@@ -51,6 +51,7 @@ class MailTransportFailureInferenceTest {
 		final MailTransportResult result = MailTransportResult.failed(failure, null);
 
 		assertThat(result.getStatus()).isEqualTo(MailSubmissionStatus.UNKNOWN);
+		assertThat(result.getStatus().isServerAcceptanceKnown()).isFalse();
 		assertThat(result.getRetryDisposition()).isEqualTo(MailRetryDisposition.DUPLICATE_RISK);
 		assertThat(result.getFailure()).containsSame(failure);
 		assertThat(result.getSmtpResponse()).isEmpty();

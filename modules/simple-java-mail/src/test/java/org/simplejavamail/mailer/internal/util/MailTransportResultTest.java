@@ -170,28 +170,6 @@ class MailTransportResultTest {
 	}
 
 	@Test
-	void negativeResponseRejectsAnOtherwiseUnclassifiedFailure() {
-		final MessagingException failure = new MessagingException("submission rejected");
-
-		final MailTransportResult result = MailTransportResult.failed(
-				failure, new SmtpServerResponse(550, "message rejected"));
-
-		assertThat(result.getStatus()).isEqualTo(MailSubmissionStatus.REJECTED);
-		assertThat(result.getFailure()).containsSame(failure);
-	}
-
-	@Test
-	void unclassifiedMessagingFailureIsExplicitlyUnknown() {
-		final MessagingException failure = new MessagingException("connection dropped after DATA");
-
-		final MailTransportResult result = MailTransportResult.failed(failure, null);
-
-		assertThat(result.getStatus()).isEqualTo(MailSubmissionStatus.UNKNOWN);
-		assertThat(result.getStatus().isServerAcceptanceKnown()).isFalse();
-		assertThat(result.getFailure()).containsSame(failure);
-	}
-
-	@Test
 	void explicitlyUnknownFailureRetainsOnlyCertainRecipientFacts() throws Exception {
 		final MessagingException failure = new MessagingException("final DATA response was not received");
 		final Address validUnsent = new InternetAddress("unsent@example.com");
