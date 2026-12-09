@@ -52,7 +52,9 @@ The upstream links pin published SMTP Connection Pool **4.4.0**, Clustered Objec
 
 `DestinationConnectionObserver.isBackgroundConnectionAllowed()` combines recovery eligibility with the destination's ability to set up a connection independently. Refusal defers allocation before capacity reservation; it is not a failed SMTP attempt. A foreground claim remains available and starts its required resources normally.
 
-Authenticated SOCKS uses an operation-owned local bridge. Background replenishment is therefore disabled for that destination, even while some operation has the bridge running: that operation could finish before the allocator has connected. Foreground acquisition starts the bridge before claiming, and healthy pooled connections remain reusable. Anonymous SOCKS and direct SMTP keep normal background allocation, subject to recovery backoff. Logging-only and CustomMailer modes start no background SMTP connections.
+Authenticated SOCKS keeps foreground-only acquisition, including after removal of the local bridge. A pool's configured core size does not make Mailer construction start proxy authentication or invoke application factories. Healthy pooled connections remain reusable. Anonymous SOCKS and direct SMTP keep normal background allocation, subject to recovery backoff. Logging-only and CustomMailer modes start no background SMTP connections.
+
+The [authenticated SOCKS transport](../adr/0043-direct-authenticated-socks-sockets.md) owns its upstream socket directly. Existing custom-factory, supplied-Session, shutdown and recovery boundaries still apply; no proxy listener counter or forwarding lifetime participates in pool release.
 
 ## Session ownership before registration
 

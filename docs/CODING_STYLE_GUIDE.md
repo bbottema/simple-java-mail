@@ -1,13 +1,13 @@
 # Code Clarity Style Guide: Narrative Orchestration & Intent-Revealing Design
 
-Project guide: [Developing and maintaining Simple Java Mail](CONTRIBUTING.md).
-
 April 1st, 2026 – Comprehensive Coding Style Guide, compiled by Benny Bottema (AI-assisted)
 
 This guide has two layers:
 
 1. Narrative orchestration: how to structure functional flow at the top level.
 2. Supporting clarity rules: how to keep lower-level code equally readable when drilling down.
+
+> DRY, YAGNI, SOLID, and KISS are useful foundations, but they are not the goal. If the code is still hard to follow from a functional perspective, then what exactly did we improve?
 
 ## Purpose
 
@@ -1523,9 +1523,6 @@ Do not:
 * Nest `fun` declarations inside complex method bodies when a private method would aid discoverability.
 * Give `render*`, `format*`, `to*`, or `build*` methods process-significant side effects. They should behave as value-producing methods.
 * Add KDoc that merely restates what the code already says.
-* **Implement canonical/shared graph semantics in JavaScript.** Changes to dependency evidence, shared structural visibility, cycle/governance classification, or report membership belong in Kotlin and an explicit model contract. Documented lens-local projections over prepared fields may stay in the frontend. See `docs/atlasarc/ARCHITECTURE.md §4`.
-* **Call `window.renderGraph(lastVm)` directly from a JS toggle function.** Toggles that affect graph structure must call `sendFiltersAction()` instead, so Kotlin rebuilds the view model with the new filter state.
-* **Change `FilterSet` defaults without checking JS defaults.** The two must agree or the first Analyze render will contradict the toolbar button's pressed state. See `docs/atlasarc/ARCHITECTURE.md §6`.
 
 ### Agent Review Checklist
 
@@ -1541,9 +1538,6 @@ Before finishing a change, verify:
 * Would a developer be able to place breakpoints along the functional flow and understand the state transitions?
 * Do multi-component returns have a named type, or KDoc that explains each component?
 * Is added documentation explaining *why* or a *non-obvious constraint*, not the *what*?
-* **If the change involves the webview UI:** Was `docs/atlasarc/ARCHITECTURE.md` consulted? Is the change a documented lens-local projection, or has canonical/shared meaning leaked out of Kotlin?
-* **If a new toolbar button was added:** Were all steps in `docs/atlasarc/ARCHITECTURE.md §5` completed? Was the button added to `atlasarc.io-plugin/ui/index.html`?
-* **If a `FilterSet` default was changed:** Does the new default match the corresponding JS `localStorage` default so the first Analyze render is consistent?
 
 ---
 

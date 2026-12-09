@@ -120,7 +120,7 @@ For a caller-owned executor, SJM does not remove arbitrary queue entries. The wr
 
 For an ordinary send, the order is:
 
-1. Supplied work exits, including its transport/lease/proxy cleanup.
+1. Supplied work exits, including its transport or lease cleanup.
 2. Set `FINISHING`, discard `work`, close/fence the control's registrations.
 3. Notify success/failure through the per-email attempt.
 4. Complete the private future, potentially executing non-async continuation chains.
@@ -146,7 +146,7 @@ Caller preparation hands its state to the executing or retiring completion path 
 ThreadLocal or resource owner is introduced. The immutable report is frozen before observer dispatch, alongside the existing completion timestamp.
 Preparation, async scheduling, acquisition, MIME, submission and cleanup measurements use monotonic time and need not sum to total orchestration time.
 
-Ordinary acquisition includes local proxy startup and connected-lease/direct-connect work. Cleanup includes ordinary release/disposal/close and proxy teardown.
+Ordinary acquisition obtains a connected lease or opens a direct transport. If requested, SOCKS negotiation takes place while the physical connection opens. Cleanup releases the healthy lease or disposes of the owned connection.
 Shared setup and teardown remain outside per-email batch/open-connection outcomes. A produced receipt is retained before cleanup, so a later generic cleanup
 exception does not erase acceptance from the observer. Suppressed cleanup failures cannot replace the earlier observed failure location.
 

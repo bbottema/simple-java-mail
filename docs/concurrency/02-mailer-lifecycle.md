@@ -135,7 +135,7 @@ from one's own callback also bypasses the convenience `close()` guard; initiatin
 | Ordinary synchronous/asynchronous send | From successful `begin`, through preparation/admission/execution, cleanup, inline observer or handoff, and private future completion. |
 | Simple batch | One operation for the complete batch; per-email observers execute within it. |
 | Delegated destination | An operation scope on each participating Mailer, without using its executor or observer. A retained connection holds these scopes through final cleanup. |
-| Open connection | One scope for opening, callback gaps, per-email sends and final transport/proxy cleanup; opening and each email also register nested operations. |
+| Open connection | One scope for opening, callback gaps, per-email sends and final transport cleanup; opening and each email also register nested operations. |
 | A queued send retired by cancellation | Remains active until terminal reporting finishes on the private completion worker. |
 | Observer accepted by an external executor | Only the handoff is counted; its later application work is not. A direct executor runs within the counted handoff. |
 | Non-async future continuations | Those executed by the finishing thread can delay `complete(...)` returning and therefore delay `finished()`. Independent async continuations are not joined. |

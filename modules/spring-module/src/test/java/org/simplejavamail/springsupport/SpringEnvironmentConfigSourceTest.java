@@ -20,6 +20,7 @@ import org.simplejavamail.api.mailer.config.ConnectionConflictPolicy;
 import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -76,6 +77,56 @@ class SpringEnvironmentConfigSourceTest {
 		assertThat(diagnostic(config.getDiagnostics(), "simplejavamail.locked.conversion.import.maximumpartcount").getSourceName())
 				.isEqualTo("deployment import choices");
 	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"simplejavamail.proxy.socks5bridge.port", "simplejavamail.locked.proxy.socks5bridge.port",
+			"simplejavamail.mailers.backup.proxy.socks5bridge.port", "simplejavamail.locked.mailers.backup.proxy.socks5bridge.port"})
+	void bridgePortInputsRequireMigrationAndIdentifyTheSpringSource(final String key) {
+		final StandardEnvironment environment = new StandardEnvironment();
+		environment.getPropertySources().addFirst(source("bridge defaults", key, "1082"));
+		environment.getPropertySources().addFirst(new MapPropertySource("proxy deployment", Map.of(
+				key, "${bridge.listener.port}", "bridge.listener.port", "1081")));
+		assertRemovedBridgePort(environment, "proxy deployment");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"simple-java-mail.proxy.socks5bridge.port", "simple-java-mail.locked.proxy.socks5bridge.port",
+			"simple-java-mail.mailers.backup.proxy.socks5bridge.port", "simple-java-mail.locked.mailers.backup.proxy.socks5bridge.port"})
+	void relaxedBootInputsCannotSilentlyRetainTheRemovedSetting(final String key) {
+		final StandardEnvironment environment = new StandardEnvironment();
+		environment.getPropertySources().addFirst(source("Boot proxy deployment", key, "1081"));
+		ConfigurationPropertySources.attach(environment);
+		assertRemovedBridgePort(environment, "Boot proxy deployment");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"SIMPLEJAVAMAIL_PROXY_SOCKS5BRIDGE_PORT", "SIMPLEJAVAMAIL_LOCKED_PROXY_SOCKS5BRIDGE_PORT",
+			"SIMPLEJAVAMAIL_MAILERS_MY_BACKUP_PROXY_SOCKS5BRIDGE_PORT", "SIMPLEJAVAMAIL_LOCKED_MAILERS_MY_BACKUP_PROXY_SOCKS5BRIDGE_PORT"})
+	void uppercaseSpringEnvironmentInputsRequireMigration(final String key) {
+		final StandardEnvironment environment = new StandardEnvironment();
+		environment.getPropertySources().addFirst(new SystemEnvironmentPropertySource("proxy environment", Map.of(key, "1081")));
+		assertRemovedBridgePort(environment, "proxy environment");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"", "${missing.bridge.listener.port}", "private-invalid-port"})
+	void retiredSettingValuesAreNotResolvedBeforeMigrationGuidance(final String value) {
+		final StandardEnvironment environment = new StandardEnvironment();
+		environment.getPropertySources().addFirst(source("obsolete proxy deployment", "simplejavamail.proxy.socks5bridge.port", value));
+		assertRemovedBridgePort(environment, "obsolete proxy deployment");
+	}
+
+	@Test
+	void nonEnumerableSourcesCannotRetainARemovedRootSetting() {
+		final StandardEnvironment environment = new StandardEnvironment();
+		environment.getPropertySources().addFirst(new org.springframework.core.env.PropertySource<Object>("private proxy deployment") {
+			@Override public Object getProperty(final String name) {
+				return name.equals("simplejavamail.locked.proxy.socks5bridge.port") ? "${missing.listener.port}" : null;
+			}
+		});
+		assertRemovedBridgePort(environment, "private proxy deployment");
+	}
+
 	@Test
 	void resolvesConnectionConflictPolicyAfterSpringPrecedenceAndPlaceholderResolution() {
 		final StandardEnvironment environment = new StandardEnvironment();
@@ -381,6 +432,11 @@ class SpringEnvironmentConfigSourceTest {
 		assertThat(diagnostic.getSourceName()).isEqualTo("relaxed application config");
 		record("rule", "spring.relaxed-name");
 		record("case", "spring.relaxed-source");
+	}
+
+	private static void assertRemovedBridgePort(final StandardEnvironment environment, final String sourceName) {
+		assertThatThrownBy(() -> loadConfig(environment)).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContainingAll("authenticated SOCKS bridge has been removed", "Remove property", sourceName, "connects directly");
 	}
 
 	private static ConfigDiagnostics load(final StandardEnvironment environment) {

@@ -224,8 +224,8 @@ The implementation record contains commands and results. This ADR records the ar
   delay, capped backoff and jitter in an application job system. [Symfony Mailer's failover](https://symfony.com/doc/current/mailer.html#high-availability)
   and [its 8.0 transport implementation](https://github.com/symfony/mailer/blob/8.0/Transport/RoundRobinTransport.php) are comparison
   points, not definitions of Simple Java Mail's submission-safety boundary.
-- The [cross-language comparison](../research/simple-java-mail-world-class-smtp-research.pdf) and
-  [progress companion](../research/simple-java-mail-world-class-smtp-progress-report.md) supply the wider research context.
+- The [cross-language comparison](../archive/simple-java-mail-world-class-smtp-research-v1.pdf) and
+  [progress companion](../archive/simple-java-mail-world-class-smtp-progress-report-v1.md) supply the wider research context.
   This ADR records the architectural direction, not a competitive ranking or performance result.
 
 ## Implementation obligations

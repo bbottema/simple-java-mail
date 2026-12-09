@@ -136,7 +136,7 @@ class ReusedSessionOAuth2ProviderTest {
         session.getProperties().put(OAUTH2_TOKEN_PROVIDER_PROPERTY, provider);
         final OperationalConfig operational = createDummyOperationalConfig(Collections.emptyList(), false, true);
         try {
-            try (Mailer internal = new MailerImpl(null, originalStrategy, NO_GOVERNANCE(), new ProxyConfigImpl(null, null, null, null, null),
+            try (Mailer internal = new MailerImpl(null, originalStrategy, NO_GOVERNANCE(), new ProxyConfigImpl(null, null, null, null),
                     session, operational)) {
                 assertThat(internal.getSession()).isSameAs(session);
                 assertThat(session.getProperties().get(OAUTH2_TOKEN_PROVIDER_PROPERTY)).isSameAs(provider);

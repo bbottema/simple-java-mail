@@ -58,6 +58,7 @@ public class SpringModulePackagingTest {
 	@Test
 	void configurationMetadataCoversEverySupportedProperty() throws IOException, URISyntaxException {
 		final String configurationMetadata = readUtf8(new File(productionRoot(), CONFIGURATION_METADATA));
+		assertThat(configurationMetadata).doesNotContain("socks5bridge");
 
 		for (Property property : Property.values()) {
 			assertThat(configurationMetadata)

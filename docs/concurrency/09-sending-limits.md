@@ -16,10 +16,10 @@ destination is considered; changing destinations never resets either allowance. 
 `EmailSendingAllowance` projects recipient headers through the same MIME recipient/header setters, or uses the
 explicit envelope override. No body, attachment, protection or message serialization is needed to count the intended recipients.
 
-`ReadyMailSend.prepare` reserves allowance before `RoutedConnectionScope.acquireConnection` starts the authenticated-proxy scope and
-`AcquiredMailTransport` claims the pinned registration. `SendMailClosure` owns conversion/submission only; its constructor starts no proxy
-and borrows no connection. Acquisition cannot select again. A retained `RoutedMailConnection` reserves separately for each reached email
-while its intentionally shared connection stays open.
+`ReadyMailSend.prepare` reserves allowance before `RoutedConnectionScope.acquireConnection` opens a connection or
+`AcquiredMailTransport` claims a lease from the selected pool. SOCKS negotiation takes place when the physical connection opens.
+`SendMailClosure` owns conversion and submission. A retained `RoutedMailConnection` reserves separately for each reached email
+while its shared connection stays open.
 No-limit sends skip envelope projection and diagnostic rate-clock reads.
 
 `TransportRunner` prepares the message on the selected Session. `MailTransportAdapterResolver` charges immediately before invoking the
@@ -177,7 +177,7 @@ Method names below identify the exact checks in each linked file. Run them again
 | Same class — `concurrentReservationsCannotDoubleChargeOrLoseAttempts()` | One hundred concurrent tasks finish reserve/commit/close with a hundred-message/recipient budget. A 101st live call reaches bookkeeping without completing and is then cancelled. This bounded run is not an exhaustive interleaving proof. |
 | [SendingRateWindowTest][window-tests] — `countsWeightedOccurrencesOverARollingWindowIncludingItsExactBoundary()` / `spreadsByPreviousRecipientCostAndDoesNotAccumulateIdleCredit()` / `spreadingDoesNotReplaceTheRollingCeiling()` | Deterministic timestamps verify weighted expiry, exact boundary acceptance, spacing after idle time and the independent rolling ceiling. Arithmetic tests separately cover rounding, large representable values and monotonic-counter wrap. |
 | [MailerSendingLimitsTest][integration-tests] — `pooledWaitHoldsNoLeaseAndCancellationDoesNotConsumeAllowance()` | While a send is at rate bookkeeping, another caller can borrow the sole pooled connection. Cancelling the waiter produces no receipt; a later send reuses the connection. |
-| Same class — `waitingParticipantDoesNotStartItsAuthenticatedProxyOrResetTheClosedParticipantsHistory()` | After one participant closes, its named-group history still blocks a replacement. A clock-read handshake confirms the waiting path; no SMTP connection or authenticated proxy listener has started. |
+| Same class — `waitingParticipantDoesNotStartItsAuthenticatedProxyOrResetTheClosedParticipantsHistory()` | After one participant closes, its named-group history still blocks a replacement. A clock-read handshake confirms the waiting path; no SOCKS connection or SMTP submission has started. |
 | Same class — `failedAcquisitionAndMimePreparationReleaseReservationButProviderFailureStaysCharged()` / `localAdapterRejectionDoesNotConsumeAnAttempt()` | Pre-invocation connection, MIME and compatibility failures leave allowance available. An invoked provider failure keeps its charge and delays a successor until the fake clock advances. |
 | Same class — `poolSizeOneObserverCanSendAgainAfterTheFirstReservationAndLeaseAreReleased()` | A terminal observer performs a synchronous nested send with allowance for two messages and a size-one pool. Both succeed using one connection; this does not claim that a reentrant observer bypasses exhausted limits. |
 | Same class — `retainedBatchAndOpenConnectionWaitPerEmailWithoutReconnecting()` | An observer advances the fake clock between emails. Both retained paths record per-email rate measurements and reuse their scoped connection. It does not force a blocked retained-scope wait or reproduce a server idle timeout. |

@@ -4,7 +4,7 @@
 - Decision date: 2026-10-07.
 - Target: 10.0.0; connection-only initial scope accepted.
 - Implementation: **Implemented and accepted for unreleased 10.0.0** under [#755](https://github.com/bbottema/simple-java-mail/issues/755). Current ownership, published pool dependencies and regression coverage live in the [architecture guide](../failover/architecture.md). Completing the issue does not release Simple Java Mail 10.0.0.
-- Follow-up: The 2026-11-02 SMTP/SOCKS authentication clarification below is **accepted; implementation pending** under [#922](https://github.com/bbottema/simple-java-mail/issues/922).
+- Follow-up: [#922](https://github.com/bbottema/simple-java-mail/issues/922) implements the 2026-11-02 authentication clarification for the direct SOCKS path in unreleased 10.0.0.
 - Tracking: [#755](https://github.com/bbottema/simple-java-mail/issues/755).
 - Evidence: [SMTP failover research](../research/755-smtp-submission-failover.md).
 
@@ -194,6 +194,11 @@ use after a certificate-verification failure. Both are disabled by default. Enab
 `withFailoverOnAuthenticationFailure` and `withFailoverOnCertificateVerificationFailure`, with corresponding
 `simplejavamail.failover.onauthenticationfailure` and `simplejavamail.failover.oncertificateverificationfailure` properties.
 
+The maintainer accepted the same authentication permission for known SOCKS proxy credential rejection on 2026-11-02. The direct SOCKS
+connection preserves that rejection as typed authentication evidence through provider and pool wrappers. The existing setting remains
+disabled by default; permitting certificate-verification failover does not permit a proxy login rejection. Preserve this distinction in
+cached failures and apply each invoking policy independently. Invalid protocol replies are not evidence of rejected credentials.
+
 No permission means no fallback for that failure category, and permission to use a failover must never mean disabling its checks.
 
 The reason is operational predictability, not a claim that every authorized failover is insecure: switching relays can change latency,
@@ -219,10 +224,9 @@ The selected destination still uses its own credentials and TLS requirements, an
 force. The independent certificate-verification permission and the prohibition on failover after submission invocation are unchanged.
 Unknown failures do not acquire permission merely because authentication-failure failover is enabled.
 
-The authenticated bridge can lose the proxy's rejection cause across its local socket connection. Its direct-socket replacement under
-[#922](https://github.com/bbottema/simple-java-mail/issues/922) owns preserving per-connection authentication evidence for the failover
-classifier. This clarification records the accepted policy; it does not claim that the current bridge implements it. Preserve structured
-failure causes instead of inferring credential rejection from exception text or shared bridge failure state.
+The former bridge could lose the proxy's rejection cause across its local socket connection. The [direct SOCKS connection](0043-direct-authenticated-socks-sockets.md)
+retains structured authentication evidence for the failover classifier on that connection. Cached observations retain the failure category
+and use the invoking policy's matching permission.
 
 ### Use case: the primary relay's certificate expires
 

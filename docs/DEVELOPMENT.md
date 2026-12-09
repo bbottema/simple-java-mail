@@ -44,7 +44,7 @@ java -version   # should report 17 or newer for a full build
 
 ## Angus development dependency for 10.0.0
 
-The unreleased 10.0.0 branch uses `org.eclipse.angus:angus-mail:2.1.0-SNAPSHOT` by default until a final Angus release contains the required fixes. This includes the custom hostname-verifier rejection correction tracked in [Angus #235](https://github.com/eclipse-ee4j/angus-mail/issues/235) and merged in [PR #236](https://github.com/eclipse-ee4j/angus-mail/pull/236).
+The unreleased 10.0.0 branch uses `org.eclipse.angus:angus-mail:2.1.0-SNAPSHOT` by default until a final Angus release contains the required fixes. This includes the custom hostname-verifier rejection correction tracked in [Angus #235](https://github.com/eclipse-ee4j/angus-mail/issues/235) and merged in [PR #236](https://github.com/eclipse-ee4j/angus-mail/pull/236). The [transport socket hook](https://github.com/eclipse-ee4j/angus-mail/pull/228) also enables [authenticated SOCKS](adr/0043-direct-authenticated-socks-sockets.md).
 
 The project POM declares the [Central Portal snapshot repository](https://central.sonatype.com/repository/maven-snapshots/) with snapshot refresh enabled and checksum verification required. No personal Maven settings or opt-in profile is needed. `mvn -U ...` can explicitly refresh cached dependency metadata; offline builds use the snapshot already in their local repository.
 
@@ -75,6 +75,18 @@ mvn -pl '!modules/cli-module,!modules/jacoco-aggregator-module' clean verify
 The Java 11 lane also excludes the coverage aggregator because it depends on the Java 17 CLI artifact. The full modern-JDK build checks both.
 
 When changing builder signatures or CLI help, also follow [Generated CLI Metadata](#generated-cli-metadata).
+
+### Authenticated SOCKS checks
+
+Use the normal 10.0.0 dependency configuration. The authenticated SOCKS integration checks exercise the actual Angus transport hook, physical cancellation, foreground-only setup and credential failure handling.
+
+```powershell
+mvn -pl modules/simple-java-mail -am test `
+    "-Dtest=AuthenticatedSocksDirectRoutingTest,AuthenticatedSocksEstablishedAbortTest,AuthenticatedSocksCapacityTest,AuthenticatedSocksUnsupportedProviderTest,SocksProxyAuthenticationFailoverTest" `
+    "-Dsurefire.failIfNoSpecifiedTests=false"
+```
+
+Follow [the test selection guide](TESTING.md) to verify each requested class ran. On the module path, an application factory class used for physical socket creation must export its public factory methods to `org.simplejavamail.mailprovider.angus`. Native Angus factory lookup can also require access from `org.eclipse.angus.mail`.
 
 ### Coverage
 

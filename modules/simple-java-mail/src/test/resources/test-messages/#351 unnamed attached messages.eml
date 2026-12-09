@@ -1,0 +1,41 @@
+From: parent@example.test
+To: reader@example.test
+Subject: Two forwarded messages
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="parent-parts"
+
+--parent-parts
+Content-Type: text/plain
+
+Both messages are attached.
+--parent-parts
+Content-Type: message/rfc822
+Content-Disposition: attachment
+
+From: first@example.test
+To: reader@example.test
+Subject: Minutes
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="first-parts"
+
+--first-parts
+Content-Type: text/plain
+
+The minutes are attached.
+--first-parts
+Content-Type: text/plain
+Content-Disposition: attachment; filename="minutes.txt"
+
+Meeting minutes
+--first-parts--
+--parent-parts
+Content-Type: message/rfc822
+Content-Disposition: attachment
+
+From: second@example.test
+To: reader@example.test
+Subject: Friday update
+Content-Type: text/plain
+
+See you on Friday.
+--parent-parts--

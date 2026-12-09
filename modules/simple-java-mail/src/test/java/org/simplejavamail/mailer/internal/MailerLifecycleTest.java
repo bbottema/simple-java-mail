@@ -102,6 +102,7 @@ class MailerLifecycleTest {
     }
 
     @Test
+    @Timeout(45) // Include cold Mockito setup and teardown; completion waits retain their own five-second bounds.
     void cleanupFailureKeepsItsIdentityAcrossViewsAndBlockingClose() throws Exception {
         final OperationalConfig supplied = EmailHelper.createDummyOperationalConfig(Collections.emptyList(), false, true);
         final ExecutorService originalExecutor = supplied.getExecutorService();
@@ -113,7 +114,7 @@ class MailerLifecycleTest {
         try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, Mockito.CALLS_REAL_METHODS)) {
             modules.when(ModuleLoader::batchModuleAvailable).thenReturn(false);
             final Mailer mailer = new MailerImpl(null, SMTP, EmailGovernanceImpl.NO_GOVERNANCE(),
-                    new ProxyConfigImpl(null, null, null, null, null), Session.getInstance(new java.util.Properties()), configuration);
+                    new ProxyConfigImpl(null, null, null, null), Session.getInstance(new java.util.Properties()), configuration);
             final CompletableFuture<Void> first = mailer.closeAsync();
             assertThatThrownBy(() -> first.get(5, SECONDS)).isInstanceOf(ExecutionException.class).hasCauseReference(failure);
             assertThatThrownBy(() -> mailer.closeAsync().get(5, SECONDS)).isInstanceOf(ExecutionException.class).hasCauseReference(failure);

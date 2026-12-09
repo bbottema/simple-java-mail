@@ -75,6 +75,7 @@ class SmtpHostnameVerifierFailoverTest {
         AtomicInteger backupConnections = new AtomicInteger();
         AtomicInteger backupVerifications = new AtomicInteger();
         AtomicInteger acceptedMessages = new AtomicInteger();
+        CountDownLatch backupRecordedBothMessages = new CountDownLatch(2);
         TransportStrategy backupStrategy = primaryStrategy == SMTPS ? SMTP_TLS : SMTPS;
         ExecutorService workers = workers(pooled);
         try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
@@ -90,6 +91,7 @@ class SmtpHostnameVerifierFailoverTest {
                 for (int message = 0; message < (pooled ? 2 : 1); message++) {
                     acceptMessage(peer, "MAIL FROM:<sender@example.test>", "", "receiver@example.test");
                     acceptedMessages.incrementAndGet();
+                    backupRecordedBothMessages.countDown();
                 }
                 finishConnection(peer);
             }); Mailer alternative = builder(backup.port(), backupStrategy, workers)
@@ -118,6 +120,8 @@ class SmtpHostnameVerifierFailoverTest {
                         assertThat(initiating.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
                         // An immediate second send uses the backup while primary recovery is deferred.
                         assertThat(initiating.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
+                        // The client receives the final 250 before the fixture records the message.
+                        assertThat(backupRecordedBothMessages.await(5, SECONDS)).isTrue();
                         assertThat(acceptedMessages).hasValue(2);
                         assertThat(backupConnections).hasValue(pooled ? 1 : 2);
                         assertThat(backupVerifications).hasValue(pooled ? 1 : 2);

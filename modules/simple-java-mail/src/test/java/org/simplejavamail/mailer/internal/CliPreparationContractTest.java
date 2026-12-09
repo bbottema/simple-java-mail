@@ -96,7 +96,7 @@ class CliPreparationContractTest {
             assertThat(smtps.constructed()).isEmpty();
             assertThat(managed.constructed()).isEmpty();
             verify(batch, never()).registerToCluster(any(), any(), any(), any(), any(), any());
-            verify(socks, never()).createAnonymousSocks5Server(any());
+            verify(socks, never()).createSocketProvider(any());
         }
         assertThat(tokenCalls).hasValue(0);
         assertThat(signingCalls).hasValue(1);

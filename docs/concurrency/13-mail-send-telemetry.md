@@ -60,7 +60,7 @@ sequenceDiagram
     O->>P: Invoke provider with child span attached
     P-->>O: Receipt or failure
     O->>T: Retire child scope; end child
-    O->>O: Ordinary release/disposal/proxy cleanup
+    O->>O: Ordinary transport release or disposal
     O->>T: Retire work scope
     O->>T: End logical span and record final metrics once
     O->>R: Existing result-observer contract

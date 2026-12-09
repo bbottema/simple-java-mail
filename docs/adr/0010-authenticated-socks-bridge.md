@@ -1,9 +1,11 @@
 # ADR 0010: Adapt authenticated SOCKS through a Mailer-owned loopback bridge
 
-- Status: Accepted (retrospective record of implemented design)
+This is the historical bridge design. [ADR 0043](0043-direct-authenticated-socks-sockets.md) supersedes it with direct authenticated sockets and removal of the listener, relay and bridge-port settings. On 2026-11-06 the maintainer authorized source-code retirement immediately on the dedicated branch, superseding the earlier plan to wait for final Angus dependency adoption. That dependency checkpoint remains under [#922](https://github.com/bbottema/simple-java-mail/issues/922).
+
+- Status: Superseded by ADR 0043, 2026-11-06; retained as a retrospective record
 - Decision recorded: 2026-09-16; this is not the original decision date
-- Applies to: Authenticated SOCKS sending, including automatic bridge ports in unreleased 10.0.0
-- Implementation status: Implemented; anonymous remote SOCKS continues to use the direct provider path
+- Applies to: The former local authenticated SOCKS bridge
+- Implementation status: Bridge retirement in development under #922; anonymous remote SOCKS continues to use the provider path
 
 ## Context
 
@@ -23,7 +25,7 @@ Keep authenticated proxy support in its optional module. Configure the selected 
 
 Each Mailer owns its bridge and tracks in-flight SMTP requests. Synchronize bridge start/stop, start the listener before the transport connection, and stop accepting when the last request finishes. Stopping the listener must allow already accepted bridge sockets to continue carrying pooled SMTP connections until those transports close.
 
-In the current implementation, `MailerImpl` supplies the `AtomicInteger` request counter and start/stop synchronizes on the proxy server instance. `AuthenticatedSocksHelper` assembles `AnonymousSocks5ServerImpl` with an `AuthenticatingSocks5Bridge`. A bounded executor handles local handshake and remote setup; established tunnels transfer to their client reader and reserved remote forwarding thread. Their lifetime no longer occupies a setup worker, as clarified by the capacity decision below.
+In the former implementation, `MailerImpl` supplies the `AtomicInteger` request counter and start/stop synchronizes on the proxy server instance. `AuthenticatedSocksHelper` assembles `AnonymousSocks5ServerImpl` with an `AuthenticatingSocks5Bridge`. A bounded executor handles local handshake and remote setup; established tunnels transfer to their client reader and reserved remote forwarding thread. Their lifetime no longer occupies a setup worker, as clarified by the capacity decision below.
 
 Use configured bridge port `0` by default so the operating system selects an available port at each start. Read the bound port and publish it to the effective Session before connecting. Positive configured ports remain an explicit compatibility option. A later listener restart may choose another port; refresh the Session again. The public configured-port getter continues to report the requested value, not a changing runtime allocation.
 
@@ -48,7 +50,7 @@ Automatic allocation removes routine port coordination between Mailers. An expli
 
 ## Implementation anchors
 
-[MailerImpl](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailerImpl.java) configures routing, [AbstractProxyServerSyncingClosure](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/AbstractProxyServerSyncingClosure.java) coordinates request lifetime and port publication, and [AnonymousSocks5ServerImpl](../../modules/authenticated-socks-module/src/main/java/org/simplejavamail/internal/authenticatedsockssupport/socks5server/AnonymousSocks5ServerImpl.java) owns binding and graceful listener shutdown. [Proxy closure tests](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/AbstractProxyServerSyncingClosureTest.java) and [SOCKS integration tests](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/MailerSocksIntegrationTest.java) are existing verification anchors. They were inspected, not rerun, for this documentation record.
+At the retained bridge revision, [MailerImpl](https://github.com/bbottema/simple-java-mail/blob/c5ac924173dc7659632c323d7ed6a7f8bcf67b66/modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailerImpl.java) configured routing, [AbstractProxyServerSyncingClosure](https://github.com/bbottema/simple-java-mail/blob/c5ac924173dc7659632c323d7ed6a7f8bcf67b66/modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/AbstractProxyServerSyncingClosure.java) coordinated request lifetime and port publication, and [AnonymousSocks5ServerImpl](https://github.com/bbottema/simple-java-mail/blob/c5ac924173dc7659632c323d7ed6a7f8bcf67b66/modules/authenticated-socks-module/src/main/java/org/simplejavamail/internal/authenticatedsockssupport/socks5server/AnonymousSocks5ServerImpl.java) owned binding and graceful listener shutdown. The former [proxy closure contracts](https://github.com/bbottema/simple-java-mail/blob/c5ac924173dc7659632c323d7ed6a7f8bcf67b66/modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/AbstractProxyServerSyncingClosureTest.java) and [SOCKS integration contracts](https://github.com/bbottema/simple-java-mail/blob/c5ac924173dc7659632c323d7ed6a7f8bcf67b66/modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/MailerSocksIntegrationTest.java) describe that ownership boundary.
 
 ## Connection conflict policy (accepted 24 October 2026)
 
@@ -107,3 +109,7 @@ Bound pending setup admission and any waiting queue. The internal executor permi
 Reserve and start the remote forwarding thread behind a gate before writing local CONNECT success. The complete response precedes the atomic forwarding/cleanup ownership transfer. A sticky transfer fact survives subsequent closure, so handler cleanup cannot reclaim an already transferred owner. The forwarding side flushes bounded early bytes in order before later client writes, pumps remote traffic, closes both exact peers and joins the original client reader. Pending EOF observation continues before transfer; closing releases handoff/readiness gates without acquiring the output-order lock. A failed start or late handoff retires that owner, and fatal forwarding errors still propagate after cleanup with their original identity and suppressed cleanup failures.
 
 Preserve client timeout authority, pooled/retained connection lifetimes and listener-generation isolation. This capacity correction does not broaden the established-write backpressure cancellation guarantee documented in [ADR 0017](0017-deadlines-and-physical-cancellation.md#alternatives-and-consequences). [#921](https://github.com/bbottema/simple-java-mail/issues/921) owns implementation and delivery for unreleased 10.0.0. The [bridge concurrency guide](../concurrency/14-authenticated-socks-bridge.md) maps these actors and transitions.
+
+## Direct physical disposal of an established tunnel (accepted 29 October 2026)
+
+The subsequent [ADR 0017 decision](0017-deadlines-and-physical-cancellation.md#established-authenticated-socks-physical-disposal-accepted-29-october-2026), tracked under [#922](https://github.com/bbottema/simple-java-mail/issues/922), associates a supported library-owned Angus physical connection with its exact tunnel owner. This lets physical disposal close both peers even while forwarding is blocked on remote output. It extends supported disposal rather than adding another reader or timer, changing setup admission, or promising immediate observation of arbitrary local peer EOF. Existing per-tunnel and listener-generation ownership remain authoritative. Implementation and delivery are pending separately from this accepted decision.

@@ -17,12 +17,12 @@ import org.simplejavamail.api.email.CalendarMethod;
 import org.simplejavamail.api.email.ContentTransferEncoding;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailAssert;
+import org.simplejavamail.api.email.EmailSourcePart;
 import org.simplejavamail.api.email.Recipient;
 import org.simplejavamail.api.outlook.OutlookEmailConversionResult;
 import org.simplejavamail.api.SimpleJavaMail;
 import testutil.ConfigLoaderTestHelper;
 import testutil.EmailHelper;
-import testutil.SecureTestDataHelper;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -241,41 +241,42 @@ public class EmailConverterTest {
 	}
 
 	@Test
-	public void testEmlWithQuotablePrintableCalendarAttachment()
-			throws Exception {
-		SecureTestDataHelper.runTestWithSecureTestData(passwords -> {
-			File file = new File(RESOURCES + "/secure-testdata/secure-testdata/calendar-quotable-printable-email/qp-calendar-multipart.eml");
-			final Email email = EmailConverter.emlToEmail(file);
-			assertThat(email.getCalendarMethod()).isEqualTo(CalendarMethod.REQUEST);
-			assertThat(email.getCalendarText()).startsWith("BEGIN:VCALENDAR");
-		});
+	public void testQuotedPrintableCalendarInvitation() {
+		final Email email = EmailConverter.emlToEmail(new File(RESOURCE_TEST_MESSAGES + "/#283 quoted-printable invitation.eml"));
+
+		assertThat(email.getCalendarMethod()).isEqualTo(CalendarMethod.REQUEST);
+		assertThat(normalizeNewlines(email.getCalendarText())).startsWith("BEGIN:VCALENDAR\n").contains("\nSUMMARY:Café planning\n");
+		assertThat(email.getAttachments()).isEmpty();
 	}
 
 	@Test
-	public void testMimeMessageWithNestedMessages()
-			throws Exception {
-		SecureTestDataHelper.runTestWithSecureTestData(passwords -> {
-			String fileNameMsg = RESOURCES + "/secure-testdata/secure-testdata/nested-mimemessages-without-name-email/4990344.eml";
-			Email email = EmailConverter.emlToEmail(new File(fileNameMsg));
-			assertThat(email.getAttachments()).extracting("name").containsExactly("ForwardedMessage.eml", "ForwardedMessage.eml");
+	public void testUnnamedAttachedMessagesKeepBothContents() {
+		final Email email = EmailConverter.emlToEmail(new File(RESOURCE_TEST_MESSAGES + "/#351 unnamed attached messages.eml"));
+		final List<AttachmentResource> children = email.getAttachments();
+
+		assertThat(children).extracting(AttachmentResource::getName).containsExactly("ForwardedMessage.eml", "ForwardedMessage.eml");
+		assertThat(children).extracting(child -> child.getEmail().getSubject()).containsExactly("Minutes", "Friday update");
+		assertThat(children.get(0).getEmail().getAttachments()).singleElement().satisfies(minutes -> {
+			assertThat(minutes.getName()).isEqualTo("minutes.txt");
+			assertThat(minutes.readAllData()).isEqualTo("Meeting minutes");
 		});
+		assertThat(children.get(1).getEmail().getPlainText()).isEqualTo("See you on Friday.");
 	}
 
 	@Test
-	public void testOutlookMessageWithNestedMessages()
-			throws Exception {
-		SecureTestDataHelper.runTestWithSecureTestData(passwords -> {
-			String fileNameMsg = RESOURCES + "/secure-testdata/secure-testdata/nested-mimemessages-without-name-email/4990344.msg";
-			Email email = EmailConverter.outlookMsgToEmail(new File(fileNameMsg));
-			assertThat(email.getAttachments()).extracting("name").containsExactly("NDPB.eml", "Voicemail .eml");
-		});
+	public void testEmbeddedOutlookMessagesUseTheirSubjectsAsFilenames() {
+		// The Outlook companion to #351 exercises the subject-based EML filenames introduced in #315.
+		final Email email = EmailConverter.outlookMsgToEmail(new File(RESOURCE_TEST_MESSAGES + "/#351 two embedded messages.msg"));
+		final List<AttachmentResource> children = email.getAttachments();
+
+		assertThat(children).extracting(AttachmentResource::getName).containsExactly("Minutes.eml", "Review .eml");
+		assertThat(children).extracting(child -> child.getEmail().getPlainText()).containsExactly("First native body.", "Second native body.");
 	}
 
 	@Test
-	public void testAttachmentSize() {
-		Email email = EmailConverter.emlToEmail(new File(RESOURCE_TEST_MESSAGES + "/#349 Email with special attachment or something.eml"));
-		assertThat(email.getAttachments()).hasSize(2);
-		assertThat(email.getAttachments()).extracting("name").containsExactly("ForwardedMessage.eml", "ForwardedMessage.eml");
+	public void testEmptyUnnamedEmlAttachmentsKeepBothFallbackNames() {
+		final Email email = EmailConverter.emlToEmail(new File(RESOURCE_TEST_MESSAGES + "/#349 Email with special attachment or something.eml"));
+		assertThat(email.getAttachments()).extracting(AttachmentResource::getName).containsExactly("ForwardedMessage.eml", "ForwardedMessage.eml");
 	}
 
 	@Test
@@ -387,13 +388,17 @@ public class EmailConverterTest {
 	}
 
 	@Test
-	public void testProblematicExchangeDeliveryReceipts() throws Exception {
-		SecureTestDataHelper.runTestWithSecureTestData(passwords -> {
-			String fileNameMsg = RESOURCES + "/secure-testdata/secure-testdata/nested-empty-outlook-msg/Outlook msg with empty nested msg attachment.msg";
-			Email email = EmailConverter.outlookMsgToEmail(new File(fileNameMsg));
-			EmailAssert.assertThat(email).hasNoAttachments();
-			assertThat(email.getInspection().getSmime().getDecryptions()).isEmpty();
-		});
+	public void testExchangeDeliveryReceiptSkipsHeadersOnlyEmbeddedMessage() {
+		final File file = new File(RESOURCE_TEST_MESSAGES + "/#396 headers-only delivery report.msg");
+		final OutlookEmailConversionResult result = EmailConverter.outlookMsgToEmailBuilderWithOutlookData(file);
+		final Email receipt = result.buildEmail();
+
+		assertThat(result.getOutlookMessageData().getMessageClass()).isEqualTo("REPORT.IPM.Note.Relayed.DR");
+		assertThat(receipt.getPlainText()).isEqualTo("The message was relayed.");
+		assertThat(receipt.getSourceData().getParts()).flatExtracting(EmailSourcePart::getProperties)
+				.anyMatch(property -> "kind".equals(property.getName()) && "embedded-message".equals(property.getValue()));
+		assertThat(receipt.getAttachments()).isEmpty();
+		assertThat(receipt.getInspection().getSmime().getDecryptions()).isEmpty();
 	}
 
 	@Test
@@ -823,6 +828,9 @@ public class EmailConverterTest {
 		Email emailMime = EmailConverter.emlToEmail(new File(RESOURCE_TEST_MESSAGES + "/#486 TestValidSignedMimeMessage.eml"));
 		Email emailOutlook = EmailConverter.outlookMsgToEmail(new File(RESOURCE_TEST_MESSAGES + "/#486 TestInvalidSignedOutlookMessage.msg"));
 
+		// The native attachment omits the protocol parameter that its enclosed MIME entity supplies (#292).
+		assertThat(emailOutlook.getSourceData().getParts()).flatExtracting(EmailSourcePart::getProperties)
+				.anyMatch(property -> "mimeTag".equals(property.getName()) && "multipart/signed".equals(property.getValue()));
 		assertThat(emailMime.getEmbeddedImages()).areExactly(1, new Condition<>(at -> at.getName().contains(".jpg"), null));
 		// The related image is embedded once; the separate explicitly attached JPG remains downloadable.
 		assertThat(emailMime.getAttachments()).areExactly(1, new Condition<>(at -> at.getName().contains(".jpg"), null));

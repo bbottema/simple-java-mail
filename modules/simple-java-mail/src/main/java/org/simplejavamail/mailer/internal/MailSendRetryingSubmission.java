@@ -261,7 +261,7 @@ final class MailSendRetryingSubmission implements MailSendOperation.RetryingWork
 		if (latestReceipt == null) { return failure; }
 		if (failure instanceof ConnectionSetupFailure) { return ((ConnectionSetupFailure) failure).withSubmissionReceipt(latestReceipt); }
 		if (failure instanceof MailerException) { return MailerException.withSubmissionReceipt(failure, latestReceipt); }
-		return destination.retainProxyFailureReceipt(connection.retainSubmissionReceipt(failure, latestReceipt), latestReceipt);
+		return connection.retainSubmissionReceipt(failure, latestReceipt);
 	}
 
 	/** Retained scopes intentionally wait on their existing thread; ordinary asynchronous sends use the operation's parking boundary instead. */

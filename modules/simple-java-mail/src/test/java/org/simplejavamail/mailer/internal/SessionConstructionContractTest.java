@@ -135,7 +135,7 @@ class SessionConstructionContractTest {
 
     private static Mailer internal(final OperationalConfig operational) {
         return new MailerImpl(new ServerConfigImpl("localhost", 25, null, null, null, null), TransportStrategy.SMTP,
-                EmailGovernanceImpl.NO_GOVERNANCE(), new ProxyConfigImpl(null, null, null, null, null), null, operational);
+                EmailGovernanceImpl.NO_GOVERNANCE(), new ProxyConfigImpl(null, null, null, null), null, operational);
     }
 
     private static Properties properties(final Object executor, final String scope) {

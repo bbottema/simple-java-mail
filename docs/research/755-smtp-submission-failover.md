@@ -11,8 +11,8 @@
 
 ## Why this is worth doing
 
-The [original comparison](simple-java-mail-world-class-smtp-research.pdf), especially pages 3–5 and 11–12, identifies transport failover
-as a useful framework capability, but rejects blind automatic retries. The [progress companion](simple-java-mail-world-class-smtp-progress-report.md)
+The [original comparison](../archive/simple-java-mail-world-class-smtp-research-v1.pdf), especially pages 3–5 and 11–12, identifies transport failover
+as a useful framework capability, but rejects blind automatic retries. The [progress companion](../archive/simple-java-mail-world-class-smtp-progress-report-v1.md)
 records the receipt, cancellation, resource, rate-limit and configuration work now available to support a safer design.
 
 The user-facing setup is small: configure an authorized failover SMTP service, then keep using ordinary `mailer.sync().sendMail(email)`

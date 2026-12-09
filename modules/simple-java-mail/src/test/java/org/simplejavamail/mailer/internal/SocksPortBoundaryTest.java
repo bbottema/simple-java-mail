@@ -24,47 +24,45 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 class SocksPortBoundaryTest {
-    @ParameterizedTest(name = "{0}: {1}={2}")
+    @ParameterizedTest(name = "{0}: remote={1}")
     @MethodSource("invalidPorts")
-    void rejectsInvalidActivePortsBeforeEffects(final Route route, final boolean bridge, final int port) {
+    void rejectsInvalidActivePortsBeforeEffects(final Route route, final int port) {
         final Properties supplied = sessionProperties();
-        final MailerGenericBuilder<?> builder = builder(route, bridge, port, supplied);
+        final MailerGenericBuilder<?> builder = builder(route, port, supplied);
         final Properties original = (Properties) supplied.clone();
         assertThatThrownBy(() -> {
             try (Mailer ignored = builder.buildMailer()) { }
         }).isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining(bridge ? "bridge port" : "proxy port")
+                .hasMessageContaining("proxy port")
                 .hasMessageContaining("65535");
         assertThat(supplied).isEqualTo(original);
     }
 
     private static Stream<Arguments> invalidPorts() {
         return Arrays.stream(Route.values()).flatMap(route -> Stream.of(
-                Arguments.of(route, false, -1), Arguments.of(route, false, 0), Arguments.of(route, false, 65536),
-                Arguments.of(route, true, -1), Arguments.of(route, true, 65536)));
+                Arguments.of(route, -1), Arguments.of(route, 0), Arguments.of(route, 65536)));
     }
 
-    @ParameterizedTest(name = "remote={0}, bridge={1}")
+    @ParameterizedTest(name = "remote={0}")
     @MethodSource("validPorts")
-    void permitsTheBoundaryPortsWithoutOpeningTheBridge(final int remote, final int bridge) throws Exception {
+    void permitsTheBoundaryPortsWithoutOpeningASocket(final int remote) throws Exception {
         try (Mailer mailer = factory(Map.of()).mailerBuilder().withSMTPServer("smtp.example.test", 25)
                 .withProxyConfig(SocksProxyConfig.builder().withHost("proxy.example.test").withPort(remote)
-                        .withUsername("user").withPassword("secret").withBridgePort(bridge).build()).buildMailer()) {
+                        .withUsername("user").withPassword("secret").build()).buildMailer()) {
             assertThat(mailer.getProxyConfig().getRemoteProxyPort()).isEqualTo(remote);
-            assertThat(mailer.getProxyConfig().getProxyBridgePort()).isEqualTo(bridge);
         }
     }
 
     private static Stream<Arguments> validPorts() {
-        return Stream.of(Arguments.of(1, 0), Arguments.of(65535, 1), Arguments.of(1080, 65535));
+        return Stream.of(Arguments.of(1), Arguments.of(65535), Arguments.of(1080));
     }
 
     @Test
     void inspectingChoicesAndInactiveValuesRemainPassive() throws Exception {
-        final SocksProxyConfig.Builder choices = SocksProxyConfig.builder().withPort(-1).withBridgePort(65536);
+        final SocksProxyConfig.Builder choices = SocksProxyConfig.builder().withPort(-1);
         final SocksProxyConfig captured = choices.build();
         assertThat(choices.getPort()).isEqualTo(-1);
-        assertThat(captured.toBuilder().getBridgePort()).isEqualTo(65536);
+        assertThat(captured.toBuilder().getPort()).isEqualTo(-1);
         try (Mailer inactive = factory(Map.of()).mailerBuilder().withSMTPServer("smtp.example.test", 25)
                 .withProxyConfig(captured).buildMailer()) {
             assertThat(inactive.getProxyConfig().requiresProxy()).isFalse();
@@ -92,35 +90,34 @@ class SocksPortBoundaryTest {
     @Test
     void rejectedConstructionDoesNotClaimTheSuppliedSession() throws Exception {
         final Session session = Session.getInstance(sessionProperties());
+        final Properties original = (Properties) session.getProperties().clone();
         assertThatThrownBy(() -> factory(Map.of()).mailerBuilder(session)
-                .withProxyConfig(SocksProxyConfig.builder().withUsername("user").withPassword("secret").withBridgePort(-1).build())
-                .buildMailer()).isInstanceOf(IllegalArgumentException.class);
+                .withConnectionConflictPolicy(ConnectionConflictPolicy.ALLOW_EXPLICIT_OVERRIDES)
+                .withProxyConfig(SocksProxyConfig.builder().withUsername("user").withPassword("secret").withPort(-1).build())
+                .buildMailer()).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("proxy port").hasMessageContaining("65535");
+        assertThat(session.getProperties()).isEqualTo(original);
         try (Mailer accepted = factory(Map.of()).mailerBuilder(session).buildMailer()) {
             assertThat(accepted.getSession()).isSameAs(session);
         }
     }
 
-    private static MailerGenericBuilder<?> builder(final Route route, final boolean bridge, final int port, final Properties supplied) {
+    private static MailerGenericBuilder<?> builder(final Route route, final int port, final Properties supplied) {
         final Map<String, Object> configured = new LinkedHashMap<>();
         final SocksProxyConfig.Builder proxy = SocksProxyConfig.builder().withUsername("user").withPassword("secret");
-        if (bridge) {
-            if (route == Route.CONFIGURED) { configured.put("simplejavamail.proxy.socks5bridge.port", port); }
-            else { proxy.withBridgePort(port); }
-        }
         if (route == Route.CONFIGURED) {
             configured.put("simplejavamail.proxy.host", "proxy.example.test");
-            configured.put("simplejavamail.proxy.port", bridge ? 1080 : port);
+            configured.put("simplejavamail.proxy.port", port);
         }
         final MailerGenericBuilder<?> builder;
         if (route == Route.SESSION) {
-            if (!bridge) { supplied.setProperty("mail.smtp.socks.port", String.valueOf(port)); }
+            supplied.setProperty("mail.smtp.socks.port", String.valueOf(port));
             builder = factory(configured).mailerBuilder(Session.getInstance(supplied));
         } else {
             builder = factory(configured).mailerBuilder().withSMTPServer("smtp.example.test", 25);
-            if (route == Route.JAVA) { proxy.withHost("proxy.example.test").withPort(bridge ? 1080 : port); }
+            if (route == Route.JAVA) { proxy.withHost("proxy.example.test").withPort(port); }
             else if (route == Route.RAW) {
                 builder.withProperty("mail.smtp.socks.host", "proxy.example.test")
-                        .withProperty("mail.smtp.socks.port", String.valueOf(bridge ? 1080 : port));
+                        .withProperty("mail.smtp.socks.port", String.valueOf(port));
             }
         }
         return builder.withProxyConfig(proxy.build());
