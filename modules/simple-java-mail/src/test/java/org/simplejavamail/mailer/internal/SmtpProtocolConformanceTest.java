@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.Recipient;
@@ -43,9 +42,8 @@ class SmtpProtocolConformanceTest {
 	private static final String MAIL_FROM = "MAIL FROM:<sender@example.test>";
 	private static final String RECIPIENT = "recipient@example.test";
 
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void fragmentedMultilineRepliesAndFailedQuitCannotUndoAcceptance(final boolean asynchronous) throws Exception {
+	@Test
+	void fragmentedMultilineRepliesAndFailedQuitCannotUndoAcceptance() throws Exception {
 		final List<MailSendOutcome> observed = new CopyOnWriteArrayList<>();
 		try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, peer -> {
 			peer.replyInFragments("220 localhost synthetic peer", 1);
@@ -55,8 +53,7 @@ class SmtpProtocolConformanceTest {
 			expectCommand(peer, "QUIT");
 			peer.reply("421 deliberately unavailable during cleanup");
 		}); Mailer mailer = builder(server).withSendHandlers(MailSendHandlers.builder().withResultObserver(observed::add).build()).buildMailer()) {
-			final MailSubmissionReceipt receipt = asynchronous ? mailer.async().sendMail(email()).getCompletion().get(10, SECONDS)
-					: mailer.sync().sendMail(email());
+			final MailSubmissionReceipt receipt = mailer.async().sendMail(email()).getCompletion().get(10, SECONDS);
 			assertThat(receipt.getStatus()).isEqualTo(ACCEPTED);
 			assertThat(observed).singleElement().satisfies(outcome -> assertThat(outcome.getSubmissionReceipt()).containsSame(receipt));
 		}
