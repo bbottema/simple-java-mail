@@ -73,6 +73,12 @@ class EmailGovernancePolicyTest {
 		assertThat(governance.produceEmailApplyingDefaultsAndOverrides(mail.emailBuilder().startingBlank()
 				.withTemplateOptions(EmailTemplateOptions.builder().dontApplyOverrideValueFor(DKIM_SIGNING_CONFIG).dontApplyDefaultValueFor(DKIM_SIGNING_CONFIG).build())
 				.buildEmail()).getDkimConfig()).isNull();
+		final EmailGovernanceImpl defaultOnly = new EmailGovernanceImpl(null, defaults, null, null);
+		final Email cleared = mail.emailBuilder().copying(submitted).clearDkim().buildEmail();
+		assertThat(defaultOnly.produceEmailApplyingDefaultsAndOverrides(cleared).getDkimConfig()).isEqualTo(defaults.getDkimConfig());
+		assertThat(defaultOnly.produceEmailApplyingDefaultsAndOverrides(mail.emailBuilder().copying(cleared)
+				.withTemplateOptions(EmailTemplateOptions.builder().dontApplyDefaultValueFor(DKIM_SIGNING_CONFIG).build()).buildEmail())
+				.getDkimConfig()).isNull();
 		assertThat(submitted.getDkimConfig()).isEqualTo(signingConfig("submitted"));
 	}
 
@@ -133,15 +139,6 @@ class EmailGovernancePolicyTest {
 		}
 		assertThatThrownBy(() -> configured.emailBuilder().startingBlank().buildEmailCompletedWithDefaultsAndOverrides())
 				.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Invalid Base64 DKIM private key data");
-	}
-
-	@Test
-	void clearingLocalSigningRestoresDefaultsUnlessExplicitlySuppressed() {
-		final EmailGovernanceImpl governance = new EmailGovernanceImpl(null, signingTemplate("default"), null, null);
-		final Email cleared = mail.emailBuilder().copying(signingTemplate("provided")).clearDkim().buildEmail();
-		assertThat(governance.produceEmailApplyingDefaultsAndOverrides(cleared).getDkimConfig()).isEqualTo(signingConfig("default"));
-		assertThat(governance.produceEmailApplyingDefaultsAndOverrides(mail.emailBuilder().copying(cleared)
-				.withTemplateOptions(EmailTemplateOptions.builder().dontApplyDefaultValueFor(DKIM_SIGNING_CONFIG).build()).buildEmail()).getDkimConfig()).isNull();
 	}
 
 	@Test
