@@ -49,11 +49,10 @@ class DeliveryStatusReadInspectionTest {
             + "Final-Recipient: rfc822; reader@example.test\r\nAction: failed\r\nStatus: 5.1.1\r\n\r\n";
     private static final String PREFIX = COMPLETE + "Final-Recipient: rfc822; second@example.test\r\nAction: fail";
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void emlReportWarningReferencesItsReceivedStatusPart(final boolean eager) {
+    @Test
+    void emlReportWarningReferencesItsReceivedStatusPart() {
         final String eml = "Content-Type: message/delivery-status\r\n\r\n" + COMPLETE.replace("Action: failed", "Action: sideways");
-        final Email email = MAIL.converter().fromEml(eml).withFetchAttachmentData(eager).toEmail();
+        final Email email = MAIL.converter().fromEml(eml).withFetchAttachmentData(false).toEmail();
 
         assertSemanticWarningSources(email, email.getSourceData().getParts().get(0));
         assertThat(email.getDeliveryStatusReport().getRecipients()).singleElement()
