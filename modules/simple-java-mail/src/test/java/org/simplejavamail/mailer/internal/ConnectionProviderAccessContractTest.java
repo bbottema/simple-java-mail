@@ -5,6 +5,7 @@ import org.eclipse.angus.mail.util.PropUtil;
 import org.junit.jupiter.api.Test;
 import org.simplejavamail.api.mailer.config.OAuth2AccessTokenProvider;
 import org.simplejavamail.config.ConfigLoader;
+import org.simplejavamail.config.SimpleJavaMailConfig;
 import testutil.configcontracts.ConfigurationContractCoverage;
 
 import java.time.Duration;
@@ -17,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ConnectionProviderAccessContractTest {
     private static final int UNSET_INTEGER = -777;
+    private static final SimpleJavaMailConfig EMPTY_CONFIG = ConfigLoader.builder().load();
 
     @Test
     void everyRegisteredAliasHasAnAccessAndGrammarWitnessThroughPreparedConsumer() {
@@ -122,7 +124,7 @@ class ConnectionProviderAccessContractTest {
 
     static MailerSessionSettings prepare(final Properties properties) {
         final Session session = Session.getInstance(properties);
-        return new MailerFromSessionBuilderImpl(ConfigLoader.builder().load()).usingSession(session).buildSessionSettings(session);
+        return new MailerFromSessionBuilderImpl(EMPTY_CONFIG).usingSession(session).buildSessionSettings(session);
     }
 
     static Properties base(final String protocol) {
