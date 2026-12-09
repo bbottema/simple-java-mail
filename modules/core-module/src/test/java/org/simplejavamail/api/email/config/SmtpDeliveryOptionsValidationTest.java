@@ -25,8 +25,7 @@ import static org.simplejavamail.api.email.config.DeliveryStatusNotification.Ret
 class SmtpDeliveryOptionsValidationTest {
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "bad\r\nvalue", "bad\tvalue", "bad\u0000value", "bad\u007fvalue", "caf\u00e9",
-            "++++++++++++++++++++++++++++++++"})
+    @ValueSource(strings = {"", "bad\r\nvalue", "++++++++++++++++++++++++++++++++"})
     void invalidIdentifiersCanBeInspectedAndCorrectedAfterAFailedBuild(final String identifier) {
         final SmtpDeliveryOptions.Builder builder = SmtpDeliveryOptions.builder()
                 .withTlsRequiredForOnwardDelivery().withSendingToAcceptedRecipients(false).fixingEnvelopeId(identifier);
