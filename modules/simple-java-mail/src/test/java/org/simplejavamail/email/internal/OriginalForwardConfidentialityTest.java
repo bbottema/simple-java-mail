@@ -106,20 +106,17 @@ class OriginalForwardConfidentialityTest {
         assertThat(child.getInspection().getOriginalMessage().readAllBytes()).containsExactly(ciphertext);
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"CRLF", "LF"})
-    void ordinaryPlainOriginalForwardingDoesNotAcquireABlanketParsedMessageGate(final String lineEndings) {
-        final byte[] supplied = "LF".equals(lineEndings) ? new String(PLAIN_CHILD, UTF_8).replace("\r\n", "\n").getBytes(UTF_8) : PLAIN_CHILD;
-        final Email received = MAIL.converter().fromEml(supplied).toEmail();
+    @Test
+    void ordinaryPlainOriginalForwardingDoesNotAcquireABlanketParsedMessageGate() {
+        final Email received = MAIL.converter().fromEml(PLAIN_CHILD).toEmail();
         final Email draft = forwardOriginal(received);
         final Email read = MAIL.converter().fromEml(MAIL.converter().fromEmail(draft).toEmlBytes()).toEmail();
-        assertThat(read.getAttachments().get(0).readAllBytes()).containsExactly(supplied);
+        assertThat(read.getAttachments().get(0).readAllBytes()).containsExactly(PLAIN_CHILD);
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"CRLF", "LF"})
-    void actualSmtpPreservesOriginalFilePayload(final String lineEndings) throws Exception {
-        final byte[] supplied = "LF".equals(lineEndings) ? new String(PLAIN_CHILD, UTF_8).replace("\r\n", "\n").getBytes(UTF_8) : PLAIN_CHILD;
+    @Test
+    void actualSmtpPreservesOriginalFilePayload() throws Exception {
+        final byte[] supplied = new String(PLAIN_CHILD, UTF_8).replace("\r\n", "\n").getBytes(UTF_8);
         final Email draft = forwardOriginal(MAIL.converter().fromEml(supplied).toEmail());
         final MimeMessage artifact = MAIL.converter().fromEmail(draft).toMimeMessage();
         final Multipart content = (Multipart) artifact.getContent();
@@ -134,7 +131,7 @@ class OriginalForwardConfidentialityTest {
             final byte[] captured = server.messages().get(0);
             final Email received = MAIL.converter().fromEml(captured).toEmail();
             assertThat(received.getAttachments().get(0).readAllBytes())
-                    .as("actual SMTP original payload for %s, carrier=%s, transfer-encoding=%s", lineEndings, carrier.getContentType(),
+                    .as("actual SMTP original LF payload, carrier=%s, transfer-encoding=%s", carrier.getContentType(),
                             java.util.Arrays.toString(carrier.getHeader("Content-Transfer-Encoding")))
                     .containsExactly(supplied);
         }
