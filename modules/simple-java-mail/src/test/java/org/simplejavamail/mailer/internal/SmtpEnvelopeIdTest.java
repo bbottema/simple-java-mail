@@ -536,7 +536,8 @@ class SmtpEnvelopeIdTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    // The recipient preference test checks generated identifiers after authenticated STARTTLS.
+    @CsvSource({"false, false", "false, true", "true, true"})
     void capabilityCheckUsesTheAuthenticatedPostTlsConnection(final boolean supportedAfterTls, final boolean fixed) throws Exception {
         try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, peer -> {
             peer.greet(supportedAfterTls ? "250-localhost\r\n250 STARTTLS" : "250-localhost\r\n250-DSN\r\n250 STARTTLS");
@@ -547,12 +548,7 @@ class SmtpEnvelopeIdTest {
             peer.reply(supportedAfterTls ? "250-localhost\r\n250-AUTH LOGIN\r\n250 DSN" : "250-localhost\r\n250 AUTH LOGIN");
             peer.authenticate();
             if (supportedAfterTls) {
-                if (fixed) {
-                    acceptMessage(peer, MAIL_FROM + " ENVID=after-tls", "", RECIPIENT);
-                } else {
-                    readGeneratedEnvelopeId(peer, MAIL_FROM);
-                    acceptMessageAfterMailFrom(peer, "", RECIPIENT);
-                }
+                acceptMessage(peer, MAIL_FROM + " ENVID=after-tls", "", RECIPIENT);
                 finishConnection(peer);
             } else if (!fixed) {
                 acceptMessage(peer, MAIL_FROM, "", RECIPIENT);
