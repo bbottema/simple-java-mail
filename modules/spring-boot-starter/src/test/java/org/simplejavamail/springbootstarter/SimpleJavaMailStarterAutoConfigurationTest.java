@@ -118,6 +118,7 @@ class SimpleJavaMailStarterAutoConfigurationTest {
 
 	@Test
 	void discoversAndCreatesAllDefaultsWithoutSmtpConfiguration() {
+		final ExecutorService mailerOwnedExecutor;
 		try (ConfigurableApplicationContext context = startApplication()) {
 			final SimpleJavaMailConfig config = context.getBean(SimpleJavaMailConfig.class);
 			final SimpleJavaMail simpleJavaMail = context.getBean(SimpleJavaMail.class);
@@ -127,25 +128,15 @@ class SimpleJavaMailStarterAutoConfigurationTest {
 			assertThat(context.getBeansOfType(Mailer.class)).containsOnlyKeys("defaultMailer");
 			assertThat(config.get(ConfigKeys.SMTP_HOST)).isEqualTo("localhost");
 			assertThat(simpleJavaMail.getConfig()).isSameAs(config);
-			assertThat(context.getBean(Mailer.class).getServerConfig().getHost()).isEqualTo("localhost");
-			assertThat(context.getBean(Mailer.class).getOperationalConfig().getOAuth2AccessTokenProvider()).isNull();
+			final Mailer mailer = context.getBean(Mailer.class);
+			assertThat(mailer.getServerConfig().getHost()).isEqualTo("localhost");
+			assertThat(mailer.getOperationalConfig().getOAuth2AccessTokenProvider()).isNull();
+			mailerOwnedExecutor = mailer.getOperationalConfig().getExecutorService();
+			assertThat(mailerOwnedExecutor.isShutdown()).isFalse();
 		}
+		assertThat(mailerOwnedExecutor.isShutdown()).isTrue();
 		record("adapter", "spring-boot.discovery");
 		record("case", "spring-boot.defaults");
-	}
-
-	@Test
-	void closesTheAutoConfiguredMailerWithTheApplicationContext() {
-		final ConfigurableApplicationContext context = startApplication();
-		final ExecutorService mailerOwnedExecutor = context.getBean(Mailer.class).getOperationalConfig().getExecutorService();
-
-		try {
-			assertThat(mailerOwnedExecutor.isShutdown()).isFalse();
-		} finally {
-			context.close();
-		}
-
-		assertThat(mailerOwnedExecutor.isShutdown()).isTrue();
 		record("adapter", "spring-boot.lifecycle");
 		record("case", "spring-boot.context-close");
 	}
