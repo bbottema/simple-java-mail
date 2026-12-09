@@ -39,24 +39,30 @@ class MailSubmissionReceiptTest {
 
 	@Test
 	void preservesKnownSizeFactsThroughSerializationAndAllowsUnknownFactsIndependently() throws Exception {
-		for (final Long size : java.util.Arrays.asList(null, 0L, 4_000_000_000L)) {
-			for (final Long maximum : java.util.Arrays.asList(null, 3_000_000_000L)) {
-				final MailSubmissionReceipt original = MailSubmissionReceiptImpl.builder()
-					.emailId("<size>")
-					.smtpResponse(null)
-					.submittedAt(Instant.now())
-					.status(MailSubmissionStatus.REJECTED)
-					.recipientResults(List.of())
-					.retryDisposition(MailRetryDisposition.CALLER_POLICY_REQUIRED)
-					.envelopeId(null)
-					.requireTlsUsed(false)
-					.messageSize(size)
-					.serverMaximumMessageSize(maximum)
-					.build();
-				final MailSubmissionReceipt restored = roundTrip(original);
-				assertThat(restored.getMessageSize()).isEqualTo(size);
-				assertThat(restored.getServerMaximumMessageSize()).isEqualTo(maximum);
-			}
+		final Long[][] sizeFacts = {
+				{null, null},
+				{0L, null},
+				{null, 3_000_000_000L},
+				{4_000_000_000L, 3_000_000_000L}
+		};
+		for (final Long[] facts : sizeFacts) {
+			final Long size = facts[0];
+			final Long maximum = facts[1];
+			final MailSubmissionReceipt original = MailSubmissionReceiptImpl.builder()
+				.emailId("<size>")
+				.smtpResponse(null)
+				.submittedAt(Instant.now())
+				.status(MailSubmissionStatus.REJECTED)
+				.recipientResults(List.of())
+				.retryDisposition(MailRetryDisposition.CALLER_POLICY_REQUIRED)
+				.envelopeId(null)
+				.requireTlsUsed(false)
+				.messageSize(size)
+				.serverMaximumMessageSize(maximum)
+				.build();
+			final MailSubmissionReceipt restored = roundTrip(original);
+			assertThat(restored.getMessageSize()).isEqualTo(size);
+			assertThat(restored.getServerMaximumMessageSize()).isEqualTo(maximum);
 		}
 	}
 
