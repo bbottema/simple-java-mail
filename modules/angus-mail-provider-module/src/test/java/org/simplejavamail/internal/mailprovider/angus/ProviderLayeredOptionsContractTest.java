@@ -30,38 +30,10 @@ import static testutil.configcontracts.ConfigurationContractCoverage.record;
 class ProviderLayeredOptionsContractTest {
     @Test
     void repeatedSubmissionCapturesLegacyAndSessionOptionsWithoutRewritingContent() throws Exception {
-        for (String protocol : new String[] {"smtp", "smtps"}) {
-            for (int scenario = 0; scenario < 3; scenario++) {
-                final Properties properties = new Properties();
-                properties.setProperty("mail." + protocol + ".dsn.notify", "DELAY");
-                properties.setProperty("mail." + protocol + ".dsn.ret", "FULL");
-                properties.setProperty("mail." + protocol + ".submitter", "session-identity");
-                properties.setProperty("mail." + protocol + ".sendpartial", "true");
-                final Session session = Session.getInstance(properties);
-                final SMTPMessage original = message(session);
-                original.setAllow8bitMIME(true);
-                if (scenario == 0) {
-                    original.setNotifyOptions(SMTPMessage.NOTIFY_FAILURE);
-                    original.setReturnOption(SMTPMessage.RETURN_HDRS);
-                    original.setSubmitter("legacy-identity");
-                    original.setSendPartial(true);
-                } else if (scenario == 2) {
-                    original.setSubmitter("");
-                }
-                final PreparedMail replay = new AngusMailTransportAdapter().prepareForRepeatedSubmission(
-                        new SMTPTransport(session, new URLName(protocol, null, -1, null, null, null)),
-                        prepared(original, DeliveryEnvelope.builder().build(), ContentRequirement.NORMAL, false), new MimeMessage(original));
-                final SMTPMessage actual = (SMTPMessage) replay.getMimeMessage();
-                assertThat(actual.getNotifyOptions()).as("%s scenario %s", protocol, scenario)
-                        .isEqualTo(scenario == 0 ? SMTPMessage.NOTIFY_FAILURE : SMTPMessage.NOTIFY_DELAY);
-                assertThat(actual.getReturnOption()).isEqualTo(scenario == 0 ? SMTPMessage.RETURN_HDRS : SMTPMessage.RETURN_FULL);
-                assertThat(actual.getSubmitter()).isEqualTo(scenario == 0 ? "legacy-identity" : scenario == 2 ? "" : "session-identity");
-                assertThat(actual.getSendPartial()).isTrue();
-                assertThat(actual.getAllow8bitMIME()).isFalse();
-                assertThat(original.getAllow8bitMIME()).isTrue();
-                assertThat(replay.getContentRequirement()).isEqualTo(ContentRequirement.PRESERVE_PROTECTED_CONTENT);
-            }
-        }
+        assertReplayOptions("smtp", true, "legacy-identity");
+        assertReplayOptions("smtp", false, null);
+        assertReplayOptions("smtp", false, "");
+        assertReplayOptions("smtps", false, null);
         record("field", "provider.dsnReturn");
         record("field", "provider.dsnNotify");
         record("field", "provider.sendPartial");
@@ -149,6 +121,37 @@ class ProviderLayeredOptionsContractTest {
                 prepared(message, DeliveryEnvelope.builder().build(), requirement, false), protocol, null, "test", recipients());
         assertThat(actual.getMailExtension()).as("%s message=%s session=%s requirement=%s", protocol, messageChoice, sessionChoice, requirement)
                 .isEqualTo(expectedExtension);
+    }
+
+    private static void assertReplayOptions(final String protocol, final boolean legacyDsn, final String messageSubmitter) throws Exception {
+        final Properties properties = new Properties();
+        properties.setProperty("mail." + protocol + ".dsn.notify", "DELAY");
+        properties.setProperty("mail." + protocol + ".dsn.ret", "FULL");
+        properties.setProperty("mail." + protocol + ".submitter", "session-identity");
+        properties.setProperty("mail." + protocol + ".sendpartial", "true");
+        final Session session = Session.getInstance(properties);
+        final SMTPMessage original = message(session);
+        original.setAllow8bitMIME(true);
+        if (legacyDsn) {
+            original.setNotifyOptions(SMTPMessage.NOTIFY_FAILURE);
+            original.setReturnOption(SMTPMessage.RETURN_HDRS);
+            original.setSendPartial(true);
+        }
+        if (messageSubmitter != null) {
+            original.setSubmitter(messageSubmitter);
+        }
+        final PreparedMail replay = new AngusMailTransportAdapter().prepareForRepeatedSubmission(
+                new SMTPTransport(session, new URLName(protocol, null, -1, null, null, null)),
+                prepared(original, DeliveryEnvelope.builder().build(), ContentRequirement.NORMAL, false), new MimeMessage(original));
+        final SMTPMessage actual = (SMTPMessage) replay.getMimeMessage();
+        assertThat(actual.getNotifyOptions()).as("%s legacy preference=%s", protocol, legacyDsn)
+                .isEqualTo(legacyDsn ? SMTPMessage.NOTIFY_FAILURE : SMTPMessage.NOTIFY_DELAY);
+        assertThat(actual.getReturnOption()).isEqualTo(legacyDsn ? SMTPMessage.RETURN_HDRS : SMTPMessage.RETURN_FULL);
+        assertThat(actual.getSubmitter()).isEqualTo(messageSubmitter != null ? messageSubmitter : "session-identity");
+        assertThat(actual.getSendPartial()).isTrue();
+        assertThat(actual.getAllow8bitMIME()).isFalse();
+        assertThat(original.getAllow8bitMIME()).isTrue();
+        assertThat(replay.getContentRequirement()).isEqualTo(ContentRequirement.PRESERVE_PROTECTED_CONTENT);
     }
 
     private static SMTPMessage message(final Session session) throws Exception {
