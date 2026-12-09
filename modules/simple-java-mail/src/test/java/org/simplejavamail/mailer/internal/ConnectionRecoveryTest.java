@@ -123,26 +123,6 @@ class ConnectionRecoveryTest {
 	}
 
 	@Test
-	void aRecoveredVisitCannotBlockTheNextIncidentsDueRecheck() {
-		final AtomicLong clock = new AtomicLong();
-		final ConnectionRecovery recovery = new ConnectionRecovery(clock::get);
-		final FailoverPolicy policy = FailoverPolicy.builder().withPrimaryRecheckInterval(Duration.ofNanos(10)).build();
-		recovery.observeConnection().recordFailedConnection(new ConnectionSetupFailure(new ConnectException()));
-		clock.set(10);
-		try (ConnectionRecovery.ConnectionRecoveryVisit earlierVisit = recovery.openVisit(policy)) {
-			recovery.observeConnection().recordSuccessfulConnection();
-			recovery.observeConnection().recordFailedConnection(new ConnectionSetupFailure(new ConnectException()));
-			clock.set(20);
-			try (ConnectionRecovery.ConnectionRecoveryVisit nextRecheck = recovery.openVisit(policy)) {
-				assertThat(nextRecheck.shouldAttemptConnection).isTrue();
-				final ConnectionRecovery.ConnectionRecoveryObservation nextConnection = nextRecheck.observeConnection();
-				earlierVisit.close();
-				assertThat(nextConnection.recordSuccessfulConnection()).isTrue();
-			}
-		}
-	}
-
-	@Test
 	void oneObservationCannotPublishBothFailureAndSuccess() {
 		final ConnectionRecovery recovery = new ConnectionRecovery();
 		recovery.enableCoordinatedFailover();

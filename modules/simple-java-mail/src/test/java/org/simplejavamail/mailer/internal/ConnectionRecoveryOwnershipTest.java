@@ -87,6 +87,7 @@ class ConnectionRecoveryOwnershipTest {
 		assertThat(older.observeConnection().recordFailedConnection(refused)).isEqualTo(FIRST_INCIDENT);
 		clock.set(20);
 		try (ConnectionRecovery.ConnectionRecoveryVisit replacement = recovery.openVisit(policy)) {
+			assertThat(replacement.shouldAttemptConnection).isTrue();
 			final ConnectionRecovery.ConnectionRecoveryObservation current = replacement.observeConnection();
 			older.close();
 			assertThat(current.recordSuccessfulConnection()).isTrue();
