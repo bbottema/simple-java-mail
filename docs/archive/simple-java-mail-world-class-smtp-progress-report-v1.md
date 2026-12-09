@@ -1,27 +1,22 @@
 # Simple Java Mail 10.0.0 competitive progress report
 
-- Assessment date: 2026-10-18.
-- Received-message implementation assessment: 2026-11-11. The further overhaul is implemented for unreleased 10.0.0, extending ordinary usable protected content with selected-value evidence, pure protection requirements and deliberate interpreted/original reuse. The scoped assessment includes the measured retention case below. [#961](https://github.com/bbottema/simple-java-mail/issues/961) owns review and delivery status, while the recorded competitor survey dates and rankings retain their existing scope.
-- Source-inspection refresh: 2026-11-04. The source/content/result overhaul is implemented for unreleased 10.0.0; [#961](https://github.com/bbottema/simple-java-mail/issues/961) tracks review and delivery. Calendar merge correction #960 is delivered on the 10.0.0 development branches. This scoped update preserves earlier competitor baselines and rankings.
-- Configuration and documentation refresh: 2026-10-27, recording the completed #867 work for unreleased 10.0.0. This is a scoped SJM product assessment; the competitor baseline and comparative rankings below have not been refreshed. Implementation [e73c5432d](https://github.com/bbottema/simple-java-mail/commit/e73c5432daa2ef740142a2e9c54a1fc4a42bbd2a) and validation guidance [68d3af98c](https://github.com/bbottema/simple-java-mail/commit/68d3af98cf6844ccb4f8ac7a55a325da02aad5ef) are recorded in local commits; publication remains pending.
-- Implementation refresh: 2026-10-15, adding accepted live progress under [#760](https://github.com/bbottema/simple-java-mail/issues/760), detailed connection/SMTP stages under [#761](https://github.com/bbottema/simple-java-mail/issues/761), retention corrections and a repeatable memory-pressure workbench. Safe retries under #756, connection failover under #755, selected-Mailer ownership corrections under #757 and earlier recipient-rejection/managed-transport updates remain part of the assessment.
-- Optional OpenTelemetry [#762](https://github.com/bbottema/simple-java-mail/issues/762) is implemented and accepted after production-only and holistic review on 2026-10-16. This is development-branch work for 10.0.0, not a released capability.
-- Incoming delivery-status interpretation [#763](https://github.com/bbottema/simple-java-mail/issues/763) is implemented, verified and accepted in production review on 2026-10-18. The [tolerant-reading decision](../adr/0035-tolerant-reading-and-strict-production.md) explains typed facts, tolerant recovery and preserved source/security boundaries.
-- Competitor baseline: 2026-10-04. Symfony failover, Nodemailer pooling, MailKit SMTP capabilities and Vert.x PIPELINING documentation were rechecked on 2026-10-12 for this refresh; the wider comparison was not repeated.
-- Original research: [The World-Class SMTP Framework](simple-java-mail-world-class-smtp-research.pdf), dated 2026-08-29.
-- Implementation baseline: [`53eeb9ab`](https://github.com/bbottema/simple-java-mail/commit/53eeb9ab) on `codex/10.0.0`, adding accepted #763 typed delivery-report interpretation and tolerant reading to the earlier telemetry, live progress, retries and failover work. The implementation and evidence records linked below identify the reviewed scope.
-- Release status: development of 10.0.0 continues. The assessed capabilities are present on the development branch, not in a published release. This does not describe the capabilities of the published 9.x libraries.
-- Method: repository and recorded verification review, including the #756, #760, #761, #762 and #763 verification sequences. Competitor documentation was not re-researched for the 2026-10-18 delivery-report refresh; those comparisons retain their recorded dates. No cross-library benchmark or new competitive black-box comparison was run.
+> **Archived development history.** This companion follows SJM from the original survey to the 10.0.0 development branch. The [v2 research](../research/simple-java-mail-world-class-smtp-research-v2.md) is the baseline for current library comparisons and future growth assessments.
 
-This is the companion to the original PDF. Keep the two together: the PDF records the initial comparison and research agenda; this report explains what has changed, where Simple Java Mail now compares well, and where the original gaps remain. Its comparisons are assessments, not independently measured rankings.
+**8 December 2026. Simple Java Mail 10.0.0 has a credible claim to one of the strongest application-facing SMTP experiences.**
+Its clearest advantage is helping an application decide what to do after a send fails. The receipt preserves what the relay
+confirmed for each recipient, how certain submission was, and whether retrying could send someone a second copy.
+MailKit remains the benchmark for protocol breadth. [SJM revision assessed](https://github.com/bbottema/simple-java-mail/commit/f3aa13691fa3d869de7328a05027fc1635506477)
 
-The conclusion is that **Simple Java Mail 10.0.0 is now a credible contender for the strongest overall SMTP client experience across the surveyed ecosystems, but not yet the most complete SMTP protocol engine**. Users experience configuration, message handling, resource management and failure reporting together, not just the SMTP commands a transport supports.
+The August study set the comparison criteria. The October survey and 18 October SJM assessment established the earlier baseline.
+This December refresh compares MailKit 5.0.0's submission results, Nodemailer 10.6.4's operational features, Symfony Mailer's
+failover and Messenger integration, and Vert.x Mail Client 5.2.3's PIPELINING. The wider field retains its October assessment.
+The comparison draws on published contracts and source. Relative throughput still needs a matched cross-library benchmark.
+[Original research](simple-java-mail-world-class-smtp-research-v1.pdf) · [October SJM baseline](https://github.com/bbottema/simple-java-mail/commit/53eeb9ab)
 
-Connection failover strengthens that position: applications can keep sending through a relay outage and return to a recovered primary without writing their own routing loop. Its connection-only boundary preserves the existing submission truth rather than gaining availability by automatically replaying possibly accepted mail. The related clustered-ownership fix makes destination-specific configuration dependable even when failover is disabled.
-
-Safe mail-send retries address the next step: when the selected relay clearly refuses the whole email temporarily, applications can opt into bounded attempts and backoff without scheduling each retry themselves. Partial or uncertain acceptance still stops automatic replay. This builds on receipt evidence rather than treating every exception as permission to resend.
-
-This is a progress report, not an implementation plan, a release-readiness declaration or authorization for further work. Completing one group of improvements does not settle the product ambition or determine the next priorities.
+The SJM features assessed here are on the unreleased 10.0.0 branch. October brought live progress, optional OpenTelemetry,
+incoming delivery reports and shared configuration resolution. November's received-message work added source inspection and
+protection evidence for individual fields and attachments. The sections below retain the original scope and measurements for each.
+[#760](https://github.com/bbottema/simple-java-mail/issues/760) · [#761](https://github.com/bbottema/simple-java-mail/issues/761) · [#762](https://github.com/bbottema/simple-java-mail/issues/762) · [#763](https://github.com/bbottema/simple-java-mail/issues/763) · [#867](https://github.com/bbottema/simple-java-mail/issues/867) · [#961](https://github.com/bbottema/simple-java-mail/issues/961)
 
 ## Comparison scope
 
@@ -52,7 +47,7 @@ The PDF described a broad and approachable library with important operational an
 | Optional application telemetry | Typed adaptation of the application's SDK, ordinary Mailer/property configuration, request-linked logical/invocation spans, portable phase timings/failure location, useful duration histograms and sampling-independent metrics. Accepted for unreleased 10.0.0, with private-by-default endpoint reporting. | [#762](https://github.com/bbottema/simple-java-mail/issues/762) |
 | Incoming delivery feedback | Structured DSN facts through the ordinary converted Email: ENVID, ordered recipient actions, checked status-code components, reported recipients/servers, typed diagnostics and dates. Optional mailbox/SMTP views avoid caller-side parsing without losing unfamiliar formats. Tolerant reading recovers clear formatting defects and retains completed facts after optional extraction fails, with warnings; ambiguous facts remain unavailable. Applications retain trust, correlation and business decisions. | [#763](https://github.com/bbottema/simple-java-mail/issues/763) |
 | Received source inspection and conversion diagnostics (major feature) | One readable Email exposes selected protected content and passive child messages. Field/resource inspection binds protection and source evidence to the consumed value, with reusable approved-key requirements, complete acquired originals and explicit interpreted/original forwarding. Helper reuse carries outgoing confidentiality requirements. Actual Problems and optional artifact results retain the source/content foundation. Whole-Email optional-module restoration remains deferred. | [#961](https://github.com/bbottema/simple-java-mail/issues/961), [ADR 0041](../adr/0041-email-source-inspection-and-problems.md), deferred [#965](https://github.com/bbottema/simple-java-mail/issues/965) |
-| Integration guidance | Runnable patterns connect submission outcomes and protected-mail handling to common application workflows, reducing integration effort. | [#764](https://github.com/bbottema/simple-java-mail/issues/764) |
+| Integration guidance | The completed Strategic Patterns guides and runnable examples show how applications use receipts, retries and protected messages in jobs, brokers and workflows. | [#764, completed](https://github.com/bbottema/simple-java-mail/issues/764#issuecomment-7528776823) |
 
 These capabilities work together. An application can configure and rehearse mail, submit it through managed resources, inspect what SMTP accepted, and decide what to do after a failure without treating every exception as proof that nothing was sent.
 
@@ -94,7 +89,9 @@ The maintenance gain is part of the contribution. The [configuration contract ga
 
 Documentation completes the usability side: the [practical Configuration guide](https://www.simplejavamail.org/configuration.html) keeps everyday setup approachable, while [Understanding SJM configuration](https://www.simplejavamail.org/understanding-configuration.html) explains the deeper behavior. Useful Javadocs remain the setting-level contract; source-aware conflicts and clearer validation remedies help users reconcile deployment and Java choices without exposing competing values.
 
-The strategic gain is less accidental configuration drift, earlier and more explainable failures, safer construction and a clearer path from common setup to advanced control. Strict connection handling is also a compatibility change: applications with formerly silent contradictions must align their declarations or deliberately select overrides. This is not a security sandbox or evidence of better defaults in every dimension. It does not close PIPELINING/CHUNKING or protocol-visibility gaps, establish comparative throughput, or demonstrate that other frameworks cannot offer similar safeguards. Those comparisons retain their recorded dates; no new cross-library benchmark or competitor configuration audit is claimed. The work is for unreleased 10.0.0, with publication and issue closure still pending.
+Configuration conflicts now surface during construction, when applications can identify the competing declarations and choose a correction.
+This changes behavior for callers who previously relied on silent overrides. The implementation and guidance are complete for the
+10.0.0 development branch. [Implementation](https://github.com/bbottema/simple-java-mail/commit/e73c5432daa2ef740142a2e9c54a1fc4a42bbd2a) · [Configuration guidance](https://github.com/bbottema/simple-java-mail/commit/68d3af98cf6844ccb4f8ac7a55a325da02aad5ef) · [#867](https://github.com/bbottema/simple-java-mail/issues/867)
 
 ### Locked configuration
 
@@ -122,7 +119,7 @@ and DATA permission without debug transcripts. It attributes setup only to the e
 historical work. This improves live explanations around an already integrated sending workflow, not protocol throughput or final-delivery guarantees.
 Isolated DNS/TCP/proxy/implicit-TLS observations remain separate research. Packaged telemetry is the accepted #762 implementation below.
 No competitor capabilities were re-researched for this local implementation update. See [ADR 0032](../adr/0032-live-mail-send-progress.md),
-[ADR 0033](../adr/0033-detailed-mail-send-progress.md), and the [provider-hook research](mail-send-progress-hooks.md).
+[ADR 0033](../adr/0033-detailed-mail-send-progress.md), and the [provider-hook research](../research/mail-send-progress-hooks.md).
 
 ### Optional OpenTelemetry integration
 
@@ -144,7 +141,7 @@ metric labels remain bounded, no message identities/content are exported, and SM
 OpenTelemetry guidance and is tested separately; lower-level spans from other instrumentation are not universally suppressed.
 
 See [ADR 0034](../adr/0034-optional-opentelemetry-integration.md) and its
-[OpenTelemetry source research](762-opentelemetry-integration-research.md). No competitor capability was re-researched for this update.
+[OpenTelemetry source research](../research/762-opentelemetry-integration-research.md). No competitor capability was re-researched for this update.
 
 ### Message and recipient sending limits
 
@@ -210,17 +207,16 @@ producer classes when restored. [Artifact results](../adr/0041-email-source-insp
 
 The earlier calendar-pairing correction under #960 is carried forward in logical selection. Released flat inspection and merge APIs need
 semantic migration choices over current values, children and originals. The production OpenRewrite recipes and report companion remain
-release work under #766. The competitive assessment here covers message handling and retains the original PDF's protocol/competitor
-comparison scope and dates. [Calendar ownership](../adr/0040-retained-protected-content-merging.md),
+release work under #766, to be finished against the frozen 10.0.0 candidate. The November assessment covered message handling.
+[Calendar ownership](../adr/0040-retained-protected-content-merging.md),
 [migration tooling](https://github.com/bbottema/simple-java-mail/issues/766)
 
 ### Application integration
 
-Runnable [integration patterns](../../tools/integration-patterns/README.md) and the
-[tactical field guide](https://www.simplejavamail.org/email-workload-field-guide.html) reduce the effort needed to connect SJM to jobs, brokers and
-workflows. This strengthens its overall client experience by showing how submission outcomes and protected-mail handling fit into an application.
-Applications still own persistence, idempotency and business decisions. Protocol coverage and comparative performance remain separate gaps; the
-[supporting evidence](../../tools/integration-patterns/VERIFICATION.md) records the examples' exercised behavior and limits.
+The Strategic Patterns review is complete. A developer can follow a committed order into an outbox, send the confirmation,
+and see how the worker handles a partial or uncertain SMTP outcome. Other examples use event brokers, workflow engines and AWS.
+SJM supplies the mail handling and the receipt. The application decides what to persist and when a job needs attention.
+The guides will go live with the 10.0.0 website. [Runnable examples](../../tools/integration-patterns/README.md) · [Strategic Patterns](https://www.simplejavamail.org/strategic-patterns.html) · [Completed review](https://github.com/bbottema/simple-java-mail/issues/764#issuecomment-7528776823)
 
 ### Per-email recipient rejection handling
 
@@ -251,26 +247,36 @@ cancellation capabilities merely because their failure cleanup is protected. Cla
 module exports.
 
 This strengthens the operational experience without adding another timeout abstraction or claiming broader SMTP support. See the
-[characterization and follow-up report](SMTP_TRANSPORT_OWNERSHIP_CHARACTERIZATION.md) and
+[characterization and follow-up report](../research/SMTP_TRANSPORT_OWNERSHIP_CHARACTERIZATION.md) and
 [Angus ownership guide](../concurrency/07-angus-transport-abort.md). These corrections are reviewed development-branch work,
 not a published release or part of the earlier hosted conformance run.
 
-Together, these additions remove useful application plumbing while retaining a clear account of what the library can and cannot control.
+Since the October assessment, the 10.0.0 branch has replaced its local authenticated SOCKS bridge with a direct socket to the remote proxy.
+This gives cancellation a physical connection to close even when the proxy stops reading. The upstream hook has merged. The branch uses an
+Angus snapshot, and production release depends on a compatible final Angus version containing that hook.
+[#922](https://github.com/bbottema/simple-java-mail/issues/922) · [Angus PR #228](https://github.com/eclipse-ee4j/angus-mail/pull/228)
 
 ## Position against the principal competitors
 
-The competitor capabilities below are documented facts. The comparison with Simple Java Mail is a qualitative assessment of the implemented branch, not a throughput result or a universal ordering.
+The December comparison covers the four principal peers. The table pairs documented capabilities with a qualitative assessment of what an application developer gets from SJM.
 
 | Benchmark | Documented strength | Assessment of Simple Java Mail 10.0.0 |
 | --- | --- | --- |
-| MailKit and MimeKit for .NET | Broad modern ESMTP, sync/async operations, cancellation, transfer progress, authentication controls and substantial MIME/cryptographic support. | MailKit remains the protocol-breadth benchmark. SJM's comparative strength is the integrated application machinery around sending: managed pools, admission, shared limits, configuration governance, relay recovery and interpreted submission results. Failover does not close the extension or transfer-progress gaps. |
-| Nodemailer for Node.js | Managed SMTP pools, capacity notifications, rate limiting and DSN options. | SJM competes seriously on operational convenience, combining message/recipient limits and factory-scoped sharing with cancellation/deadlines, configured relay recovery and typed uncertainty/retry guidance. This is an assessment of the integrated workflow, not proof of better performance or uniquely available individual features. |
-| Symfony Mailer for PHP | Framework integration, Messenger-backed asynchronous jobs, transport failover, events and testing facilities. | SJM now supplies both relay failover and bounded local retries for safely refused temporary submissions. That removes more application orchestration, but is not equivalent to Messenger-backed durable workflows. Persistent jobs, recipient-subset retries and broader business recovery remain application-owned. |
-| Vert.x Mail Client for Java | Native asynchronous execution, shared connection pools, dynamic credentials and negotiated PIPELINING. | Vert.x retains a different execution architecture and a protocol-efficiency advantage. SJM offers broader message-management and outcome-reporting facilities, but worker-dispatched blocking SMTP is not event-loop-native I/O. |
+| MailKit 5.0.0 and MimeKit for .NET | SMTP sends return `SmtpSendResult`, with accepted and rejected addresses, final reply text and status code. Per-send callbacks can inspect individual recipient replies. MailKit supports transfer progress, PIPELINING and BDAT. | MailKit leads on protocol breadth. SJM also reports live upload progress on managed Angus connections. Its receipts bring recipient replies, uncertain acceptance and the resulting retry guidance together. |
+| Nodemailer 10.6.4 for Node.js | Its pool offers capacity notifications, rate limiting and a pending-message count. SMTP errors can carry a permanent/transient classification. Recognized Microsoft 365 and SES replies can also yield a server-assigned Message-ID. | SJM combines shared sending limits with a receipt that answers whether another submission risks a duplicate. The convenience of correlating a relay-assigned ID is a research opportunity for SJM. |
+| Symfony Mailer for PHP | Composable failover and round-robin transports, with Messenger handling durable asynchronous work. | SJM handles relay connection failures and bounded retries of safely refused submissions. Its runnable Strategic Patterns show how a job system can persist work and act on the resulting receipt. |
+| Vert.x Mail Client 5.2.3 for Java | Native asynchronous I/O, shared connection pools, dynamic credentials and PIPELINING enabled by default when the relay advertises it. | Vert.x can save round trips during a multi-recipient submission. SJM combines managed connections with message protection, recipient-level outcomes and recovery decisions. |
 
-Sources: [MailKit capabilities](https://mimekit.net/docs/html/T_MailKit_Net_Smtp_SmtpCapabilities.htm), [MailKit client API](https://mimekit.net/docs/html/T_MailKit_Net_Smtp_SmtpClient.htm), [MimeKit](https://github.com/jstedfast/MimeKit), [Nodemailer pooling](https://nodemailer.com/smtp/pooled), [Nodemailer DSN](https://nodemailer.com/message/dsn), [Symfony Mailer](https://symfony.com/doc/current/mailer.html), and [Vert.x Mail Client](https://vertx.io/docs/vertx-mail-client/java/), consulted for the 2026-10-04 baseline. The SMTP capability, pooling, Symfony high-availability and Vert.x PIPELINING sections were rechecked on 2026-10-12; the other baseline findings retain their original date.
+MailKit introduced the result contract in November. The default SMTP request still throws on a rejected recipient, and its per-send
+callbacks let an application choose how to proceed. [MailKit release notes](https://github.com/jstedfast/MailKit/blob/5.0.0/ReleaseNotes.md) · [SMTP result](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Smtp/SmtpSendResult.cs) · [SMTP request](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Smtp/SmtpSendRequest.cs)
 
-The competitive gain is operational resilience joined to honest outcomes, not protocol throughput. Symfony's [high-availability documentation](https://symfony.com/doc/current/mailer.html#high-availability) describes trying the next transport for the same delivery after failure. SJM instead continues only after classified connection-acquisition failures and stops automatic routing at provider invocation. That is a deliberate scope difference, not evidence that another implementation necessarily duplicates mail or that SJM offers universally superior recovery.
+Nodemailer added its relay-ID, error and pool-count conveniences in 10.2.0. The relay-ID reader in 10.6.4 recognizes specific final
+reply formats. An SJM user raised the same correlation problem in 2021. Research will determine which replies reliably identify the
+recipient copy's Message-ID and when SJM should leave that value absent. [Nodemailer changelog](https://github.com/nodemailer/nodemailer/blob/v10.6.4/CHANGELOG.md) · [Relay-ID reader](https://github.com/nodemailer/nodemailer/blob/v10.6.4/src/smtp-connection/server-message-id.ts) · [Original user request](https://github.com/bbottema/simple-java-mail/issues/336#issuecomment-920913700) · [SJM research #981](https://github.com/bbottema/simple-java-mail/issues/981)
+
+Symfony can try the next transport after a send failure. SJM moves to the next relay after an eligible connection failure.
+Once submission starts, its separate retry policy uses the receipt to decide if replay is safe. Vert.x uses its pool and negotiated PIPELINING
+to serve applications that already use its event loop. [Symfony high availability](https://symfony.com/doc/current/mailer.html#high-availability) · [Symfony asynchronous sending](https://symfony.com/doc/current/mailer.html#sending-messages-async) · [Vert.x 5.2.3 mail client](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/asciidoc/index.adoc)
 
 The wider field should not become a collection of weak comparison targets. For example, [lettre](https://docs.rs/lettre/latest/lettre/transport/smtp/struct.SmtpTransport.html) provides straightforward secure transport constructors, [go-mail](https://github.com/wneessen/go-mail) has considerable authentication and composition breadth, [aiosmtplib](https://aiosmtplib.readthedocs.io/en/stable/reference.html) exposes asynchronous SMTP and structured refusal errors, and [PHPMailer](https://github.com/PHPMailer/PHPMailer) supports common composition, SMTPUTF8 and signing needs. Core MIME, TLS, asynchronous sending and signing are not unique to SJM.
 
@@ -278,7 +284,11 @@ The wider field should not become a collection of weak comparison targets. For e
 
 The strongest candidate for leadership is explaining what happened and what an application can safely do afterward. SJM distinguishes a failed library operation from SMTP rejection, partial acceptance and uncertain acceptance; preserves recipient evidence; and supplies conservative retry guidance. This is more directly useful than requiring callers to assemble those conclusions from provider exception chains or server prose. It does not mean other libraries cannot be extended to provide similar behavior.
 
-For comparison, [MailKit's standard send method](https://mimekit.net/docs/html/M_MailKit_Net_Smtp_SmtpClient_Send_1.htm) returns the final server response text and reports failures through exceptions. SJM makes interpreted submission facts a normal return value and a shared input to observation and application retry decisions.
+Consider an invoice addressed to Alice and Bob with sending to accepted recipients enabled. The relay rejects Bob, accepts Alice's address,
+then drops the connection after the invoice uploads but before its final reply reaches the client. SJM preserves Bob's rejection and reports `UNKNOWN` for submission.
+Alice may already have the invoice, so automatic replay stops. If the relay confirms acceptance and local cleanup subsequently fails,
+SJM preserves the acceptance receipt. The application can distinguish those cases even though both operations failed.
+[Submission receipt](../../modules/core-module/src/main/java/org/simplejavamail/api/mailer/MailSubmissionReceipt.java) · [Retry decision](../adr/0030-safe-bounded-mail-send-retries.md)
 
 Message integrity is another strong position. Exact EML, rehearsal and cryptographic protection use the ordinary sending infrastructure without casually rebuilding authoritative content. Cryptographic breadth alone is not unique: MimeKit also supports DKIM, S/MIME and OpenPGP. The useful distinction is preserving content while still providing managed execution and useful submission facts.
 
@@ -291,7 +301,7 @@ Failover extends the same approach to outages. Routing, primary recovery, cancel
 
 ## Remaining differences and limits
 
-1. **Protocol breadth and efficiency remain incomplete.** Negotiated PIPELINING and CHUNKING are unresolved under [#699](https://github.com/bbottema/simple-java-mail/issues/699), and BINARYMIME must not be presented as delivered. MailKit remains ahead on this axis. No gain from these extensions is included in this assessment.
+1. **Protocol efficiency remains the largest gap.** As of 8 December, Angus PR #220 is open. It pipelines `MAIL FROM` and `RCPT TO` when the relay advertises support. Content transfer remains sequential in that patch. SJM adoption and further CHUNKING work are tracked in #699. MailKit already supports negotiated PIPELINING and binary content through BDAT. [Angus PR #220](https://github.com/eclipse-ee4j/angus-mail/pull/220) · [SJM #699](https://github.com/bbottema/simple-java-mail/issues/699) · [MailKit SMTP implementation](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Smtp/SmtpClient.cs)
 2. **Diagnostics do not yet explain every protocol step.** Portable measurements and the accepted #760/#761 progress work cover live upload and supported SMTP categories, not a complete command timeline or per-phase authentication/TLS durations. DNS/TCP/proxy/implicit-TLS detail still needs upstream hooks. Accepted OpenTelemetry integration under #762 packages existing portable timings and authoritative lifecycle facts; it does not invent these missing measurements. [MailKit telemetry](https://github.com/jstedfast/MailKit/blob/master/Telemetry.md) and [protocol logging](https://mimekit.net/docs/html/T_MailKit_ProtocolLogger.htm) remain relevant comparisons; credential redaction alone does not make a transcript content-free.
 3. **Available safeguards are not universal defaults.** Bounded async queues and total deadlines are opt-in. The default SMTP strategy remains opportunistic TLS, including when credentials are supplied; mandatory TLS requires an explicit strategy or applicable lock. These deliberate compatibility choices prevent claiming universally strongest security or overload defaults. See [TransportStrategy](../../modules/core-module/src/main/java/org/simplejavamail/api/mailer/config/TransportStrategy.java) and [AsyncQueueConfig](../../modules/core-module/src/main/java/org/simplejavamail/api/mailer/config/AsyncQueueConfig.java).
 4. **Providers determine the available facts and controls.** Public outcomes are provider-neutral, but the bundled managed Angus integration supplies the richest protocol observations and physical-abort support. Caller-owned Sessions, custom socket factories, CustomMailer and third-party adapters retain explicit boundaries. Missing information is not filled with invented facts.
@@ -324,16 +334,23 @@ They describe what to verify, not a freshly executed test run. Historical red/gr
 Git and CI history rather than separate per-feature diaries. The [published pool integration](../failover/architecture.md#6-pool-and-provider-integration-boundaries)
 does not itself release SJM 10.0.0.
 
-The [performance audit](smtp-performance/initial-audit-results.md), [inspection optimization](smtp-performance/inspection-optimization-results.md) and [provider-discovery follow-up](smtp-performance/provider-discovery-results.md) retain matched local measurements. They support internal improvements, not cross-library throughput leadership. The accepted decision retained content checks and SIZE handling without a speculative performance opt-out API.
+The [performance audit](../research/smtp-performance/initial-audit-results.md), [inspection optimization](../research/smtp-performance/inspection-optimization-results.md) and [provider-discovery follow-up](../research/smtp-performance/provider-discovery-results.md) retain matched local measurements. They support internal improvements, not cross-library throughput leadership. The accepted decision retained content checks and SIZE handling without a speculative performance opt-out API.
+
+## 10.0.0 release readiness
+
+The Strategic Patterns review is complete. After the 10.0.0 API and behavior are frozen, finish the first Java/Maven OpenRewrite recipes
+and migration-report companion against that exact candidate. Reconcile the automated changes and manual steps with the 9.x migration guide
+and make the tooling and instructions available before approving the SJM release. Once SJM is published, the website and Journal can go live
+and CLI distribution through Homebrew and Chocolatey can proceed. [OpenRewrite #766](https://github.com/bbottema/simple-java-mail/issues/766) · [Release-readiness gate #767](https://github.com/bbottema/simple-java-mail/issues/767) · [Website and Journal launch #759](https://github.com/bbottema/simple-java-mail/issues/759) · [CLI packaging #708](https://github.com/bbottema/simple-java-mail/issues/708)
 
 ## Carrying the research forward
 
-The [provider-hook research](mail-send-progress-hooks.md) explains the visibility limits; the
-[memory-pressure results](mail-send-memory-pressure-results.md) retain measured reporting and retention profiles. The observed pooled-success soak completed one million measured sends without accumulating
+The [provider-hook research](../research/mail-send-progress-hooks.md) explains the visibility limits; the
+[memory-pressure results](../research/mail-send-memory-pressure-results.md) retain measured reporting and retention profiles. The observed pooled-success soak completed one million measured sends without accumulating
 message/operation objects; deliberate-retention controls demonstrated that the workbench can expose growth. That strengthens confidence in this
 integration, not a claim of leak-freedom across every path or competitive throughput leadership.
 
-The [OpenTelemetry research](762-opentelemetry-integration-research.md) preserves source findings and integration rationale.
+The [OpenTelemetry research](../research/762-opentelemetry-integration-research.md) preserves source findings and integration rationale.
 The [telemetry guide](../concurrency/13-mail-send-telemetry.md#verification) maps SDK/loopback, agent coexistence, configuration, privacy and
 module-boundary checks. Its regression coverage is not a new hosted run, competitive benchmark or universal heap-leak proof.
 

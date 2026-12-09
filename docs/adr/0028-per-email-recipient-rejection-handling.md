@@ -24,7 +24,7 @@ The decision needs to balance the following:
 - Preserve exact/protected bytes and isolation across reused or concurrent pooled sends.
 - Honor the choice at provider boundaries or reject it clearly instead of exposing a setting that silently does nothing.
 
-The [original cross-language comparison](../research/simple-java-mail-world-class-smtp-research.pdf) supplies the product context.
+The [original cross-language comparison](../archive/simple-java-mail-world-class-smtp-research-v1.pdf) supplies the product context.
 The [Angus capability-parity research](../research/ANGUS_CAPABILITY_PARITY_RESEARCH.md#4-per-message-recipient-acceptance-policy)
 identifies this particular facade opportunity. Its earlier enum proposal is not the chosen API.
 
