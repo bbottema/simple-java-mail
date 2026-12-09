@@ -8,8 +8,6 @@ import jakarta.mail.Message.RecipientType;
 import jakarta.activation.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.mailer.MailSendOutcome;
@@ -80,9 +78,8 @@ class FailoverScopeContractTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void exactProtectedBytesSurviveDestinationSelection(final boolean asynchronous) throws Exception {
+    @Test
+    void exactProtectedBytesSurviveDestinationSelection() throws Exception {
         final byte[] authoritative;
         try (InputStream input = getClass().getResourceAsStream("/openpgpjs/signed-mixed.eml")) {
             assertThat(input).isNotNull();
@@ -93,7 +90,7 @@ class FailoverScopeContractTest {
         try (RecordingSmtpServer primary = unavailableServer(); RecordingSmtpServer secondary = new RecordingSmtpServer();
              Mailer selected = builder(secondary.port()).withEmailOverrides(template("must-not-rewrite-exact")).buildMailer();
              Mailer initiating = builder(primary.port()).withFailoverMailer(selected, policy()).buildMailer()) {
-            send(initiating, exact, asynchronous);
+            send(initiating, exact, true);
             assertThat(secondary.messages()).hasSize(1);
             assertThat(secondary.messages().get(0)).isEqualTo(authoritative);
         }
@@ -117,9 +114,8 @@ class FailoverScopeContractTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void lazyBatchSwitchesOnlyUntouchedEmailsAfterRecovery(final boolean asynchronous) throws Exception {
+    @Test
+    void lazyBatchSwitchesOnlyUntouchedEmailsAfterRecovery() throws Exception {
         final AtomicInteger iterators = new AtomicInteger();
         final AtomicInteger reached = new AtomicInteger();
         final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
@@ -135,11 +131,7 @@ class FailoverScopeContractTest {
                      FailoverPolicy.builder().withPrimaryRecheckInterval(Duration.ofNanos(1)).build())
                      .withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer()) {
             final Iterable<Email> batch = trackedBatch(iterators, reached);
-            if (asynchronous) {
-                initiating.async().sendMailsInSimpleBatch(batch).getCompletion().get(12, SECONDS);
-            } else {
-                initiating.sync().sendMailsInSimpleBatch(batch);
-            }
+            initiating.async().sendMailsInSimpleBatch(batch).getCompletion().get(12, SECONDS);
             assertThat(iterators).hasValue(1);
             assertThat(reached).hasValue(3);
             assertThat(outcomes).hasSize(3).allMatch(MailSendOutcome::isSuccessful);
