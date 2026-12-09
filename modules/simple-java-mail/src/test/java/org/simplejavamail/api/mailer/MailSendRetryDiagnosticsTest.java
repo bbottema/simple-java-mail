@@ -75,24 +75,7 @@ class MailSendRetryDiagnosticsTest {
     }
 
     @Test
-    void absentObservationsAndInvalidStepDataRemainExplicit() {
-        final MailSendMeasurement absent = MailSendMeasurementImpl.builder()
-            .elapsed(null)
-            .unavailableReason("not reached")
-            .failureObservedHere(false)
-            .build();
-        final MailSendDiagnostics report = MailSendDiagnosticsImpl.builder()
-            .elapsed(Duration.ZERO)
-            .preparation(absent)
-            .scheduling(absent)
-            .connectionAcquisition(absent)
-            .mimePreparation(absent)
-            .submission(absent)
-            .cleanup(absent)
-            .build();
-        assertThat(report.getSubmissionHistory()).isEmpty();
-        assertThat(report.getRetryWait().getElapsed()).isNull();
-        assertThat(report.getOmittedSubmissionSteps()).isZero();
+    void invalidSubmissionStepDataRemainsRejected() {
         assertThatThrownBy(() -> MailSendSubmissionStepImpl.builder()
             .attemptNumber(0)
             .submissionStatus(MailSubmissionStatus.ACCEPTED)

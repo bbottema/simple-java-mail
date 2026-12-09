@@ -84,21 +84,6 @@ class MailSendDiagnosticsBuilderTest {
 		assertThat(copy.getOmittedSubmissionSteps()).isEqualTo(3);
 	}
 
-	@Test
-	void optionalFactsStartAbsentWithoutInventingMeasurements() {
-		final MailSendDiagnostics built = requiredBuilder().build();
-		assertThat(built.getRateLimitWait().getElapsed()).isNull();
-		assertThat(built.getRateLimitWait().getUnavailableReason()).isNotNull();
-		assertThat(built.getRetryWait().getElapsed()).isNull();
-		assertThat(built.getRetryWait().getUnavailableReason()).isNotNull();
-		assertThat(built.getSmtpHost()).isNull();
-		assertThat(built.getSmtpPort()).isNull();
-		assertThat(built.getConnectionHistory()).isEmpty();
-		assertThat(built.getSubmissionHistory()).isEmpty();
-		assertThat(built.getOmittedConnectionSteps()).isZero();
-		assertThat(built.getOmittedSubmissionSteps()).isZero();
-	}
-
 	@ParameterizedTest
 	@ValueSource(strings = { "elapsed", "preparation", "scheduling", "connectionAcquisition", "mimePreparation", "submission", "cleanup" })
 	void eachOriginalObservationMustBeSupplied(final String omitted) {
@@ -135,7 +120,6 @@ class MailSendDiagnosticsBuilderTest {
 	void reusesConstructorValidationForDurationsPortsFailureMarkersAndHistoryBounds() {
 		assertThatThrownBy(() -> requiredBuilder().elapsed(Duration.ofNanos(-1)).build()).isInstanceOf(IllegalArgumentException.class);
 		assertThatThrownBy(() -> requiredBuilder().smtpPort(0).build()).isInstanceOf(IllegalArgumentException.class);
-		assertThatThrownBy(() -> requiredBuilder().smtpPort(65536).build()).isInstanceOf(IllegalArgumentException.class);
 		final MailSendMeasurement failed = MailSendMeasurementImpl.builder()
 			.elapsed(Duration.ZERO)
 			.unavailableReason(null)
@@ -154,9 +138,16 @@ class MailSendDiagnosticsBuilderTest {
 	void aFreshBuilderCannotInheritAnotherBuildersOptionalFacts() {
 		requiredBuilder().smtpHost("private-relay").smtpPort(587).submissionHistory(List.of(submissionStep())).build();
 		final MailSendDiagnostics separate = requiredBuilder().build();
+		assertThat(separate.getRateLimitWait().getElapsed()).isNull();
+		assertThat(separate.getRateLimitWait().getUnavailableReason()).isNotNull();
+		assertThat(separate.getRetryWait().getElapsed()).isNull();
+		assertThat(separate.getRetryWait().getUnavailableReason()).isNotNull();
 		assertThat(separate.getSmtpHost()).isNull();
 		assertThat(separate.getSmtpPort()).isNull();
+		assertThat(separate.getConnectionHistory()).isEmpty();
 		assertThat(separate.getSubmissionHistory()).isEmpty();
+		assertThat(separate.getOmittedConnectionSteps()).isZero();
+		assertThat(separate.getOmittedSubmissionSteps()).isZero();
 	}
 
 	@Test

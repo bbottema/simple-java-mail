@@ -149,8 +149,6 @@ class MailSendDiagnosticsTest {
 		assertThatThrownBy(() -> report(failure, failure, "host", 25)).isInstanceOf(IllegalArgumentException.class);
 		assertThatThrownBy(() -> report(measured(), measured(), "host", -1)).isInstanceOf(IllegalArgumentException.class);
 		assertThatThrownBy(() -> report(measured(), measured(), "host", 65536)).isInstanceOf(IllegalArgumentException.class);
-		assertThatThrownBy(() -> reportBuilder().elapsed(Duration.ofSeconds(-1)).build())
-				.isInstanceOf(IllegalArgumentException.class);
 	}
 
 	@Test
