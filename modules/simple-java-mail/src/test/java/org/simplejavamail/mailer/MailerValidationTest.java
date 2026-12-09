@@ -38,29 +38,6 @@ class MailerValidationTest {
 	}
 
 	@Test
-	void validationUsesMailerDefaultsWithoutChangingTheDraft() throws Exception {
-		final Email draft = simpleJavaMail.emailBuilder().startingBlank()
-				.withSubject("Governed validation")
-				.withPlainText("Body")
-				.buildEmail();
-		final Email defaults = simpleJavaMail.emailBuilder().startingBlank()
-				.from("default@example.com")
-				.withRecipients(recipient("recipient@example.com"))
-				.buildEmail();
-
-		try (Mailer mailer = simpleJavaMail.mailerBuilder()
-				.withSMTPServer("unreachable.example.invalid", 25)
-				.withEmailDefaults(defaults)
-				.buildMailer()) {
-			mailer.validate(draft);
-		}
-
-		assertThat(draft.getFromRecipient()).isNull();
-		assertThat(draft.getRecipients()).isEmpty();
-		assertThat(draft.getId()).isNull();
-	}
-
-	@Test
 	void validationUsesMailerOverridesBeforeAddressValidation() throws Exception {
 		final Email draft = validEmail("not-an-email-address");
 		final Email overrides = simpleJavaMail.emailBuilder().startingBlank()
@@ -110,15 +87,27 @@ class MailerValidationTest {
 	}
 
 	@Test
-	void validationDoesNotInvokeTheCustomMailer() throws Exception {
+	void validationUsesMailerDefaultsWithoutChangingTheDraftOrInvokingTheCustomMailer() throws Exception {
 		final CustomMailer customMailer = mock(CustomMailer.class);
+		final Email draft = simpleJavaMail.emailBuilder().startingBlank()
+				.withSubject("Governed validation")
+				.withPlainText("Body")
+				.buildEmail();
+		final Email defaults = simpleJavaMail.emailBuilder().startingBlank()
+				.from("default@example.com")
+				.withRecipients(recipient("recipient@example.com"))
+				.buildEmail();
 
 		try (Mailer mailer = mailerBuilder()
 				.withCustomMailer(customMailer)
+				.withEmailDefaults(defaults)
 				.buildMailer()) {
-			mailer.validate(validEmail("sender@example.com"));
+			mailer.validate(draft);
 		}
 
+		assertThat(draft.getFromRecipient()).isNull();
+		assertThat(draft.getRecipients()).isEmpty();
+		assertThat(draft.getId()).isNull();
 		verifyNoInteractions(customMailer);
 	}
 
