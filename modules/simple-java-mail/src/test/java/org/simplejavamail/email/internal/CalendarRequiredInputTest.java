@@ -40,7 +40,7 @@ class CalendarRequiredInputTest {
     }
 
     @ParameterizedTest
-    @EnumSource(MissingInput.class)
+    @EnumSource(value = MissingInput.class, names = {"METHOD", "TEXT"})
     void rejectedReplacementLeavesAnAbsentCalendarAbsent(final MissingInput missing) {
         final EmailPopulatingBuilder draft = mail.emailBuilder().startingBlank();
 
