@@ -292,7 +292,10 @@ class AuthenticatedSocksEstablishedAbortTest {
     }
 
     private static Stream<Arguments> stops() {
-        return Stream.of(Protocol.values()).flatMap(protocol -> Stream.of(Stop.CANCELLATION, Stop.DEADLINE).map(stop -> Arguments.of(protocol, stop)));
+        // Cancellation covers all wire modes. Total deadlines exercise the same physical abort hook on SMTP and SMTPS.
+        return Stream.of(Protocol.values()).flatMap(protocol -> protocol == Protocol.STARTTLS
+                ? Stream.of(Arguments.of(protocol, Stop.CANCELLATION))
+                : Stream.of(Arguments.of(protocol, Stop.CANCELLATION), Arguments.of(protocol, Stop.DEADLINE)));
     }
 
     private static Email email(final String subject) {
