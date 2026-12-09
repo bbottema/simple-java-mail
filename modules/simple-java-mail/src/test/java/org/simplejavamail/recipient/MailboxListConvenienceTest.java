@@ -47,15 +47,6 @@ class MailboxListConvenienceTest {
     }
 
     @Test
-    void emailSemicolonFallbackKeepsQuotedNameWhole() {
-        final Email email = mail.emailBuilder().startingBlank()
-                .to("\"Support @ Acme, Europe\" <support@example.org>;audit@example.org").buildEmail();
-        assertThat(email.getRecipients()).containsExactly(
-                new Recipient("Support @ Acme, Europe", "support@example.org", TO, null),
-                new Recipient(null, "audit@example.org", TO, null));
-    }
-
-    @Test
     void typedGroupsExpandToAllMembersWithoutUsingTheGroupLabelAsTheirName() throws Exception {
         final InternetAddress group = new InternetAddress("Team: Alice <alice@example.org>,bob@example.org;");
         assertThat(mail.recipientsBuilder().withRecipientsFromAddressesWithDefaultName("Default",
@@ -69,6 +60,10 @@ class MailboxListConvenienceTest {
         final EmailPopulatingBuilder builder = mail.emailBuilder().startingBlank().to(source).cc(source).bcc(source)
                 .withReplyTo(source).withDispositionNotificationTo(source).withReturnReceiptTo(source);
         final Email email = builder.buildEmail();
+        assertThat(email.getToRecipients()).containsExactly(
+                new Recipient("Support @ Acme, Europe", "support@example.org", TO, null),
+                new Recipient(null, "audit@example.org", TO, null));
+        assertThat(email.getRecipients()).hasSize(6);
         for (Collection<Recipient> recipients : asList(email.getToRecipients(), email.getCcRecipients(), email.getBccRecipients(),
                 email.getReplyToRecipients(), email.getDispositionNotificationToRecipients(), email.getReturnReceiptToRecipients())) {
             assertThat(recipients).extracting(Recipient::getAddress).containsExactly("support@example.org", "audit@example.org");
