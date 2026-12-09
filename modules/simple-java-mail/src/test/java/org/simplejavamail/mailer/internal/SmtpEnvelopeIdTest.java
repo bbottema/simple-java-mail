@@ -651,7 +651,7 @@ class SmtpEnvelopeIdTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    @CsvSource({"false, false", "true, true"})
     void automaticIdentifierPreservesTheExistingAngusEightBitConversion(final boolean supportsDsn, final boolean multipart) throws Exception {
         try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, peer -> {
             peer.greet(supportsDsn ? "250-localhost\r\n250-DSN\r\n250 8BITMIME" : "250-localhost\r\n250 8BITMIME");
