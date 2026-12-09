@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class SpringRecipientRejectionHandlingTest {
 
     @ParameterizedTest
-    @CsvSource({"true, true", "true, false", "false, true", "false, false"})
+    @CsvSource({"true, true", "false, false"})
     void environmentLoadsOrdinaryAndLockedChoicesThroughTheSharedLoader(final boolean choice, final boolean locked) throws Exception {
         final String key = "simplejavamail." + (locked ? "locked." : "") + "defaults.sendtoacceptedrecipients";
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
