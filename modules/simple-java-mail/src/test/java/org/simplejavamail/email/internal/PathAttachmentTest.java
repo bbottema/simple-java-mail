@@ -53,13 +53,20 @@ class PathAttachmentTest {
     @Test
     void explicitDisplayNameDoesNotChangeContentTypeFromSourceFilename() throws Exception {
         final Path path = directory.resolve("report.txt");
-        Files.write(path, "report".getBytes(UTF_8));
         final AttachmentResource attachment = mail.emailBuilder().startingBlank()
                 .withAttachment("download.bin", path).buildEmail().getAttachments().get(0);
 
+        final AttachmentResource copy = attachment.toBuilder().withDescription("description").build();
+
+        assertThat(Files.exists(path)).isFalse();
+        assertThat(copy.getDataSource()).isSameAs(attachment.getDataSource());
+        assertThat(copy.getName()).isEqualTo("download.bin");
+        assertThat(copy.getDescription()).isEqualTo("description");
+        assertThat(copy.getDataSource().getName()).isEqualTo("report.txt");
         assertThat(attachment.getName()).isEqualTo("download.bin");
         assertThat(attachment.getDataSource().getContentType()).isEqualTo(FileTypeMap.getDefaultFileTypeMap().getContentType("report.txt"));
-        assertThat(attachment.readAllData()).isEqualTo("report");
+        Files.write(path, "report".getBytes(UTF_8));
+        assertThat(copy.readAllData()).isEqualTo("report");
     }
 
     @Test

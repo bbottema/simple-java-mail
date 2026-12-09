@@ -1,14 +1,12 @@
 package org.simplejavamail.api.email;
 
 import jakarta.activation.DataSource;
-import jakarta.activation.FileTypeMap;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -55,20 +53,6 @@ class AttachmentResourceBuilderTest {
         assertThat(first.getDataSource().getContentType()).isEqualTo("application/pdf");
         assertThat(builder.build().readAllBytes()).containsExactly(4);
         assertThatThrownBy(() -> first.getDataSource().getOutputStream()).isInstanceOf(IOException.class);
-    }
-
-    @Test
-    void pathRemainsLazyAndMetadataChangesDoNotChangeItsContentType() throws Exception {
-        final Path path = directory.resolve("future.txt");
-        final AttachmentResource attachment = AttachmentResource.builder().withPath(path).withName("report.bin").build();
-        final AttachmentResource copy = attachment.toBuilder().withDescription("description").build();
-        assertThat(Files.exists(path)).isFalse();
-        assertThat(copy.getDataSource()).isSameAs(attachment.getDataSource());
-        assertThat(AttachmentResource.builder().withPath(path).build().getName()).isEqualTo("future.txt");
-        Files.write(path, new byte[] {1, 2});
-        assertThat(copy.readAllBytes()).containsExactly(1, 2);
-        assertThat(copy.getDataSource().getName()).isEqualTo("future.txt");
-        assertThat(copy.getDataSource().getContentType()).isEqualTo(FileTypeMap.getDefaultFileTypeMap().getContentType("future.txt"));
     }
 
     @Test
