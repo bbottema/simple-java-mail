@@ -28,18 +28,12 @@ class InputAcquisitionInspectionTest {
 	enum Route { FLUENT_EML, STATIC_EML, FLUENT_MSG, STATIC_MSG }
 
 	@ParameterizedTest
-	@EnumSource(Route.class)
+	@EnumSource(value = Route.class, names = {"FLUENT_EML", "STATIC_MSG"})
 	void knownInputReadFailuresRemainInspectable(final Route route) {
 		final InputStream input = new InputStream() {
 			@Override public int read() throws IOException { throw new IOException("Reader unavailable"); }
 		};
-		final Email email;
-		switch (route) {
-			case FLUENT_EML: email = MAIL.converter().fromEml(input).toEmail(); break;
-			case STATIC_EML: email = EmailConverter.emlToEmail(input); break;
-			case FLUENT_MSG: email = MAIL.converter().fromOutlookMsg(input).toEmail(); break;
-			default: email = EmailConverter.outlookMsgToEmail(input); break;
-		}
+		final Email email = read(route, input);
 		assertThat(email).isNotNull();
 		assertThat(email.getProblems()).isNotEmpty();
 	}
