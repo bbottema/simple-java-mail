@@ -105,13 +105,19 @@ class MailerSendingLimitsTest {
 	}
 
 	@Test
-	void failedMailerConstructionDoesNotKeepItsProvisionalGroupRules() throws Exception {
+	void failedConstructionAndPoolRegistrationReleaseTheirProvisionalGroupRules() throws Exception {
 		final SimpleJavaMail factory = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
+		final String group = "construction-rollback";
 		assertThatThrownBy(() -> factory.mailerBuilder().withSMTPServer("localhost", 25).withTransportStrategy(TransportStrategy.SMTP_TLS)
-				.withProperty("mail.smtp.starttls.required", "false").withSendingLimitsConfig(SendingLimitsConfig.builder().withRateLimitGroup("failed-build").withMessageRateLimit(30, PERIOD).build()).buildMailer())
+				.withProperty("mail.smtp.starttls.required", "false").withSendingLimitsConfig(SendingLimitsConfig.builder().withRateLimitGroup(group).withMessageRateLimit(30, PERIOD).build()).buildMailer())
 				.hasMessageContaining("requires STARTTLS");
+
+		final Session invalid = Session.getInstance(new Properties());
+		invalid.getProperties().setProperty("mail.transport.protocol", "smtppool");
+		assertThatThrownBy(() -> factory.mailerBuilder(invalid).withSendingLimitsConfig(SendingLimitsConfig.builder().withRateLimitGroup(group).withMessageRateLimit(1, PERIOD).build()).buildMailer())
+				.hasMessageContaining("exactly one component");
 		try (Mailer valid = factory.mailerBuilder().withSMTPServer("localhost", 25).withTransportModeLoggingOnly(true)
-				.withSendingLimitsConfig(SendingLimitsConfig.builder().withRateLimitGroup("failed-build").withMessageRateLimit(60, PERIOD).build()).buildMailer()) {
+				.withSendingLimitsConfig(SendingLimitsConfig.builder().withRateLimitGroup(group).withMessageRateLimit(60, PERIOD).build()).buildMailer()) {
 			assertThat(valid.getOperationalConfig().getMessageRateLimit().getCount()).isEqualTo(60);
 		}
 	}
@@ -143,19 +149,6 @@ class MailerSendingLimitsTest {
 			assertThat(state.submissions.get()).isZero();
 			unlimited.sync().sendMail(oversized);
 			assertThat(state.submissions.get()).isEqualTo(1);
-		}
-	}
-
-	@Test
-	void failedPoolRegistrationAlsoReleasesItsProvisionalGroup() throws Exception {
-		final SimpleJavaMail factory = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
-		final Session invalid = Session.getInstance(new Properties());
-		invalid.getProperties().setProperty("mail.transport.protocol", "smtppool");
-		assertThatThrownBy(() -> factory.mailerBuilder(invalid).withSendingLimitsConfig(SendingLimitsConfig.builder().withRateLimitGroup("failed-pool").withMessageRateLimit(1, PERIOD).build()).buildMailer())
-				.hasMessageContaining("exactly one component");
-		try (Mailer valid = factory.mailerBuilder().withSMTPServer("localhost", 25).withTransportModeLoggingOnly(true)
-				.withSendingLimitsConfig(SendingLimitsConfig.builder().withRateLimitGroup("failed-pool").withMessageRateLimit(2, PERIOD).build()).buildMailer()) {
-			assertThat(valid.getOperationalConfig().getMessageRateLimit().getCount()).isEqualTo(2);
 		}
 	}
 
