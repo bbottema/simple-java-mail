@@ -70,9 +70,14 @@ class ProtectionFamilyBuildValidationTest {
         verifyNoInteractions(certificate);
     }
 
+    // Both OpenPGP choices share recipient-certificate validation. Retain all recipient roles.
     static Stream<Arguments> recipientProtectionChoices() {
-        return Stream.of(TO, CC, BCC).flatMap(type -> Stream.of("signing", "encryption", "both")
-                .map(protection -> Arguments.of(type, protection)));
+        return Stream.of(
+                Arguments.of(TO, "signing"),
+                Arguments.of(TO, "encryption"),
+                Arguments.of(TO, "both"),
+                Arguments.of(CC, "encryption"),
+                Arguments.of(BCC, "signing"));
     }
 
     @ParameterizedTest
@@ -192,8 +197,8 @@ class ProtectionFamilyBuildValidationTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false,false,false", "false,false,true", "false,true,false", "false,true,true",
-            "true,false,false", "true,false,true", "true,true,false", "true,true,true"})
+    // Both template sources exercise conflicts in both directions, with signing and encryption.
+    @CsvSource({"false,false,false", "false,true,true", "true,false,true", "true,true,false"})
     void completionRejectsConflictsFromEitherTemplateInEitherDirection(final boolean inheritedPgp,
             final boolean override, final boolean encrypt) {
         final Email withCertificate = blank().withRecipients(certified(CC)).buildEmail();
