@@ -323,25 +323,8 @@ class OpenPgpMimeTest {
         assertThat(parsed.getInspection().getPlainText().getSignatureStatus()).isEqualTo(SignatureStatus.UNSIGNED);
     }
 
-    @Test
-    void signThenEncryptRoundTripsNestedMultipart() throws Exception {
-        final Email source = basicEmail("signed and encrypted")
-                .withHTMLText("<strong>signed and encrypted</strong>")
-                .signWithOpenPgp(signing(firstKey))
-                .encryptWithOpenPgp(encryption(firstKey))
-                .buildEmail();
-
-        final Email parsed = EmailConverter.mimeMessageToEmail(
-                EmailConverter.emailToMimeMessage(source), null, receiving(firstKey));
-
-        assertThat(parsed.getPlainText()).isEqualTo("signed and encrypted");
-        assertThat(parsed.getHTMLText()).isEqualTo("<strong>signed and encrypted</strong>");
-        assertThat(parsed.getInspection().getPlainText().getSignatureStatus()).isEqualTo(SignatureStatus.VERIFIED);
-        assertThat(parsed.getInspection().getOpenPgp().getDecryptions().get(0).getStatus()).isEqualTo(DecryptionStatus.DECRYPTED);
-    }
-
 	@Test
-	void configuredAlgorithmsAreApplied() throws Exception {
+	void signThenEncryptRoundTripsNestedMultipartWithConfiguredAlgorithms() throws Exception {
 		final OpenPgpSigningConfig signingConfig = OpenPgpSigningConfig.builder()
 				.secretKeyRing(firstKey.secretRing)
 				.passphrase(PASSPHRASE)
@@ -352,12 +335,17 @@ class OpenPgpMimeTest {
 				.symmetricAlgorithm(OpenPgpEncryptionConfig.SymmetricAlgorithm.AES_128)
 				.build();
 
-		final MimeMessage protectedMessage = EmailConverter.emailToMimeMessage(roundTrip(basicEmail("configured algorithms")
+		final MimeMessage protectedMessage = EmailConverter.emailToMimeMessage(roundTrip(basicEmail("signed and encrypted")
+				.withHTMLText("<strong>signed and encrypted</strong>")
 				.signWithOpenPgp(signingConfig)
 				.encryptWithOpenPgp(encryptionConfig)
 				.buildEmail()));
 		final Email parsed = EmailConverter.mimeMessageToEmail(protectedMessage, null, receiving(firstKey));
 
+		assertThat(parsed.getPlainText()).isEqualTo("signed and encrypted");
+		assertThat(parsed.getHTMLText()).isEqualTo("<strong>signed and encrypted</strong>");
+		assertThat(parsed.getInspection().getPlainText().getSignatureStatus()).isEqualTo(SignatureStatus.VERIFIED);
+		assertThat(parsed.getInspection().getOpenPgp().getDecryptions().get(0).getStatus()).isEqualTo(DecryptionStatus.DECRYPTED);
 		assertThat(parsed.getInspection().getOpenPgp().getSignatures().get(0).getHashAlgorithm()).isEqualTo("SHA512");
 		assertThat(parsed.getInspection().getOpenPgp().getDecryptions().get(0).getEncryptionAlgorithm()).isEqualTo("AES128");
 	}
