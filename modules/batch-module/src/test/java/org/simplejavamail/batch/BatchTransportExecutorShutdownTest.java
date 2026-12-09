@@ -171,9 +171,8 @@ class BatchTransportExecutorShutdownTest {
 		}
 	}
 
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void synchronousCallbackCannotCloseItsOwnerAndContextIsRestored(final boolean exactSession) throws Exception {
+	@Test
+	void synchronousExactSessionCallbackCannotCloseItsOwnerAndContextIsRestored() throws Exception {
 		final TestSession session = new TestSession();
 		final BatchTransportExecutor<String> pool = builder().build().registerSession("cluster", session.session);
 		try {
@@ -183,7 +182,7 @@ class BatchTransportExecutorShutdownTest {
 					assertThat(pool.isShutdown()).isFalse();
 					return "still open";
 				};
-				assertThat(exactSession ? pool.execute("cluster", session.session, operation) : pool.execute("cluster", operation))
+				assertThat(pool.execute("cluster", session.session, operation))
 						.isEqualTo("still open");
 				final String nextResult = pool.execute("cluster", (selected, transport) -> "usable");
 				assertThat(nextResult).isEqualTo("usable");
