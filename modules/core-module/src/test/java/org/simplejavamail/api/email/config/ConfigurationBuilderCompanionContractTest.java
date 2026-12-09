@@ -180,10 +180,16 @@ class ConfigurationBuilderCompanionContractTest {
     @Test
     void receiveClearsAreIndependentAndDoNotWipeEarlierSnapshots() {
         final OpenPgpReceiveConfig.PassphraseProvider provider = keyId -> new char[] {'s'};
+        final byte[] verificationKey = {7, 8};
+        final byte[] decryptionKey = {9, 10};
+        final char[] passphrase = "receive-secret".toCharArray();
         final OpenPgpReceiveConfig.OpenPgpReceiveConfigBuilder builder = OpenPgpReceiveConfig.builder()
-                .addVerificationKeyRing(new byte[] {7, 8}).addDecryptionKeyRing(new byte[] {9, 10}, "receive-secret")
+                .addVerificationKeyRing(verificationKey).addDecryptionKeyRing(decryptionKey, passphrase)
                 .passphraseProvider(provider);
         final OpenPgpReceiveConfig original = builder.build();
+        verificationKey[0] = 99;
+        decryptionKey[0] = 99;
+        passphrase[0] = 'x';
         final List<byte[]> verification = builder.getVerificationKeyRings();
         verification.get(0)[0] = 99;
         verification.clear();
@@ -194,6 +200,11 @@ class ConfigurationBuilderCompanionContractTest {
         assertThat(builder.getVerificationKeyRings().get(0)).containsExactly(7, 8);
         assertThat(builder.getDecryptionKeyRings().get(0).getKeyRing()).containsExactly(9, 10);
         assertThat(builder.getDecryptionKeyRings().get(0).getPassphrase()).isEqualTo("receive-secret".toCharArray());
+
+        original.getVerificationKeyRings().get(0)[0] = 99;
+        original.getDecryptionKeyRings().get(0).getKeyRing()[0] = 99;
+        original.getDecryptionKeyRings().get(0).getPassphrase()[0] = 'x';
+        original.getDecryptionKeyRings().clear();
 
         assertThat(builder.clearVerificationKeyRings()).isSameAs(builder);
         builder.clearVerificationKeyRings();

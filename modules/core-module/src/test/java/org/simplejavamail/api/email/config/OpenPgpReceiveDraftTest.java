@@ -61,37 +61,6 @@ class OpenPgpReceiveDraftTest {
     }
 
     @Test
-    void inputArraysAndInspectionResultsAreDetachedFromDraftAndCompletedChoices() {
-        final byte[] verificationKey = {9, 10};
-        final byte[] decryptionKey = {11, 12};
-        final char[] passphrase = {'s', 'e', 'c', 'r', 'e', 't'};
-        final OpenPgpReceiveConfig.OpenPgpReceiveConfigBuilder builder = OpenPgpReceiveConfig.builder()
-                .addVerificationKeyRing(verificationKey).addDecryptionKeyRing(decryptionKey, passphrase);
-        final OpenPgpReceiveConfig completed = builder.build();
-        verificationKey[0] = 99;
-        decryptionKey[0] = 99;
-        passphrase[0] = 'x';
-
-        final List<OpenPgpReceiveConfig.SecretKeyRing> inspected = builder.getDecryptionKeyRings();
-        inspected.get(0).getKeyRing()[0] = 99;
-        inspected.get(0).getPassphrase()[0] = 'x';
-        inspected.clear();
-        builder.getVerificationKeyRings().get(0)[0] = 99;
-        completed.getDecryptionKeyRings().get(0).getKeyRing()[0] = 99;
-        completed.getDecryptionKeyRings().get(0).getPassphrase()[0] = 'x';
-        completed.getDecryptionKeyRings().clear();
-        completed.getVerificationKeyRings().get(0)[0] = 99;
-        builder.clearDecryptionKeyRings().clearVerificationKeyRings();
-
-        assertThat(completed.getDecryptionKeyRings()).hasSize(1);
-        assertThat(completed.getDecryptionKeyRings().get(0).getKeyRing()).containsExactly(11, 12);
-        assertThat(completed.getDecryptionKeyRings().get(0).getPassphrase()).isEqualTo("secret".toCharArray());
-        assertThat(completed.getVerificationKeyRings().get(0)).containsExactly(9, 10);
-        assertThat(builder.getDecryptionKeyRings()).isEmpty();
-        assertThat(builder.getVerificationKeyRings()).isEmpty();
-    }
-
-    @Test
     void nullInputsAreRejectedWithoutChangingStoredChoices() {
         final OpenPgpReceiveConfig.PassphraseProvider provider = keyId -> {
             throw new AssertionError("Callback must not run while collecting or inspecting choices");
