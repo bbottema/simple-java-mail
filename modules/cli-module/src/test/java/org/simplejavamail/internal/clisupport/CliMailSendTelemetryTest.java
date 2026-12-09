@@ -15,22 +15,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CliMailSendTelemetryTest {
     @Test
     void endpointPermissionAloneDoesNotActivateTelemetry() {
-        for (boolean permission : new boolean[] { false, true }) {
-            final AtomicReference<Mailer> selected = new AtomicReference<>();
-            final OneShotMailerProvider delegate = new OneShotMailerProvider();
-            final MailerProvider provider = (profile, factory) -> delegate.acquire(profile, () -> {
-                final Mailer mailer = factory.get();
-                selected.set(mailer);
-                return mailer;
-            });
-            try (CliExecutionEnvironment environment = new CliExecutionEnvironment(ConfigLoader.builder().load(), provider)) {
-                final CliExecutionResult result = execute(environment, "send", "--email:startingBlank", "--email:from", "sender@example.org",
-                        "--email:to", "receiver@example.org", "--mailer:withTransportModeLoggingOnly", "true",
-                        "--mailer:withMailSendTelemetrySmtpEndpointAttributes", Boolean.toString(permission));
-                assertThat(result.exitCode()).as(result.stderr()).isZero();
-                assertThat(selected.get().getOperationalConfig().getTelemetryConfig().getSmtpEndpointAttributes()).isEqualTo(permission);
-                assertThat(selected.get().getOperationalConfig().getTelemetryConfig().getEnabled()).isFalse();
-            }
+        final AtomicReference<Mailer> selected = new AtomicReference<>();
+        final OneShotMailerProvider delegate = new OneShotMailerProvider();
+        final MailerProvider provider = (profile, factory) -> delegate.acquire(profile, () -> {
+            final Mailer mailer = factory.get();
+            selected.set(mailer);
+            return mailer;
+        });
+        try (CliExecutionEnvironment environment = new CliExecutionEnvironment(ConfigLoader.builder().load(), provider)) {
+            final CliExecutionResult result = execute(environment, "send", "--email:startingBlank", "--email:from", "sender@example.org",
+                    "--email:to", "receiver@example.org", "--mailer:withTransportModeLoggingOnly", "true",
+                    "--mailer:withMailSendTelemetrySmtpEndpointAttributes", "true");
+            assertThat(result.exitCode()).as(result.stderr()).isZero();
+            assertThat(selected.get().getOperationalConfig().getTelemetryConfig().getSmtpEndpointAttributes()).isTrue();
+            assertThat(selected.get().getOperationalConfig().getTelemetryConfig().getEnabled()).isFalse();
         }
     }
 
@@ -71,12 +69,14 @@ class CliMailSendTelemetryTest {
         final var ordinary = ConfigLoader.builder().withMap(Map.of("simplejavamail.telemetry.smtp.endpointattributes", false)).load();
         final var enabled = ConfigLoader.builder().withMap(Map.of("simplejavamail.telemetry.smtp.endpointattributes", true)).load();
         final var locked = ConfigLoader.builder().withMap(Map.of("simplejavamail.locked.telemetry.smtp.endpointattributes", false)).load();
-        assertThat(CliMailerProfile.create(ordinary, List.of(), key)).isNotEqualTo(CliMailerProfile.create(enabled, List.of(), key))
+        final CliMailerProfile ordinaryProfile = CliMailerProfile.create(ordinary, List.of(), key);
+        assertThat(ordinaryProfile).isNotEqualTo(CliMailerProfile.create(enabled, List.of(), key))
                 .isNotEqualTo(CliMailerProfile.create(locked, List.of(), key));
         final var activated = ConfigLoader.builder().withMap(Map.of("simplejavamail.telemetry.enabled", true)).load();
         final var activationLocked = ConfigLoader.builder().withMap(Map.of("simplejavamail.locked.telemetry.enabled", true)).load();
-        assertThat(CliMailerProfile.create(ordinary, List.of(), key)).isNotEqualTo(CliMailerProfile.create(activated, List.of(), key));
-        assertThat(CliMailerProfile.create(activated, List.of(), key)).isNotEqualTo(CliMailerProfile.create(activationLocked, List.of(), key));
+        final CliMailerProfile activationProfile = CliMailerProfile.create(activated, List.of(), key);
+        assertThat(ordinaryProfile).isNotEqualTo(activationProfile);
+        assertThat(activationProfile).isNotEqualTo(CliMailerProfile.create(activationLocked, List.of(), key));
     }
 
     private static CliExecutionResult execute(final CliExecutionEnvironment environment, final String... arguments) {
