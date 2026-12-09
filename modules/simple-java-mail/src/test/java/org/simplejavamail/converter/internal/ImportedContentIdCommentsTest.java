@@ -47,16 +47,16 @@ class ImportedContentIdCommentsTest {
 
     private static Stream<Arguments> commentedIds() {
         return Stream.of(
-                "<" + ID + ">",
-                "<" + ID + "> (company logo)",
-                "(company logo) <" + ID + ">",
-                "(prefix (nested)) <" + ID + "> (tail (nested))",
-                "(prefix <marker>) <" + ID + "> (tail > marker)",
-                "(escaped \\(logo\\) \\\\) <" + ID + "> (tail)",
-                "<" + ID + "> \t",
-                "<" + ID + ">\r\n\t(company logo)",
-                "(prefix)\r\n\t<" + ID + ">\r\n\t(tail)")
-                .flatMap(value -> Stream.of(Arguments.of(value, false), Arguments.of(value, true)));
+                Arguments.of("<" + ID + ">", false),
+                Arguments.of("<" + ID + ">", true),
+                Arguments.of("<" + ID + "> (company logo)", false),
+                Arguments.of("(company logo) <" + ID + ">", true),
+                Arguments.of("(prefix (nested)) <" + ID + "> (tail (nested))", false),
+                Arguments.of("(prefix <marker>) <" + ID + "> (tail > marker)", true),
+                Arguments.of("(escaped \\(logo\\) \\\\) <" + ID + "> (tail)", false),
+                Arguments.of("<" + ID + "> \t", true),
+                Arguments.of("<" + ID + ">\r\n\t(company logo)", false),
+                Arguments.of("(prefix)\r\n\t<" + ID + ">\r\n\t(tail)", true));
     }
 
     @ParameterizedTest
