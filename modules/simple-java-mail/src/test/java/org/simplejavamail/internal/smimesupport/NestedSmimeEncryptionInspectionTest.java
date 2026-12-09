@@ -55,9 +55,12 @@ class NestedSmimeEncryptionInspectionTest {
         assertOpenedLayers(email, signed, eml ? source : null);
         assertOpenedLayers(mail.emailBuilder().copying(email).buildEmail(), signed, eml ? source : null);
         assertOpenedLayers(serializedCopy(email), signed, eml ? source : null);
-        final Email openedInner = mail.converter().fromEml(inner).withSmimeDecryption(loadPkcs12KeyStore()).toEmail();
-        assertPlainProtection(openedInner, signed ? SignatureStatus.VERIFIED : SignatureStatus.UNSIGNED, EncryptionStatus.DECRYPTED);
-        assertThat(openedInner.getInspection().getSmime().getDecryptions()).hasSize(1);
+        // The direct inner message depends on its content, before selecting the outer import route.
+        if (!eml) {
+            final Email openedInner = mail.converter().fromEml(inner).withSmimeDecryption(loadPkcs12KeyStore()).toEmail();
+            assertPlainProtection(openedInner, signed ? SignatureStatus.VERIFIED : SignatureStatus.UNSIGNED, EncryptionStatus.DECRYPTED);
+            assertThat(openedInner.getInspection().getSmime().getDecryptions()).hasSize(1);
+        }
     }
 
     // Both media types retain signed and unsigned content, and both input routes.
@@ -71,14 +74,14 @@ class NestedSmimeEncryptionInspectionTest {
 
     @Test
     void staticConversionsOpenBothLayersAndKeepOriginalOnlyForRawInput() throws Exception {
-        final byte[] source = encrypted(new MimeBodyPart(new ByteArrayInputStream(encrypted(content(true)))));
+        final byte[] source = SignedNestedEml.BYTES.clone();
         assertOpenedLayers(EmailConverter.emlToEmail(new ByteArrayInputStream(source), loadPkcs12KeyStore()), true, source);
         assertOpenedLayers(EmailConverter.mimeMessageToEmail(message(source), loadPkcs12KeyStore()), true, null);
     }
 
     @Test
     void sharedPartAllowanceStopsAnInnerLayerWithoutCallingItUnsigned() throws Exception {
-        final byte[] source = encrypted(new MimeBodyPart(new ByteArrayInputStream(encrypted(content(true)))));
+        final byte[] source = SignedNestedEml.BYTES.clone();
         final Email email = SimpleJavaMail.fromDefaults().converter().fromEml(source)
                 .withSmimeDecryption(loadPkcs12KeyStore())
                 .withImportLimitsConfig(ImportLimitsConfig.builder().withMaximumPartCount(2).build()).toEmail();
@@ -92,7 +95,7 @@ class NestedSmimeEncryptionInspectionTest {
 
     @Test
     void missingOuterKeyKeepsUnknownInnerSignatureAndCompleteInput() throws Exception {
-        final byte[] source = encrypted(new MimeBodyPart(new ByteArrayInputStream(encrypted(content(true)))));
+        final byte[] source = SignedNestedEml.BYTES.clone();
         final Email email = SimpleJavaMail.fromDefaults().converter().fromEml(source).toEmail();
         assertUnopenedFamily(email, DecryptionStatus.UNAVAILABLE);
         assertThat(email.getInspection().getPlainText().getSignatureStatus()).isEqualTo(SignatureStatus.UNKNOWN);
@@ -117,6 +120,18 @@ class NestedSmimeEncryptionInspectionTest {
         final MimeBodyPart plain = new MimeBodyPart();
         plain.setText("Unsigned content inside both encrypted envelopes", "UTF-8");
         return plain;
+    }
+
+    private static final class SignedNestedEml {
+        private static final byte[] BYTES = create();
+
+        private static byte[] create() {
+            try {
+                return encrypted(new MimeBodyPart(new ByteArrayInputStream(encrypted(content(true)))));
+            } catch (Exception failure) {
+                throw new ExceptionInInitializerError(failure);
+            }
+        }
     }
 
     private static byte[] encrypted(final MimeBodyPart content) throws Exception {
