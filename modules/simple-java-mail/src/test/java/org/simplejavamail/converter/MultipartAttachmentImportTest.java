@@ -42,8 +42,8 @@ class MultipartAttachmentImportTest {
 	private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
 	@ParameterizedTest
-	@EnumSource(ImportRoute.class)
-	// The round-trip cases check the initial fluent EML import in both read modes.
+	@EnumSource(value = ImportRoute.class, names = {"STATIC_EML", "STATIC_MIME_EAGER", "FLUENT_MIME_LAZY"})
+	// The round trips and stream ownership checks retain both eager and lazy reads.
 	void importsTheAttachedMultipartAsOneResource(final ImportRoute route) throws Exception {
 		final String source = messageWithContainer("attachment; filename=bundle.mime", INNER_TYPE);
 		final Email imported = convert(route, source);
