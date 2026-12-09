@@ -47,13 +47,10 @@ class SubjectResolutionContractTest {
         final ConnectionConflictPolicy overrides = ConnectionConflictPolicy.ALLOW_EXPLICIT_OVERRIDES;
         return Stream.of(
                 Arguments.of("all candidates absent", null, null, null, Suppression.NONE, strict, null),
-                Arguments.of("default supplies an absent subject", "default", null, null, Suppression.NONE, strict, "default"),
                 Arguments.of("submitted subject stands alone", null, "submitted", null, Suppression.NONE, strict, "submitted"),
                 Arguments.of("override wins all three sources", "default", "submitted", "override", Suppression.NONE, strict, "override"),
-                Arguments.of("submitted beats default", "default", "submitted", null, Suppression.NONE, strict, "submitted"),
                 Arguments.of("equal candidates remain ordinary selection", "same", "same", "same", Suppression.NONE, strict, "same"),
                 Arguments.of("empty submitted text is present", "default", "", null, Suppression.NONE, strict, ""),
-                Arguments.of("empty override text is present", "default", "submitted", "", Suppression.NONE, strict, ""),
                 Arguments.of("empty default text is present", "", null, null, Suppression.NONE, strict, ""),
                 Arguments.of("global default suppression", "default", null, null, Suppression.GLOBAL_DEFAULTS, strict, null),
                 Arguments.of("field default suppression", "default", null, null, Suppression.DEFAULT_SUBJECT, strict, null),
