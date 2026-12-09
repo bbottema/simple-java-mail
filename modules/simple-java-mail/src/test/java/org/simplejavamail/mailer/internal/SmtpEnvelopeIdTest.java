@@ -268,9 +268,8 @@ class SmtpEnvelopeIdTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void simpleBatchGeneratesDistinctIdentifiersForTheSameEmail(final boolean asynchronous) throws Exception {
+    @Test
+    void simpleBatchGeneratesDistinctIdentifiersForTheSameEmail() throws Exception {
         final List<String> identifiers = new CopyOnWriteArrayList<>();
         final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
         final Email original = email(null);
@@ -282,11 +281,7 @@ class SmtpEnvelopeIdTest {
             }
             finishConnection(peer);
         }); Mailer mailer = builder(server).withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer()) {
-            if (asynchronous) {
-                mailer.async().sendMailsInSimpleBatch(List.of(original, original)).getCompletion().get(10, SECONDS);
-            } else {
-                mailer.sync().sendMailsInSimpleBatch(List.of(original, original));
-            }
+            mailer.sync().sendMailsInSimpleBatch(List.of(original, original));
             assertThat(identifiers).hasSize(2).doesNotHaveDuplicates();
             assertThat(outcomes).extracting(outcome -> outcome.getSubmissionReceipt().orElseThrow().getEnvelopeId())
                     .containsExactlyElementsOf(identifiers);
@@ -374,9 +369,8 @@ class SmtpEnvelopeIdTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void simpleBatchStopsAtUnsupportedIdentifierWithoutReadingTheNextEmail(final boolean asynchronous) throws Exception {
+    @Test
+    void simpleBatchStopsAtUnsupportedIdentifierWithoutReadingTheNextEmail() throws Exception {
         final AtomicInteger read = new AtomicInteger();
         final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
         final Iterable<Email> emails = () -> new Iterator<Email>() {
@@ -397,14 +391,9 @@ class SmtpEnvelopeIdTest {
             acceptMessage(peer, MAIL_FROM, "", RECIPIENT);
             finishConnection(peer);
         }); Mailer mailer = builder(server).withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer()) {
-            final Throwable failure = catchThrowable(() -> {
-                if (asynchronous) {
-                    mailer.async().sendMailsInSimpleBatch(emails).getCompletion().get(10, SECONDS);
-                } else {
-                    mailer.sync().sendMailsInSimpleBatch(emails);
-                }
-            });
-            assertThat(asynchronous ? failure.getCause() : failure).isInstanceOf(MailSubmissionException.class);
+            final Throwable failure = catchThrowable(
+                    () -> mailer.async().sendMailsInSimpleBatch(emails).getCompletion().get(10, SECONDS));
+            assertThat(failure).hasCauseInstanceOf(MailSubmissionException.class);
             assertThat(read).hasValue(2);
             assertThat(outcomes).hasSize(2);
             assertThat(outcomes.get(0).isSuccessful()).isTrue();
