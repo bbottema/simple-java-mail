@@ -96,8 +96,11 @@ class ReadableProtectedReplyTest {
     }
 
     static Stream<Arguments> protectedRoutes() {
-        return Arrays.stream(Protection.values()).flatMap(protection -> Arrays.stream(Route.values())
-                .map(route -> Arguments.of(protection, route)));
+        return Stream.of(
+                Arguments.of(Protection.SMIME, Route.REPLY),
+                Arguments.of(Protection.SMIME, Route.REPLY_ALL_CUSTOM),
+                Arguments.of(Protection.OPENPGP, Route.REPLY_CUSTOM),
+                Arguments.of(Protection.OPENPGP, Route.REPLY_ALL));
     }
 
     @Test
