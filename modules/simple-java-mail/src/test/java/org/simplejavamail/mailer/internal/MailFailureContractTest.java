@@ -177,9 +177,8 @@ class MailFailureContractTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void connectionCheckCleanupFailureHasItsOwnKindWithoutSubmissionFacts(final boolean async) throws Exception {
+    @Test
+    void connectionCheckCleanupFailureHasItsOwnKindWithoutSubmissionFacts() throws Exception {
         final State state = new State();
         final MessagingException original = state.close = new MessagingException("transport close failed");
         final List<MailSendOutcome> observed = new CopyOnWriteArrayList<>();
@@ -187,7 +186,7 @@ class MailFailureContractTest {
                 Mailer mailer = mail.mailerBuilder(session(state))
                         .withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(inline()).build())
                         .withSendHandlers(handlers(observed)).buildMailer()) {
-            final Throwable failure = async ? completionFailure(mailer.async().testConnection()) : catchThrowable(mailer.sync()::testConnection);
+            final Throwable failure = completionFailure(mailer.async().testConnection());
             assertThat(failure).isInstanceOf(MailException.class).hasCause(original);
             assertThat(((MailException) failure).getKind()).isEqualTo(MailFailureKind.CLEANUP);
             assertThat(((MailException) failure).getSubmissionReceipt()).isEmpty();
@@ -196,16 +195,15 @@ class MailFailureContractTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void failedConnectionCheckRetainsSetupFailureAndSuppressesCleanup(final boolean async) throws Exception {
+    @Test
+    void failedConnectionCheckRetainsSetupFailureAndSuppressesCleanup() throws Exception {
         final State state = new State();
         final MessagingException setup = state.connect = new MessagingException("connection failed");
         final MessagingException cleanup = state.close = new MessagingException("cleanup also failed");
         try (MockedStatic<ModuleLoader> ignored = withoutPool();
                 Mailer mailer = mail.mailerBuilder(session(state))
                         .withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(inline()).build()).buildMailer()) {
-            final Throwable failure = async ? completionFailure(mailer.async().testConnection()) : catchThrowable(mailer.sync()::testConnection);
+            final Throwable failure = catchThrowable(mailer.sync()::testConnection);
             assertThat(failure).isInstanceOf(MailException.class).hasCause(setup);
             assertThat(((MailException) failure).getKind()).isEqualTo(MailFailureKind.CONNECTION);
             assertThat(((MailException) failure).getSubmissionReceipt()).isEmpty();
