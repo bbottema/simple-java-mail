@@ -466,9 +466,7 @@ class OpenPgpMimeTest {
 
 	@Test
 	void matchingSecretKeyWithWrongPassphraseIsAnOperationConfigurationFailure() throws Exception {
-		final MimeMessage protectedMessage = EmailConverter.emailToMimeMessage(
-				basicEmail("secret").encryptWithOpenPgp(encryption(firstKey)).buildEmail());
-		final byte[] protectedBytes = EmailConverter.mimeMessageToEMLByteArray(protectedMessage);
+		final MimeMessage protectedMessage = encryptedProviderMessage();
 		final OpenPgpReceiveConfig wrongPassphrase = OpenPgpReceiveConfig.builder()
 				.addDecryptionKeyRing(firstKey.secretRing, "wrong-passphrase")
 				.build();
@@ -616,8 +614,7 @@ class OpenPgpMimeTest {
 
 	@Test
 	void passphraseProviderCancellationAndErrorsRetainTheirIdentity() throws Exception {
-		final MimeMessage encrypted = EmailConverter.emailToMimeMessage(
-				basicEmail("stopped provider").encryptWithOpenPgp(encryption(firstKey)).buildEmail());
+		final MimeMessage encrypted = encryptedProviderMessage();
 		final CancellationException cancellation = new CancellationException("lookup cancelled");
 		final OpenPgpReceiveConfig cancelled = OpenPgpReceiveConfig.builder()
 				.addDecryptionKeyRing(firstKey.secretRing, PASSPHRASE)
