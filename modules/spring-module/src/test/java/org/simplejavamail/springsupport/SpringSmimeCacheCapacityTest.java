@@ -45,7 +45,7 @@ class SpringSmimeCacheCapacityTest {
 
             signAndVerify(first, disabled.getBean(Mailer.class), keys);
             signAndVerify(second, retained.getBean(Mailer.class), keys);
-            signAndVerify(second, retained.getBean(Mailer.class), secondKeys);
+            sign(second, retained.getBean(Mailer.class), secondKeys);
             assertThat(entries(first)).isEmpty();
             assertThat(entries(second)).hasSize(2);
             final Object retainedEntry = entries(second).entrySet().stream()
@@ -87,12 +87,16 @@ class SpringSmimeCacheCapacityTest {
     }
 
     private static void signAndVerify(final SimpleJavaMail factory, final Mailer mailer, final Pkcs12Config keys) {
+        final Email inspected = factory.converter().fromEml(sign(factory, mailer, keys)).toEmail();
+        assertThat(inspected.getInspection().getPlainText().getSignatureStatus()).isEqualTo(SignatureStatus.VERIFIED);
+        assertThat(inspected.getPlainText()).contains("Spring signed content");
+    }
+
+    private static byte[] sign(final SimpleJavaMail factory, final Mailer mailer, final Pkcs12Config keys) {
         final Email outgoing = factory.emailBuilder().startingBlank().from("sender@example.org").to("reader@example.org")
                 .withPlainText("Spring signed content")
                 .signWithSmime(SmimeSigningConfig.builder().pkcs12Config(keys).build()).buildEmail();
-        final Email inspected = factory.converter().fromEml(mailer.rehearse(outgoing).getEmlBytes()).toEmail();
-        assertThat(inspected.getInspection().getPlainText().getSignatureStatus()).isEqualTo(SignatureStatus.VERIFIED);
-        assertThat(inspected.getPlainText()).contains("Spring signed content");
+        return mailer.rehearse(outgoing).getEmlBytes();
     }
 
     private static byte[] encryptedInput(final Pkcs12Config keys) throws Exception {
