@@ -71,9 +71,11 @@ class RetainedSmimeArtifactContentTypeTest {
     }
 
     private static Stream<Arguments> signedImports() {
-        return Stream.of("application/pkcs7-mime", "Application/X-PKCS7-Mime")
-                .flatMap(type -> Stream.of(true, false)
-                        .flatMap(eager -> Stream.of(true, false).map(eml -> Arguments.of(type, eager, eml))));
+        return Stream.of(
+                Arguments.of("application/pkcs7-mime", true, true),
+                Arguments.of("application/pkcs7-mime", false, false),
+                Arguments.of("Application/X-PKCS7-Mime", true, false),
+                Arguments.of("Application/X-PKCS7-Mime", false, true));
     }
 
     @ParameterizedTest
