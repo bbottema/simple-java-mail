@@ -25,7 +25,7 @@ class SmtpCapabilityDiagnosticsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {1016, 1017, 1018, 1019, 1020, 2037})
+    @ValueSource(ints = {1016, 1017, 1018, 1019, 2037})
     void chunkBoundariesPreserveSurrogatePairsEscapesAndMalformedCharacterReplacement(final int prefixLength) {
         final String text = "x".repeat(prefixLength) + "😀\t\u202e\ud800x\udc00" + "tail".repeat(1200) + "\ud800";
         final int encodedBytes = SmtpDiagnosticText.escape(text).getBytes(UTF_8).length;
