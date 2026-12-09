@@ -48,22 +48,11 @@ class DaemonPathNormalizationTest {
     }
 
     @Test
-    void relativeTemporaryRootInTheChildCommandIsNormalizedWithoutFilesystemAccess() throws Exception {
+    void childCommandUsesTheTemporaryRootCapturedWithTheClientPaths() throws Exception {
         final Path temporary = Path.of("missing-temp-" + UUID.randomUUID(), "..", "temporary");
+        final Path selectedTemporaryRoot = temporary.toAbsolutePath().normalize();
         System.setProperty(DaemonPaths.STATE_DIRECTORY_PROPERTY, Path.of("state-" + "a".repeat(85)).toString());
         System.setProperty("java.io.tmpdir", temporary.toString());
-
-        final DaemonPaths paths = DaemonPaths.forInstance("relative-temp");
-
-        assertThat(childCommand(paths)).contains("-Djava.io.tmpdir=" + temporary.toAbsolutePath().normalize());
-        assertThat(Files.exists(temporary.toAbsolutePath().normalize())).isFalse();
-    }
-
-    @Test
-    void childCommandUsesTheTemporaryRootCapturedWithTheClientPaths() throws Exception {
-        final Path selectedTemporaryRoot = Path.of("selected-temporary").toAbsolutePath().normalize();
-        System.setProperty(DaemonPaths.STATE_DIRECTORY_PROPERTY, Path.of("state-" + "a".repeat(85)).toString());
-        System.setProperty("java.io.tmpdir", selectedTemporaryRoot.toString());
         final DaemonPaths paths = DaemonPaths.forInstance("captured-temp");
         System.setProperty("java.io.tmpdir", Path.of("later-temporary").toAbsolutePath().toString());
 
@@ -71,6 +60,7 @@ class DaemonPathNormalizationTest {
 
         assertThat(arguments).contains("-Djava.io.tmpdir=" + selectedTemporaryRoot);
         assertThat(arguments).contains("-D" + DaemonPaths.STATE_DIRECTORY_PROPERTY + "=" + paths.stateRoot());
+        assertThat(Files.exists(selectedTemporaryRoot)).isFalse();
     }
 
     @Test
