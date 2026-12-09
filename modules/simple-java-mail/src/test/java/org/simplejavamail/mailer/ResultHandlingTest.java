@@ -148,25 +148,6 @@ public class ResultHandlingTest {
 	}
 
 	@Test
-	public void validationFailureShouldFollowRequestedExecutionMode() throws Exception {
-		final Email incompleteEmail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank().buildEmail();
-
-		try (Mailer mailer = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder()
-				.withSMTPServer("localhost", 0)
-				.withCustomMailer(new MySimulatingMailer(true))
-				.buildMailer()) {
-			assertThatThrownBy(() -> mailer.sync().sendMail(incompleteEmail))
-					.isInstanceOf(MailCompletenessException.class);
-
-			final CompletableFuture<?> asyncResult = mailer.async().sendMail(incompleteEmail).getCompletion();
-			assertThatThrownBy(() -> asyncResult.get(5, TimeUnit.SECONDS))
-					.isInstanceOf(ExecutionException.class)
-					.hasCauseInstanceOf(MailCompletenessException.class);
-			assertThat(asyncResult).isCompletedExceptionally();
-		}
-	}
-
-	@Test
 	public void synchronousViewShouldBlockUntilSendingFinishes() throws Exception {
 		final BlockingSendMailer blockingMailer = new BlockingSendMailer();
 		final ExecutorService caller = Executors.newSingleThreadExecutor();

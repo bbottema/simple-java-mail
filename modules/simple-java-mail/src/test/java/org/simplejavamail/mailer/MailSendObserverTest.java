@@ -140,6 +140,7 @@ class MailSendObserverTest {
 			outcomes.clear();
 			final CompletableFuture<MailSubmissionReceipt> asynchronousSend = mailer.async().sendMail(incompleteEmail).getCompletion();
 			final Throwable asynchronousFailure = futureFailure(asynchronousSend);
+			assertThat(asynchronousSend).isCompletedExceptionally();
 			assertPreparationFailure(outcomes.get(0), asynchronousFailure, true);
 		}
 	}
@@ -280,6 +281,7 @@ class MailSendObserverTest {
 	}
 
 	private static void assertPreparationFailure(final MailSendOutcome outcome, final Throwable failure, final boolean asynchronous) {
+		assertThat(failure).isInstanceOf(MailCompletenessException.class);
 		assertThat(outcome.getDiagnostics().orElseThrow().getPreparation().isFailureObservedHere()).isTrue();
 		assertThat(outcome.getDiagnostics().orElseThrow().getScheduling().getElapsed() != null).isEqualTo(asynchronous);
 		assertThat(outcome.isSuccessful()).isFalse();
