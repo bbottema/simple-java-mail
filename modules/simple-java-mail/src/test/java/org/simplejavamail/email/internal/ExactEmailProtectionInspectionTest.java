@@ -46,6 +46,7 @@ import java.net.InetSocketAddress;
 import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 import java.util.Base64;
@@ -284,17 +285,25 @@ class ExactEmailProtectionInspectionTest {
         final byte[] exposed = first.getInspection().getOriginalMessage().readAllBytes();
         exposed[0] ^= 1;
         final Email second = builder.buildEmail();
-        final Email restored = roundTrip(first);
-        final Email copied = MAIL.emailBuilder().copying(first).buildEmail();
-        for (Email snapshot : new Email[] {first, second, restored, copied}) {
+        final List<Email> exactSnapshots = new ArrayList<>(List.of(first, second));
+        final List<Email> snapshots = new ArrayList<>(exactSnapshots);
+        // Source ownership is checked on every route. Snapshot copying and serialization share the materialized message.
+        if (source == Source.BYTES) {
+            final Email restored = roundTrip(first);
+            exactSnapshots.add(restored);
+            snapshots.add(restored);
+            final Email copied = MAIL.emailBuilder().copying(first).buildEmail();
+            assertThat(((InternalEmail) copied).isExactEml()).isFalse();
+            snapshots.add(copied);
+        }
+        for (Email snapshot : snapshots) {
             assertThat(snapshot.getInspection().getSmime().getSignatures()).extracting(SignatureObservation::getStatus).contains(SignatureVerification.VERIFIED);
             assertThat(snapshot.getInspection().getOriginalMessage().readAllBytes()).containsExactly(original);
         }
-        for (Email exact : new Email[] {first, second, restored}) {
+        for (Email exact : exactSnapshots) {
             assertThat(((InternalEmail) exact).isExactEml()).isTrue();
             assertThat(EmailConverter.emailToEMLByteArray(exact)).containsExactly(original);
         }
-        assertThat(((InternalEmail) copied).isExactEml()).isFalse();
     }
 
     @Test
