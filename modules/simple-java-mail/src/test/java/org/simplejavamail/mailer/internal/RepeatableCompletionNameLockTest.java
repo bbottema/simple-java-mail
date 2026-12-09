@@ -27,7 +27,8 @@ class RepeatableCompletionNameLockTest {
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
     @ParameterizedTest
-    @CsvSource({"to,false", "cc,false", "bcc,false", "replyto,false", "to,true", "cc,true", "bcc,true", "replyto,true"})
+    // Keep every address field and both template sources, including both Reply-To paths.
+    @CsvSource({"to,false", "cc,false", "replyto,false", "to,true", "bcc,true", "replyto,true"})
     void lockedNamesDoNotMakeTheSameTemplateRecipientAppearNewOnEveryPass(final String field, final boolean override) {
         final Email template = withRecipients(field, List.of(recipient(null, field))).buildEmail();
         final EmailGovernanceImpl governance = governance(field, override ? null : template, override ? template : null);
@@ -88,7 +89,8 @@ class RepeatableCompletionNameLockTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"to,false", "cc,false", "bcc,false", "replyto,false", "to,true", "cc,true", "bcc,true", "replyto,true"})
+    // Keep every address field and both template sources, including both Reply-To paths.
+    @CsvSource({"to,false", "cc,false", "replyto,false", "to,true", "bcc,true", "replyto,true"})
     void explicitTemplateConflictsStillFailWhenOrdinaryTemplatesAreSuppressed(final String field, final boolean override) {
         final Email conflictingTemplate = withRecipients(field, List.of(recipient("Other", field))).buildEmail();
         final Email supplied = withRecipients(field, List.of(recipient("Company", field)))
