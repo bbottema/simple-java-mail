@@ -107,22 +107,6 @@ class ManagedMimeContentReadTest {
 		assertThat(source.sourceClosed).isFalse();
 	}
 
-	@Test
-	void leavesTheCallerSuppliedTopLevelEmlStreamOpen() {
-		final byte[] eml = ("From: sender@example.org\r\nTo: reader@example.org\r\n"
-				+ "Content-Type: text/plain; charset=UTF-8\r\n\r\nbody\r\n").getBytes(UTF_8);
-		final ContentSource source = new ContentSource(eml, null);
-		try (MockedStatic<ModuleLoader> modules = withoutProtectionInspection()) {
-			final InputStream callerStream = source.getInputStream();
-			assertThat(mail.converter().fromEml(callerStream).toEmail().getPlainText()).isEqualTo("body\r\n");
-			assertThat(source.opened).isEqualTo(1);
-			assertThat(source.closed).isZero();
-			assertThat(source.sourceClosed).isFalse();
-		} catch (IOException e) {
-			throw new AssertionError(e);
-		}
-	}
-
 	private static void assertRecoveredRead(final Email converted, final ContentSource source, final boolean calendar) {
 		assertThat(converted.getPlainText()).isEqualTo("Readable neighboring body");
 		if (source.failurePoint == Failure.CLOSE) {

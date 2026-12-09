@@ -58,7 +58,9 @@ class FluentEmailConversionTest {
 		final TrackingInput input = new TrackingInput(EML);
 		final EmlConversion selected = converter.fromEml(input);
 		assertThat(input.reads).isZero();
-		assertThat(selected.toEmail().getSubject()).isEqualTo("Source");
+		final Email imported = selected.toEmail();
+		assertThat(imported.getSubject()).isEqualTo("Source");
+		assertThat(imported.getPlainText()).isEqualTo("Hello\r\n");
 		assertThat(input.reads).isPositive();
 		assertThat(input.closed).isFalse();
 
