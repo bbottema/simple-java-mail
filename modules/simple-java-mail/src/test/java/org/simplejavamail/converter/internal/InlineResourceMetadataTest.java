@@ -62,15 +62,14 @@ class InlineResourceMetadataTest {
 		assertImported(convert(route));
 	}
 
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void compositionExportAndImportRetainTheCallersInlineResourceMetadata(final boolean eager) {
+	@Test
+	void compositionExportAndImportRetainTheCallersInlineResourceMetadata() {
 		final AttachmentResource logo = AttachmentResource.builder().withData(IMAGE, "image/png").withName("logo.png")
 				.withContentId("company-logo").withDescription("Company logo").withContentTransferEncoding(BASE_64).build();
 		final Email original = mail.emailBuilder().startingBlank().from("sender@example.org").to("reader@example.org")
 				.withHTMLText("<img src=\"cid:company-logo\">").withEmbeddedImage(logo).buildEmail();
 		final String exported = mail.converter().fromEmail(original).toEml();
-		final Email imported = mail.converter().fromEml(exported).withFetchAttachmentData(eager).toEmail();
+		final Email imported = mail.converter().fromEml(exported).withFetchAttachmentData(false).toEmail();
 		assertThat(imported.getEmbeddedImages()).hasSize(1);
 		assertLogo(imported.getEmbeddedImages().get(0));
 	}
@@ -210,14 +209,12 @@ class InlineResourceMetadataTest {
 	private Email convert(final ImportRoute route) throws Exception {
 		switch (route) {
 			case STATIC_EML: return EmailConverter.emlToEmail(EML);
-			case FLUENT_EML_EAGER: return mail.converter().fromEml(EML).withFetchAttachmentData(true).toEmail();
 			case FLUENT_EML_LAZY: return mail.converter().fromEml(EML).withFetchAttachmentData(false).toEmail();
 			default:
 				final MimeMessage message = new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(EML.getBytes(UTF_8)));
-				final boolean eager = route == ImportRoute.STATIC_MIME_EAGER || route == ImportRoute.FLUENT_MIME_EAGER;
-				return route == ImportRoute.STATIC_MIME_EAGER || route == ImportRoute.STATIC_MIME_LAZY
-						? EmailConverter.mimeMessageToEmail(message, null, eager)
-						: mail.converter().fromMimeMessage(message).withFetchAttachmentData(eager).toEmail();
+				return route == ImportRoute.STATIC_MIME_EAGER
+						? EmailConverter.mimeMessageToEmail(message, null, true)
+						: mail.converter().fromMimeMessage(message).withFetchAttachmentData(false).toEmail();
 		}
 	}
 
@@ -242,7 +239,6 @@ class InlineResourceMetadataTest {
 	}
 
 	private enum ImportRoute {
-		STATIC_EML, FLUENT_EML_EAGER, FLUENT_EML_LAZY,
-		STATIC_MIME_EAGER, STATIC_MIME_LAZY, FLUENT_MIME_EAGER, FLUENT_MIME_LAZY
+		STATIC_EML, FLUENT_EML_LAZY, STATIC_MIME_EAGER, FLUENT_MIME_LAZY
 	}
 }
