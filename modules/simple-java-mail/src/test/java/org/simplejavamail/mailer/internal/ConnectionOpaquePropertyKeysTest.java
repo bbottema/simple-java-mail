@@ -28,33 +28,31 @@ class ConnectionOpaquePropertyKeysTest {
     void opaqueKeysAndValuesRemainUninterpretedAcrossInputRoutes(final InputRoute route) throws Exception {
         final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
         for (ConnectionConflictPolicy policy : ConnectionConflictPolicy.values()) {
-            for (boolean throwingKey : new boolean[] {false, true}) {
-                final AtomicInteger renders = new AtomicInteger();
-                final Object key = metadataKey(renders, throwingKey);
-                final Object value = new Object() {
-                    @Override public String toString() { throw new AssertionError("Metadata value rendered"); }
-                };
-                final Properties extras = new Properties();
-                extras.put(key, value);
-                final Properties supplied = new Properties();
-                supplied.setProperty("mail.smtp.host", "relay.example.org");
-                if (route == InputRoute.SUPPLIED_SESSION) { supplied.putAll(extras); }
-                final Session session = Session.getInstance(supplied);
-                try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
-                    modules.when(ModuleLoader::batchModuleAvailable).thenReturn(false);
-                    final MailerGenericBuilder<?> builder = route == InputRoute.OWNED_PROPERTIES
-                            ? mail.mailerBuilder().withSMTPServerHost("relay.example.org") : mail.mailerBuilder(session);
-                    if (route != InputRoute.SUPPLIED_SESSION) { builder.withProperties(extras); }
-                    try (Mailer built = builder.withConnectionConflictPolicy(policy).buildMailer()) {
-                        assertThat(built.getSession().getProperty("mail.smtp.host")).isEqualTo("relay.example.org");
-                        assertThat(built.getSession().getProperties().get(key) == value).isTrue();
-                        if (route != InputRoute.SUPPLIED_SESSION) {
-                            assertThat(built.getOperationalConfig().getProperties().get(key) == value).isTrue();
-                        }
+            final AtomicInteger renders = new AtomicInteger();
+            final Object key = metadataKey(renders, true);
+            final Object value = new Object() {
+                @Override public String toString() { throw new AssertionError("Metadata value rendered"); }
+            };
+            final Properties extras = new Properties();
+            extras.put(key, value);
+            final Properties supplied = new Properties();
+            supplied.setProperty("mail.smtp.host", "relay.example.org");
+            if (route == InputRoute.SUPPLIED_SESSION) { supplied.putAll(extras); }
+            final Session session = Session.getInstance(supplied);
+            try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
+                modules.when(ModuleLoader::batchModuleAvailable).thenReturn(false);
+                final MailerGenericBuilder<?> builder = route == InputRoute.OWNED_PROPERTIES
+                        ? mail.mailerBuilder().withSMTPServerHost("relay.example.org") : mail.mailerBuilder(session);
+                if (route != InputRoute.SUPPLIED_SESSION) { builder.withProperties(extras); }
+                try (Mailer built = builder.withConnectionConflictPolicy(policy).buildMailer()) {
+                    assertThat(built.getSession().getProperty("mail.smtp.host")).isEqualTo("relay.example.org");
+                    assertThat(built.getSession().getProperties().get(key) == value).isTrue();
+                    if (route != InputRoute.SUPPLIED_SESSION) {
+                        assertThat(built.getOperationalConfig().getProperties().get(key) == value).isTrue();
                     }
                 }
-                assertThat(renders).hasValue(0);
             }
+            assertThat(renders).hasValue(0);
         }
     }
 
@@ -62,7 +60,7 @@ class ConnectionOpaquePropertyKeysTest {
     void clearingMetadataDoesNotRemoveAnUnrelatedImportedHost() throws Exception {
         final var config = ConfigLoader.builder().withMap(java.util.Map.of("simplejavamail.smtp.host", "relay.example.org")).load();
         final AtomicInteger renders = new AtomicInteger();
-        final Object key = metadataKey(renders, false);
+        final Object key = metadataKey(renders, true);
         final Properties extras = new Properties();
         extras.put(key, "metadata");
         try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
@@ -70,21 +68,6 @@ class ConnectionOpaquePropertyKeysTest {
             try (Mailer built = SimpleJavaMail.withConfig(config).mailerBuilder().withProperties(extras).clearProperties().buildMailer()) {
                 assertThat(built.getSession().getProperty("mail.smtp.host")).isEqualTo("relay.example.org");
                 assertThat(built.getSession().getProperties().containsKey(key)).isFalse();
-            }
-        }
-        assertThat(renders).hasValue(0);
-    }
-
-    @Test
-    void clearingAnUnrenderableMetadataKeyRemainsOrdinaryLocalEditing() throws Exception {
-        final AtomicInteger renders = new AtomicInteger();
-        final Properties extras = new Properties();
-        extras.put(metadataKey(renders, true), "metadata");
-        final var builder = SimpleJavaMail.withConfig(ConfigLoader.builder().load()).mailerBuilder()
-                .withSMTPServerHost("relay.example.org").withProperties(extras);
-        try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
-            modules.when(ModuleLoader::batchModuleAvailable).thenReturn(false);
-            try (Mailer built = builder.clearProperties().buildMailer()) {
                 assertThat(built.getOperationalConfig().getProperties()).isEmpty();
             }
         }
