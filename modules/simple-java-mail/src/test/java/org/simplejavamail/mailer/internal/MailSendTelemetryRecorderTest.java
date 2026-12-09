@@ -16,6 +16,8 @@ import org.simplejavamail.internal.telemetry.MailSendTelemetryReport;
 import java.lang.reflect.Field;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -107,12 +109,13 @@ class MailSendTelemetryRecorderTest {
         when(captured.beginSend(any(), any())).thenReturn(telemetry);
         when(telemetry.beginSubmission(anyBoolean())).thenReturn(submission);
         when(submission.makeCurrent()).thenReturn(() -> { });
-        final AtomicReference<MailSendOutcome> outcome = new AtomicReference<>();
+        final List<MailSendOutcome> outcomes = new ArrayList<>();
+        final Email email = SimpleJavaMail.withConfig(ConfigLoader.builder().load()).emailBuilder().startingBlank().buildEmail();
         final MailSendAttempt attempt = MailSendObserverNotifier.builder()
-                .handlers(org.simplejavamail.api.mailer.MailSendHandlers.builder().withResultObserver(outcome::set).build())
+                .handlers(org.simplejavamail.api.mailer.MailSendHandlers.builder().withResultObserver(outcomes::add).build())
                 .telemetry(runtime)
                 .build()
-                .beginAttempt(SimpleJavaMail.withConfig(ConfigLoader.builder().load()).emailBuilder().startingBlank().buildEmail());
+                .beginAttempt(email);
         final MailSubmissionReceipt receipt = MailSubmissionReceiptImpl.builder()
                 .submittedAt(Instant.EPOCH)
                 .status(MailSubmissionStatus.ACCEPTED)
@@ -120,14 +123,24 @@ class MailSendTelemetryRecorderTest {
                 .retryDisposition(MailRetryDisposition.DO_NOT_RETRY)
                 .build();
         final RuntimeException failure = new IllegalStateException("cleanup failed");
+        attempt.readyForAdmission();
+        attempt.prepared(email);
+        attempt.started();
+        attempt.diagnostics().startConnectionAcquisition();
         attempt.diagnostics().startSubmission();
         attempt.diagnostics().submissionInvoked();
         attempt.diagnostics().submissionReturned(receipt, true);
         attempt.diagnostics().startCleanup();
         attempt.completeWithFailure(failure);
         attempt.completeWithFailure(failure);
-        assertThat(outcome.get().getSubmissionReceipt()).containsSame(receipt);
-        assertThat(outcome.get().getFailure()).containsSame(failure);
+        attempt.completeSuccessfully(receipt);
+        assertThat(outcomes).hasSize(1);
+        final MailSendOutcome outcome = outcomes.get(0);
+        assertThat(outcome.isSuccessful()).isFalse();
+        assertThat(outcome.getSubmissionReceipt()).containsSame(receipt);
+        assertThat(outcome.getFailure()).containsSame(failure);
+        assertThat(outcome.getDiagnostics().orElseThrow().getCleanup().isFailureObservedHere()).isTrue();
+        assertThat(attempt.diagnostics().capturedReceipt()).isNull();
         verify(submission).complete(true, MailSubmissionStatus.ACCEPTED, null, null, null);
         verify(telemetry).complete(argThat(report -> !report.isSuccessful()
                 && report.getSubmissionStatus() == MailSubmissionStatus.ACCEPTED && report.getFailure() == failure));

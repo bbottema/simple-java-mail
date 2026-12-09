@@ -68,29 +68,6 @@ class MailSendAttemptDiagnosticsTest {
 		}
 	}
 
-	@Test
-	void genericCleanupFailureRetainsTheExactProducedReceiptAndPublishesOnlyOnce() {
-		final List<MailSendOutcome> outcomes = new ArrayList<>();
-		final MailSendAttempt attempt = new MailSendObserverNotifier(outcomes::add, false).beginAttempt(mock(Email.class));
-		attempt.readyForAdmission();
-		attempt.prepared(mock(Email.class));
-		attempt.started();
-		attempt.diagnostics().startConnectionAcquisition();
-		attempt.diagnostics().startSubmission();
-		final MailSubmissionReceipt receipt = receipt();
-		attempt.diagnostics().receiptProduced(receipt);
-		attempt.diagnostics().startCleanup();
-		final RuntimeException failure = new IllegalStateException("cleanup failed");
-		attempt.completeWithFailure(failure);
-		attempt.completeSuccessfully(receipt);
-		assertThat(outcomes).hasSize(1);
-		assertThat(outcomes.get(0).isSuccessful()).isFalse();
-		assertThat(outcomes.get(0).getSubmissionReceipt()).containsSame(receipt);
-		assertThat(outcomes.get(0).getFailure()).containsSame(failure);
-		assertThat(outcomes.get(0).getDiagnostics().orElseThrow().getCleanup().isFailureObservedHere()).isTrue();
-		assertThat(attempt.diagnostics().capturedReceipt()).isNull();
-	}
-
 	@ParameterizedTest
 	@ValueSource(booleans = {false, true})
 	void exceptionReceiptsArePreservedOnlyAfterSubmissionBegins(final boolean submissionStarted) {
