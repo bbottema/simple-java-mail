@@ -48,6 +48,7 @@ final class MailerSessionSettings {
     @Nullable private final String localBindAddress;
     @Nullable private final Integer localBindPort;
     @Nullable private final String smtpClientHostname;
+    @Nullable private final Boolean smtpPipelining;
     private final List<String> sslHostsToTrust;
     private final boolean trustAllSSLHost;
     @Nullable private final Boolean verifyingServerIdentity;
@@ -185,6 +186,7 @@ final class MailerSessionSettings {
             case SMTP_LOCAL_ADDRESS: overrides.put(strategy.propertyNameLocalAddress(), stringValue(value)); break;
             case SMTP_LOCAL_PORT: overrides.put(strategy.propertyNameLocalPort(), stringValue(value)); break;
             case SMTP_CLIENT_HOSTNAME: overrides.put(strategy.propertyNameLocalHost(), stringValue(value)); break;
+            case SMTP_PIPELINING: overrides.put(strategy.propertyNamePipelining(), stringValue(value)); break;
             case DEFAULT_VERIFY_SERVER_IDENTITY: overrides.put(strategy.propertyNameCheckServerIdentity(), stringValue(value)); break;
             default: break; // Certificate trust has two cooperating settings, resolved together below.
         }
@@ -209,6 +211,7 @@ final class MailerSessionSettings {
     private static MailerSessionSettings snapshot(@Nullable final TransportStrategy strategy, final Map<String, Object> overrides,
             final Properties effective, final SessionDebugConfig debugBaseline, final boolean applyDebugEnabled, final boolean applyDebugOutput) {
         final String trusted = strategy == null ? null : effective.getProperty(strategy.propertyNameSSLTrust());
+        final Object pipelining = strategy == null ? null : propertyValue(effective, strategy.propertyNamePipelining());
         return MailerSessionSettings.builder()
                 .transportStrategy(strategy)
                 .effectiveProperties(effective)
@@ -222,6 +225,7 @@ final class MailerSessionSettings {
                 .localBindAddress(strategy == null ? null : effective.getProperty(strategy.propertyNameLocalAddress()))
                 .localBindPort(strategy == null ? null : integerValue(propertyValue(effective, strategy.propertyNameLocalPort())))
                 .smtpClientHostname(strategy == null ? null : effective.getProperty(strategy.propertyNameLocalHost()))
+                .smtpPipelining(pipelining == null ? null : Boolean.TRUE.equals(booleanValue(pipelining)))
                 .sslHostsToTrust(ConnectionPropertyValues.trustedHosts(trusted))
                 .trustAllSSLHost("*".equals(trusted))
                 .verifyingServerIdentity(strategy == null ? null : booleanValue(propertyValue(effective, strategy.propertyNameCheckServerIdentity())))

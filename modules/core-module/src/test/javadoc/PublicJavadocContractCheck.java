@@ -78,12 +78,13 @@ public final class PublicJavadocContractCheck {
         requireGetters("mailer/SmtpTlsDetails", "getProtocol", "getCipherSuite", "getPeerIdentities", "isServerIdentityCheckEnabled");
         requireGetters("mailer/spi/DeliveryRecipient", "getAddress", "getNotifyOptions");
         requireGetters("mailer/config/OperationalConfig", "getSessionTimeout", "getConnectTimeout", "getReadTimeout", "getWriteTimeout");
-        requireGetters("mailer/config/OperationalConfig", "getConnectionConflictPolicy");
+        requireGetters("mailer/config/OperationalConfig", "getConnectionConflictPolicy", "isSmtpPipeliningEnabled");
         requireText("mailer/config/ConnectionConflictPolicy", "REJECT_CONFLICTS");
         requireText("mailer/config/ConnectionConflictPolicy", "ALLOW_EXPLICIT_OVERRIDES");
         requireLinkedCompanions("mailer/MailerGenericBuilder", "getConnectionConflictPolicy", "resetConnectionConflictPolicy",
                 "useConfiguredConnectionConflictPolicy");
-        requireGetters("mailer/config/ConnectionConfig", "getSessionTimeout", "getConnectTimeout", "getReadTimeout", "getWriteTimeout");
+        requireGetters("mailer/config/ConnectionConfig", "getSessionTimeout", "getConnectTimeout", "getReadTimeout", "getWriteTimeout",
+                "getSmtpPipelining");
         requireText("mailer/config/ConnectionConfig", "ConnectionConfig.Builder.html#withConnectTimeout(java.time.Duration)");
         requireText("mailer/config/ConnectionConfig", "ConnectionConfig.Builder.html#withReadTimeout(java.time.Duration)");
         requireText("mailer/config/ConnectionConfig", "ConnectionConfig.Builder.html#withWriteTimeout(java.time.Duration)");
@@ -134,7 +135,8 @@ public final class PublicJavadocContractCheck {
         requireLinkedCompanions("mailer/config/SendingLimitsConfig.Builder", "getMessageRateLimit", "clearMessageRateLimit");
         requireLinkedCompanions("mailer/config/ConnectionConfig.Builder", "getSessionTimeout", "resetSessionTimeout", "useConfiguredSessionTimeout",
                 "getConnectTimeout", "resetConnectTimeout", "useConfiguredConnectTimeout", "getReadTimeout", "resetReadTimeout", "useConfiguredReadTimeout",
-                "getWriteTimeout", "resetWriteTimeout", "useConfiguredWriteTimeout", "clearLocalBindAddress");
+                "getWriteTimeout", "resetWriteTimeout", "useConfiguredWriteTimeout", "clearLocalBindAddress",
+                "getSmtpPipelining", "resetSmtpPipelining", "useConfiguredSmtpPipelining");
         requireLinkedCompanions("mailer/config/TlsConfig.Builder", "getTrustAllHosts", "clearCustomSSLFactoryClass");
         requireLinkedCompanions("mailer/config/ValidationConfig.Builder", "getEmailValidator", "clearEmailValidator", "resetEmailValidator");
         requireLinkedCompanions("email/config/ImageResolutionConfig.Builder", "getEmbeddedImageBaseDir", "clearEmbeddedImageBaseDir");

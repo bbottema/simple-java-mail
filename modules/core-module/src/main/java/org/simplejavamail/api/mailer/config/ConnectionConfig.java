@@ -26,6 +26,7 @@ public class ConnectionConfig {
     @Nullable String smtpClientHostname;
     boolean smtpClientHostnameCleared;
     @Nullable Boolean legacySmtpContentSupport;
+    @Nullable Boolean smtpPipelining;
 
     private ConnectionConfig(final Builder builder) {
         connectTimeout = builder.connectTimeout;
@@ -41,6 +42,7 @@ public class ConnectionConfig {
         smtpClientHostname = builder.smtpClientHostname;
         smtpClientHostnameCleared = builder.smtpClientHostnameCleared;
         legacySmtpContentSupport = builder.legacySmtpContentSupport;
+        smtpPipelining = builder.smtpPipelining;
     }
 
     /** @return A builder containing no supplied choices. */
@@ -91,6 +93,11 @@ public class ConnectionConfig {
     public boolean isSmtpClientHostnameCleared() { return smtpClientHostnameCleared; }
     /** @see Builder#withLegacySmtpContentSupport(boolean) */
     @Nullable public Boolean getLegacySmtpContentSupport() { return legacySmtpContentSupport; }
+    /**
+     * Returns the supplied permission, or {@code null} when no choice is supplied here.
+     * @see Builder#withSmtpPipelining(boolean)
+     */
+    @Nullable public Boolean getSmtpPipelining() { return smtpPipelining; }
 
     @Nullable private static Duration commonTimeout(final Duration connectTimeout, final Duration readTimeout, final Duration writeTimeout) {
         return connectTimeout != null && connectTimeout.equals(readTimeout) && connectTimeout.equals(writeTimeout) ? connectTimeout : null;
@@ -108,6 +115,7 @@ public class ConnectionConfig {
         private String smtpClientHostname;
         private boolean smtpClientHostnameCleared;
         private Boolean legacySmtpContentSupport;
+        private Boolean smtpPipelining;
         private Builder() { }
         private Builder(final ConnectionConfig config) {
             connectTimeout = config.connectTimeout;
@@ -120,6 +128,7 @@ public class ConnectionConfig {
             smtpClientHostname = config.smtpClientHostname;
             smtpClientHostnameCleared = config.smtpClientHostnameCleared;
             legacySmtpContentSupport = config.legacySmtpContentSupport;
+            smtpPipelining = config.smtpPipelining;
         }
         /**
          * Sets the same socket timeout for connecting, reading and writing. This is not a deadline for the whole send.
@@ -389,6 +398,32 @@ public class ConnectionConfig {
          * @see #withLegacySmtpContentSupport(boolean)
          */
         @NotNull public Builder useConfiguredLegacySmtpContentSupport() { legacySmtpContentSupport = null; return this; }
+        /**
+         * Allows Angus to pipeline SMTP envelope commands ({@code MAIL FROM} and {@code RCPT TO}).
+         * Angus pipelines them only when the relay advertises PIPELINING on the current connection and the transport can use it.
+         * Otherwise the envelope stays sequential. This setting applies to SMTP, STARTTLS and SMTPS, and does not change how the message body is sent.
+         * <p>
+         * The built-in setting for an SJM-created Angus Session is {@value MailerGenericBuilder#DEFAULT_SMTP_PIPELINING}.
+         * Leaving this choice unset does not replace a caller-supplied Session's setting or fill in a missing one.
+         * Explicit choices follow {@link MailerGenericBuilder#withConnectionConflictPolicy(ConnectionConflictPolicy)} and configuration locks.
+         * This setting does not require support from a custom mailer or another transport provider.
+         *
+         * @param enabled Whether to allow envelope pipelining when available, or keep the envelope sequential.
+         * @see OperationalConfig#isSmtpPipeliningEnabled()
+         */
+        @NotNull public Builder withSmtpPipelining(final boolean enabled) { smtpPipelining = enabled; return this; }
+        /** @see #withSmtpPipelining(boolean) */
+        @Nullable public Boolean getSmtpPipelining() { return smtpPipelining; }
+        /**
+         * Selects the built-in permission rather than the captured configuration. Conflict and lock rules still apply.
+         * @see #withSmtpPipelining(boolean)
+         */
+        @NotNull public Builder resetSmtpPipelining() { return withSmtpPipelining(MailerGenericBuilder.DEFAULT_SMTP_PIPELINING); }
+        /**
+         * Removes the local choice so applicable configuration or the supplied Session supplies it again.
+         * @see #withSmtpPipelining(boolean)
+         */
+        @NotNull public Builder useConfiguredSmtpPipelining() { smtpPipelining = null; return this; }
         /**
          * Configures the local/source address and optional local/source port that Jakarta Mail should bind the outgoing
          * SMTP socket to.

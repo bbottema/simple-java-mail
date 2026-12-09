@@ -117,6 +117,13 @@ public interface OperationalConfig {
 	boolean isLegacySmtpContentSupportEnabled();
 
 	/**
+	 * Returns the resolved permission to pipeline the SMTP envelope.
+	 * This does not indicate provider support, relay support, or whether a particular send used pipelining.
+	 * @see org.simplejavamail.api.mailer.config.ConnectionConfig.Builder#withSmtpPipelining(boolean)
+	 */
+	boolean isSmtpPipeliningEnabled();
+
+	/**
 	 * Resolved telemetry settings, including activation and endpoint permission.
 	 * @see MailerGenericBuilder#withTelemetryConfig(MailSendTelemetryConfig)
 	 */

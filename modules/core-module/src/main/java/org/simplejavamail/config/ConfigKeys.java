@@ -75,6 +75,7 @@ public final class ConfigKeys {
 
     /** Configured input for {@code simplejavamail.smtp.legacycontentsupport}. */
     public static final ConfigKey<Boolean> SMTP_LEGACY_CONTENT_SUPPORT = PropertySchema.booleanKey(Property.SMTP_LEGACY_CONTENT_SUPPORT);
+    public static final ConfigKey<Boolean> SMTP_PIPELINING = PropertySchema.booleanKey(Property.SMTP_PIPELINING);
 
     /** Configured input for {@code simplejavamail.telemetry.enabled}. */
     public static final ConfigKey<Boolean> TELEMETRY_ENABLED = PropertySchema.booleanKey(Property.TELEMETRY_ENABLED);

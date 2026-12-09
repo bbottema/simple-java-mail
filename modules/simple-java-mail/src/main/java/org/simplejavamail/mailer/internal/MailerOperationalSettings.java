@@ -28,6 +28,7 @@ import static java.util.Objects.requireNonNull;
 import static org.simplejavamail.api.mailer.MailerGenericBuilder.DEFAULT_ASYNC_QUEUE_CAPACITY;
 import static org.simplejavamail.api.mailer.MailerGenericBuilder.DEFAULT_ASYNC_QUEUE_OVERFLOW_POLICY;
 import static org.simplejavamail.api.mailer.MailerGenericBuilder.DEFAULT_ASYNC_QUEUE_WAIT_TIMEOUT;
+import static org.simplejavamail.api.mailer.MailerGenericBuilder.DEFAULT_SMTP_PIPELINING;
 
 /** Detached operational choices; runtime executor creation belongs to the accepted Mailer construction plan. */
 @Getter(AccessLevel.PACKAGE)
@@ -125,12 +126,15 @@ final class MailerOperationalSettings {
     }
 
     /** Assemble supplied configuration; default resolution and caller-Session ownership have already been settled by the builder. */
-    OperationalConfig createOperationalConfig(final MailerSessionSettings sessionSettings, final ExecutorService runtimeExecutor) {
+    OperationalConfig createOperationalConfig(final MailerSessionSettings sessionSettings, final ExecutorService runtimeExecutor, final boolean ownsSession) {
+        final Boolean pipelining = sessionSettings.getSmtpPipelining();
+        final boolean smtpPipeliningEnabled = sessionSettings.getTransportStrategy() != null && sessionSettings.getCustomMailer() == null
+                && (pipelining != null ? pipelining : ownsSession && DEFAULT_SMTP_PIPELINING);
         return new OperationalConfigImpl(
                 sessionSettings.copyAdditionalProperties(), sessionSettings.getConnectionConflictPolicy(),
                 sessionSettings.getConnectTimeout(), sessionSettings.getReadTimeout(), sessionSettings.getWriteTimeout(),
                 sessionSettings.getLocalBindAddress(), sessionSettings.getLocalBindPort(), sessionSettings.getSmtpClientHostname(),
-                legacySmtpContentSupportEnabled, telemetryConfig, threadPoolSize, threadPoolKeepAliveTime, clusterKey,
+                legacySmtpContentSupportEnabled, smtpPipeliningEnabled, telemetryConfig, threadPoolSize, threadPoolKeepAliveTime, clusterKey,
                 connectionPoolCoreSize, connectionPoolMaxSize, connectionPoolClaimTimeout, connectionPoolExpireAfter,
                 connectionPoolExpireAfterCreation, connectionPoolLoadBalancingStrategy, connectionPoolClusterConfigs,
                 transportModeLoggingOnly, debugConfig, clientValidationWarningsOnly,

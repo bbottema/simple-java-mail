@@ -211,6 +211,15 @@ public final class CoreOnlyConsumer {
         final java.time.Duration common = configuration.getSessionTimeout();
     }
 
+    public static boolean configureSmtpPipelining(final MailerRegularBuilder<?> builder,
+            final org.simplejavamail.api.mailer.config.OperationalConfig effective) {
+        final var choice = org.simplejavamail.api.mailer.config.ConnectionConfig.builder().withSmtpPipelining(false);
+        final Boolean supplied = choice.getSmtpPipelining();
+        builder.withConnectionConfig(choice.build());
+        builder.getConnectionConfig().toBuilder().resetSmtpPipelining().useConfiguredSmtpPipelining().build().getSmtpPipelining();
+        return effective.isSmtpPipeliningEnabled();
+    }
+
     public static java.util.Collection<Recipient> resetGroupPolicies(final IRecipientsBuilder group) {
         return group.resetSmimeCertificatePolicy().resetDeliveryStatusNotificationNotifyPolicy().buildRecipients();
     }

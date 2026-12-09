@@ -88,6 +88,9 @@ class OperationalConfigImpl implements OperationalConfig {
 	/** @see OperationalConfig#isLegacySmtpContentSupportEnabled() */
 	private final boolean legacySmtpContentSupportEnabled;
 
+	/** @see OperationalConfig#isSmtpPipeliningEnabled() */
+	private final boolean smtpPipeliningEnabled;
+
 	/** @see OperationalConfig#getTelemetryConfig() */
 	@NotNull private final MailSendTelemetryConfig telemetryConfig;
 

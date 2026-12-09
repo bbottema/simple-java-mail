@@ -93,6 +93,16 @@ public class SpringModulePackagingTest {
 	}
 
 	@Test
+	void pipeliningPermissionHasBooleanMetadataForOrdinaryAndLockedConfiguration() throws IOException, URISyntaxException {
+		final String metadata = readUtf8(new File(productionRoot(), CONFIGURATION_METADATA));
+		for (String key : java.util.List.of("simplejavamail.smtp.pipelining", "simplejavamail.locked.smtp.pipelining")) {
+			final int propertyStart = metadata.indexOf("\"name\": \"" + key + "\"");
+			assertThat(propertyStart).isNotNegative();
+			assertThat(metadata.substring(propertyStart, metadata.indexOf('}', propertyStart))).contains("\"type\": \"java.lang.Boolean\"");
+		}
+	}
+
+	@Test
 	void recipientRejectionChoiceHasBooleanMetadataForOrdinaryAndLockedDefaults() throws IOException, URISyntaxException {
 		final String metadata = readUtf8(new File(productionRoot(), CONFIGURATION_METADATA));
 		for (String key : java.util.List.of("simplejavamail.defaults.sendtoacceptedrecipients", "simplejavamail.locked.defaults.sendtoacceptedrecipients")) {

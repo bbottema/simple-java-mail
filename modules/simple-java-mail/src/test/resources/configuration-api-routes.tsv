@@ -414,6 +414,7 @@ org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#resetConnectTimeou
 org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#resetLegacySmtpContentSupport():org.simplejavamail.api.mailer.config.ConnectionConfig$Builder	MAILER_CONTENT_COMPATIBILITY
 org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#resetReadTimeout():org.simplejavamail.api.mailer.config.ConnectionConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#resetSessionTimeout():org.simplejavamail.api.mailer.config.ConnectionConfig$Builder	MAILER_CONNECTION
+org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#resetSmtpPipelining():org.simplejavamail.api.mailer.config.ConnectionConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#resetWriteTimeout():org.simplejavamail.api.mailer.config.ConnectionConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#useConfiguredConnectTimeout():org.simplejavamail.api.mailer.config.ConnectionConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#useConfiguredLegacySmtpContentSupport():org.simplejavamail.api.mailer.config.ConnectionConfig$Builder	MAILER_CONTENT_COMPATIBILITY
@@ -422,6 +423,7 @@ org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#useConfiguredLocal
 org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#useConfiguredReadTimeout():org.simplejavamail.api.mailer.config.ConnectionConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#useConfiguredSessionTimeout():org.simplejavamail.api.mailer.config.ConnectionConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#useConfiguredSmtpClientHostname():org.simplejavamail.api.mailer.config.ConnectionConfig$Builder	MAILER_CONNECTION
+org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#useConfiguredSmtpPipelining():org.simplejavamail.api.mailer.config.ConnectionConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#useConfiguredWriteTimeout():org.simplejavamail.api.mailer.config.ConnectionConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#withConnectTimeout(java.time.Duration):org.simplejavamail.api.mailer.config.ConnectionConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#withLegacySmtpContentSupport(boolean):org.simplejavamail.api.mailer.config.ConnectionConfig$Builder	MAILER_CONTENT_COMPATIBILITY
@@ -431,6 +433,7 @@ org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#withLocalBindPort(
 org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#withReadTimeout(java.time.Duration):org.simplejavamail.api.mailer.config.ConnectionConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#withSessionTimeout(java.time.Duration):org.simplejavamail.api.mailer.config.ConnectionConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#withSmtpClientHostname(java.lang.String):org.simplejavamail.api.mailer.config.ConnectionConfig$Builder	MAILER_CONNECTION
+org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#withSmtpPipelining(boolean):org.simplejavamail.api.mailer.config.ConnectionConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.ConnectionConfig$Builder#withWriteTimeout(java.time.Duration):org.simplejavamail.api.mailer.config.ConnectionConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.ConnectionPoolClusterConfig$ConnectionPoolClusterConfigBuilder#claimTimeout(java.time.Duration):org.simplejavamail.api.mailer.config.ConnectionPoolClusterConfig$ConnectionPoolClusterConfigBuilder	MAILER_POOL
 org.simplejavamail.api.mailer.config.ConnectionPoolClusterConfig$ConnectionPoolClusterConfigBuilder#clearClaimTimeout():org.simplejavamail.api.mailer.config.ConnectionPoolClusterConfig$ConnectionPoolClusterConfigBuilder	MAILER_POOL

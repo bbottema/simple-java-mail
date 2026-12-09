@@ -296,7 +296,7 @@ final class ConnectionConfigurationResolver {
         final Map<Property, Object> applicable = new LinkedHashMap<>(choices);
         for (Property property : List.of(Property.SMTP_HOST, Property.SMTP_PORT, Property.SMTP_USERNAME, Property.SMTP_PASSWORD,
                 Property.TRANSPORT_STRATEGY, Property.PROXY_HOST, Property.PROXY_PORT, Property.PROXY_USERNAME, Property.PROXY_PASSWORD,
-                Property.PROXY_SOCKS5BRIDGE_PORT, Property.CUSTOM_SSLFACTORY_CLASS, Property.OPPORTUNISTIC_TLS)) {
+                Property.PROXY_SOCKS5BRIDGE_PORT, Property.CUSTOM_SSLFACTORY_CLASS, Property.OPPORTUNISTIC_TLS, Property.SMTP_PIPELINING)) {
             applicable.remove(property);
         }
         return applicable;
@@ -509,6 +509,7 @@ final class ConnectionConfigurationResolver {
             case SMTP_LOCAL_ADDRESS: return List.of(strategy.propertyNameLocalAddress());
             case SMTP_LOCAL_PORT: return List.of(strategy.propertyNameLocalPort());
             case SMTP_CLIENT_HOSTNAME: return List.of(strategy.propertyNameLocalHost());
+            case SMTP_PIPELINING: return List.of(strategy.propertyNamePipelining());
             case DEFAULT_SESSION_TIMEOUT_MILLIS:
                 return List.of(strategy.propertyNameConnectionTimeout(), strategy.propertyNameTimeout(), strategy.propertyNameWriteTimeout());
             case DEFAULT_CONNECT_TIMEOUT_MILLIS: return List.of(strategy.propertyNameConnectionTimeout());
@@ -581,6 +582,7 @@ final class ConnectionConfigurationResolver {
             case DEFAULT_WRITE_TIMEOUT_MILLIS: return "withConnectionConfig/withWriteTimeout/withSessionTimeout";
             case SMTP_LOCAL_ADDRESS: case SMTP_LOCAL_PORT: return "withConnectionConfig/withLocalBindAddress";
             case SMTP_CLIENT_HOSTNAME: return "withConnectionConfig/withSmtpClientHostname";
+            case SMTP_PIPELINING: return "withConnectionConfig/withSmtpPipelining";
             default: return "withTlsConfig";
         }
     }

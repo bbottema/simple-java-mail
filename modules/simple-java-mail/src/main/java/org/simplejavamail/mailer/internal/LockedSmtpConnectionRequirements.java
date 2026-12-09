@@ -30,6 +30,7 @@ import static org.simplejavamail.config.ConfigLoader.Property.SMTP_HOST;
 import static org.simplejavamail.config.ConfigLoader.Property.SMTP_LOCAL_ADDRESS;
 import static org.simplejavamail.config.ConfigLoader.Property.SMTP_LOCAL_PORT;
 import static org.simplejavamail.config.ConfigLoader.Property.SMTP_PASSWORD;
+import static org.simplejavamail.config.ConfigLoader.Property.SMTP_PIPELINING;
 import static org.simplejavamail.config.ConfigLoader.Property.SMTP_PORT;
 import static org.simplejavamail.config.ConfigLoader.Property.SMTP_USERNAME;
 import static org.simplejavamail.config.ConfigLoader.Property.TRANSPORT_STRATEGY;
@@ -109,6 +110,7 @@ final class LockedSmtpConnectionRequirements {
 			case SMTP_LOCAL_ADDRESS: return List.of(strategy.propertyNameLocalAddress());
 			case SMTP_LOCAL_PORT: return List.of(strategy.propertyNameLocalPort());
 			case SMTP_CLIENT_HOSTNAME: return List.of(strategy.propertyNameLocalHost());
+			case SMTP_PIPELINING: return List.of(strategy.propertyNamePipelining());
 			case DEFAULT_SESSION_TIMEOUT_MILLIS:
 				return List.of(strategy.propertyNameConnectionTimeout(), strategy.propertyNameTimeout(), strategy.propertyNameWriteTimeout());
 			case DEFAULT_CONNECT_TIMEOUT_MILLIS: return List.of(strategy.propertyNameConnectionTimeout());
@@ -134,6 +136,7 @@ final class LockedSmtpConnectionRequirements {
 		map(config, SMTP_LOCAL_ADDRESS, strategy.propertyNameLocalAddress());
 		map(config, SMTP_LOCAL_PORT, strategy.propertyNameLocalPort());
 		map(config, SMTP_CLIENT_HOSTNAME, strategy.propertyNameLocalHost());
+		map(config, SMTP_PIPELINING, strategy.propertyNamePipelining());
 		map(config, DEFAULT_SESSION_TIMEOUT_MILLIS, strategy.propertyNameConnectionTimeout());
 		map(config, DEFAULT_SESSION_TIMEOUT_MILLIS, strategy.propertyNameTimeout());
 		map(config, DEFAULT_SESSION_TIMEOUT_MILLIS, strategy.propertyNameWriteTimeout());

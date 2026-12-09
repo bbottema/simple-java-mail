@@ -181,6 +181,7 @@ final class PropertySchema {
 				Property.SMTP_USERNAME,
 				Property.SMTP_CLIENT_HOSTNAME,
 				Property.SMTP_LEGACY_CONTENT_SUPPORT,
+				Property.SMTP_PIPELINING,
 				Property.SMTP_LOCAL_ADDRESS,
 				Property.SMTP_LOCAL_PORT,
 				Property.DEFAULT_SESSION_TIMEOUT_MILLIS,

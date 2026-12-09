@@ -52,9 +52,20 @@ class ConnectionConfigurationWiringTest {
         final ConnectionConfig.Builder draft = ConnectionConfig.builder().withSessionTimeout(Duration.ofSeconds(9))
                 .withLocalBindAddress("seed", 99).withSmtpClientHostname("seed-client");
         final String name = method.getName();
+        if (name.contains("SmtpPipelining")) {
+            draft.withSmtpPipelining(name.startsWith("with"));
+        }
         final Object[] args = arguments(method, null);
         ConfigurationContractCoverage.invoke(draft, method, args);
         final ConnectionConfig value = draft.build();
+        if (name.contains("SmtpPipelining")) {
+            final Boolean expected = name.startsWith("with") ? Boolean.FALSE : name.startsWith("reset") ? Boolean.TRUE : null;
+            assertThat(draft.getSmtpPipelining()).isEqualTo(expected);
+            assertThat(value.getSmtpPipelining()).isEqualTo(expected);
+            assertThat(value.getSmtpClientHostname()).isEqualTo("seed-client");
+            fields("smtpPipelining");
+            return;
+        }
         if (name.contains("SessionTimeout")) {
             final Duration expected = name.startsWith("with") ? Duration.ofSeconds(3) : name.startsWith("reset") ? Duration.ofSeconds(60) : null;
             assertThat(value.getConnectTimeout()).isEqualTo(expected);

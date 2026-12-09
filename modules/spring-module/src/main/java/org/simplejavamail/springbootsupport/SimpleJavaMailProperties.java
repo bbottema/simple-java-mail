@@ -162,6 +162,8 @@ public class SimpleJavaMailProperties {
         private String clienthostname;
         /** @see MailerGenericBuilder#withLegacySmtpContentSupport(boolean) */
         private Boolean legacycontentsupport;
+        /** @see org.simplejavamail.api.mailer.config.ConnectionConfig.Builder#withSmtpPipelining(boolean) */
+        private Boolean pipelining;
         private String localaddress;
         private String localport;
         private Ratelimit ratelimit;

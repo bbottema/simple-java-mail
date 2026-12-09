@@ -851,7 +851,8 @@ abstract class MailerGenericBuilderImpl<T extends MailerGenericBuilderImpl<?>>
 		}
 		for (final Property property : List.of(Property.DEFAULT_CONNECT_TIMEOUT_MILLIS, Property.DEFAULT_READ_TIMEOUT_MILLIS,
 				Property.DEFAULT_WRITE_TIMEOUT_MILLIS, Property.SMTP_LOCAL_ADDRESS, Property.SMTP_LOCAL_PORT,
-				Property.SMTP_CLIENT_HOSTNAME, Property.DEFAULT_TRUSTED_HOSTS, Property.DEFAULT_TRUST_ALL_HOSTS, Property.DEFAULT_VERIFY_SERVER_IDENTITY)) {
+				Property.SMTP_CLIENT_HOSTNAME, Property.SMTP_PIPELINING, Property.DEFAULT_TRUSTED_HOSTS, Property.DEFAULT_TRUST_ALL_HOSTS,
+				Property.DEFAULT_VERIFY_SERVER_IDENTITY)) {
 			if (locks.contains(property)) {
 				final Object value = config.asMap().get(property);
 				// SJM's configured host list uses semicolons; Jakarta Mail expects spaces between the same host names.
@@ -877,6 +878,10 @@ abstract class MailerGenericBuilderImpl<T extends MailerGenericBuilderImpl<?>>
 		}
 		if (!valueNullOrEmpty(smtpClientHostname)) {
 			choices.put(Property.SMTP_CLIENT_HOSTNAME, smtpClientHostname);
+		}
+		final Boolean configuredPipelining = config.get(ConfigKeys.SMTP_PIPELINING);
+		if (customMailer == null && configuredPipelining != null) {
+			choices.put(Property.SMTP_PIPELINING, configuredPipelining);
 		}
 		// An explicit removal must also replace an unlocked additional Jakarta Mail property on an owned Session.
 		for (final Property property : List.of(Property.SMTP_LOCAL_ADDRESS, Property.SMTP_LOCAL_PORT, Property.SMTP_CLIENT_HOSTNAME)) {
@@ -2308,7 +2313,7 @@ abstract class MailerGenericBuilderImpl<T extends MailerGenericBuilderImpl<?>>
         requireNonNull(choices, "connectionConfig");
         for (Property property : List.of(Property.DEFAULT_SESSION_TIMEOUT_MILLIS, Property.DEFAULT_CONNECT_TIMEOUT_MILLIS,
                 Property.DEFAULT_READ_TIMEOUT_MILLIS, Property.DEFAULT_WRITE_TIMEOUT_MILLIS,
-                Property.SMTP_LOCAL_ADDRESS, Property.SMTP_LOCAL_PORT, Property.SMTP_CLIENT_HOSTNAME)) {
+                Property.SMTP_LOCAL_ADDRESS, Property.SMTP_LOCAL_PORT, Property.SMTP_CLIENT_HOSTNAME, Property.SMTP_PIPELINING)) {
             explicitSessionSettings.remove(property);
         }
         connectTimeout = socketTimeoutChoice(choices.getConnectTimeout(), ConfigKeys.CONNECT_TIMEOUT);
@@ -2331,6 +2336,7 @@ abstract class MailerGenericBuilderImpl<T extends MailerGenericBuilderImpl<?>>
         if (choices.getLocalBindAddress() != null || choices.isLocalBindAddressCleared()) { customizedSessionSetting(Property.SMTP_LOCAL_ADDRESS, localBindAddress); }
         if (choices.getLocalBindPort() != null || choices.isLocalBindPortCleared()) { customizedSessionSetting(Property.SMTP_LOCAL_PORT, localBindPort); }
         if (choices.getSmtpClientHostname() != null || choices.isSmtpClientHostnameCleared()) { customizedSessionSetting(Property.SMTP_CLIENT_HOSTNAME, smtpClientHostname); }
+        if (choices.getSmtpPipelining() != null) { customizedSessionSetting(Property.SMTP_PIPELINING, choices.getSmtpPipelining()); }
         connectionConfig = choices;
         return (T) this;
     }
@@ -2338,6 +2344,16 @@ abstract class MailerGenericBuilderImpl<T extends MailerGenericBuilderImpl<?>>
     @Override @NotNull public ConnectionConfig getConnectionConfig() { return connectionConfig; }
     /** @see MailerGenericBuilder#useConfiguredConnectionConfig() */
     @Override public T useConfiguredConnectionConfig() { return withConnectionConfig(ConnectionConfig.builder().build()); }
+
+    /** @see ConnectionConfig.Builder#withSmtpPipelining(boolean) */
+    @Override public T withSmtpPipelining(final boolean enabled) {
+        return withConnectionConfig(connectionConfig.toBuilder().withSmtpPipelining(enabled).build());
+    }
+
+    /** @see ConnectionConfig.Builder#resetSmtpPipelining() */
+    @Override public T resetSmtpPipelining() {
+        return withConnectionConfig(connectionConfig.toBuilder().resetSmtpPipelining().build());
+    }
 
     /** @see MailerGenericBuilder#withTlsConfig(TlsConfig) */
     @Override public T withTlsConfig(@NotNull final TlsConfig choices) {

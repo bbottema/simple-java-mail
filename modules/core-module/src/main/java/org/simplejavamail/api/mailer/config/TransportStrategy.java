@@ -860,6 +860,10 @@ public enum TransportStrategy {
 	 * For internal use only.
 	 */
 	public abstract String propertyNameLocalHost();
+	/** @return Provider property for permitting envelope PIPELINING on this transport's protocol. */
+	public String propertyNamePipelining() {
+		return this == SMTPS || this == SMTPS_OAUTH2 ? "mail.smtps.pipelining" : "mail.smtp.pipelining";
+	}
 	/**
 	 * For internal use only.
 	 *

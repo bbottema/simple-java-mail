@@ -242,6 +242,8 @@ public interface MailerGenericBuilder<T extends MailerGenericBuilder<?>> {
 	SessionDebugOutput DEFAULT_JAVAXMAIL_DEBUG_OUTPUT = SessionDebugOutput.STDOUT;
 	/** Defaults to {@value}: require advertised support for internationalized addresses and raw 8-bit content. */
 	boolean DEFAULT_LEGACY_SMTP_CONTENT_SUPPORT = false;
+	/** Allows negotiated envelope PIPELINING on SJM-created Angus Sessions by default. */
+	boolean DEFAULT_SMTP_PIPELINING = true;
 	/** Defaults to {@value}: mail-send telemetry is opt-in through Java configuration or properties. */
 	boolean DEFAULT_MAIL_SEND_TELEMETRY_ENABLED = false;
 	/** Defaults to {@value}: do not include SMTP host/port in mail-send telemetry unless permitted explicitly or by properties. */

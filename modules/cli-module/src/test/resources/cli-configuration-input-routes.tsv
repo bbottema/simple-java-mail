@@ -150,6 +150,7 @@
 --mailer:resetReadTimeout	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#resetReadTimeout():org.simplejavamail.api.mailer.MailerGenericBuilder
 --mailer:resetRecipientRateLimit	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#resetRecipientRateLimit():org.simplejavamail.api.mailer.MailerGenericBuilder
 --mailer:resetSessionTimeout	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#resetSessionTimeout():org.simplejavamail.api.mailer.MailerGenericBuilder
+--mailer:resetSmtpPipelining	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#resetSmtpPipelining():org.simplejavamail.api.mailer.MailerGenericBuilder
 --mailer:resetThreadPoolKeepAliveTime	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#resetThreadPoolKeepAliveTime():org.simplejavamail.api.mailer.MailerGenericBuilder
 --mailer:resetThreadPoolSize	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#resetThreadPoolSize():org.simplejavamail.api.mailer.MailerGenericBuilder
 --mailer:resetTransportModeLoggingOnly	org.simplejavamail.api.mailer.MailerGenericBuilder#resetTransportModeLoggingOnly():org.simplejavamail.api.mailer.MailerGenericBuilder
@@ -206,6 +207,7 @@
 --mailer:withSMTPServer	org.simplejavamail.api.mailer.MailerRegularBuilder#withSMTPServer(java.lang.String,java.lang.Integer,java.lang.String,java.lang.String):org.simplejavamail.api.mailer.MailerRegularBuilder
 --mailer:withSessionTimeout	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#withSessionTimeout(java.lang.Integer):org.simplejavamail.api.mailer.MailerGenericBuilder
 --mailer:withSmtpClientHostname	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#withSmtpClientHostname(java.lang.String):org.simplejavamail.api.mailer.MailerGenericBuilder
+--mailer:withSmtpPipelining	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#withSmtpPipelining(boolean):org.simplejavamail.api.mailer.MailerGenericBuilder
 --mailer:withThreadPoolKeepAliveTime	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#withThreadPoolKeepAliveTime(java.lang.Integer):org.simplejavamail.api.mailer.MailerGenericBuilder
 --mailer:withThreadPoolSize	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#withThreadPoolSize(java.lang.Integer):org.simplejavamail.api.mailer.MailerGenericBuilder
 --mailer:withTransportModeLoggingOnly	org.simplejavamail.api.mailer.MailerGenericBuilder#withTransportModeLoggingOnly(java.lang.Boolean):org.simplejavamail.api.mailer.MailerGenericBuilder

@@ -46,7 +46,7 @@ final class CliMailerInputFixture {
                 .withTransportModeLoggingOnly(!option.equals("withTransportModeLoggingOnly"))
                 .withConnectionConflictPolicy(ConnectionConflictPolicy.ALLOW_EXPLICIT_OVERRIDES)
                 .withConnectionConfig(ConnectionConfig.builder().withSessionTimeout(Duration.ofSeconds(9))
-                        .withLocalBindAddress("127.0.0.2", 99).withSmtpClientHostname("before-client").build())
+                        .withLocalBindAddress("127.0.0.2", 99).withSmtpClientHostname("before-client").withSmtpPipelining(false).build())
                 .withProxyConfig(SocksProxyConfig.builder().withHost("before-proxy").withPort(1099)
                         .withUsername("before-proxy-user").withPassword("before-proxy-password").withBridgePort(1090).build())
                 .withTlsConfig(TlsConfig.builder().trustingSSLHosts("before-trust").trustingAllHosts(option.equals("resetTrustingAllHosts"))
@@ -119,6 +119,8 @@ final class CliMailerInputFixture {
             case "clearLocalBindAddress": equal(session, "getLocalBindAddress", null); equal(session, "getLocalBindPort", null); return;
             case "withSmtpClientHostname": equal(session, "getSmtpClientHostname", first); return;
             case "clearSmtpClientHostname": equal(session, "getSmtpClientHostname", null); return;
+            case "withSmtpPipelining": equal(session, "getSmtpPipelining", first); return;
+            case "resetSmtpPipelining": equal(session, "getSmtpPipelining", true); return;
             case "withProxy":
                 final Object proxy = read(session, "getProxyConfig");
                 equal(proxy, "getRemoteProxyHost", convertedArgs.get(0)); equal(proxy, "getRemoteProxyPort", convertedArgs.get(1));

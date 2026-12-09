@@ -8,10 +8,13 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.api.mailer.spi.MailTransportProgress;
 import org.simplejavamail.api.mailer.spi.MailTransportLifecycleAdapter;
+import org.simplejavamail.api.mailer.config.TransportStrategy;
 import org.simplejavamail.internal.util.MailTransportLifecycleResolver;
 
 import java.util.Optional;
 import java.util.Properties;
+
+import static org.simplejavamail.api.mailer.MailerGenericBuilder.DEFAULT_SMTP_PIPELINING;
 
 /** Installs owned Angus resources and protocol handling; application factories retain their TLS decisions. */
 public final class AngusMailTransportLifecycleAdapter implements MailTransportLifecycleAdapter {
@@ -32,6 +35,12 @@ public final class AngusMailTransportLifecycleAdapter implements MailTransportLi
         // containsKey preserves explicit Boolean values; getProperty also sees inherited defaults.
         if (!properties.containsKey("mail.mime.allowutf8") && properties.getProperty("mail.mime.allowutf8") == null) {
             properties.setProperty("mail.mime.allowutf8", "true");
+        }
+        if ("smtp".equals(protocol) || "smtps".equals(protocol)) {
+            final String pipelining = ("smtps".equals(protocol) ? TransportStrategy.SMTPS : TransportStrategy.SMTP).propertyNamePipelining();
+            if (!properties.containsKey(pipelining) && properties.getProperty(pipelining) == null) {
+                properties.setProperty(pipelining, Boolean.toString(DEFAULT_SMTP_PIPELINING));
+            }
         }
         AngusSocketFactories.configure(properties, prefix, MailTransportLifecycleResolver.ownedSocksEndpoint(session, protocol));
         AngusWriteTimeoutScheduler.configure(properties, prefix);

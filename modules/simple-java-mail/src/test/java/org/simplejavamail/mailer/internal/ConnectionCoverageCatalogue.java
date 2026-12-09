@@ -24,7 +24,7 @@ final class ConnectionCoverageCatalogue {
         access(aliases, Access.SESSION_STRING, "host", "user", "socks.host", "localaddress", "localhost",
                 "ssl.socketFactory.class", "socketFactory.class", "auth.mechanisms", "ssl.trust", "class");
         access(aliases, Access.PROPERTY_INTEGER, "port", "socks.port", "localport", "connectiontimeout", "timeout", "writetimeout");
-        access(aliases, Access.PROPERTY_BOOLEAN, "auth", "ssl.checkserveridentity", "starttls.enable", "starttls.required", "ssl.enable",
+        access(aliases, Access.PROPERTY_BOOLEAN, "auth", "pipelining", "ssl.checkserveridentity", "starttls.enable", "starttls.required", "ssl.enable",
                 "auth.login.disable", "auth.plain.disable", "auth.digest-md5.disable", "auth.ntlm.disable", "auth.xoauth2.disable");
         access(aliases, Access.DIRECT_RESOURCE, "ssl.socketFactory", "socketFactory");
         aliases.put("mail.transport.protocol", Access.SESSION_STRING);
@@ -43,7 +43,7 @@ final class ConnectionCoverageCatalogue {
         final Map<String, Grammar> aliases = new LinkedHashMap<>();
         grammar(aliases, Grammar.TEXT, "host", "user", "localaddress", "localhost", "auth.mechanisms", "class");
         grammar(aliases, Grammar.INTEGER, "port", "socks.port", "localport", "connectiontimeout", "timeout", "writetimeout");
-        grammar(aliases, Grammar.BOOLEAN, "auth", "ssl.checkserveridentity", "starttls.enable", "starttls.required", "ssl.enable",
+        grammar(aliases, Grammar.BOOLEAN, "auth", "pipelining", "ssl.checkserveridentity", "starttls.enable", "starttls.required", "ssl.enable",
                 "auth.login.disable", "auth.plain.disable", "auth.digest-md5.disable", "auth.ntlm.disable", "auth.xoauth2.disable");
         grammar(aliases, Grammar.SOCKS_ENDPOINT, "socks.host");
         grammar(aliases, Grammar.TRUST_HOSTS, "ssl.trust");
@@ -75,6 +75,7 @@ final class ConnectionCoverageCatalogue {
         }
         result.put(Property.DEFAULT_VERIFY_SERVER_IDENTITY, Kind.BOOLEAN);
         result.put(Property.OPPORTUNISTIC_TLS, Kind.BOOLEAN);
+        result.put(Property.SMTP_PIPELINING, Kind.BOOLEAN);
         return Collections.unmodifiableMap(result);
     }
 
@@ -82,7 +83,7 @@ final class ConnectionCoverageCatalogue {
         final Map<String, Kind> result = new LinkedHashMap<>();
         add(result, Kind.TEXT, "host", "user", "socks.host", "localaddress", "localhost", "ssl.socketFactory.class", "socketFactory.class", "auth.mechanisms", "class");
         add(result, Kind.NUMBER, "port", "socks.port", "localport", "connectiontimeout", "timeout", "writetimeout");
-        add(result, Kind.BOOLEAN, "auth", "ssl.checkserveridentity", "starttls.enable", "starttls.required", "ssl.enable",
+        add(result, Kind.BOOLEAN, "auth", "pipelining", "ssl.checkserveridentity", "starttls.enable", "starttls.required", "ssl.enable",
                 "auth.login.disable", "auth.plain.disable", "auth.digest-md5.disable", "auth.ntlm.disable", "auth.xoauth2.disable");
         add(result, Kind.TRUST, "ssl.trust");
         add(result, Kind.FACTORY, "ssl.socketFactory", "socketFactory");

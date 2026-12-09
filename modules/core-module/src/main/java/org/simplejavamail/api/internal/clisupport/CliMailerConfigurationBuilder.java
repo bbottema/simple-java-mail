@@ -541,6 +541,19 @@ public interface CliMailerConfigurationBuilder {
 	MailerGenericBuilder<?> resetLegacySmtpContentSupport();
 
 	/**
+	 * Allows negotiated SMTP envelope pipelining when the relay and Angus transport support it. Use false for sequential sending.
+	 * @param enabled Whether to allow envelope pipelining.
+	 * @see org.simplejavamail.api.mailer.config.ConnectionConfig.Builder#withSmtpPipelining(boolean)
+	 */
+	MailerGenericBuilder<?> withSmtpPipelining(boolean enabled);
+
+	/**
+	 * Selects SJM's built-in permission rather than the captured configuration.
+	 * @see org.simplejavamail.api.mailer.config.ConnectionConfig.Builder#resetSmtpPipelining()
+	 */
+	MailerGenericBuilder<?> resetSmtpPipelining();
+
+	/**
 	 * Sets the email address validator used when validating and sending emails using the current <code>Mailer</code> instance.
 	 * <p>
 	 * Defaults to {@link JMail#strictValidator()}.

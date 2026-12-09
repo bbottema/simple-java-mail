@@ -24,7 +24,7 @@ final class ConnectionPropertyValues {
     private static Map<String, Kind> members() {
         final Map<String, Kind> members = new LinkedHashMap<>();
         register(members, Kind.INTEGER, "port", "socks.port", "localport", "connectiontimeout", "timeout", "writetimeout");
-        register(members, Kind.BOOLEAN, "auth", "ssl.checkserveridentity", "starttls.enable", "starttls.required", "ssl.enable",
+        register(members, Kind.BOOLEAN, "auth", "ssl.checkserveridentity", "starttls.enable", "starttls.required", "ssl.enable", "pipelining",
                 "auth.login.disable", "auth.plain.disable", "auth.digest-md5.disable", "auth.ntlm.disable", "auth.xoauth2.disable");
         register(members, Kind.TRUST, "ssl.trust");
         register(members, Kind.TEXT, "host", "user", "socks.host", "localaddress", "localhost", "ssl.socketFactory.class",
