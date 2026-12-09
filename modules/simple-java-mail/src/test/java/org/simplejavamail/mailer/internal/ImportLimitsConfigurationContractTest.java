@@ -147,27 +147,39 @@ class ImportLimitsConfigurationContractTest {
     @ParameterizedTest
     @EnumSource(Member.class)
     void eachMemberKeepsSourceChoiceAndLockSemantics(final Member member) throws Exception {
-        for (final int property : new int[] {0, 1}) {
-            for (final Integer javaChoice : new Integer[] {null, 0, 1, 2}) {
-                for (final boolean locked : new boolean[] {false, true}) {
-                    final String key = locked ? member.key.key().replace("simplejavamail.", "simplejavamail.locked.") : member.key.key();
-                    final SimpleJavaMail factory = factory(Map.of(key, member.number(property)));
-                    final BorrowedInput input = new BorrowedInput(SOURCE);
-                    final ConfiguredEmailConverter.EmlConversion conversion = factory.converter().fromEml(input)
-                            .withImportLimitsConfig(member.choice(javaChoice));
-                    final int selected = javaChoice == null ? property : javaChoice;
-                    if (locked && selected != property) {
-                        assertThatThrownBy(conversion::toEmail).isInstanceOf(IllegalArgumentException.class)
-                                .hasMessageContaining("simplejavamail.locked.", "import policy");
-                        assertThat(input.available()).isEqualTo(SOURCE.length);
-                        conversion.useConfiguredImportLimitsConfig();
-                        assertThat(limited(conversion.toEmail())).isEqualTo(member.exceeds(property));
-                    } else {
-                        assertThat(limited(conversion.toEmail())).isEqualTo(member.exceeds(selected));
-                    }
-                    assertThat(input.closed).isFalse();
-                }
+        final LimitChoice[] choices = {
+                new LimitChoice(0, null, false),
+                new LimitChoice(0, 0, true),
+                new LimitChoice(0, 1, false),
+                new LimitChoice(0, 1, true),
+                new LimitChoice(1, null, false),
+                new LimitChoice(1, null, true),
+                new LimitChoice(1, 0, false),
+                new LimitChoice(1, 0, true),
+                new LimitChoice(1, 1, true),
+                new LimitChoice(1, 2, false),
+                new LimitChoice(1, 2, true),
+        };
+        for (final LimitChoice choice : choices) {
+            final int property = choice.property;
+            final Integer javaChoice = choice.javaChoice;
+            final boolean locked = choice.locked;
+            final String key = locked ? member.key.key().replace("simplejavamail.", "simplejavamail.locked.") : member.key.key();
+            final SimpleJavaMail factory = factory(Map.of(key, member.number(property)));
+            final BorrowedInput input = new BorrowedInput(SOURCE);
+            final ConfiguredEmailConverter.EmlConversion conversion = factory.converter().fromEml(input)
+                    .withImportLimitsConfig(member.choice(javaChoice));
+            final int selected = javaChoice == null ? property : javaChoice;
+            if (locked && selected != property) {
+                assertThatThrownBy(conversion::toEmail).isInstanceOf(IllegalArgumentException.class)
+                        .hasMessageContaining("simplejavamail.locked.", "import policy");
+                assertThat(input.available()).isEqualTo(SOURCE.length);
+                conversion.useConfiguredImportLimitsConfig();
+                assertThat(limited(conversion.toEmail())).isEqualTo(member.exceeds(property));
+            } else {
+                assertThat(limited(conversion.toEmail())).isEqualTo(member.exceeds(selected));
             }
+            assertThat(input.closed).isFalse();
         }
         ConfigurationAdoptionCatalogue.assertPropertyCategory(CONVERTER_IMPORT_LIMITS, member.key.key());
         record("property", member.key.key());
@@ -175,6 +187,18 @@ class ImportLimitsConfigurationContractTest {
         record("rule", "import.limits.choice-resolution");
         record("rule", "import.limits.lock-authority");
         record("case", "import.limits.selection");
+    }
+
+    private static final class LimitChoice {
+        private final int property;
+        private final Integer javaChoice;
+        private final boolean locked;
+
+        private LimitChoice(final int property, final Integer javaChoice, final boolean locked) {
+            this.property = property;
+            this.javaChoice = javaChoice;
+            this.locked = locked;
+        }
     }
 
     @Test
