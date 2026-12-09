@@ -114,13 +114,20 @@ class ConnectionProviderGrammarContractTest {
         final String[] texts = {"*", "127.0.0.1\t127.0.0.2", "127.0.0.2 127.0.0.1 127.0.0.1", "* 127.0.0.1", "",
                 "127.0.0.1\u000b127.0.0.2", "127.0.0.1\u0000"};
         final boolean[] trustsOrdinaryHost = {true, true, true, true, false, true, false};
-        for (String protocol : new String[] {"smtp", "smtps"}) {
-            final String prefix = "mail." + protocol;
-            for (int i = 0; i < texts.length; i++) {
+        for (int i = 0; i < texts.length; i++) {
+            final boolean wildcard = i == 0;
+            // The real policy object, separately from the intercepted resource handoff, proves membership semantics.
+            final MailSSLSocketFactory factory = new MailSSLSocketFactory();
+            factory.setTrustAllHosts(wildcard);
+            if (!wildcard) { factory.setTrustedHosts(lists[i]); }
+            assertThat(factory.isServerTrusted("127.0.0.1", mock(SSLSocket.class)))
+                    .isEqualTo(trustsOrdinaryHost[i]);
+            assertThat(factory.isServerTrusted("127.0.0.3", mock(SSLSocket.class))).isEqualTo(wildcard);
+            for (String protocol : new String[] {"smtp", "smtps"}) {
+                final String prefix = "mail." + protocol;
                 final Properties properties = ConnectionProviderAccessContractTest.base(protocol);
                 properties.setProperty(prefix + ".connectiontimeout", "1");
                 properties.setProperty(prefix + ".ssl.trust", texts[i]);
-                final boolean wildcard = i == 0;
                 final List<String> expectedNativeTokens = wildcard ? List.of() : Arrays.asList(lists[i]);
                 assertThat(nativeTrustedHosts(properties, prefix, wildcard)).containsExactlyElementsOf(expectedNativeTokens);
                 final MailerSessionSettings prepared = ConnectionProviderAccessContractTest.prepare(properties);
@@ -128,13 +135,6 @@ class ConnectionProviderGrammarContractTest {
                 // Empty tokens do not identify a host; inspection may omit them without changing membership.
                 final List<String> expectedInspection = wildcard || texts[i].isEmpty() ? List.of() : Arrays.asList(lists[i]);
 
-                // The real policy object, separately from the intercepted resource handoff, proves membership semantics.
-                final MailSSLSocketFactory factory = new MailSSLSocketFactory();
-                factory.setTrustAllHosts(wildcard);
-                if (!wildcard) { factory.setTrustedHosts(lists[i]); }
-                assertThat(factory.isServerTrusted("127.0.0.1", mock(SSLSocket.class)))
-                        .isEqualTo(trustsOrdinaryHost[i]);
-                assertThat(factory.isServerTrusted("127.0.0.3", mock(SSLSocket.class))).isEqualTo(wildcard);
                 final MailSSLSocketFactory inspectedPolicy = new MailSSLSocketFactory();
                 inspectedPolicy.setTrustAllHosts(prepared.isTrustAllSSLHost());
                 inspectedPolicy.setTrustedHosts(prepared.getSslHostsToTrust().toArray(new String[0]));
