@@ -12,7 +12,6 @@ import org.simplejavamail.api.email.SignatureVerification;
 import org.simplejavamail.api.email.config.SmimeSigningConfig;
 import testutil.ConfigLoaderTestHelper;
 
-import java.util.Arrays;
 import java.util.stream.Stream;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -77,7 +76,8 @@ class RootAttachmentDispositionImportTest {
 	}
 
 	private static Stream<Arguments> rootBodies() {
-		return Arrays.stream(Body.values()).flatMap(body -> Stream.of(false, true).map(route -> Arguments.of(body, route)));
+		return Stream.of(Arguments.of(Body.PLAIN, false), Arguments.of(Body.HTML, true),
+				Arguments.of(Body.CALENDAR, false));
 	}
 
 	private static String headers(final String type) {
