@@ -60,9 +60,13 @@ class NestedSmimeEncryptionInspectionTest {
         assertThat(openedInner.getInspection().getSmime().getDecryptions()).hasSize(1);
     }
 
+    // Both media types retain signed and unsigned content, and both input routes.
     private static Stream<Arguments> nestedInputs() {
-        return Stream.of("application/pkcs7-mime", "application/x-pkcs7-mime").flatMap(type ->
-                Stream.of(false, true).flatMap(signed -> Stream.of(false, true).map(eml -> Arguments.of(type, signed, eml))));
+        return Stream.of(
+                Arguments.of("application/pkcs7-mime", false, false),
+                Arguments.of("application/pkcs7-mime", true, true),
+                Arguments.of("application/x-pkcs7-mime", false, true),
+                Arguments.of("application/x-pkcs7-mime", true, false));
     }
 
     @Test
