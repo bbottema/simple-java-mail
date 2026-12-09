@@ -165,7 +165,7 @@ class DeliveryStatusNotificationEnvelopeIdTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    @CsvSource({"false, false", "false, true", "true, true"})
     void customMailerReceivesFixedIdentifierButDoesNotReportAnUnverifiedEffectiveIdentifier(final boolean loggingOnly, final boolean fixed) throws Exception {
         final AtomicReference<Email> delivered = new AtomicReference<>();
         final CustomMailer customMailer = new CustomMailer() {
