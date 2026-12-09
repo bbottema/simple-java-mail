@@ -57,8 +57,9 @@ class RequestLedgerTest {
 	}
 
 	@Test
-	void recentTombstonesAreNotDiscardedToAdmitMoreThanTheEntryBound() {
-		final RequestLedger ledger = new RequestLedger();
+	void capacityEvictionCoversBothSidesOfTheAcceptedTimestampWindow() {
+		final AtomicLong nanoTime = new AtomicLong(1);
+		final RequestLedger ledger = new RequestLedger(nanoTime::get);
 		for (int i = 0; i < 512; i++) {
 			ledger.register(request(UUID.randomUUID(), "bounded-" + i)).result()
 					.complete(CliExecutionResult.success("", ""));
@@ -67,16 +68,6 @@ class RequestLedgerTest {
 		assertThatThrownBy(() -> ledger.register(request(UUID.randomUUID(), "overflow")))
 				.isInstanceOf(DaemonOverloadedException.class)
 				.hasMessageContaining("ledger is full");
-	}
-
-	@Test
-	void capacityEvictionCoversBothSidesOfTheAcceptedTimestampWindow() {
-		final AtomicLong nanoTime = new AtomicLong(1);
-		final RequestLedger ledger = new RequestLedger(nanoTime::get);
-		for (int i = 0; i < 512; i++) {
-			ledger.register(request(UUID.randomUUID(), "bounded-" + i)).result()
-					.complete(CliExecutionResult.success("", ""));
-		}
 
 		nanoTime.addAndGet(DaemonProtocol.FRESHNESS.multipliedBy(2).toNanos());
 		assertThatThrownBy(() -> ledger.register(request(UUID.randomUUID(), "still-protected")))
