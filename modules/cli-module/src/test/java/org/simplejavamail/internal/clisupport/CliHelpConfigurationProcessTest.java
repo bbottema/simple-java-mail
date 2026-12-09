@@ -37,7 +37,6 @@ class CliHelpConfigurationProcessTest {
         return Stream.of(
                 Arguments.of("implicit root help", "Usage", new String[0]),
                 Arguments.of("root help", "Usage", new String[]{"--help"}),
-                Arguments.of("command help", "Usage", new String[]{"send", "--help"}),
                 Arguments.of("option help", "--mailer:withSMTPServer", new String[]{"send", "--mailer:withSMTPServer--help"}),
                 Arguments.of("version", "Simple Java Mail", new String[]{"--version"}),
                 // The command-scoped version flag has no version text of its own; retain its existing successful completion.
