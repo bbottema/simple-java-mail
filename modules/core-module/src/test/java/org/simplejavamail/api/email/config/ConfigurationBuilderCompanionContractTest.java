@@ -179,25 +179,6 @@ class ConfigurationBuilderCompanionContractTest {
     }
 
     @Test
-    void receiveClearsRemoveOnlyTheirNamedChoices() {
-        final OpenPgpReceiveConfig.PassphraseProvider provider = keyId -> new char[] {'s'};
-        final OpenPgpReceiveConfig.OpenPgpReceiveConfigBuilder builder = OpenPgpReceiveConfig.builder()
-                .addVerificationKeyRing(new byte[] {1}).addDecryptionKeyRing(new byte[] {2}, "secret").passphraseProvider(provider);
-        builder.clearVerificationKeyRings();
-        assertThat(builder.getVerificationKeyRings()).isEmpty();
-        assertThat(builder.getDecryptionKeyRings()).hasSize(1);
-        assertThat(builder.getPassphraseProvider()).isSameAs(provider);
-        builder.addVerificationKeyRing(new byte[] {1}).clearDecryptionKeyRings();
-        assertThat(builder.getDecryptionKeyRings()).isEmpty();
-        assertThat(builder.getVerificationKeyRings()).hasSize(1);
-        assertThat(builder.getPassphraseProvider()).isSameAs(provider);
-        builder.addDecryptionKeyRing(new byte[] {2}, "secret").clearPassphraseProvider();
-        assertThat(builder.getPassphraseProvider()).isNull();
-        assertThat(builder.getVerificationKeyRings()).hasSize(1);
-        assertThat(builder.getDecryptionKeyRings()).hasSize(1);
-    }
-
-    @Test
     void receiveInspectionDoesNotValidateUnfinishedVerificationMaterialOrInvokeCallbacks() {
         final AtomicInteger callbackCalls = new AtomicInteger();
         final OpenPgpReceiveConfig.PassphraseProvider provider = keyId -> {
@@ -239,18 +220,28 @@ class ConfigurationBuilderCompanionContractTest {
         assertThat(builder.getDecryptionKeyRings()).hasSize(1);
         assertThat(builder.getPassphraseProvider()).isSameAs(provider);
 
+        builder.addVerificationKeyRing(new byte[] {7, 8});
         assertThat(builder.clearDecryptionKeyRings()).isSameAs(builder);
         builder.clearDecryptionKeyRings();
         assertThat(builder.getDecryptionKeyRings()).isEmpty();
+        assertThat(builder.getVerificationKeyRings()).hasSize(1);
+        assertThat(builder.getVerificationKeyRings().get(0)).containsExactly(7, 8);
         assertThat(builder.getPassphraseProvider()).isSameAs(provider);
+        final OpenPgpReceiveConfig withoutDecryption = builder.build();
 
+        builder.addDecryptionKeyRing(new byte[] {9, 10}, "receive-secret");
         assertThat(builder.clearPassphraseProvider()).isSameAs(builder);
         builder.clearPassphraseProvider();
         assertThat(builder.getPassphraseProvider()).isNull();
+        assertThat(builder.getDecryptionKeyRings()).hasSize(1);
+        assertThat(builder.getDecryptionKeyRings().get(0).getKeyRing()).containsExactly(9, 10);
+        assertThat(builder.getDecryptionKeyRings().get(0).getPassphrase()).isEqualTo("receive-secret".toCharArray());
+        assertThat(builder.getVerificationKeyRings()).hasSize(1);
+        assertThat(builder.getVerificationKeyRings().get(0)).containsExactly(7, 8);
         assertThat(original.getVerificationKeyRings().get(0)).containsExactly(7, 8);
         assertThat(original.getDecryptionKeyRings().get(0).getKeyRing()).containsExactly(9, 10);
         assertThat(original.getDecryptionKeyRings().get(0).getPassphrase()).isEqualTo("receive-secret".toCharArray());
         assertThat(original.getPassphraseProvider()).isSameAs(provider);
-        assertThat(builder.build().getDecryptionKeyRings()).isEmpty();
+        assertThat(withoutDecryption.getDecryptionKeyRings()).isEmpty();
     }
 }
