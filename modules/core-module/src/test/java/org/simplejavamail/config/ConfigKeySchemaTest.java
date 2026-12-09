@@ -167,10 +167,12 @@ class ConfigKeySchemaTest {
     void typedReadsExposeValuesWhileDiagnosticsAndRenderingRetainRedaction() {
         final SimpleJavaMailConfig config = ConfigLoader.builder().withMap("company", Map.of(
                 ConfigKeys.SMTP_PASSWORD.key(), "private-token",
+                ConfigKeys.SMTP_HOST.key(), "relay.example.test",
                 "simplejavamail.extraproperties.mail.smtp.password", "private-extra-token")).load();
         assertThat(config.get(ConfigKeys.SMTP_PASSWORD)).isEqualTo("private-token");
         assertThat(config.get(ConfigKeys.EXTRA_PROPERTIES)).containsEntry("mail.smtp.password", "private-extra-token");
-        assertThat(config.toString()).doesNotContain("private-token", "private-extra-token");
+        assertThat(config.toString()).doesNotContain("private-token", "private-extra-token")
+                .contains("simplejavamail.smtp.host=relay.example.test");
         assertThat(config.getDiagnostics().toString()).contains("company").doesNotContain("private-token", "private-extra-token");
     }
 }

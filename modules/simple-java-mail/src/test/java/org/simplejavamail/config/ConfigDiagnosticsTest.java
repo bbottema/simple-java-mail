@@ -126,7 +126,8 @@ class ConfigDiagnosticsTest {
 		assertThat(config.getDiagnostics().toString())
 				.doesNotContain("smtp-secret", "proxy-secret", "keystore-secret", "dkim-secret", "certificate-secret");
 		assertThat(config.toString())
-				.doesNotContain("smtp-secret", "proxy-secret", "keystore-secret", "dkim-secret", "certificate-secret");
+				.doesNotContain("smtp-secret", "proxy-secret", "keystore-secret", "dkim-secret", "certificate-secret")
+				.contains(SMTP_PASSWORD.key() + "=<redacted>");
 	}
 
 	@Test

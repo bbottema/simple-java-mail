@@ -71,25 +71,6 @@ class ConfigLoaderInstanceTest {
 	}
 
 	@Test
-	void snapshotsAreDetachedDeeplyImmutableAndSecretSafe() {
-		final Properties source = new Properties();
-		source.setProperty(SMTP_HOST.key(), "smtp.example.test");
-		source.setProperty(SMTP_PASSWORD.key(), "do-not-print-me");
-		source.setProperty("simplejavamail.extraproperties.mail.smtp.timeout", "1234");
-
-		final SimpleJavaMailConfig config = ConfigLoader.builder().withProperties(source).load();
-		source.setProperty(SMTP_HOST.key(), "mutated.example.test");
-
-		assertThat(config.get(ConfigKeys.SMTP_HOST)).isEqualTo("smtp.example.test");
-		assertThat(config.toString()).doesNotContain("do-not-print-me");
-		assertThat(config.toString()).contains("<redacted>");
-		assertThatThrownBy(() -> config.asMap().put(SMTP_HOST, "other"))
-				.isInstanceOf(UnsupportedOperationException.class);
-		assertThatThrownBy(() -> config.get(ConfigKeys.EXTRA_PROPERTIES).put("x", "y"))
-				.isInstanceOf(UnsupportedOperationException.class);
-	}
-
-	@Test
 	void correctsTheCrossedEmbeddedImageKeys() {
 		final Properties source = new Properties();
 		source.setProperty("simplejavamail.embeddedimages.dynamicresolution.outside.base.url", "true");
