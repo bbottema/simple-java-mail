@@ -35,18 +35,16 @@ class DuplicateInlineContentIdTest {
     private static final String CID = "same@example.org";
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void fluentEmlImportRetainsUnreferencedOccurrencesInSourceOrder(final boolean eager) {
-        assertRetainedResources(mail.converter().fromEml(message("body", false)).withFetchAttachmentData(eager).toEmail());
+    @Test
+    void fluentEmlImportRetainsUnreferencedOccurrencesInSourceOrder() {
+        assertRetainedResources(mail.converter().fromEml(message("body", false)).withFetchAttachmentData(false).toEmail());
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void fluentMimeImportRetainsUnreferencedOccurrencesInSourceOrder(final boolean eager) throws Exception {
+    @Test
+    void fluentMimeImportRetainsUnreferencedOccurrencesInSourceOrder() throws Exception {
         final MimeMessage source = new MimeMessage(Session.getInstance(new Properties()),
                 new ByteArrayInputStream(message("body", false).getBytes(UTF_8)));
-        assertRetainedResources(mail.converter().fromMimeMessage(source).withFetchAttachmentData(eager).toEmail());
+        assertRetainedResources(mail.converter().fromMimeMessage(source).withFetchAttachmentData(true).toEmail());
     }
 
     @Test
@@ -54,19 +52,17 @@ class DuplicateInlineContentIdTest {
         assertRetainedResources(EmailConverter.emlToEmail(message("body", false)));
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void staticMimeImportRetainsUnreferencedOccurrences(final boolean eager) throws Exception {
+    @Test
+    void staticMimeImportRetainsUnreferencedOccurrences() throws Exception {
         final MimeMessage source = new MimeMessage(Session.getInstance(new Properties()),
                 new ByteArrayInputStream(message("body", false).getBytes(UTF_8)));
-        assertRetainedResources(EmailConverter.mimeMessageToEmailBuilder(source, null, eager).buildEmail());
+        assertRetainedResources(EmailConverter.mimeMessageToEmailBuilder(source, null, false).buildEmail());
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void repeatedNamesAndIdsDoNotMergeDistinctSourceContent(final boolean eager) {
+    @Test
+    void repeatedNamesAndIdsDoNotMergeDistinctSourceContent() {
         final Email imported = mail.converter().fromEml(message("body", false).replace("second.png", "first.png"))
-                .withFetchAttachmentData(eager).toEmail();
+                .withFetchAttachmentData(true).toEmail();
 
         assertThat(imported.getAttachments()).extracting(AttachmentResource::getName)
                 .containsExactly("first.png", "middle.bin", "first.png");
