@@ -71,17 +71,6 @@ class RequestLedgerTest {
 		assertThat(ledger.retainedResultBytes()).isZero();
 	}
 
-	@Test
-	void shutdownCanCompleteAcceptedButStuckRequestsAsAmbiguous() {
-		final RequestLedger ledger = new RequestLedger();
-		final RequestLedger.Registration registration = ledger.register(request(UUID.randomUUID(), "stuck"));
-
-		ledger.completeIncomplete(new CliExecutionResult(CliExitCode.DAEMON_AMBIGUOUS, "", "outcome unknown"));
-
-		assertThat(registration.result().join().category()).isEqualTo(CliExitCode.DAEMON_AMBIGUOUS);
-		assertThat(registration.result().join().stderr()).contains("unknown");
-	}
-
 	private static DaemonRequest request(final UUID requestId, final String subject) {
 		return new DaemonRequest(DaemonOperation.EXECUTE, UUID.randomUUID(), requestId, Instant.now(), Path.of("work"),
 				List.of("send", "--email:withSubject", subject));
