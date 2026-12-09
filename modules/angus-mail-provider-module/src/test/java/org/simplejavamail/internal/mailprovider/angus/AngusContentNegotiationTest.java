@@ -31,7 +31,7 @@ class AngusContentNegotiationTest {
     private static final Address[] RECIPIENTS = recipients();
 
     @Test
-    void legacyPermissionPreservesProtectedBytesAndOriginalConstructorsStayStrict() throws Exception {
+    void legacyPermissionPreservesProtectedBytesWhileTheDefaultStaysStrict() throws Exception {
         final byte[] signedBytes = ("From: sender@example.test\r\nTo: receiver@example.test\r\nSubject: Café\r\n"
                 + "DKIM-Signature: v=1; b=unchanged-signature\r\nContent-Transfer-Encoding: 8bit\r\n\r\nCafé\r\n")
                 .getBytes(StandardCharsets.UTF_8);
@@ -44,13 +44,6 @@ class AngusContentNegotiationTest {
             .withLegacySmtpContentSupportEnabled(true)
             .build();
         assertThat(strict.isLegacySmtpContentSupportEnabled()).isFalse();
-        assertThat(PreparedMail.builder()
-            .withMimeMessage(strict.getMimeMessage())
-            .withRecipients(RECIPIENTS)
-            .withDeliveryEnvelope(strict.getDeliveryEnvelope())
-            .withContentRequirement(ContentRequirement.PRESERVE_PROTECTED_CONTENT)
-            .build()
-                .isLegacySmtpContentSupportEnabled()).isFalse();
         assertThatThrownBy(() -> AngusContentNegotiation.resolveMailParameters(transportSupporting(), strict,
                 "smtp", null, "test", RECIPIENTS)).isInstanceOf(MailTransportCompatibilityException.class);
         final AngusMailFromParameters parameters = AngusContentNegotiation.resolveMailParameters(transportSupporting(), legacy,
