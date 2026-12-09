@@ -120,22 +120,6 @@ public class CliCommandLineConsumerTest {
 	}
 	
 	@Test
-	public void convertProvidedOptionValues() {
-		Method testMethod = ClassUtils.collectMethodsByName(TestClass.class, TestClass.class, allOf(MethodModifier.class), "testMethod").iterator().next();
-		assertThat(CliCommandLineConsumer.convertProvidedOptionValues(
-				new ArrayList<>(asList("o1", "1", "o2", "2", "3", "o3", "o4", "4")), testMethod))
-				.containsExactly("o1", 1, "o2", 2, 3, "o3", "o4", 4);
-		
-		assertThat(CliCommandLineConsumer.convertProvidedOptionValues(
-				new ArrayList<>(asList("1", "2", "3", "4")), testMethod))
-				.containsExactly(null, 1, null, 2, 3, null, null, 4);
-		
-		assertThat(CliCommandLineConsumer.convertProvidedOptionValues(
-				new ArrayList<>(asList("o1", "1", "o2", "2", "3", "4")), testMethod))
-				.containsExactly("o1", 1, "o2", 2, 3, null, null, 4);
-	}
-
-	@Test
 	public void consumeCommandLineInputOmitsCliOptionalParametersAtRuntime() {
 		Method testMethod = ClassUtils.collectMethodsByName(TestClass.class, TestClass.class, allOf(MethodModifier.class), "testMethod").iterator().next();
 		CliDeclaredOptionSpec declaredOption = new CliDeclaredOptionSpec(
@@ -169,6 +153,14 @@ public class CliCommandLineConsumerTest {
 		assertThat(receivedCommandWithOptionalValues.getReceivedOptions()).hasSize(1);
 		assertThat(receivedCommandWithOptionalValues.getReceivedOptions().get(0).getProvidedOptionValues())
 				.containsExactly("o1", 1, "o2", 2, 3, "o3", "o4", 4);
+
+		CliReceivedCommand receivedCommandWithSomeOptionalValues = CliCommandLineConsumer.consumeCommandLineInput(
+				commandLine.parseArgs("send", "--email:test-method", "o1", "1", "o2", "2", "3", "4"),
+				asList(declaredOption));
+
+		assertThat(receivedCommandWithSomeOptionalValues.getReceivedOptions()).hasSize(1);
+		assertThat(receivedCommandWithSomeOptionalValues.getReceivedOptions().get(0).getProvidedOptionValues())
+				.containsExactly("o1", 1, "o2", 2, 3, null, null, 4);
 	}
 
 	@Test
