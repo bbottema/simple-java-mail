@@ -70,6 +70,11 @@ class CliImageWorkingDirectoryTest {
                 "--email:withEmbeddedImageBaseDir", "images"), (byte) 1);
         assertImage(execute(configuration, request, Map.of(BASE, "images"), "images/logo.png",
                 "--email:withEmbeddedImageBaseDir", "images"), (byte) 2);
+
+        final Result rejected = execute(configuration, request, Map.of(LOCKED_BASE, "images"), "logo.png",
+                "--email:withEmbeddedImageBaseDir", "other");
+        assertThat(rejected.execution().category()).isEqualTo(CliExitCode.COMMAND_FAILED);
+        assertThat(rejected.email()).isNull();
     }
 
     @Test
@@ -87,21 +92,6 @@ class CliImageWorkingDirectoryTest {
                 "--email:allowingEmbeddedImageOutsideBaseDir", "true"), (byte) 1);
         assertImage(execute(configuration, request, Map.of(BASE, "images"), "outside.png",
                 "--email:withEmbeddedImageBaseDir", "images", "--email:allowingEmbeddedImageOutsideBaseDir", "true"), (byte) 2);
-    }
-
-    @Test
-    void equalLockedChoiceKeepsItsConfiguredOwnerAndConflictingChoiceStillFails() throws Exception {
-        final Path configuration = Files.createDirectory(directories.resolve("daemon"));
-        final Path request = Files.createDirectory(directories.resolve("client"));
-        image(configuration, "images/logo.png", (byte) 1);
-        image(request, "images/logo.png", (byte) 2);
-
-        assertImage(execute(configuration, request, Map.of(LOCKED_BASE, "images"), "logo.png",
-                "--email:withEmbeddedImageBaseDir", "images"), (byte) 1);
-        final Result rejected = execute(configuration, request, Map.of(LOCKED_BASE, "images"), "logo.png",
-                "--email:withEmbeddedImageBaseDir", "other");
-        assertThat(rejected.execution().category()).isEqualTo(CliExitCode.COMMAND_FAILED);
-        assertThat(rejected.email()).isNull();
     }
 
     @Test
