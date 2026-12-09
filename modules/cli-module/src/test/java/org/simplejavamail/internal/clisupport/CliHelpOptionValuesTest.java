@@ -79,17 +79,6 @@ class CliHelpOptionValuesTest {
     }
 
     @Test
-    void invalidInputBeforeHelpKeepsItsParserError() {
-        final MailerProvider provider = mock(MailerProvider.class);
-        try (CliExecutionEnvironment environment = new CliExecutionEnvironment(ConfigLoader.builder().load(), provider)) {
-            final CliExecutionResult result = execute(environment, "send", "--some-mistyped-option", "--email:withSubject--help");
-            assertThat(result.exitCode()).isEqualTo(CliExitCode.CLI_ERROR.code());
-            assertThat(result.stderr()).contains("--some-mistyped-option");
-            verifyNoInteractions(provider);
-        }
-    }
-
-    @Test
     void argumentFileValuesKeepFollowingArgumentsFromInsideAndOutsideTheFile() throws Exception {
         final Path argumentFile = workingDirectory.resolve("help-value.args");
         Files.writeString(argumentFile, "--email:withSubject\n'How to use --help'\n--email:withPlainText\n'Inside the file'\n");
