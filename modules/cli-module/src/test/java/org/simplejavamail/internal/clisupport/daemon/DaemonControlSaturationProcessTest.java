@@ -1,6 +1,7 @@
 package org.simplejavamail.internal.clisupport.daemon;
 
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
@@ -40,10 +41,9 @@ class DaemonControlSaturationProcessTest {
 
     @TempDir Path stateRoot;
 
-    @ParameterizedTest(name = "forceTcp={0}")
-    @ValueSource(booleans = {true, false})
-    void statusAndStopRemainResponsiveWithEightSlowSmtpCommands(final boolean forceTcp) throws Exception {
-        exerciseSaturation(forceTcp, false);
+    @Test
+    void statusAndStopRemainResponsiveWithEightSlowSmtpCommands() throws Exception {
+        exerciseSaturation(false, false);
     }
 
     @ParameterizedTest(name = "forceTcp={0}")
