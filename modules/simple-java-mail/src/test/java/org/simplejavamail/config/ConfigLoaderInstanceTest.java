@@ -21,7 +21,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
-import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -122,20 +121,6 @@ class ConfigLoaderInstanceTest {
 	}
 
 	@Test
-	void independentSnapshotsDoNotShareState() {
-		final Properties sourceA = new Properties();
-		sourceA.setProperty(SMTP_HOST.key(), "a.example.test");
-		final Properties sourceB = new Properties();
-		sourceB.setProperty(SMTP_HOST.key(), "b.example.test");
-
-		final SimpleJavaMailConfig configA = ConfigLoader.builder().withProperties(sourceA).load();
-		final SimpleJavaMailConfig configB = ConfigLoader.builder().withProperties(sourceB).load();
-
-		assertThat(configA.get(ConfigKeys.SMTP_HOST)).isEqualTo("a.example.test");
-		assertThat(configB.get(ConfigKeys.SMTP_HOST)).isEqualTo("b.example.test");
-	}
-
-	@Test
 	void inputStreamsAreConsumedAndClosedImmediately() {
 		final CloseTrackingInputStream valid = new CloseTrackingInputStream(
 				(SMTP_HOST.key() + "=smtp.example.test\n").getBytes(StandardCharsets.UTF_8));
@@ -230,23 +215,25 @@ class ConfigLoaderInstanceTest {
 
 	@Test
 	void parallelLoadsRemainIsolated() throws Exception {
+		final Properties source = new Properties();
+		source.setProperty(SMTP_HOST.key(), "a.example.test");
+		final SimpleJavaMailConfig initial = ConfigLoader.builder().withProperties(source).load();
 		final ExecutorService executor = Executors.newFixedThreadPool(4);
 		try {
-			final List<Future<String>> futures = new ArrayList<>();
+			final List<Future<SimpleJavaMailConfig>> futures = new ArrayList<>();
 			for (int i = 0; i < 20; i++) {
 				final String expected = "smtp-" + i + ".example.test";
-				futures.add(executor.submit(new Callable<String>() {
-					@Override
-					public String call() {
-						return ConfigLoader.builder()
-								.withMap(Collections.<String, Object>singletonMap(SMTP_HOST.key(), expected))
-								.load()
-								.get(ConfigKeys.SMTP_HOST);
-					}
-				}));
+				futures.add(executor.submit(() -> ConfigLoader.builder()
+						.withMap(Collections.<String, Object>singletonMap(SMTP_HOST.key(), expected))
+						.load()));
 			}
-			for (int i = 0; i < futures.size(); i++) {
-				assertThat(futures.get(i).get()).isEqualTo("smtp-" + i + ".example.test");
+			final List<SimpleJavaMailConfig> snapshots = new ArrayList<>();
+			for (final Future<SimpleJavaMailConfig> future : futures) {
+				snapshots.add(future.get());
+			}
+			assertThat(initial.get(ConfigKeys.SMTP_HOST)).isEqualTo("a.example.test");
+			for (int i = 0; i < snapshots.size(); i++) {
+				assertThat(snapshots.get(i).get(ConfigKeys.SMTP_HOST)).isEqualTo("smtp-" + i + ".example.test");
 			}
 		} finally {
 			executor.shutdownNow();
