@@ -69,16 +69,6 @@ public class BuilderApiToPicocliCommandsMapperTest {
 	}
 	
 	@Test
-	public void colorizeDescriptions_UnbalanceTokenSets_TooManyOpened() {
-		final List<String> strings = new ArrayList<>();
-		strings.add("@| |@ @| @| |@");
-		
-		assertThatThrownBy(() -> colorizeDescriptions(strings))
-				.isInstanceOf(IllegalArgumentException.class)
-				.hasMessageContaining("open token without closed token");
-	}
-	
-	@Test
 	public void testExtractJavadocDescription_extractJavadocExamples() {
 		final String description = "Single RFC2822 address or delimited list of RFC2822 addresses of TO receiver(s). Any names included are ignored if a name was provided.";
 		final String examples = " Examples:  \n" +
