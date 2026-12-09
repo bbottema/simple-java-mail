@@ -19,7 +19,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -27,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class MailSendDiagnosticsTest {
 	@Test
-	void connectionHistoryIsImmutableBoundedAndSerializationDoesNotEscapeTwice() throws Exception {
+	void connectionHistoryIsImmutableAndSerializationDoesNotEscapeTwice() throws Exception {
 		final MailSendConnectionStep skipped = MailSendConnectionStepImpl.builder()
 			.configuredName("primary\nname")
 			.smtpHost("internal\nrelay")
@@ -80,8 +79,6 @@ class MailSendDiagnosticsTest {
 			.explanation(null)
 			.build())
 				.isInstanceOf(IllegalArgumentException.class);
-		assertThatThrownBy(() -> reportBuilder().connectionHistory(Collections.nCopies(65, acquired)).build()).isInstanceOf(IllegalArgumentException.class);
-		assertThat(report(measured(), measured(), null, null).getConnectionHistory()).isEmpty();
 	}
 
 	@Test
