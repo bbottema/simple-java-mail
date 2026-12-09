@@ -740,50 +740,29 @@ class OpenPgpMimeTest {
     }
 
     @Test
-    void rejectsMixingSmimeAndOpenPgp() {
-        assertThatThrownBy(() -> basicEmail("body")
-                .signWithSmime(org.mockito.Mockito.mock(SmimeSigningConfig.class))
-                .signWithOpenPgp(OpenPgpSigningConfig.builder()
-                        .secretKeyRing(new byte[]{1}).passphrase(new char[0]).build())
-                .buildEmail())
+    void conflictingProtectionChoicesCanBeClearedIndependently() {
+        final SmimeSigningConfig smimeConfig = org.mockito.Mockito.mock(SmimeSigningConfig.class);
+        final OpenPgpSigningConfig openPgpConfig = OpenPgpSigningConfig.builder()
+                .secretKeyRing(new byte[]{1}).passphrase(new char[0]).build();
+        final var builder = basicEmail("body").signWithSmime(smimeConfig).signWithOpenPgp(openPgpConfig);
+
+        assertThatThrownBy(builder::buildEmail)
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("S/MIME and OpenPGP/MIME are both configured")
                 .hasMessageContaining("not wrapping one inside the other")
                 .hasMessageContaining("Choose the format your recipients support")
                 .hasMessageContaining("clearSmime() or clearOpenPgp() before buildEmail()")
                 .hasMessageContaining("If defaults or overrides supply it, adjust those templates or suppress that setting on the email being sent");
-    }
 
-    @Test
-    void clearingSmimeResolvesConflictAndKeepsOpenPgp() {
-        final OpenPgpSigningConfig openPgpConfig = OpenPgpSigningConfig.builder()
-                .secretKeyRing(new byte[]{1}).passphrase(new char[0]).build();
+        final Email pgp = builder.clearSmime().buildEmail();
+        assertThat(pgp.getSmimeSigningConfig()).isNull();
+        assertThat(pgp.getSmimeEncryptionConfig()).isNull();
+        assertThat(pgp.getOpenPgpSigningConfig()).isSameAs(openPgpConfig);
 
-        final Email email = basicEmail("body")
-                .signWithSmime(org.mockito.Mockito.mock(SmimeSigningConfig.class))
-                .signWithOpenPgp(openPgpConfig)
-                .clearSmime()
-                .buildEmail();
-
-        assertThat(email.getSmimeSigningConfig()).isNull();
-        assertThat(email.getSmimeEncryptionConfig()).isNull();
-        assertThat(email.getOpenPgpSigningConfig()).isSameAs(openPgpConfig);
-    }
-
-    @Test
-    void clearingOpenPgpResolvesConflictAndKeepsSmime() {
-        final SmimeSigningConfig smimeConfig = org.mockito.Mockito.mock(SmimeSigningConfig.class);
-
-        final Email email = basicEmail("body")
-                .signWithSmime(smimeConfig)
-                .signWithOpenPgp(OpenPgpSigningConfig.builder()
-                        .secretKeyRing(new byte[]{1}).passphrase(new char[0]).build())
-                .clearOpenPgp()
-                .buildEmail();
-
-        assertThat(email.getOpenPgpSigningConfig()).isNull();
-        assertThat(email.getOpenPgpEncryptionConfig()).isNull();
-        assertThat(email.getSmimeSigningConfig()).isSameAs(smimeConfig);
+        final Email smime = builder.signWithSmime(smimeConfig).clearOpenPgp().buildEmail();
+        assertThat(smime.getOpenPgpSigningConfig()).isNull();
+        assertThat(smime.getOpenPgpEncryptionConfig()).isNull();
+        assertThat(smime.getSmimeSigningConfig()).isSameAs(smimeConfig);
     }
 
     @Test
