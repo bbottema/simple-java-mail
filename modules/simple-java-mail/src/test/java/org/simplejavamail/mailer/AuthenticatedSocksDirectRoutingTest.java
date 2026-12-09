@@ -796,7 +796,11 @@ class AuthenticatedSocksDirectRoutingTest {
                 .filter(factories -> !factories.tls || protocol != AuthenticatedSocksTestPeer.Protocol.SMTP)
                 .filter(factories -> !factories.name().contains("RAW_SSL") || protocol == AuthenticatedSocksTestPeer.Protocol.SMTPS)
                 .filter(factories -> factories != Factories.SSL_SLOT_WINS || protocol == AuthenticatedSocksTestPeer.Protocol.SMTPS)
-                .flatMap(factories -> Stream.of(Arguments.of(protocol, false, factories), Arguments.of(protocol, true, factories))));
+                // SMTP already checks caller-supplied raw slots. Keep STARTTLS coverage for instance and class selection.
+                .flatMap(factories -> protocol == AuthenticatedSocksTestPeer.Protocol.STARTTLS && !factories.tls
+                        && factories != Factories.RAW_INSTANCE && factories != Factories.TRANSPORT_CLASS
+                        ? Stream.of(Arguments.of(protocol, false, factories))
+                        : Stream.of(Arguments.of(protocol, false, factories), Arguments.of(protocol, true, factories))));
     }
 
     private static Stream<Arguments> trustedHostFactories() {
