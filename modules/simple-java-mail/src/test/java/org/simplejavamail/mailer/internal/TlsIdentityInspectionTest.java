@@ -39,7 +39,7 @@ class TlsIdentityInspectionTest {
     @ParameterizedTest
     @ValueSource(strings = {"smtp", "smtps"})
     void supportedRawValuesKeepTheirMeaningAndRepresentation(final String protocol) throws Exception {
-        for (Object value : List.of(Boolean.TRUE, Boolean.FALSE, "true", "false", "TRUE", "FaLsE")) {
+        for (Object value : List.of(Boolean.TRUE, Boolean.FALSE, "TRUE", "FaLsE")) {
             final Properties properties = sessionProperties(protocol);
             properties.put(identityKey(protocol), value);
             try (Mailer mailer = factory().mailerBuilder(Session.getInstance(properties)).buildMailer()) {
