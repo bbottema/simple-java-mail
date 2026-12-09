@@ -74,14 +74,4 @@ public class GenerateCliHelpTest {
 				.contains("https://www.simplejavamail.org/cli.html")
 				.doesNotContain("https://www.simplejavamail.org/#/cli");
 	}
-
-	@Test
-	public void resetDisableAllClientValidationsHelpReportsBlockingDefault() {
-		CliSupport.runCLI(new String[] {"send", "--mailer:resetDisableAllClientValidations--help"});
-
-		assertThat(new String(outContent.toByteArray(), UTF_8))
-				.contains("Restores blocking client-side validation")
-				.contains("default (false)")
-				.doesNotContain("default (true)");
-	}
 }

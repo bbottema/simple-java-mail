@@ -34,7 +34,8 @@ class CliValidationWarningOptionsTest {
             assertThat(setterHelp.stdout()).contains("still run", "reported as warnings", "default false");
             final CliExecutionResult resetHelp = execute(environment, "send", "--mailer:resetDisableAllClientValidations--help");
             assertThat(resetHelp.exitCode()).as(resetHelp.stderr()).isZero();
-            assertThat(resetHelp.stdout()).contains("Restores blocking client-side validation", "default (false)");
+            assertThat(resetHelp.stdout()).contains("Restores blocking client-side validation", "default (false)")
+                    .doesNotContain("default (true)");
             final CliExecutionResult generalHelp = execute(environment, "send", "--help");
             assertThat(generalHelp.exitCode()).as(generalHelp.stderr()).isZero();
             assertThat(generalHelp.stdout()).contains("--mailer:disablingAllClientValidation", "--mailer:resetDisableAllClientValidations")
