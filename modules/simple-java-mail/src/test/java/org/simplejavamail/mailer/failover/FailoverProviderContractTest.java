@@ -133,7 +133,8 @@ class FailoverProviderContractTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    // The real TLS contract covers all four flag combinations. The provider case keeps both conflicting flags.
+    @CsvSource({"false,true", "true,false"})
     void certificateEvidenceUsesOnlyItsOwnPermission(final boolean allowCertificate, final boolean allowAuthentication) throws Exception {
         final FailoverTestProvider.State state = new FailoverTestProvider.State();
         state.connectionFailure = new MessagingException("certificate verification failed", new CertificateException("expired"));
