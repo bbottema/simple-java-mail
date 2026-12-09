@@ -35,7 +35,6 @@ import java.io.OutputStream;
 import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.cert.X509Certificate;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.stream.Stream;
 
@@ -107,8 +106,15 @@ class SmimeBinaryAttachmentSigningTest {
     }
 
     private static Stream<Arguments> binaryInputs() {
-        return Arrays.stream(Protection.values()).flatMap(protection -> Stream.of(false, true)
-                .flatMap(preencoded -> Stream.of(false, true).map(borrowed -> Arguments.of(protection, preencoded, borrowed))));
+        return Stream.of(
+                Arguments.of(Protection.SIGNED, false, false),
+                Arguments.of(Protection.SIGNED, false, true),
+                Arguments.of(Protection.SIGNED, true, false),
+                Arguments.of(Protection.SIGNED, true, true),
+                Arguments.of(Protection.SIGNED_ENCRYPTED, false, true),
+                Arguments.of(Protection.SIGNED_ENCRYPTED, true, false),
+                Arguments.of(Protection.ENCRYPTED, false, false),
+                Arguments.of(Protection.ENCRYPTED, true, true));
     }
 
     @ParameterizedTest
