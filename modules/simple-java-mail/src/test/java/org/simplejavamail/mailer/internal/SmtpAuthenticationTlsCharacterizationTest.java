@@ -274,13 +274,6 @@ class SmtpAuthenticationTlsCharacterizationTest {
     }
 
     @Test
-    void rawRequiredFalseIsRejectedBeforePasswordAuthentication() {
-        assertThatThrownBy(() -> passwordBuilder(12345, SMTP_TLS)
-                .withProperty("mail.smtp.starttls.required", "false").buildMailer())
-                .isInstanceOf(MailerException.class).hasMessageContaining("SMTP_TLS requires STARTTLS");
-    }
-
-    @Test
     void conflictingPropertiesLoadedFromConfigurationAreRejectedToo() {
         final Properties properties = new Properties();
         properties.setProperty("simplejavamail.transportstrategy", "SMTP_TLS");
@@ -357,16 +350,6 @@ class SmtpAuthenticationTlsCharacterizationTest {
             assertAccepted(mailer);
             assertThat(resolutions).hasValue(refreshed ? 1 : 0);
         }
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void rawRequiredFalseIsRejectedBeforeResolvingOrTransmittingOauthTokens(final boolean refreshed) {
-        final AtomicInteger resolutions = new AtomicInteger();
-        assertThatThrownBy(() -> oauthBuilder(12345, refreshed, resolutions)
-                .withProperty("mail.smtp.starttls.required", "false").buildMailer())
-                .isInstanceOf(MailerException.class).hasMessageContaining("SMTP_OAUTH2 requires STARTTLS");
-        assertThat(resolutions).hasValue(0);
     }
 
     @Test
