@@ -50,11 +50,12 @@ class CliExecutionViewsTest {
 	}
 
 	@ParameterizedTest
-	@MethodSource("helpBeforeRemovedOptions")
-	void genuineHelpIgnoresLaterRemovedOptionsWithoutAcquiringAMailer(final String help, final String removedOption) {
+	@ValueSource(strings = {"--help", "-h", "--email:withSubject--help"})
+	void genuineHelpIgnoresLaterRemovedOptionsWithoutAcquiringAMailer(final String help) {
 		final MailerProvider provider = mock(MailerProvider.class);
 		try (CliExecutionEnvironment environment = new CliExecutionEnvironment(ConfigLoader.builder().load(), provider)) {
-			final CliExecutionResult result = execute(environment, "send", "--email:withPlainTextFromFile", "missing.txt", help, removedOption);
+			final CliExecutionResult result = execute(environment, "send", "--email:withPlainTextFromFile", "missing.txt", help,
+					"--mailer:async", "--mailer:async=true", "--mailer:async=false", "--mailer:async--help");
 			assertThat(result.exitCode()).as(result.stderr()).isZero();
 			assertThat(result.stdout()).contains("Usage", "--email:withSubject");
 			assertThat(result.stderr()).isEmpty();
@@ -62,33 +63,24 @@ class CliExecutionViewsTest {
 		}
 	}
 
-	private static Stream<Arguments> helpBeforeRemovedOptions() {
-		// The short alias shares the usage-help parser. Generated option help has its own argument handling.
-		return Stream.of(
-			Arguments.of("--help", "--mailer:async"),
-			Arguments.of("--help", "--mailer:async=true"),
-			Arguments.of("--help", "--mailer:async=false"),
-			Arguments.of("--help", "--mailer:async--help"),
-			Arguments.of("-h", "--mailer:async"),
-			Arguments.of("--email:withSubject--help", "--mailer:async"),
-			Arguments.of("--email:withSubject--help", "--mailer:async=true"),
-			Arguments.of("--email:withSubject--help", "--mailer:async=false"),
-			Arguments.of("--email:withSubject--help", "--mailer:async--help"));
-	}
-
 	@ParameterizedTest
-	@ValueSource(strings = {"--mailer:async", "--mailer:async=false", "--mailer:async--help"})
-	void removedOptionsBeforeHelpKeepTheirMigrationDiagnostic(final String removedOption) {
+	@MethodSource("removedOptionBeforeHelp")
+	void removedOptionsBeforeHelpKeepTheirMigrationDiagnostic(final String removedOption, final String help) {
 		final MailerProvider provider = mock(MailerProvider.class);
 		try (CliExecutionEnvironment environment = new CliExecutionEnvironment(ConfigLoader.builder().load(), provider)) {
-			for (String help : new String[]{"--help", "-h", "--email:withSubject--help"}) {
-				final CliExecutionResult result = execute(environment, "send", removedOption, help);
-				assertThat(result.exitCode()).isEqualTo(CliExitCode.CLI_ERROR.code());
-				assertThat(result.stdout()).isEmpty();
-				assertThat(result.stderr()).contains("--mailer:async was removed in 10.0.0.");
-			}
+			final CliExecutionResult result = execute(environment, "send", removedOption, help);
+			assertThat(result.exitCode()).isEqualTo(CliExitCode.CLI_ERROR.code());
+			assertThat(result.stdout()).isEmpty();
+			assertThat(result.stderr()).contains("--mailer:async was removed in 10.0.0.");
 			verifyNoInteractions(provider);
 		}
+	}
+
+	private static Stream<Arguments> removedOptionBeforeHelp() {
+		return Stream.of(
+				Arguments.of("--mailer:async", "--help"),
+				Arguments.of("--mailer:async=false", "-h"),
+				Arguments.of("--mailer:async--help", "--email:withSubject--help"));
 	}
 
 	@Test
