@@ -67,20 +67,14 @@ class ConfigurationContractCoverageTest {
     }
 
     @Test
-    void mavenRunPrefixRemainsAStringAndKeepsEvidenceInItsExactRunDirectory() throws Exception {
+    void pendingClaimsAreAtomicAndDuplicatesAreOnlyRemovedWithinTheirInvocation() throws Exception {
         final String run = "run-1761566400123";
         assertThat(execute(run, DuplicateClaims.class).getTestsSucceededCount()).isEqualTo(1);
-        assertThat(ConfigurationContractEvidence.read(directory(run))).hasSize(2);
-        assertThat(ConfigurationContractEvidence.read(directory("1761566400123"))).isEmpty();
-        assertThat(Files.exists(directory("1761566400123"))).isFalse();
-    }
-
-    @Test
-    void pendingClaimsAreAtomicAndDuplicatesAreOnlyRemovedWithinTheirInvocation() throws Exception {
-        assertThat(execute("1004", DuplicateClaims.class).getTestsSucceededCount()).isEqualTo(1);
-        final List<ConfigurationContractEvidence.Entry> rows = ConfigurationContractEvidence.read(directory("1004"));
+        final List<ConfigurationContractEvidence.Entry> rows = ConfigurationContractEvidence.read(directory(run));
         assertThat(rows).extracting(ConfigurationContractEvidence.Entry::getKind).containsExactly("rule", "property");
         assertThat(rows).extracting(ConfigurationContractEvidence.Entry::getId).containsExactly("same-id", "same-id");
+        assertThat(ConfigurationContractEvidence.read(directory("1761566400123"))).isEmpty();
+        assertThat(Files.exists(directory("1761566400123"))).isFalse();
 
         assertThat(execute("1005", InvalidPendingClaim.class).getTestsFailedCount()).isEqualTo(1);
         assertThat(ConfigurationContractEvidence.read(directory("1005"))).isEmpty();
