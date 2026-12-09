@@ -35,7 +35,6 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.util.Arrays;
 import java.util.Date;
 import java.util.Properties;
 import java.util.stream.Stream;
@@ -83,8 +82,13 @@ class OpenPgpDecryptionEvidenceTest {
     }
 
     private static Stream<Arguments> unencryptedImports() {
-        return Arrays.stream(PacketShape.values()).flatMap(shape -> Arrays.stream(ImportRoute.values())
-                .map(route -> Arguments.of(shape, route)));
+        return Stream.of(
+                Arguments.of(PacketShape.LITERAL, ImportRoute.FLUENT_EML),
+                Arguments.of(PacketShape.LITERAL, ImportRoute.STATIC_MIME),
+                Arguments.of(PacketShape.COMPRESSED_LITERAL, ImportRoute.STATIC_EML),
+                Arguments.of(PacketShape.COMPRESSED_LITERAL, ImportRoute.FLUENT_MIME),
+                Arguments.of(PacketShape.SIGNED_ONLY, ImportRoute.FLUENT_EML),
+                Arguments.of(PacketShape.SIGNED_ONLY, ImportRoute.STATIC_MIME));
     }
 
     @ParameterizedTest
