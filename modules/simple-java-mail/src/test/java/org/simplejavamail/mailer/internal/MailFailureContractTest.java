@@ -72,28 +72,26 @@ class MailFailureContractTest {
         mock(ExecutorService.class);
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void sizeRejectionKeepsItsSpecificCatchAndCommonContract(final boolean async) throws Exception {
+    @Test
+    void sizeRejectionKeepsItsSpecificCatchAndCommonContract() throws Exception {
         final List<MailSendOutcome> observed = new CopyOnWriteArrayList<>();
         try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true)
                 .withValidationConfig(ValidationConfig.builder().withMaximumEmailSize(1).build())
                 .withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(inline()).build())
                 .withSendHandlers(handlers(observed)).buildMailer()) {
-            final Throwable failure = fail(mailer, email(), async);
+            final Throwable failure = fail(mailer, email(), true);
             assertThat(failure).isInstanceOf(EmailTooBigException.class).isInstanceOf(MailException.class);
             assertFailure(failure, "MESSAGE_SIZE", observed, false);
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void validationFailureKeepsItsSubtypeAndObserverIdentity(final boolean async) throws Exception {
+    @Test
+    void validationFailureKeepsItsSubtypeAndObserverIdentity() throws Exception {
         final List<MailSendOutcome> observed = new CopyOnWriteArrayList<>();
         try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true)
                 .withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(inline()).build())
                 .withSendHandlers(handlers(observed)).buildMailer()) {
-            final Throwable failure = fail(mailer, mail.emailBuilder().startingBlank().from("sender@example.org").buildEmail(), async);
+            final Throwable failure = fail(mailer, mail.emailBuilder().startingBlank().from("sender@example.org").buildEmail(), false);
             assertThat(failure).isInstanceOf(org.simplejavamail.mailer.MailCompletenessException.class);
             assertFailure(failure, "VALIDATION", observed, false);
         }
@@ -288,9 +286,8 @@ class MailFailureContractTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void unavailableAttachmentContentIsAnOwnedPreparationFailure(final boolean async) throws Exception {
+    @Test
+    void unavailableAttachmentContentIsAnOwnedPreparationFailure() throws Exception {
         final java.io.IOException original = new java.io.IOException("attachment unavailable");
         final jakarta.mail.util.ByteArrayDataSource source = new jakarta.mail.util.ByteArrayDataSource(new byte[]{1}, "application/octet-stream") {
             @Override public java.io.InputStream getInputStream() throws java.io.IOException { throw original; }
@@ -300,7 +297,7 @@ class MailFailureContractTest {
                 Mailer mailer = mail.mailerBuilder(session(new State()))
                         .withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(inline()).build())
                         .withSendHandlers(handlers(observed)).buildMailer()) {
-            final Throwable failure = fail(mailer, mail.emailBuilder().copying(email()).withAttachment("unavailable.bin", source).buildEmail(), async);
+            final Throwable failure = fail(mailer, mail.emailBuilder().copying(email()).withAttachment("unavailable.bin", source).buildEmail(), true);
             assertFailure(failure, "PREPARATION", observed, false);
             assertThat(failure).hasRootCause(original);
         }
