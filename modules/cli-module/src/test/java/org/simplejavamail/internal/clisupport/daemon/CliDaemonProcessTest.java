@@ -55,8 +55,8 @@ class CliDaemonProcessTest {
 			final String[] secretProfile = withLoggingOnlyMode(secretValidationArguments(password, body));
 			final Invocation secretBearing = invoke(true, secretProfile);
 			assertThat(secretBearing.exitCode).as(secretBearing.output).isZero();
-			assertDaemonMailerCount("integration", 0);
 			final DaemonClient statusClient = statusClient("integration");
+			assertDaemonMailerCount(statusClient, 0);
 
 			// Real sends construct the retained Mailers; validation only leases a ready matching profile.
 			final Invocation primarySend = invoke(true, asSendCommand(primaryProfile));
@@ -257,7 +257,7 @@ class CliDaemonProcessTest {
 			assertThat(smtp.getMessages()).hasSize(2);
 			final Invocation status = invoke(true, "daemon", "status", "--daemon-instance=smtp-pool");
 			assertThat(status.exitCode).as(status.output).isZero();
-			assertThat(status.output).contains("mailers=1");
+			assertReadyMailerCount(status.output, 1);
 		} finally {
 			releaseSends.countDown();
 			clients.shutdownNow();
@@ -308,6 +308,7 @@ class CliDaemonProcessTest {
 	}
 
 	@Test
+	@ResourceLock(Resources.SYSTEM_PROPERTIES)
 	void helpLikeValuesKeepOneShotAndRequiredDaemonSendsComplete() throws Exception {
 		final Wiser smtp = Wiser.accepter((sender, recipient) -> true).server(SMTPServer.port(0).hostName("localhost"));
 		smtp.start();
@@ -344,9 +345,7 @@ class CliDaemonProcessTest {
 				assertThat(message.getMimeMessage().getContent().toString().stripTrailing()).isEqualTo("Here are the instructions.");
 			}
 			assertThat(subjects).containsExactly("How to use --help", "--email:notAnOption--help", "One-shot --help");
-			final Invocation status = invoke(true, "daemon", "status", "--daemon-instance=help-values");
-			assertThat(status.exitCode).as(status.output).isZero();
-			assertThat(status.output).contains("mailers=1");
+			assertDaemonMailerCount(statusClient("help-values"), 1);
 		} finally {
 			if (start != null && start.exitCode == CliExitCode.SUCCESS.code()) {
 				final Invocation stop = invoke(true, "daemon", "stop", "--daemon-instance=help-values");
@@ -598,10 +597,6 @@ class CliDaemonProcessTest {
 		final String[] sendArguments = validationArguments.clone();
 		sendArguments[0] = "send";
 		return sendArguments;
-	}
-
-	private void assertDaemonMailerCount(final String instance, final int count) throws Exception {
-		assertDaemonMailerCount(instance, count, System.getProperty("java.class.path"));
 	}
 
 	private void assertDaemonMailerCount(final String instance, final int count, final String classPath) throws Exception {
