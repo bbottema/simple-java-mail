@@ -25,36 +25,25 @@ import java.util.function.Supplier;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.*;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 
 class MimeSourceContentRecoveryTest {
     private static final SimpleJavaMail MAIL = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
     private static final String HEADERS = "Message-ID: <source@example.org>\r\nFrom: sender@example.org\r\nTo: reader@example.org\r\n";
     enum Route { FLUENT_EML, FLUENT_MIME, EXACT }
 
-    @Test
-    void retainsReadableNeighborsWhenOneBodyCharsetIsUnavailable() {
+    @ParameterizedTest @EnumSource(Route.class)
+    void keepsTheOriginalUndecodableBodyAndLinksItsProblem(final Route route) throws Exception {
         final String input = HEADERS + "Content-Type: multipart/mixed; boundary=parts\r\n\r\n"
-                + "--parts\r\nContent-Type: text/plain; charset=X-NO-SUCH-CHARSET\r\n\r\nUninterpreted body\r\n"
+                + "--parts\r\nContent-Type: text/plain; charset=X-NO-SUCH-CHARSET\r\n\r\nOriginal body\r\n"
                 + "--parts\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<p>Readable neighbor</p>\r\n"
                 + "--parts\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=good.bin\r\n"
                 + "Content-Transfer-Encoding: base64\r\n\r\nZ29vZA==\r\n--parts--\r\n";
-
-        final Email email = assertDoesNotThrow(() -> MAIL.converter().fromEml(input).toEmail());
-
-        assertThat(email.getPlainText()).isNull();
-        assertThat(email.getHTMLText()).isEqualTo("<p>Readable neighbor</p>");
-        assertThat(email.getAttachments()).hasSize(1);
-        assertThat(email.getAttachments().get(0).readAllBytes()).isEqualTo(new byte[] {'g', 'o', 'o', 'd'});
-        assertThat(email.getProblems()).hasSize(1);
-    }
-
-    @ParameterizedTest @EnumSource(Route.class)
-    void keepsTheOriginalUndecodableBodyAndLinksItsProblem(final Route route) throws Exception {
-        final Email email = convert(route, mixed("Content-Type: text/plain; charset=X-NO-SUCH-CHARSET\r\n\r\nOriginal body"));
+        final Email email = convert(route, input);
 
         final EmailSourcePart failed = retainedParts(email.getSourceData()).get(0);
         assertThat(email.getHTMLText()).isEqualTo("<p>Readable neighbor</p>");
+        assertThat(email.getAttachments()).hasSize(1);
+        assertThat(email.getAttachments().get(0).readAllBytes()).isEqualTo(new byte[] {'g', 'o', 'o', 'd'});
         assertThat(email.getPlainText()).isNull();
         assertThat(failed.getContent().getRepresentation()).isEqualTo(EmailSourceContent.Representation.SOURCE_BYTES);
         assertThat(failed.getContent().readAllBytes()).isEqualTo("Original body".getBytes(UTF_8));
