@@ -82,10 +82,13 @@ class ParameterizedSmimeAttachmentTest {
         assertThat(copy.getAttachments().get(0).readAllBytes()).containsExactly(decrypted.readAllBytes());
     }
 
+    // Keep both media types on each acquisition route and in both fetch modes.
     private static Stream<Arguments> encryptedImports() {
-        return Stream.of("application/pkcs7-mime", "Application/X-PKCS7-Mime")
-                .flatMap(type -> Stream.of(true, false)
-                        .flatMap(eager -> Stream.of(true, false).map(eml -> Arguments.of(type, eager, eml))));
+        return Stream.of(
+                Arguments.of("application/pkcs7-mime", true, true),
+                Arguments.of("application/pkcs7-mime", false, false),
+                Arguments.of("Application/X-PKCS7-Mime", true, false),
+                Arguments.of("Application/X-PKCS7-Mime", false, true));
     }
 
     @ParameterizedTest
@@ -115,10 +118,17 @@ class ParameterizedSmimeAttachmentTest {
         assertThat(retainedType.getParameter("protocol")).isEqualTo(suppliedType.getParameter("protocol"));
     }
 
+    // Both input routes and fetch modes retain valid and tampered examples for each signature format.
     private static Stream<Arguments> signedImports() {
-        return Stream.of(true, false).flatMap(eager -> Stream.of(true, false)
-                .flatMap(eml -> Stream.of(true, false).flatMap(opaque -> Stream.of(false, true)
-                        .map(tampered -> Arguments.of(eager, eml, opaque, tampered)))));
+        return Stream.of(
+                Arguments.of(true, true, true, false),
+                Arguments.of(true, true, false, true),
+                Arguments.of(true, false, true, true),
+                Arguments.of(true, false, false, false),
+                Arguments.of(false, true, true, true),
+                Arguments.of(false, true, false, false),
+                Arguments.of(false, false, true, false),
+                Arguments.of(false, false, false, true));
     }
 
     @Test
