@@ -56,6 +56,8 @@ class AngusRecipientCommandsTest {
         assertThatThrownBy(() -> prepareRecipientCommands(new String[]{"a@example.test", "b@example.test"},
                 List.of(new DeliveryRecipient("b@example.test", List.of(NEVER)), new DeliveryRecipient("a@example.test", List.of(SUCCESS)))))
                 .isInstanceOf(MailTransportCompatibilityException.class)
+                .hasMessageContaining("If your integration constructs PreparedMail")
+                .hasMessageContaining("Otherwise, please report this as a Simple Java Mail bug")
                 .hasMessageContaining("matching addresses in the same order, including duplicates");
     }
 
@@ -160,16 +162,6 @@ class AngusRecipientCommandsTest {
                 .hasMessageContaining("does not advertise usable DSN support")
                 .hasMessageContaining("without those notification requests")
                 .hasMessageContaining("No message was submitted");
-    }
-
-    @Test
-    void misalignedRecipientAddressesAreRejectedBeforeDispatch() {
-        assertThatThrownBy(() -> prepareRecipientCommands(new String[]{"a@example.test"},
-                List.of(new DeliveryRecipient("b@example.test", List.of(NEVER)))))
-                .isInstanceOf(MailTransportCompatibilityException.class)
-                .hasMessageContaining("If your integration constructs PreparedMail")
-                .hasMessageContaining("matching addresses in the same order, including duplicates")
-                .hasMessageContaining("Otherwise, please report this as a Simple Java Mail bug");
     }
 
     @Test
