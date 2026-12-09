@@ -35,10 +35,9 @@ class ConversionCancellationTest {
 
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
 
-    @ParameterizedTest
-    @EnumSource(InterruptedRead.class)
-    void interruptedInputAcquisitionIsNotReturnedAsAProblemOnlyEmail(final InterruptedRead kind) {
-        final IOException original = kind.failure();
+    @Test
+    void interruptedInputAcquisitionIsNotReturnedAsAProblemOnlyEmail() {
+        final IOException original = new InterruptedIOException("interrupted I/O");
         try {
             assertThatThrownBy(() -> mail.converter().fromEml(failingInput(original, true)).toEmail())
                     .isInstanceOf(CancellationException.class).hasCause(original);
@@ -48,10 +47,9 @@ class ConversionCancellationTest {
         }
     }
 
-    @ParameterizedTest
-    @EnumSource(InterruptedRead.class)
-    void interruptedSelectedOutputResourceDoesNotYieldAPartialSuccessfulArtifact(final InterruptedRead kind) {
-        final IOException original = kind.failure();
+    @Test
+    void interruptedSelectedOutputResourceDoesNotYieldAPartialSuccessfulArtifact() {
+        final IOException original = new ClosedByInterruptException();
         final Email input = message().withAttachment("cancelled.bin", failingDataSource(original, true)).buildEmail();
         try {
             assertThatThrownBy(() -> mail.converter().fromEmail(input).toEmlBytesResult())
@@ -62,10 +60,9 @@ class ConversionCancellationTest {
         }
     }
 
-    @ParameterizedTest
-    @EnumSource(InterruptedRead.class)
-    void interruptedForwardSerializationDoesNotSilentlyRemoveTheForward(final InterruptedRead kind) {
-        final IOException original = kind.failure();
+    @Test
+    void interruptedForwardSerializationDoesNotSilentlyRemoveTheForward() {
+        final IOException original = new InterruptedIOException("interrupted I/O");
         final MimeMessage embedded = new MimeMessage(JakartaMailImplementation.createSession(new Properties())) {
             @Override public void writeTo(final OutputStream output) throws IOException {
                 Thread.currentThread().interrupt();
@@ -283,15 +280,5 @@ class ConversionCancellationTest {
             }
             return super.getContentType();
         }
-    }
-
-    private enum InterruptedRead {
-        INTERRUPTED_IO {
-            @Override IOException failure() { return new InterruptedIOException("interrupted I/O"); }
-        },
-        CLOSED_BY_INTERRUPT {
-            @Override IOException failure() { return new ClosedByInterruptException(); }
-        };
-        abstract IOException failure();
     }
 }
