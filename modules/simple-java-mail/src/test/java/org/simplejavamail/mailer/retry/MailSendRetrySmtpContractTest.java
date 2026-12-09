@@ -221,6 +221,8 @@ class MailSendRetrySmtpContractTest {
                     }
                 }
             }
+            assertThat(unavailable.connectionCount()).isEqualTo(2);
+            assertThat(unavailable.messages()).isEmpty();
         }
     }
 

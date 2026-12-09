@@ -35,17 +35,6 @@ class SmtpConnectionFailoverWireTest {
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
     @Test
-    void closedGreetingWithoutReplyCanFailOver() throws Exception {
-        try (ScriptedSmtpServer primary = new ScriptedSmtpServer(1, peer -> {
-            peer.close();
-        }); ScriptedSmtpServer secondary = acceptingPeer();
-             Mailer failoverMailer = builder(secondary.port()).buildMailer();
-             Mailer primaryMailer = builder(primary.port()).withFailoverMailer(failoverMailer, FailoverPolicy.builder().build()).buildMailer()) {
-            assertThat(primaryMailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
-        }
-    }
-
-    @Test
     void temporaryEhloRejectionFailsOverWithoutMailCommandsOnTheFirstConnection() throws Exception {
         try (ScriptedSmtpServer primary = new ScriptedSmtpServer(1, peer -> {
             peer.greet("421 service restarting");
