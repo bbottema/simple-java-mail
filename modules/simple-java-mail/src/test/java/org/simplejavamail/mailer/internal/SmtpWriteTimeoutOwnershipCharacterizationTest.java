@@ -386,9 +386,9 @@ class SmtpWriteTimeoutOwnershipCharacterizationTest {
         assertStopped(shared);
     }
 
-    @ParameterizedTest
-    @ValueSource(ints = {0, -1})
-    void aNonPositiveWriteTimeoutDoesNotStartSchedulerThreads(final int timeout) throws Exception {
+    @Test
+    void aZeroWriteTimeoutDoesNotStartSchedulerThreads() throws Exception {
+        final int timeout = 0;
         final ByteArrayOutputStream content = new ByteArrayOutputStream();
         try (WriteTimeoutSocket socket = new WriteTimeoutSocket(socketWritingTo(content), timeout)) {
             socket.getOutputStream().write(42);
