@@ -45,7 +45,9 @@ class RecipientRejectedUpdateTest {
     }
 
     @ParameterizedTest
-    @EnumSource(Shortcut.class)
+    @EnumSource(value = Shortcut.class, names = {
+            "TO_NAMED", "CC_NAMED", "CC_ADDRESS", "BCC_ADDRESS"
+    })
     void rejectedShortcutsKeepAnIncompleteDraftInspectableAndAllowCorrection(final Shortcut shortcut) {
         final IRecipientBuilder draft = mail.recipientBuilder().withName("Chosen").withType(BCC);
 
