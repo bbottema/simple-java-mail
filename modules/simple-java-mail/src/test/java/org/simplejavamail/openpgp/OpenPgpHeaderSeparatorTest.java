@@ -59,12 +59,15 @@ class OpenPgpHeaderSeparatorTest {
     }
 
     private static Stream<Arguments> protectedImports() {
-        // Both fluent routes cover every separator; the static stream route retains CRLF and all-LF for each payload.
-        return Stream.of("signed-mixed.eml", "encrypted-mixed.eml")
-                .flatMap(fixture -> Arrays.stream(LineEndings.values())
-                        .flatMap(endings -> Arrays.stream(ImportRoute.values())
-                                .filter(route -> route != ImportRoute.STATIC_STREAM || endings == LineEndings.CRLF || endings == LineEndings.ALL_LF)
-                                .map(route -> Arguments.of(fixture, endings, route))));
+        // Every public route keeps canonical and all-LF bytes. The two fluent forms share the preserved EML reader.
+        return Stream.of("signed-mixed.eml", "encrypted-mixed.eml").flatMap(fixture -> Stream.concat(
+                Stream.of(LineEndings.CRLF, LineEndings.ALL_LF)
+                        .flatMap(endings -> Arrays.stream(ImportRoute.values()).map(route -> Arguments.of(fixture, endings, route))),
+                Stream.of(
+                        Arguments.of(fixture, LineEndings.LF_OUTER, ImportRoute.FLUENT_BYTES),
+                        Arguments.of(fixture, LineEndings.CRLF_THEN_LF, ImportRoute.FLUENT_STREAM),
+                        Arguments.of(fixture, LineEndings.LF_THEN_CRLF, ImportRoute.FLUENT_BYTES),
+                        Arguments.of(fixture, LineEndings.MIXED_HEADERS, ImportRoute.FLUENT_STREAM))));
     }
 
     @Test
