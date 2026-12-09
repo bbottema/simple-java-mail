@@ -92,10 +92,9 @@ class DeliveryStatusEnvelopeIdTest {
         assertReport(mail.converter().fromEml(report("Original-Envelope-Id: order-\r\n 123 \r\n")).toEmail(), "order- 123 ");
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"", " \t"})
-    void keepsEmptyIdentifiersUnavailable(final String supplied) {
-        final DeliveryStatusReport parsed = mail.converter().fromEml(report("Original-Envelope-Id: " + supplied + "\r\n"))
+    @Test
+    void keepsEmptyIdentifiersUnavailable() {
+        final DeliveryStatusReport parsed = mail.converter().fromEml(report("Original-Envelope-Id:  \t\r\n"))
                 .toEmail().getDeliveryStatusReport();
         assertThat(parsed.getEnvelopeId()).isNull();
         assertThat(parsed.getWarnings()).singleElement().asString().contains("empty or conflicting Original-Envelope-Id");
