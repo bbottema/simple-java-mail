@@ -9,6 +9,7 @@ import org.simplejavamail.internal.clisupport.MailerProvider;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
@@ -59,9 +60,11 @@ class DaemonMailerRegistryShutdownTest {
         final CountDownLatch allEntered = new CountDownLatch(7);
         final CountDownLatch releaseCloses = new CountDownLatch(1);
         final DaemonMailerRegistry registry = new DaemonMailerRegistry(7, Duration.ZERO);
+        final List<CloseFixture> mailers = new ArrayList<>();
         try {
             for (int index = 0; index < 7; index++) {
                 final CloseFixture mailer = new CloseFixture();
+                mailers.add(mailer);
                 final boolean blocked = index < 6;
                 mailer.closeAction = () -> {
                     allEntered.countDown();
@@ -73,39 +76,14 @@ class DaemonMailerRegistryShutdownTest {
             final CompletableFuture<Void> completion = registry.closeAfterExecutorDrainAsync();
             assertThat(allEntered.await(5, TimeUnit.SECONDS)).isTrue();
             assertThat(completion).isNotDone();
-            releaseCloses.countDown();
-            completion.get(5, TimeUnit.SECONDS);
-        } finally {
-            releaseCloses.countDown();
-            registry.closeAfterExecutorDrainAsync().get(5, TimeUnit.SECONDS);
-        }
-    }
-
-    @Test
-    void oneBlockedCloseCannotBlockOtherMailersOrTheShutdownController() throws Exception {
-        final CloseFixture blocked = new CloseFixture();
-        final CloseFixture healthy = new CloseFixture();
-        final CountDownLatch closeEntered = new CountDownLatch(1);
-        final CountDownLatch releaseClose = new CountDownLatch(1);
-        final CountDownLatch healthyClosed = new CountDownLatch(1);
-        blocked.closeAction = () -> { closeEntered.countDown(); releaseClose.await(); return null; };
-        healthy.closeAction = () -> { healthyClosed.countDown(); return null; };
-        final DaemonMailerRegistry registry = new DaemonMailerRegistry(2, Duration.ZERO);
-        try {
-            register(registry, "blocked", blocked.mailer);
-            register(registry, "healthy", healthy.mailer);
-            final CompletableFuture<Void> completion = registry.closeAfterExecutorDrainAsync();
-            assertThat(closeEntered.await(5, TimeUnit.SECONDS)).isTrue();
-            assertThat(healthyClosed.await(5, TimeUnit.SECONDS)).isTrue();
-            assertThat(completion).isNotDone();
             assertThat(registry.closeAfterExecutorDrainAsync()).isSameAs(completion);
-            assertThatThrownBy(() -> registry.acquire(profile("new"), () -> healthy.mailer)).isInstanceOf(DaemonOverloadedException.class);
-            releaseClose.countDown();
+            assertThatThrownBy(() -> registry.acquire(profile("new"), () -> mailers.get(0).mailer))
+                    .isInstanceOf(DaemonOverloadedException.class);
+            releaseCloses.countDown();
             completion.get(5, TimeUnit.SECONDS);
-            assertThat(blocked.closeCalls).hasValue(1);
-            assertThat(healthy.closeCalls).hasValue(1);
+            assertThat(mailers).allSatisfy(mailer -> assertThat(mailer.closeCalls).hasValue(1));
         } finally {
-            releaseClose.countDown();
+            releaseCloses.countDown();
             registry.closeAfterExecutorDrainAsync().get(5, TimeUnit.SECONDS);
         }
     }
