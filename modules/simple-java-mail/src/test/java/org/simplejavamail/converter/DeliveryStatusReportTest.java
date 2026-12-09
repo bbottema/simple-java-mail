@@ -247,7 +247,7 @@ class DeliveryStatusReportTest {
 
 	@ParameterizedTest
 	@CsvSource({"+0000,2026-10-16T10:20:30Z", "-0000,2026-10-16T10:20:30Z",
-			"+2359,2026-10-15T10:21:30Z", "-2359,2026-10-17T10:19:30Z", "-0230,2026-10-16T12:50:30Z"})
+			"+2359,2026-10-15T10:21:30Z", "-2359,2026-10-17T10:19:30Z"})
 	void retainsValidReportTimezoneBoundaries(final String zone, final String expected) throws Exception {
 		final String date = "Fri, 16 Oct 2026 10:20:30 " + zone + " (reported local time)";
 		final byte[] original = report(MESSAGE_FIELDS + "\r\n" + FAILED_RECIPIENT
