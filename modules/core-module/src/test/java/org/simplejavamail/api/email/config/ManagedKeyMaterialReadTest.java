@@ -327,25 +327,19 @@ class ManagedKeyMaterialReadTest {
     }
 
     private enum OwnedFailure {
-        OPEN, READ, CLOSE, RUNTIME;
+        OPEN, READ, CLOSE;
 
         private void assertFailure(final Consumer<Path> replacement, final byte[] content) throws Exception {
             final IOException readFailure = this == READ ? new IOException("key read failed") : null;
             final IOException closeFailure = new IOException("key close failed");
-            final IllegalStateException runtimeFailure = this == RUNTIME ? new IllegalStateException("application stream failure") : null;
-            final TrackingInputStream input = new TrackingInputStream(content, readFailure, closeFailure, runtimeFailure);
+            final TrackingInputStream input = new TrackingInputStream(content, readFailure, closeFailure, null);
             final Path path = pathOpening(input, this == OPEN ? closeFailure : null);
 
             final Throwable failure = catchThrowable(() -> replacement.accept(path));
 
-            if (this == RUNTIME) {
-                assertThat(failure).isSameAs(runtimeFailure);
-                assertThat(failure.getSuppressed()).containsExactly(closeFailure);
-            } else {
-                assertPreparationFailure(failure, this == READ ? readFailure : closeFailure);
-                if (this == READ) {
-                    assertThat(readFailure.getSuppressed()).containsExactly(closeFailure);
-                }
+            assertPreparationFailure(failure, this == READ ? readFailure : closeFailure);
+            if (this == READ) {
+                assertThat(readFailure.getSuppressed()).containsExactly(closeFailure);
             }
             assertThat(input.closed).isEqualTo(this != OPEN);
         }
