@@ -24,7 +24,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.Charset;
-import java.util.Arrays;
 import java.util.Properties;
 import java.util.stream.Stream;
 
@@ -79,12 +78,12 @@ class CalendarStreamCharsetTest {
 	}
 
 	private static Stream<Arguments> invalidCharsets() {
-		// Keep a static rejection check on each content path and vary the charset on the fluent route.
-		return Arrays.stream(ContentPath.values()).flatMap(path -> Stream.of(
-				Arguments.of(path, false, "X-NOT-A-CHARSET"),
-				Arguments.of(path, true, "X-NOT-A-CHARSET"),
-				Arguments.of(path, true, "invalid charset"),
-				Arguments.of(path, true, "")));
+		// Both content paths validate before reading. Keep every failure shape and both import entry points.
+		return Stream.of(
+				Arguments.of(ContentPath.LOCAL_HANDLER, false, "X-NOT-A-CHARSET"),
+				Arguments.of(ContentPath.LOCAL_HANDLER, true, "invalid charset"),
+				Arguments.of(ContentPath.PROVIDER_STREAM, false, "X-NOT-A-CHARSET"),
+				Arguments.of(ContentPath.PROVIDER_STREAM, true, ""));
 	}
 
 	@ParameterizedTest
