@@ -7,6 +7,7 @@ import org.simplejavamail.api.mailer.config.MailSendTelemetryConfig;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanContext;
+import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.context.Scope;
 import io.opentelemetry.sdk.metrics.data.MetricData;
 import io.opentelemetry.sdk.metrics.data.PointData;
@@ -107,10 +108,19 @@ class MailSendTelemetryMetricContextTest {
             mailer.async().sendMail(email()).getCompletion().get(5, SECONDS);
 
             final Collection<MetricData> metrics = telemetry.metrics.collectAllMetrics();
+            final List<SpanData> sends = telemetry.sends();
+            assertThat(sends).hasSize(1);
+            final SpanData send = sends.get(0);
+            assertThat(send.getStatus().getStatusCode()).isEqualTo(StatusCode.UNSET);
             final List<SpanData> submissions = telemetry.submissions();
             assertThat(submissions).hasSize(2);
+            assertThat(submissions.get(0).getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
+            assertThat(submissions.get(1).getStatus().getStatusCode()).isEqualTo(StatusCode.UNSET);
+            assertThat(submissions).allSatisfy(child -> assertThat(child.getParentSpanId()).isEqualTo(send.getSpanId()));
+            assertThat(server.messages).hasSize(2);
+            assertThat(server.messages.get(0)).isEqualTo(server.messages.get(1));
             assertThat(submissions.get(0).getSpanContext()).isNotEqualTo(submissions.get(1).getSpanContext());
-            assertSendMeasurementsUse(metrics, telemetry.sends().get(0).getSpanContext());
+            assertSendMeasurementsUse(metrics, send.getSpanContext());
             for (String name : new String[] {"submission.completed", "submission.duration"}) {
                 final Collection<? extends PointData> points = metric(metrics, name).getData().getPoints();
                 assertThat(points).hasSize(2).allSatisfy(point -> {
@@ -122,6 +132,9 @@ class MailSendTelemetryMetricContextTest {
                 });
             }
             assertCounts(metrics, 2);
+            assertThat(metric(metrics, "send.phase.duration").getHistogramData().getPoints())
+                    .anySatisfy(point -> assertThat(point.getAttributes().get(AttributeKey.stringKey("simplejavamail.send.phase")))
+                            .isEqualTo("retry_wait"));
         }
     }
 

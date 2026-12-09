@@ -144,29 +144,6 @@ class MailSendTelemetryTest {
     }
 
     @Test
-    void retryResumptionKeepsOneParentAndCountsEveryInvocationWithoutPublicHistories() throws Exception {
-        try (TelemetrySmtpServer server = new TelemetrySmtpServer(attempt -> attempt == 1 ? "451 retry later" : "250 queued", false);
-             TelemetryTestSdk telemetry = new TelemetryTestSdk();
-             Mailer mailer = builder(server.port(), telemetry).withMailSendRetryPolicy(MailSendRetryPolicy.builder()
-                     .withMaximumAttempts(3)
-                     .withRetryDelay(Duration.ofMillis(20))
-                     .build()).buildMailer()) {
-            mailer.async().sendMail(email()).getCompletion().get(5, SECONDS);
-            assertThat(telemetry.sends()).hasSize(1);
-            assertThat(telemetry.sends().get(0).getStatus().getStatusCode()).isEqualTo(StatusCode.UNSET);
-            assertThat(telemetry.submissions()).hasSize(2);
-            assertThat(telemetry.submissions().get(0).getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
-            assertThat(telemetry.submissions().get(1).getStatus().getStatusCode()).isEqualTo(StatusCode.UNSET);
-            assertThat(telemetry.submissions()).allSatisfy(span -> assertThat(span.getParentSpanId()).isEqualTo(telemetry.sends().get(0).getSpanId()));
-            assertThat(server.messages).hasSize(2);
-            assertThat(server.messages.get(0)).isEqualTo(server.messages.get(1));
-            assertBalanced(telemetry, 1, 2);
-            assertThat(telemetry.metric("simplejavamail.mail.send.phase.duration").getHistogramData().getPoints())
-                    .anySatisfy(point -> assertThat(point.getAttributes().get(AttributeKey.stringKey("simplejavamail.send.phase"))).isEqualTo("retry_wait"));
-        }
-    }
-
-    @Test
     void failoverUsesTheInitiatingSdkAndOnlyTheActuallySelectedEndpoint() throws Exception {
         final int unavailablePort;
         try (ServerSocket closed = new ServerSocket(0)) {
