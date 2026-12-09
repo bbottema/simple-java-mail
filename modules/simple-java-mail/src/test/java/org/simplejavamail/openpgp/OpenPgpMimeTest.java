@@ -517,7 +517,6 @@ class OpenPgpMimeTest {
 	void passphraseProviderFailureEscapesPublicImportTargets(final String target) throws Exception {
 		final MimeMessage protectedMessage = EmailConverter.emailToMimeMessage(
 				basicEmail("provider exception").encryptWithOpenPgp(encryption(firstKey)).buildEmail());
-		final byte[] encryptedEml = EmailConverter.mimeMessageToEMLByteArray(protectedMessage);
 		final IllegalStateException vaultFailure = new IllegalStateException("vault unavailable");
 		final AtomicLong requestedKeyId = new AtomicLong();
 		final OpenPgpReceiveConfig receiveConfig = OpenPgpReceiveConfig.builder()
@@ -533,17 +532,21 @@ class OpenPgpMimeTest {
 				case "static-mime":
 					EmailConverter.mimeMessageToEmail(protectedMessage, null, receiveConfig);
 					break;
-				case "static-eml":
+				case "static-eml": {
+					final byte[] encryptedEml = EmailConverter.mimeMessageToEMLByteArray(protectedMessage);
 					EmailConverter.emlToEmailWithOpenPgp(new ByteArrayInputStream(encryptedEml), receiveConfig);
 					break;
+				}
 				case "fluent-mime":
 					SimpleJavaMail.fromDefaults().converter().fromMimeMessage(protectedMessage)
 							.withOpenPgpReceiveConfig(receiveConfig).toEmail();
 					break;
-				case "fluent-eml":
+				case "fluent-eml": {
+					final byte[] encryptedEml = EmailConverter.mimeMessageToEMLByteArray(protectedMessage);
 					SimpleJavaMail.fromDefaults().converter().fromEml(encryptedEml)
 							.withOpenPgpReceiveConfig(receiveConfig).toEmail();
 					break;
+				}
 				default:
 					throw new AssertionError("Unknown import target: " + target);
 			}
@@ -563,13 +566,13 @@ class OpenPgpMimeTest {
 					requests.incrementAndGet();
 					throw new IllegalStateException("unused provider");
 				}).build();
-		final byte[] encryptedEml = EmailConverter.mimeMessageToEMLByteArray(encrypted);
 
 		assertThatThrownBy(() -> {
 			if ("mime".equals(source)) {
 				SimpleJavaMail.fromDefaults().converter().fromMimeMessage(encrypted)
 						.withOpenPgpReceiveConfig(receiveConfig).toEmlResult();
 			} else {
+				final byte[] encryptedEml = EmailConverter.mimeMessageToEMLByteArray(encrypted);
 				SimpleJavaMail.fromDefaults().converter().fromEml(encryptedEml)
 						.withOpenPgpReceiveConfig(receiveConfig).toMimeMessageResult();
 			}
