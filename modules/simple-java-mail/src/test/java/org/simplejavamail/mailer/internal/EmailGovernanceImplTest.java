@@ -35,6 +35,9 @@ public class EmailGovernanceImplTest {
 	@Test
 	void requireTlsUsesTheExistingDefaultsOverridesAndSuppressionRules() {
 		final SimpleJavaMail factory = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.config(Map.of(DEFAULT_REQUIRE_TLS, true)));
+		final SimpleJavaMail ordinaryFactory = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.config(Map.of(DEFAULT_REQUIRE_TLS, false)));
+		final EmailGovernanceImpl ordinaryGovernance = new EmailGovernanceImpl(ordinaryFactory.getConfig(),
+				ordinaryFactory.emailBuilder(), null, null, null, null);
 		final Email defaulted = factory.emailBuilder().startingBlank().buildEmail();
 		final Email cleared = factory.emailBuilder().startingBlank()
 				.withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withTlsRequiredForOnwardDelivery().clearTlsRequiredForOnwardDelivery().build())
@@ -50,34 +53,23 @@ public class EmailGovernanceImplTest {
 		assertThat(defaultGovernance.produceEmailApplyingDefaultsAndOverrides(cleared).isTlsRequiredForOnwardDelivery()).isTrue();
 		assertThat(defaultGovernance.produceEmailApplyingDefaultsAndOverrides(suppressed).isTlsRequiredForOnwardDelivery()).isFalse();
 		assertThat(overrideGovernance.produceEmailApplyingDefaultsAndOverrides(defaulted).isTlsRequiredForOnwardDelivery()).isTrue();
-	}
-
-	@Test
-	void requireTlsPropertyRemainsIsolatedPerFactorySnapshot() {
-		final SimpleJavaMail requiredFactory = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.config(Map.of(DEFAULT_REQUIRE_TLS, true)));
-		final SimpleJavaMail ordinaryFactory = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.config(Map.of(DEFAULT_REQUIRE_TLS, false)));
-		final Email email = requiredFactory.emailBuilder().startingBlank().buildEmail();
-		final EmailGovernanceImpl requiredGovernance = new EmailGovernanceImpl(requiredFactory.getConfig(),
-				requiredFactory.emailBuilder(), null, null, null, null);
-		final EmailGovernanceImpl ordinaryGovernance = new EmailGovernanceImpl(ordinaryFactory.getConfig(),
-				ordinaryFactory.emailBuilder(), null, null, null, null);
-
-		assertThat(requiredGovernance.produceEmailApplyingDefaultsAndOverrides(email).isTlsRequiredForOnwardDelivery()).isTrue();
-		assertThat(ordinaryGovernance.produceEmailApplyingDefaultsAndOverrides(email).isTlsRequiredForOnwardDelivery()).isFalse();
+		assertThat(ordinaryGovernance.produceEmailApplyingDefaultsAndOverrides(defaulted).isTlsRequiredForOnwardDelivery()).isFalse();
 	}
 
 	@Test
 	public void governanceOptOutsAreConfiguredAfterStartingAnEmail() {
+		final SimpleJavaMail factory = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
+		final Email blank = factory.emailBuilder().startingBlank().buildEmail();
 
-		val defaults = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank()
+		val defaults = factory.emailBuilder().startingBlank()
 				.withSubject("default subject")
 				.buildEmail();
-		val overrides = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank()
+		val overrides = factory.emailBuilder().startingBlank()
 				.withPlainText("override body")
 				.buildEmail();
 		val governance = new EmailGovernanceImpl(null, defaults, overrides, null);
 
-		Email blankIgnoringBoth = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank()
+		Email blankIgnoringBoth = factory.emailBuilder().startingBlank()
 				.withTemplateOptions(EmailTemplateOptions.builder().ignoringDefaults().ignoringOverrides().build())
 				.buildEmail();
 
@@ -87,7 +79,7 @@ public class EmailGovernanceImplTest {
 		assertThat(resolvedBlank.getSubject()).isNull();
 		assertThat(resolvedBlank.getPlainText()).isNull();
 
-		Email copyIgnoringOnlyDefaults = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().copying(SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank().buildEmail())
+		Email copyIgnoringOnlyDefaults = factory.emailBuilder().copying(blank)
 				.withTemplateOptions(EmailTemplateOptions.builder().ignoringDefaults().ignoringOverrides(false).build())
 				.buildEmail();
 
@@ -95,7 +87,7 @@ public class EmailGovernanceImplTest {
 		assertThat(resolvedCopy.getSubject()).isNull();
 		assertThat(resolvedCopy.getPlainText()).isEqualTo("override body");
 
-		Email copyIgnoringOnlyOverrides = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().copying(SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank().buildEmail())
+		Email copyIgnoringOnlyOverrides = factory.emailBuilder().copying(blank)
 				.withTemplateOptions(EmailTemplateOptions.builder().ignoringDefaults(false).ignoringOverrides().build())
 				.buildEmail();
 
