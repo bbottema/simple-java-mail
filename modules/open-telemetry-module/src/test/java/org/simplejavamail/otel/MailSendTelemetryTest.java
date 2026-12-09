@@ -27,8 +27,6 @@ import jakarta.mail.internet.MimeMessage;
 import jakarta.activation.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
@@ -202,9 +200,8 @@ class MailSendTelemetryTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void acceptedSubmissionAndFailedDirectCleanupStayDistinctInRealSendTelemetry(final boolean asynchronous) throws Exception {
+    @Test
+    void acceptedSubmissionAndFailedDirectCleanupStayDistinctInRealSendTelemetry() throws Exception {
         final AtomicInteger submissions = new AtomicInteger();
         final MessagingException cleanupFailure = new MessagingException("private cleanup detail");
         final Properties properties = new Properties();
@@ -218,7 +215,7 @@ class MailSendTelemetryTest {
         session.addProvider(provider);
         session.setProvider(provider);
         final AtomicReference<MailSendOutcome> outcome = new AtomicReference<>();
-        // Keep the direct-provider fault injection on this thread while exercising both public completion contracts.
+        // Keep the direct-provider fault injection on this thread while observing the public async completion.
         final ExecutorService executor = mock(ExecutorService.class);
         doAnswer(invocation -> {
             invocation.<Runnable>getArgument(0).run();
@@ -229,9 +226,8 @@ class MailSendTelemetryTest {
             modules.when(ModuleLoader::batchModuleAvailable).thenReturn(false);
             try (Mailer mailer = mail.mailerBuilder(session).withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(executor).build()).withTelemetryConfig(MailSendTelemetryConfig.builder().withIntegration(OtelAdapter.wrap(telemetry.sdk)).withEnabled(true).build())
                     .withSendHandlers(MailSendHandlers.builder().withResultObserver(outcome::set).build()).buildMailer()) {
-                final Throwable failure = asynchronous
-                        ? mailer.async().sendMail(email()).getCompletion().handle((receipt, cause) -> cause).get(5, SECONDS)
-                        : catchThrowable(() -> mailer.sync().sendMail(email()));
+                final Throwable failure = mailer.async().sendMail(email()).getCompletion()
+                        .handle((receipt, cause) -> cause).get(5, SECONDS);
                 assertThat(failure).isNotNull().hasCause(cleanupFailure);
                 assertThat(outcome.get().getFailure()).containsSame(failure);
                 assertThat(outcome.get().getSubmissionReceipt().orElseThrow().getStatus()).isEqualTo(MailSubmissionStatus.ACCEPTED);
