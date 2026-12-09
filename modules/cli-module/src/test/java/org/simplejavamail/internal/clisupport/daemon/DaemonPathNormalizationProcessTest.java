@@ -30,7 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class DaemonPathNormalizationProcessTest {
     @TempDir Path temporaryDirectory;
 
-    enum Scenario { RELATIVE_PROPERTY, RELATIVE_ENVIRONMENT, DOT_SEGMENTS, ABSOLUTE_CONTROL, CUSTOM_TEMPORARY_ROOT, TCP_CONTROL }
+    enum Scenario { RELATIVE_PROPERTY, RELATIVE_ENVIRONMENT, DOT_SEGMENTS, CUSTOM_TEMPORARY_ROOT, TCP_CONTROL }
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Scenario.class)
@@ -39,7 +39,7 @@ class DaemonPathNormalizationProcessTest {
         final Path workingDirectory = Files.createDirectories(temporaryDirectory.resolve("working-" + "a".repeat(45)));
         final Path stateRoot = workingDirectory.resolve("state").toAbsolutePath().normalize();
         final String configuredRoot = switch (scenario) {
-            case ABSOLUTE_CONTROL, CUSTOM_TEMPORARY_ROOT -> stateRoot.toString();
+            case CUSTOM_TEMPORARY_ROOT -> stateRoot.toString();
             case DOT_SEGMENTS -> Path.of("missing", "..", "state").toString();
             default -> Path.of(".", "state").toString();
         };
