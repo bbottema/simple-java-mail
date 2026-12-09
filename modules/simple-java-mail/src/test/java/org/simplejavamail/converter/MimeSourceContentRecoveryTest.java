@@ -180,23 +180,6 @@ class MimeSourceContentRecoveryTest {
     }
 
     @Test
-    void theOwnedCalendarHandlerKeepsItsAcquiredPrefixAndClosesTheStream() throws Exception {
-        final FailingSource source = new FailingSource("text/calendar; charset=UTF-8; method=REQUEST");
-        final MimeMessage message = bodyMessage(new DataHandler(source), source.getContentType());
-        final Email email = withoutProtection(() -> MAIL.converter().fromMimeMessage(message).toEmail());
-
-        assertThat(email.getCalendarText()).isNull();
-        assertThat(source.reads).isEqualTo(1);
-        assertThat(source.closes).isEqualTo(1);
-        assertThat(email.getProblems()).hasSize(1);
-        final EmailSourceContent captured = retainedParts(email.getSourceData()).get(0).getContent();
-        assertThat(captured.isFullyCaptured()).isFalse();
-        assertThat(captured.readAllBytes()).isEqualTo("prefix".getBytes(UTF_8));
-        captured.readAllBytes();
-        assertThat(source.reads).isEqualTo(1);
-    }
-
-    @Test
     void anUnsupportedAttachmentTransferEncodingKeepsRawBytesAndNeighbors() {
         final Email email = MAIL.converter().fromEml(mixedWithTextAndHtmlNeighbors("Content-Type: application/octet-stream\r\n"
                 + "Content-Disposition: attachment; filename=bad.bin\r\nContent-Transfer-Encoding: x-unavailable\r\n\r\nuntouched")).withFetchAttachmentData(true).toEmail();
@@ -469,14 +452,8 @@ class MimeSourceContentRecoveryTest {
     }
 
     private static final class FailingSource implements DataSource {
-        private final String contentType;
         private int reads;
         private int closes;
-
-        private FailingSource() { this("application/octet-stream"); }
-        private FailingSource(final String contentType) {
-            this.contentType = contentType;
-        }
 
         @Override public InputStream getInputStream() {
             reads++;
@@ -492,7 +469,7 @@ class MimeSourceContentRecoveryTest {
         }
 
         @Override public OutputStream getOutputStream() throws IOException { throw new IOException("read only"); }
-        @Override public String getContentType() { return contentType; }
+        @Override public String getContentType() { return "application/octet-stream"; }
         @Override public String getName() { return "source.bin"; }
     }
 }

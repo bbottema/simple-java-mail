@@ -35,6 +35,7 @@ import static org.simplejavamail.api.mailer.MailFailureKind.CONVERSION;
 class CalendarCharsetStreamOwnershipTest {
 
 	private static final String CALENDAR = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:REQUEST\r\nSUMMARY:R\u00e9union\r\nEND:VCALENDAR\r\n";
+	private static final byte[] ACQUIRED_PREFIX = "prefix".getBytes(UTF_8);
 	private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
 
 	@ParameterizedTest
@@ -97,6 +98,7 @@ class CalendarCharsetStreamOwnershipTest {
                 else {
                     assertThat(content).isNotNull();
                     assertThat(content.isFullyCaptured()).isFalse();
+                    assertThat(content.readAllBytes()).containsExactly(failurePoint == Failure.READ ? ACQUIRED_PREFIX : new byte[0]);
                 }
             });
             final CalendarSource strict = new CalendarSource("UTF-8", failurePoint);
@@ -175,7 +177,7 @@ class CalendarCharsetStreamOwnershipTest {
 				throw openFailure;
 			}
 			return new InputStream() {
-				private final ByteArrayInputStream content = new ByteArrayInputStream(CALENDAR.getBytes(UTF_8));
+				private final ByteArrayInputStream content = new ByteArrayInputStream(failurePoint == Failure.READ ? ACQUIRED_PREFIX : CALENDAR.getBytes(UTF_8));
 
 				@Override
 				public int read() throws IOException {
@@ -190,7 +192,7 @@ class CalendarCharsetStreamOwnershipTest {
 				}
 
 				private void checkReadFailure() throws IOException {
-					if (failurePoint == Failure.READ || failurePoint == Failure.READ_AND_CLOSE) {
+					if (failurePoint == Failure.READ_AND_CLOSE || (failurePoint == Failure.READ && content.available() == 0)) {
 						throw readFailure;
 					}
 				}
