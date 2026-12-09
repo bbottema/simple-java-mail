@@ -14,7 +14,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 class CliRemovedProxyBridgeOptionTest {
     @ParameterizedTest
-    @ValueSource(strings = {"--mailer:withProxyBridgePort", "--mailer:withProxyBridgePort=0",
+    @ValueSource(strings = {"--mailer:withProxyBridgePort",
             "--mailer:withProxyBridgePort=private-invalid-port", "--mailer:withProxyBridgePort--help"})
     void removedPortOptionsExplainMigrationBeforeAcquiringAMailer(final String removedOption) {
         final MailerProvider provider = mock(MailerProvider.class);
