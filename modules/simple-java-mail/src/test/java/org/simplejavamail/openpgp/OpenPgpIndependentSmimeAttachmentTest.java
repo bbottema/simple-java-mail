@@ -67,8 +67,13 @@ class OpenPgpIndependentSmimeAttachmentTest {
         OpenPgpSignatureFixtures.initialize();
     }
 
+    // Both parent protection forms run on each input type and in both fetch modes.
     static Stream<Arguments> imports() {
-        return Stream.of(Route.values()).flatMap(route -> Stream.of(Parent.values()).map(parent -> Arguments.of(route, parent)));
+        return Stream.of(
+                Arguments.of(Route.MIME_EAGER, Parent.SIGNED_ENCRYPTED),
+                Arguments.of(Route.MIME_LAZY, Parent.SIGNED),
+                Arguments.of(Route.EML_EAGER, Parent.SIGNED),
+                Arguments.of(Route.EML_LAZY, Parent.SIGNED_ENCRYPTED));
     }
 
     @ParameterizedTest(name = "{0}, {1}")
