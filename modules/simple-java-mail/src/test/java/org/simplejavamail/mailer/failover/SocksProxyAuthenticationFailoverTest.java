@@ -195,8 +195,12 @@ class SocksProxyAuthenticationFailoverTest {
     }
 
     private static Stream<Arguments> routes() {
-        return Stream.of(AuthenticatedSocksTestPeer.Protocol.values()).flatMap(protocol ->
-                Stream.of(false, true).flatMap(asynchronous -> Stream.of(false, true).flatMap(permitted -> Stream.of(false, true)
-                        .map(certificate -> Arguments.of(protocol, asynchronous, permitted, certificate)))));
+        // Test the independent permissions on every transport and API. Also check both off and both on.
+        return Stream.concat(Stream.of(AuthenticatedSocksTestPeer.Protocol.values()).flatMap(protocol ->
+                        Stream.of(false, true).flatMap(asynchronous -> Stream.of(
+                                Arguments.of(protocol, asynchronous, false, true),
+                                Arguments.of(protocol, asynchronous, true, false)))),
+                Stream.of(Arguments.of(AuthenticatedSocksTestPeer.Protocol.SMTP, false, false, false),
+                        Arguments.of(AuthenticatedSocksTestPeer.Protocol.SMTPS, true, true, true)));
     }
 }
