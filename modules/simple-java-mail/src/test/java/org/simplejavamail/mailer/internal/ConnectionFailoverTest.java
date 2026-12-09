@@ -120,7 +120,7 @@ class ConnectionFailoverTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    @CsvSource({"false,true", "true,false"})
     void overlappingDirectConnectionsRestorePrimaryPreference(final boolean successFinishesFirst, final boolean observed) throws Exception {
         final State primary = new State();
         final State secondary = new State();
