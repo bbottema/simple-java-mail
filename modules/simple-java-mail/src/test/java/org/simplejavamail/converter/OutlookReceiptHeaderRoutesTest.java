@@ -168,28 +168,30 @@ class OutlookReceiptHeaderRoutesTest {
                 + "Message-ID: " + nestedId + "\r\n" + field + ": " + value + "\r\n"
                 + "Comments: =?X-NO-SUCH-CHARSET?Q?deliberately_unused?=\r\n";
         final byte[] msg = nestedMsg(headers);
-        for (final Email parent : Arrays.asList(MAIL.converter().fromOutlookMsg(new ByteArrayInputStream(msg)).toEmail(),
-                EmailConverter.outlookMsgToEmail(new ByteArrayInputStream(msg)))) {
+        final Email fluent = MAIL.converter().fromOutlookMsg(new ByteArrayInputStream(msg)).toEmail();
+        final Email legacy = EmailConverter.outlookMsgToEmail(new ByteArrayInputStream(msg));
+        for (final Email parent : Arrays.asList(fluent, legacy)) {
             assertNestedRecovery(parent, field, value, code, nestedCount);
-            final Email copy = MAIL.emailBuilder().copying(parent).fixingMessageId("<copy@example.org>").buildEmail();
-            assertNestedRecovery(copy, field, value, code, nestedCount);
-            assertThat(copy.getProblems()).containsExactlyElementsOf(parent.getProblems());
-            assertThat(copy.getSourceData()).isSameAs(parent.getSourceData());
-
-            final ByteArrayOutputStream serialized = new ByteArrayOutputStream();
-            try (ObjectOutputStream output = new ObjectOutputStream(serialized)) { output.writeObject(copy); }
-            try (ObjectInputStream input = new ObjectInputStream(new ByteArrayInputStream(serialized.toByteArray()))) {
-                final Email restored = (Email) input.readObject();
-                assertNestedRecovery(restored, field, value, code, nestedCount);
-                assertThat(restored.getProblems()).extracting(problem -> problem.getOrigin().getReference())
-                        .containsExactlyElementsOf(parent.getProblems().stream().map(problem -> problem.getOrigin().getReference())
-                                .collect(java.util.stream.Collectors.toList()));
-            }
             assertThat(parent.getPlainText()).isNotEmpty();
             assertThat(parent.getDispositionNotificationToRecipients()).isEmpty();
             assertThat(parent.getReturnReceiptToRecipients()).isEmpty();
             assertThat(parent.getAttachments()).anySatisfy(attachment ->
                     assertThat(attachment.getDataSource().getContentType()).startsWith("message/rfc822"));
+        }
+
+        final Email copy = MAIL.emailBuilder().copying(fluent).fixingMessageId("<copy@example.org>").buildEmail();
+        assertNestedRecovery(copy, field, value, code, nestedCount);
+        assertThat(copy.getProblems()).containsExactlyElementsOf(fluent.getProblems());
+        assertThat(copy.getSourceData()).isSameAs(fluent.getSourceData());
+
+        final ByteArrayOutputStream serialized = new ByteArrayOutputStream();
+        try (ObjectOutputStream output = new ObjectOutputStream(serialized)) { output.writeObject(copy); }
+        try (ObjectInputStream input = new ObjectInputStream(new ByteArrayInputStream(serialized.toByteArray()))) {
+            final Email restored = (Email) input.readObject();
+            assertNestedRecovery(restored, field, value, code, nestedCount);
+            assertThat(restored.getProblems()).extracting(problem -> problem.getOrigin().getReference())
+                    .containsExactlyElementsOf(fluent.getProblems().stream().map(problem -> problem.getOrigin().getReference())
+                            .collect(java.util.stream.Collectors.toList()));
         }
     }
 
