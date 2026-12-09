@@ -106,7 +106,8 @@ class SmtpDsnCharacterizationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"invoice42", "invoice+42", "invoice+2B42", "invoice=42"})
+    // The advertised and absent DSN cases already check the xtext-looking invoice+2B42 literal.
+    @ValueSource(strings = {"invoice42", "invoice+42", "invoice=42"})
     void rawEnvelopeIdentifierIsNotValidatedOrXtextEncodedByAngus(final String envelopeId) throws Exception {
         final Session session = SmtpCapabilityProbeCharacterizationTest.session(false);
         try (ScriptedPeer server = new ScriptedPeer(peer -> {
