@@ -10,10 +10,8 @@ import org.simplejavamail.api.mailer.config.LoadBalancingStrategy;
 import org.simplejavamail.api.mailer.config.SessionDebugOutput;
 import org.simplejavamail.api.mailer.config.TransportStrategy;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -104,14 +102,7 @@ class ConfigLoaderInstanceTest {
 	}
 
 	@Test
-	void inputStreamsAreConsumedAndClosedImmediately() {
-		final CloseTrackingInputStream valid = new CloseTrackingInputStream(
-				(SMTP_HOST.key() + "=smtp.example.test\n").getBytes(StandardCharsets.UTF_8));
-		final ConfigLoader loader = ConfigLoader.builder().withInputStream("tracked", valid);
-
-		assertThat(valid.closed).isTrue();
-		assertThat(loader.load().get(ConfigKeys.SMTP_HOST)).isEqualTo("smtp.example.test");
-
+	void inputStreamClosesWhenRegistrationFails() {
 		final BrokenInputStream broken = new BrokenInputStream();
 		assertThatThrownBy(() -> ConfigLoader.builder().withInputStream("broken", broken))
 				.isInstanceOf(IllegalStateException.class)
@@ -199,20 +190,6 @@ class ConfigLoaderInstanceTest {
 			}
 		} finally {
 			executor.shutdownNow();
-		}
-	}
-
-	private static final class CloseTrackingInputStream extends ByteArrayInputStream {
-		private boolean closed;
-
-		private CloseTrackingInputStream(final byte[] data) {
-			super(data);
-		}
-
-		@Override
-		public void close() throws IOException {
-			closed = true;
-			super.close();
 		}
 	}
 

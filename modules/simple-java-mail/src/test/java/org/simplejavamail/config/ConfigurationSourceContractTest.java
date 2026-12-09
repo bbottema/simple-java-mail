@@ -155,13 +155,13 @@ class ConfigurationSourceContractTest {
                 default: throw new AssertionError(route);
             }
             if (classpathLoaderRoute) { assertThat(resourceLookups).hasValue(0); }
+            if (route == SourceRoute.STREAM || route == SourceRoute.NAMED_STREAM) { assertThat(stream.closed).isTrue(); }
             final SimpleJavaMailConfig config = (SimpleJavaMailConfig) invoke(loader, ConfigLoader.class.getMethod("load"));
             assertThat(config.get(ConfigKeys.DEFAULT_SUBJECT)).isEqualTo("adapter-value");
             assertThat(config.getPropertySource(ConfigKeys.DEFAULT_SUBJECT)).isEqualTo(origin);
             assertThat(SimpleJavaMail.withConfig(config).emailBuilder().startingBlank().buildEmailCompletedWithDefaultsAndOverrides().getSubject())
                     .isEqualTo("adapter-value");
             if (classpathLoaderRoute) { assertThat(resourceLookups).hasValue(1); }
-            if (route == SourceRoute.STREAM || route == SourceRoute.NAMED_STREAM) { assertThat(stream.closed).isTrue(); }
             if (route == SourceRoute.FILE || route == SourceRoute.NAMED_FILE) { Files.delete(file); assertThat(file).doesNotExist(); }
             record("adapter", adapter);
             record("case", "source.adapters");
