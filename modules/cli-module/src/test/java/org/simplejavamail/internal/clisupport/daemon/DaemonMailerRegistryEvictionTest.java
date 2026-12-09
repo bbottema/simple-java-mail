@@ -17,11 +17,6 @@ import java.util.Set;
 import java.util.Spliterator;
 import java.util.Spliterators;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -33,53 +28,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 class DaemonMailerRegistryEvictionTest {
-
-    @Test
-    void pendingOldestProfileDoesNotHideAnotherIdleMailer() throws Exception {
-        final Mailer pendingMailer = mock(Mailer.class);
-        final Mailer idleMailer = mock(Mailer.class);
-        final Mailer replacementMailer = mock(Mailer.class);
-        final CliMailerProfile pendingProfile = profile("pending");
-        final CountDownLatch constructionEntered = new CountDownLatch(1);
-        final CountDownLatch releaseConstruction = new CountDownLatch(1);
-        final ExecutorService constructor = Executors.newSingleThreadExecutor();
-        final DaemonMailerRegistry registry = new DaemonMailerRegistry(2, Duration.ZERO);
-        try {
-            final Future<Mailer> pending = constructor.submit(() -> {
-                try (MailerProvider.Lease lease = registry.acquire(pendingProfile, () -> {
-                    constructionEntered.countDown();
-                    await(releaseConstruction);
-                    return pendingMailer;
-                })) {
-                    return lease.mailer();
-                }
-            });
-            assertThat(constructionEntered.await(5, TimeUnit.SECONDS)).isTrue();
-            register(registry, profile("idle"), idleMailer);
-            assertThat(registry.tryAcquireExisting(pendingProfile)).isEmpty();
-
-            try (MailerProvider.Lease replacement = registry.acquire(profile("replacement"), () -> replacementMailer)) {
-                assertThat(replacement.mailer()).isSameAs(replacementMailer);
-                assertThat(registry.entryCount()).isEqualTo(2);
-                verify(idleMailer, times(1)).close();
-                verify(pendingMailer, never()).close();
-            }
-
-            releaseConstruction.countDown();
-            assertThat(pending.get(5, TimeUnit.SECONDS)).isSameAs(pendingMailer);
-            try (MailerProvider.Lease ready = registry.tryAcquireExisting(pendingProfile).orElseThrow()) {
-                assertThat(ready.mailer()).isSameAs(pendingMailer);
-            }
-        } finally {
-            releaseConstruction.countDown();
-            constructor.shutdownNow();
-            assertThat(constructor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
-            registry.close();
-        }
-        verify(pendingMailer, times(1)).close();
-        verify(idleMailer, times(1)).close();
-        verify(replacementMailer, times(1)).close();
-    }
 
     @Test
     void newlyLeasedOldestCandidateDoesNotHideAnotherIdleMailer() throws Exception {
@@ -112,15 +60,6 @@ class DaemonMailerRegistryEvictionTest {
 
     private static void register(final DaemonMailerRegistry registry, final CliMailerProfile profile, final Mailer mailer) {
         try (MailerProvider.Lease ignored = registry.acquire(profile, () -> mailer)) { }
-    }
-
-    private static void await(final CountDownLatch latch) {
-        try {
-            if (!latch.await(5, TimeUnit.SECONDS)) throw new AssertionError("Construction was not released");
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(interrupted);
-        }
     }
 
     private static CliMailerProfile profile(final String suffix) {

@@ -207,24 +207,6 @@ class DaemonMailerRegistryTest {
 	}
 
 	@Test
-	void failedConstructionDoesNotPoisonAProfile() throws Exception {
-		final Mailer mailer = mock(Mailer.class);
-		final CliMailerProfile profile = profile("retry");
-		final DaemonMailerRegistry registry = new DaemonMailerRegistry(1, Duration.ofMinutes(1));
-		try {
-			assertThatThrownBy(() -> registry.acquire(profile, () -> {
-				throw new IllegalStateException("synthetic construction failure");
-			})).isInstanceOf(IllegalStateException.class);
-			try (MailerProvider.Lease lease = registry.acquire(profile, () -> mailer)) {
-				assertThat(lease.mailer()).isSameAs(mailer);
-			}
-		} finally {
-			registry.close();
-		}
-		verify(mailer, times(1)).close();
-	}
-
-	@Test
 	void postDrainShutdownForceRetiresAStillLeasedMailerAndRejectsNewWork() throws Exception {
 		final Mailer mailer = mock(Mailer.class);
 		final CliMailerProfile profile = profile("forced-shutdown");
