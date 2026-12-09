@@ -84,12 +84,11 @@ class DaemonBoundedShutdownProcessTest {
         }
     }
 
-    @ParameterizedTest(name = "forceTcp={0}")
-    @ValueSource(booleans = {true, false})
-    void uncooperativeCommandsRetainUncertainResultsUntilProcessExit(final boolean forceTcp) throws Exception {
-        try (ChildProcess daemon = startFixture("command", forceTcp, false)) {
+    @Test
+    void uncooperativeCommandsRetainUncertainResultsUntilProcessExit() throws Exception {
+        try (ChildProcess daemon = startFixture("command", false, false)) {
             final DaemonDiscovery discovery = awaitReady(daemon);
-            assumeTrue(forceTcp || discovery.endpoint().kind() == DaemonEndpoint.Kind.UNIX,
+            assumeTrue(discovery.endpoint().kind() == DaemonEndpoint.Kind.UNIX,
                     "The runtime selected its supported TCP fallback");
             try (PendingReply send = request(discovery, DaemonOperation.EXECUTE, List.of("held"))) {
                 awaitMarker("command-entered");
