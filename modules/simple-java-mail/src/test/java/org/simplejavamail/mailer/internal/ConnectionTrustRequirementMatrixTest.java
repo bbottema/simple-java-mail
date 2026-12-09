@@ -10,7 +10,9 @@ import org.simplejavamail.api.mailer.config.ConnectionConflictPolicy;
 import org.simplejavamail.api.mailer.config.TlsConfig;
 import org.simplejavamail.api.mailer.config.TransportStrategy;
 import org.simplejavamail.config.ConfigLoader;
+import org.simplejavamail.config.SimpleJavaMailConfig;
 
+import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
@@ -26,6 +28,28 @@ class ConnectionTrustRequirementMatrixTest {
         NONE, FORBID_WILDCARD, TYPED_BOUNDED, RAW_BOUNDED, RAW_WILDCARD;
 
         boolean isRaw() { return this == RAW_BOUNDED || this == RAW_WILDCARD; }
+    }
+
+    private static final Map<Requirement, Map<TransportStrategy, SimpleJavaMailConfig>> CONFIGURATIONS = configurations();
+
+    private static Map<Requirement, Map<TransportStrategy, SimpleJavaMailConfig>> configurations() {
+        final Map<Requirement, Map<TransportStrategy, SimpleJavaMailConfig>> configurations = new EnumMap<>(Requirement.class);
+        for (Requirement requirement : Requirement.values()) {
+            final SimpleJavaMailConfig smtp = configuredFor(requirement, TransportStrategy.SMTP);
+            final SimpleJavaMailConfig smtps = requirement.isRaw() ? configuredFor(requirement, TransportStrategy.SMTPS) : smtp;
+            configurations.put(requirement, Map.of(TransportStrategy.SMTP, smtp, TransportStrategy.SMTPS, smtps));
+        }
+        return Map.copyOf(configurations);
+    }
+
+    private static SimpleJavaMailConfig configuredFor(final Requirement requirement, final TransportStrategy strategy) {
+        final String key = strategy.propertyNameSSLTrust();
+        final String required = requirement == Requirement.RAW_WILDCARD ? "*" : A;
+        final Map<String, Object> values = new java.util.LinkedHashMap<>();
+        if (requirement == Requirement.FORBID_WILDCARD) { values.put("simplejavamail.locked.defaults.trustallhosts", false); }
+        if (requirement == Requirement.TYPED_BOUNDED) { values.put("simplejavamail.locked.defaults.trustedhosts", A); }
+        if (requirement.isRaw()) { values.put("simplejavamail.locked.extraproperties." + key, required); }
+        return ConfigLoader.builder().withMap(values).load();
     }
 
     @ParameterizedTest(name = "{0}")
@@ -98,11 +122,7 @@ class ConnectionTrustRequirementMatrixTest {
                 || !supplied && (requirement == Requirement.TYPED_BOUNDED && !A.equals(baseline) || requirement == Requirement.FORBID_WILDCARD && "*".equals(baseline)));
         final boolean reject = policy == ConnectionConflictPolicy.REJECT_CONFLICTS && conflict || incompatibleLocal || incompatibleRaw;
         final String key = strategy.propertyNameSSLTrust();
-        final Map<String, Object> values = new java.util.LinkedHashMap<>();
-        if (requirement == Requirement.FORBID_WILDCARD) { values.put("simplejavamail.locked.defaults.trustallhosts", false); }
-        if (requirement == Requirement.TYPED_BOUNDED) { values.put("simplejavamail.locked.defaults.trustedhosts", A); }
-        if (requirement.isRaw()) { values.put("simplejavamail.locked.extraproperties." + key, required); }
-        final var factory = SimpleJavaMail.withConfig(ConfigLoader.builder().withMap(values).load());
+        final var factory = SimpleJavaMail.withConfig(CONFIGURATIONS.get(requirement).get(strategy));
         final Properties properties = new Properties();
         properties.setProperty("mail.transport.protocol", strategy == TransportStrategy.SMTP ? "smtp" : "smtps");
         if (supplied && baseline != null) { properties.setProperty(key, baseline); }

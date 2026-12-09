@@ -10,6 +10,7 @@ import org.simplejavamail.api.mailer.config.ConnectionConflictPolicy;
 import org.simplejavamail.api.mailer.config.TlsConfig;
 import org.simplejavamail.api.mailer.config.TransportStrategy;
 import org.simplejavamail.config.ConfigLoader;
+import org.simplejavamail.config.SimpleJavaMailConfig;
 
 import java.util.Arrays;
 import java.util.HashSet;
@@ -20,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** Named trust-category proofs over an independent model, including direct/default/opaque interactions. */
 class ConnectionTrustMatrixTest {
+    private static final SimpleJavaMailConfig CONFIGURATION = ConfigLoader.builder().load();
     private static final String A = "first.example.org";
     private static final String B = "second.example.org";
 
@@ -100,7 +102,7 @@ class ConnectionTrustMatrixTest {
         if (direct != null) { raw.put(key, direct); }
         final Session session = supplied ? Session.getInstance(raw) : null;
         if (supplied) { raw.setProperty("mail.transport.protocol", strategy == TransportStrategy.SMTP ? "smtp" : "smtps"); }
-        final var factory = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
+        final var factory = SimpleJavaMail.withConfig(CONFIGURATION);
         final MailerGenericBuilder<?> builder = supplied ? factory.mailerBuilder(session)
                 : factory.mailerBuilder().withSMTPServerHost("relay.example.org").withTransportStrategy(strategy).withProperties(raw);
         builder.withConnectionConflictPolicy(policy);
