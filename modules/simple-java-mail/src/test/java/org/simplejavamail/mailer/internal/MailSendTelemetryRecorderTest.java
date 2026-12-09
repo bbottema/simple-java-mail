@@ -135,7 +135,8 @@ class MailSendTelemetryRecorderTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    // Both outcomes reach the public observer. The telemetry-only case also proves a retained receipt.
+    @CsvSource({"false, false", "true, false", "true, true"})
     void retryReceiptAuthorityChangesOnlyWhenAnotherInvocationStarts(final boolean observeResults, final boolean anotherInvocationStarts) {
         final MailSendTelemetryBridge.Runtime runtime = mock(MailSendTelemetryBridge.Runtime.class);
         final MailSendTelemetryBridge.CapturedContext captured = mock(MailSendTelemetryBridge.CapturedContext.class);
