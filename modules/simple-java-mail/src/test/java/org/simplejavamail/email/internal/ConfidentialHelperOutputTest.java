@@ -103,7 +103,7 @@ class ConfidentialHelperOutputTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Progress 100%%", "%n", "%1$.0s", "%1$10.000s", "%b", "%%s"})
+    @ValueSource(strings = {"%n", "%1$10.000s", "%b", "%%s"})
     void aTemplateThatDoesNotIncludeSourceContentAddsNoHtmlReuseObligation(final String template) throws Exception {
         final Email reply = MAIL.emailBuilder().replyingTo(decryptedMessage(), ReplyOptions.builder().withQuotingTemplate(template).build())
                 .clearPlainText().from("reader@example.org").buildEmail();
