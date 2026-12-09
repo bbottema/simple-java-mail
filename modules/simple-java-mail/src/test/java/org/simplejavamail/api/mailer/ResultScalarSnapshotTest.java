@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ResultScalarSnapshotTest {
     @Test
-    void unavailableFactsRemainAbsentWhenReadingPreChangeSnapshots() throws Exception {
+    void legacySnapshotsDistinguishAbsentFromRecordedScalarFacts() throws Exception {
         final Map<String, Object> values = beforeChange();
         final MailSendOutcome unstarted = (MailSendOutcome) values.get("unstarted");
         assertThat(unstarted.getReadyAt()).isNull();
@@ -50,11 +50,7 @@ class ResultScalarSnapshotTest {
         assertThat(failedProbe.getAuthenticationMechanism()).isNull();
         assertThat(((SmtpCapabilities) values.get("noMaximum")).getMaximumMessageSize()).isNull();
         assertThat(((SmtpTlsDetails) values.get("noVerifier")).getCustomHostnameVerifierAccepted()).isNull();
-    }
 
-    @Test
-    void knownZeroFalseAndEpochAreNotConfusedWithMissingFacts() throws Exception {
-        final Map<String, Object> values = beforeChange();
         final MailSendMeasurement zero = (MailSendMeasurement) values.get("zero");
         assertThat(zero.getElapsed()).isEqualTo(Duration.ZERO);
         assertThat(zero.getUnavailableReason()).isNull();
