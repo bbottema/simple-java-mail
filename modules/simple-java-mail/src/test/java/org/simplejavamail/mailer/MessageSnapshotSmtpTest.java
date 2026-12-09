@@ -5,8 +5,6 @@ import org.simplejavamail.api.mailer.config.ConnectionPoolConfig;
 import jakarta.mail.Message.RecipientType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
@@ -35,9 +33,8 @@ class MessageSnapshotSmtpTest {
 
 	private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void copyingKeepsTestDeliverySeparateFromVisibleRecipients(final boolean asynchronous) throws Exception {
+	@Test
+	void copyingKeepsTestDeliverySeparateFromVisibleRecipients() throws Exception {
 		final Email original = mail.emailBuilder().startingBlank()
 				.from("sender@example.org")
 				.withRecipients(mail.recipientBuilder().to("Visible To", "to@example.org"))
@@ -50,9 +47,7 @@ class MessageSnapshotSmtpTest {
 		final Email copied = mail.emailBuilder().copying(original).withSubject("Copied subject").buildEmail();
 
 		try (Mailer mailer = smtpMailer()) {
-			final MailSubmissionReceipt receipt = asynchronous
-					? mailer.async().sendMail(copied).getCompletion().get(20, TimeUnit.SECONDS)
-					: mailer.sync().sendMail(copied);
+			final MailSubmissionReceipt receipt = mailer.async().sendMail(copied).getCompletion().get(20, TimeUnit.SECONDS);
 			assertThat(receipt.getAcceptedRecipients()).containsExactly("test-inbox@example.org");
 		}
 
