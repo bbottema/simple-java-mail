@@ -10,12 +10,15 @@ import jakarta.mail.Provider;
 import jakarta.mail.Session;
 import jakarta.mail.Transport;
 import jakarta.mail.URLName;
+import jakarta.mail.internet.ContentType;
+import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.util.ByteArrayDataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.simplejavamail.api.SimpleJavaMail;
+import org.simplejavamail.api.email.AttachmentResource;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.internal.batchsupport.LifecycleDelegatingTransport;
 import org.simplejavamail.api.internal.batchsupport.SelectedPoolTransport;
@@ -37,6 +40,7 @@ import org.simplejavamail.mailer.internal.ratelimit.MailSendRateLimiter;
 import testutil.ConfigLoaderTestHelper;
 import testutil.retry.RetryProviderTransport;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -54,6 +58,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
@@ -366,21 +371,6 @@ class MailSendDiagnosticsTransportTest {
 	void observationDoesNotAddSerializationConnectionsOrSubmissions() throws Exception {
 		final TransportState plain = new TransportState();
 		final TransportState observed = new TransportState();
-		final Email email = email("work counts");
-		try (MockedStatic<ModuleLoader> modules = withoutPool();
-			 Mailer unobservedMailer = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder(session(plain)).buildMailer();
-			 Mailer observedMailer = mailer(session(observed), new ArrayList<>())) {
-			unobservedMailer.sync().sendMail(email);
-			observedMailer.sync().sendMail(email);
-			assertThat(observed.connected).isEqualTo(plain.connected).isEqualTo(1);
-			assertThat(observed.sent).isEqualTo(plain.sent).isEqualTo(1);
-			assertThat(observed.serializations).isEqualTo(plain.serializations).isEqualTo(1);
-			assertThat(observed.bytes).isEqualTo(plain.bytes);
-		}
-	}
-
-	@Test
-	void observationDoesNotReadAttachmentsAgain() throws Exception {
 		final AtomicInteger reads = new AtomicInteger();
 		final ByteArrayDataSource attachment = new ByteArrayDataSource(new byte[4096], "application/octet-stream") {
 			@Override
@@ -389,17 +379,29 @@ class MailSendDiagnosticsTransportTest {
 				return super.getInputStream();
 			}
 		};
-		final Email email = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().copying(email("attachment"))
-				.withAttachment("attachment.bin", attachment).buildEmail();
+		final Email email = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().copying(email("work counts"))
+				.withAttachment(AttachmentResource.builder().withName("attachment.bin").withDataSource(attachment)
+						.withContentId("stable-attachment@example.org").build()).buildEmail();
 		try (MockedStatic<ModuleLoader> modules = withoutPool();
-			 Mailer unobserved = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder(session(new TransportState())).buildMailer();
-			 Mailer observed = mailer(session(new TransportState()), new ArrayList<>())) {
+			 Mailer unobservedMailer = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder(session(plain)).buildMailer();
+			 Mailer observedMailer = mailer(session(observed), new ArrayList<>())) {
 			reads.set(0);
-			unobserved.sync().sendMail(email);
+			unobservedMailer.sync().sendMail(email);
 			final int unobservedReads = reads.getAndSet(0);
-			observed.sync().sendMail(email);
+			observedMailer.sync().sendMail(email);
 			assertThat(reads.get()).isEqualTo(unobservedReads).isPositive();
+			assertThat(observed.connected).isEqualTo(plain.connected).isEqualTo(1);
+			assertThat(observed.sent).isEqualTo(plain.sent).isEqualTo(1);
+			assertThat(observed.serializations).isEqualTo(plain.serializations).isEqualTo(1);
+			assertThat(serializedWithStableBoundary(observed.bytes)).isEqualTo(serializedWithStableBoundary(plain.bytes));
 		}
+	}
+
+	private static String serializedWithStableBoundary(final byte[] bytes) throws MessagingException {
+		final MimeMessage message = new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(bytes));
+		final String boundary = new ContentType(message.getContentType()).getParameter("boundary");
+		assertThat(boundary).isNotBlank();
+		return new String(bytes, ISO_8859_1).replace(boundary, "fixture-boundary");
 	}
 
 	private static MockedStatic<ModuleLoader> withoutPool() {
