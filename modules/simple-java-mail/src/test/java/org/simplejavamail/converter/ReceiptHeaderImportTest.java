@@ -73,7 +73,8 @@ class ReceiptHeaderImportTest {
 	void existingValueInterpretationDoesNotDependOnHeaderCase(final String value) {
 		final Email canonical = MAIL.converter().fromEml(multipart(NAMES[0][0] + ": " + value + "\r\n"
 				+ NAMES[0][1] + ": " + value + "\r\n")).toEmail();
-		for (final String[] names : NAMES) {
+		for (int index = 1; index < NAMES.length; index++) {
+			final String[] names = NAMES[index];
 			final Email email = MAIL.converter().fromEml(multipart(names[0] + ": " + value + "\r\n"
 					+ names[1] + ": " + value + "\r\n")).toEmail();
 			assertThat(email.getDispositionNotificationToRecipients()).isEqualTo(canonical.getDispositionNotificationToRecipients());
