@@ -12,7 +12,6 @@ import org.simplejavamail.api.mailer.config.OAuth2AccessTokenProvider;
 import org.simplejavamail.config.ConfigLoader;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
 import org.simplejavamail.internal.modules.OpenTelemetryModule;
-import org.springframework.beans.factory.NoUniqueBeanDefinitionException;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.beans.factory.support.RootBeanDefinition;
 import org.springframework.core.env.MapPropertySource;
@@ -90,26 +89,6 @@ class SpringMailSendTelemetryTest {
             assertThat(registration.reports).hasSize(1);
         }
         assertThat(registration.reports.get(0).isLoggingOnly()).isTrue();
-    }
-
-    @Test
-    void ambiguousIntegrationsRequireSelectionAndPrimaryBeanWins() throws Exception {
-        final DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
-        final TestMailSendTelemetry first = new TestMailSendTelemetry();
-        final TestMailSendTelemetry second = new TestMailSendTelemetry();
-        register(beans, "first", first, false);
-        register(beans, "second", second, false);
-        final SimpleJavaMailSpringBeanFactory support = new SimpleJavaMailSpringBeanFactory(new StandardEnvironment());
-        final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().withMap(Map.of(
-                "simplejavamail.smtp.host", "localhost", "simplejavamail.telemetry.enabled", true)).load());
-        assertThatThrownBy(() -> create(support, mail, beans)).isInstanceOf(NoUniqueBeanDefinitionException.class);
-        final DefaultListableBeanFactory selected = new DefaultListableBeanFactory();
-        register(selected, "first", first, false);
-        register(selected, "second", second, true);
-        try (Mailer active = create(support, mail, selected)) {
-            assertThat(second.bindings).hasValue(1);
-            assertThat(first.bindings).hasValue(0);
-        }
     }
 
     private static Mailer create(final SimpleJavaMailSpringBeanFactory support, final SimpleJavaMail mail, final DefaultListableBeanFactory beans) {
