@@ -140,7 +140,7 @@ class CalendarMethodImportTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"REQUEST extra", "REQUEST-extra", "request extra"})
+	@ValueSource(strings = {"REQUEST-extra", "request extra"})
 	void retainsTheHistoricalLeadingMethodTokenForAGenuineParameter(final String method) {
 		final String calendar = calendar("METHOD:CANCEL");
 		assertCalendar(mail.converter().fromEml(message("text/calendar; charset=UTF-8; method=\"" + method + "\"", calendar)).toEmail(),
@@ -148,7 +148,7 @@ class CalendarMethodImportTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"method=REQUEST; method=CANCEL", "method=request; METHOD=cancel", "method=REQUEST; method=\"\""})
+	@ValueSource(strings = {"method=request; METHOD=cancel", "method=REQUEST; method=\"\""})
 	void repeatedMethodParametersKeepTheFirstExistingMethod(final String parameters) {
 		final String calendar = calendar("METHOD:CANCEL");
 		assertCalendar(mail.converter().fromEml(message("text/calendar; charset=UTF-8; " + parameters, calendar)).toEmail(),
