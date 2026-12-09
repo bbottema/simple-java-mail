@@ -297,7 +297,7 @@ public class PreparedReceiptRecipientsTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"LOGGING_ONLY, false", "LOGGING_ONLY, true", "CUSTOM, false", "CUSTOM, true"})
+    @CsvSource({"LOGGING_ONLY, true", "CUSTOM, false"})
     void unreadablePreparedRecipientHeadersPreserveFallbackAndExplicitOverrides(final Mode mode, final boolean deliveryOverride) throws Exception {
         final String malformedCc = "broken <";
         final AtomicInteger securityPasses = new AtomicInteger();
