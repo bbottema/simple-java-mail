@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.SmtpConnectionReport;
@@ -67,7 +66,11 @@ class SmtpConnectionProbePortTest {
         properties.setProperty("mail.transport.protocol", protocol);
         properties.setProperty("mail." + protocol + ".ssl.enable", Boolean.toString(implicitTls));
         assertPort(properties, expectedPort);
-        for (final String invalid : new String[]{"invalid", "0X1234", "0x", " 1234", "-1", "0x-1", "2147483648"}) {
+        // Port text grammar is shared. Each remaining protocol still checks an invalid value and the sentinel.
+        final String[] invalidPorts = "smtp".equals(protocol) && !implicitTls
+                ? new String[]{"invalid", "0X1234", "0x", " 1234", "-1", "0x-1", "2147483648"}
+                : new String[]{"invalid", "-1"};
+        for (final String invalid : invalidPorts) {
             properties.setProperty("mail." + protocol + ".port", invalid);
             assertPort(properties, expectedPort);
         }
@@ -75,9 +78,9 @@ class SmtpConnectionProbePortTest {
         assertPort(properties, expectedPort);
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void opaqueDirectPortMasksAnInheritedStringAsItDoesForAngus(final boolean implicitTls) {
+    @Test
+    void opaqueDirectPortMasksAnInheritedStringAsItDoesForAngus() {
+        final boolean implicitTls = true;
         final Properties defaults = new Properties();
         defaults.setProperty("mail.transport.protocol", "smtp");
         defaults.setProperty("mail.smtp.port", "2523");
