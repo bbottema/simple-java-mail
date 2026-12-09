@@ -177,19 +177,6 @@ class EmailSourceGraphTest {
 		assertThat(detached.getParts().get(0).getProperties()).isEmpty();
 	}
 
-	@Test
-	void emptyInspectionDoesNotInventInputIdentityOrExposeNullCollections() {
-		final EmailSourceData empty = EmailInspection.copyOf(null);
-		assertThat(empty.getOrigin()).isNull();
-		assertThat(empty.getFormat()).isNull();
-		assertThat(empty.getRepresentation()).isNull();
-		assertThat(empty.getHeaders()).isEmpty();
-		assertThat(empty.getProperties()).isEmpty();
-		assertThat(empty.getParts()).isEmpty();
-		assertThat(empty.getDerivedSources()).isEmpty();
-		assertThat(EmailInspection.problems(null)).isEmpty();
-	}
-
 	private static EmailSourcePart leaf(final EmailSourceIdentity origin, final String location, final String text,
 			final EmailSourceContent content) {
 		return EmailInspection.part(origin, location, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), text, content);

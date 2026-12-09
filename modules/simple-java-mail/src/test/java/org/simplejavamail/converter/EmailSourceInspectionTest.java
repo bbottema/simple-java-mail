@@ -195,15 +195,19 @@ class EmailSourceInspectionTest {
 
     @Test void oldSnapshotsWithoutCapturedFieldsDoNotInventSourceHistory() throws Exception {
         Email old = MAIL.emailBuilder().startingBlank().withSubject("current").withHeader("X-Current", "edited").buildEmail();
-        for (String name : List.of("sourceData", "problems")) {
-            java.lang.reflect.Field field = Email.class.getDeclaredField(name);
-            field.setAccessible(true);
-            field.set(old, null);
-        }
+        final java.lang.reflect.Field sourceData = Email.class.getDeclaredField("sourceData");
+        final java.lang.reflect.Field problems = Email.class.getDeclaredField("problems");
+        sourceData.setAccessible(true);
+        problems.setAccessible(true);
+        sourceData.set(old, null);
+        problems.set(old, null);
         Email restored = roundTrip(old);
+        assertThat(sourceData.get(restored)).isSameAs(restored.getSourceData());
+        assertThat(problems.get(restored)).isSameAs(restored.getProblems());
         assertThat(restored.getSourceData().getHeaders()).isEmpty();
         assertThat(restored.getSourceData().getOrigin()).isNull();
         assertThat(restored.getSourceData().getFormat()).isNull();
+        assertThat(restored.getSourceData().getRepresentation()).isNull();
         assertThat(restored.getSourceData().getProperties()).isEmpty();
         assertThat(restored.getSourceData().getParts()).isEmpty();
         assertThat(restored.getSourceData().getDerivedSources()).isEmpty();
