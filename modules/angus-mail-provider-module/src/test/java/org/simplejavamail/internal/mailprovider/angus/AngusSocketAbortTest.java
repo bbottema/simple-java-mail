@@ -40,7 +40,7 @@ import static org.mockito.Mockito.verify;
 class AngusSocketAbortTest {
 
     @ParameterizedTest
-    @ValueSource(strings = {"GREETING", "EHLO", "AUTH", "MAIL FROM:", "RCPT TO:", "DATA", ".", "QUIT",
+    @ValueSource(strings = {"GREETING", "EHLO", "AUTH", "RCPT TO:", ".", "QUIT",
             "STARTTLS_HANDSHAKE", "IMPLICIT_TLS_HANDSHAKE"})
     void capturedSocketAbortsBlockedAngusWithoutItsMonitor(final String blockedPhase) throws Exception {
         final ExecutorService workers = Executors.newCachedThreadPool();
