@@ -40,8 +40,8 @@ public class ReadSmimeAttachmentsTest {
 
     @Test
     public void nativeAndEmlImportsExposeOneReadableMessageAndRetainTheirActualOriginals() throws Exception {
-        Email nativeMessage = EmailConverter.outlookMsgToEmail(fixture("msg"));
-        Email emlMessage = EmailConverter.emlToEmail(fixture("eml"));
+        Email nativeMessage = NativeArchive.MESSAGE;
+        Email emlMessage = EmlArchive.MESSAGE;
         assertThat(nativeMessage.getFromRecipient()).isNull();
         assertThat(nativeMessage.getSubject()).isEqualTo("Invio messaggio SMIME (signed and clear text)");
         assertThat(nativeMessage.getRecipients()).containsExactly(new Recipient("a.gasparini@logicaldoc.com", "a.gasparini@logicaldoc.com", TO, null));
@@ -75,7 +75,7 @@ public class ReadSmimeAttachmentsTest {
 
     @Test
     public void emlSignatureRecognitionHasTheActualSignerAndSelectedFileCoverage() {
-        Email received = EmailConverter.emlToEmail(fixture("eml"));
+        Email received = EmlArchive.MESSAGE;
         assertReadableContent(received);
         SmimeInspectionAssertions.assertSignatureObservation(received, SignatureVerification.VERIFIED);
         assertThat(received.getInspection().getSmime().getSignatures()).singleElement().satisfies(signature ->
@@ -86,7 +86,7 @@ public class ReadSmimeAttachmentsTest {
     @Test
     public void copiesAndExplicitEditsKeepHistoricalInputWithoutRestoringOldContent() {
         SimpleJavaMail mail = SimpleJavaMail.fromDefaults();
-        Email received = EmailConverter.outlookMsgToEmail(fixture("msg"));
+        Email received = NativeArchive.MESSAGE;
         Email copied = mail.emailBuilder().copying(received).buildEmail();
         assertThat(copied).isEqualTo(received);
         assertReadableContent(copied);
@@ -125,6 +125,14 @@ public class ReadSmimeAttachmentsTest {
             try (InputStream input = node.createDocumentInputStream("__substg1.0_37010102")) { payloads.add(input.readAllBytes()); }
         }
         for (Entry child : node) if (child.isDirectoryEntry()) collectAttachmentData((DirectoryNode) child, payloads);
+    }
+
+    private static final class NativeArchive {
+        private static final Email MESSAGE = EmailConverter.outlookMsgToEmail(fixture("msg"));
+    }
+
+    private static final class EmlArchive {
+        private static final Email MESSAGE = EmailConverter.emlToEmail(fixture("eml"));
     }
 
     private static File fixture(String extension) { return new File(RESOURCE_FOLDER + "/SMIME (signed and clear text)." + extension); }
