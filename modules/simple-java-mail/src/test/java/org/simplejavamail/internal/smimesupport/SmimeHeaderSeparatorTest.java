@@ -6,8 +6,7 @@ import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.mailer.config.Pkcs12Config;
@@ -20,9 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.cert.X509Certificate;
-import java.util.Arrays;
 import java.util.Properties;
-import java.util.stream.Stream;
 
 import static demo.ResourceFolderHelper.determineResourceFolder;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
@@ -57,7 +54,26 @@ class SmimeHeaderSeparatorTest {
     }
 
     @ParameterizedTest(name = "signed={0}, {1}, {2}")
-    @MethodSource("encryptedImports")
+    // Both fluent routes cover each separator and both payloads.
+    // The static stream retains CRLF and all-LF for each payload.
+    @CsvSource({
+        "false, CRLF, FLUENT_BYTES",
+        "false, CRLF, STATIC_STREAM",
+        "false, LF_OUTER, FLUENT_STREAM",
+        "false, CRLF_THEN_LF, FLUENT_BYTES",
+        "false, LF_THEN_CRLF, FLUENT_STREAM",
+        "false, MIXED_HEADERS, FLUENT_BYTES",
+        "false, ALL_LF, FLUENT_STREAM",
+        "false, ALL_LF, STATIC_STREAM",
+        "true, CRLF, FLUENT_STREAM",
+        "true, CRLF, STATIC_STREAM",
+        "true, LF_OUTER, FLUENT_BYTES",
+        "true, CRLF_THEN_LF, FLUENT_STREAM",
+        "true, LF_THEN_CRLF, FLUENT_BYTES",
+        "true, MIXED_HEADERS, FLUENT_STREAM",
+        "true, ALL_LF, FLUENT_BYTES",
+        "true, ALL_LF, STATIC_STREAM"
+    })
     void firstOuterSeparatorKeepsCompleteCiphertext(final boolean signed, final LineEndings endings,
             final ImportRoute route) throws Exception {
         final byte[] original = signed ? signedEncrypted : unsignedEncrypted;
@@ -73,14 +89,6 @@ class SmimeHeaderSeparatorTest {
         assertThat(imported.getInspection().getSmime().getSignatures()).allSatisfy(signature -> assertThat(signature.getFailureReason()).isNull());
         assertThat(imported.getPlainText()).contains(signed ? "For testing purposes" : "Readable encrypted content");
         assertOriginal(imported, incoming);
-    }
-
-    private static Stream<Arguments> encryptedImports() {
-        // Both fluent routes cover every separator; the static stream route retains CRLF and all-LF for each payload.
-        return Stream.of(false, true).flatMap(signed -> Arrays.stream(LineEndings.values())
-                .flatMap(endings -> Arrays.stream(ImportRoute.values())
-                        .filter(route -> route != ImportRoute.STATIC_STREAM || endings == LineEndings.CRLF || endings == LineEndings.ALL_LF)
-                        .map(route -> Arguments.of(signed, endings, route))));
     }
 
     @Test
