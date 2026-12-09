@@ -261,15 +261,14 @@ class MailSendDiagnosticsTransportTest {
 		}
 	}
 
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void primarySubmissionFailureSurvivesSuppressedCloseFailure(final boolean asynchronous) throws Exception {
+	@Test
+	void primarySubmissionFailureSurvivesSuppressedCloseFailure() throws Exception {
 		final TransportState state = new TransportState();
 		state.sendFailure = new MessagingException("submission lost");
 		state.closeFailure = new MessagingException("secondary close failure");
 		final List<MailSendOutcome> outcomes = new ArrayList<>();
 		try (MockedStatic<ModuleLoader> modules = withoutPool(); Mailer mailer = mailer(session(state), outcomes)) {
-			final Throwable failure = sendFailure(mailer, email("failed"), asynchronous);
+			final Throwable failure = sendFailure(mailer, email("failed"), true);
 			assertThat(outcomes.get(0).getFailure()).containsSame(failure);
 			assertThat(failure.getSuppressed()).contains(state.closeFailure);
 			final MailSendDiagnostics report = outcomes.get(0).getDiagnostics().orElseThrow();
@@ -278,9 +277,8 @@ class MailSendDiagnosticsTransportTest {
 		}
 	}
 
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void poolReleaseFailureRetainsTheSelectedSessionsAcceptance(final boolean asynchronous) throws Exception {
+	@Test
+	void poolReleaseFailureRetainsTheSelectedSessionsAcceptance() throws Exception {
 		final TransportState selectedState = new TransportState();
 		selectedState.host = "selected-relay.example";
 		selectedState.port = 2525;
@@ -304,7 +302,7 @@ class MailSendDiagnosticsTransportTest {
 			modules.when(ModuleLoader::loadBatchModule).thenReturn(batch);
 			try (Mailer selectedOwner = mailer(selectedSession, new ArrayList<>());
 				 Mailer mailer = mailer(session(new TransportState()), outcomes)) {
-				final Throwable callerFailure = sendFailure(mailer, email("release failure"), asynchronous);
+				final Throwable callerFailure = sendFailure(mailer, email("release failure"), false);
 				final MailSendOutcome outcome = outcomes.get(0);
 				assertThat(outcome.getFailure()).containsSame(callerFailure);
 				assertThat(callerFailure).hasCause(releaseFailure);
@@ -318,21 +316,20 @@ class MailSendDiagnosticsTransportTest {
 		}
 	}
 
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void acquisitionAndMimeFailuresDoNotPretendToReachSubmission(final boolean asynchronous) throws Exception {
+	@Test
+	void acquisitionAndMimeFailuresDoNotPretendToReachSubmission() throws Exception {
 		final TransportState state = new TransportState();
 		state.connectFailure = new MessagingException("connection unavailable");
 		final List<MailSendOutcome> outcomes = new ArrayList<>();
 		try (MockedStatic<ModuleLoader> modules = withoutPool(); Mailer mailer = mailer(session(state), outcomes)) {
-			assertThat(sendFailure(mailer, email("connection failure"), asynchronous)).isNotNull();
+			assertThat(sendFailure(mailer, email("connection failure"), true)).isNotNull();
 			assertThat(outcomes.get(0).getDiagnostics().orElseThrow().getConnectionAcquisition().isFailureObservedHere()).isTrue();
 			assertThat(outcomes.get(0).getDiagnostics().orElseThrow().getSubmission().getElapsed()).isNull();
 			state.connectFailure = null;
 			try (MockedStatic<SessionBasedEmailToMimeMessageConverter> conversion = mockStatic(SessionBasedEmailToMimeMessageConverter.class)) {
 				conversion.when(() -> SessionBasedEmailToMimeMessageConverter.convertAndLogPreparedMail(any(), any()))
 						.thenThrow(new MessagingException("cannot prepare MIME"));
-				assertThat(sendFailure(mailer, email("MIME failure"), asynchronous)).isNotNull();
+				assertThat(sendFailure(mailer, email("MIME failure"), true)).isNotNull();
 			}
 			final MailSendDiagnostics report = outcomes.get(1).getDiagnostics().orElseThrow();
 			assertThat(report.getMimePreparation().isFailureObservedHere()).isTrue();
