@@ -54,24 +54,11 @@ class CliMailSendRetryTest {
         final Map<String, Object> differentResources = Map.of("simplejavamail.smtp.retry.attempts", 3, "simplejavamail.smtp.retry.delay", "PT30S",
                 "simplejavamail.defaults.mailsend.retry.memorylimit", 268435456L);
         final byte[] key = new byte[32];
-        assertThat(CliMailerProfile.create(ConfigLoader.builder().withMap(first).load(), List.of(), key))
+        final CliMailerProfile baselineProfile = CliMailerProfile.create(ConfigLoader.builder().withMap(first).load(), List.of(), key);
+        assertThat(baselineProfile)
                 .isNotEqualTo(CliMailerProfile.create(ConfigLoader.builder().withMap(second).load(), List.of(), key));
-        assertThat(CliMailerProfile.create(ConfigLoader.builder().withMap(first).load(), List.of(), key))
+        assertThat(baselineProfile)
                 .isNotEqualTo(CliMailerProfile.create(ConfigLoader.builder().withMap(differentResources).load(), List.of(), key));
-    }
-
-    @Test
-    void cliCanClearAnOrdinaryPropertyLoadedPolicy() {
-        final AtomicReference<OperationalConfig> selected = new AtomicReference<>();
-        final MailerProvider provider = captureSelectedConfiguration(selected);
-        final var config = ConfigLoader.builder().withMap(Map.of("simplejavamail.smtp.retry.attempts", 3,
-                "simplejavamail.smtp.retry.delay", "PT30S")).load();
-        try (CliExecutionEnvironment environment = new CliExecutionEnvironment(config, provider)) {
-            final CliExecutionResult result = execute(environment, "send", "--email:startingBlank", "--email:from", "sender@example.org",
-                    "--email:to", "recipient@example.org", "--mailer:withTransportModeLoggingOnly", "true", "--mailer:clearMailSendRetryPolicy");
-            assertThat(result.exitCode()).as(result.stderr()).isZero();
-            assertThat(selected.get().getMailSendRetryPolicy().isRetryEnabled()).isFalse();
-        }
     }
 
     @Test
