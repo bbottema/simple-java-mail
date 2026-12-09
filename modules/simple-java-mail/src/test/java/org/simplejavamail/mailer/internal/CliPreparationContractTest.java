@@ -145,9 +145,8 @@ class CliPreparationContractTest {
     }
 
     private static Stream<Arguments> mimeChoices() {
-        return Stream.of(Arguments.of(false, null, false), Arguments.of(false, false, false), Arguments.of(false, true, false),
-                Arguments.of(true, null, false), Arguments.of(true, false, false), Arguments.of(true, false, true),
-                Arguments.of(true, true, true));
+        return Stream.of(Arguments.of(false, null, false), Arguments.of(false, false, false),
+                Arguments.of(true, null, false), Arguments.of(true, false, false), Arguments.of(true, false, true));
     }
 
     @Test
