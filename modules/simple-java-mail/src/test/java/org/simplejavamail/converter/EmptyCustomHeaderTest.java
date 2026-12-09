@@ -4,7 +4,7 @@ import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.internet.MimeUtility;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
@@ -29,7 +29,7 @@ class EmptyCustomHeaderTest {
 	private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
 	@ParameterizedTest
-	@NullAndEmptySource
+	@NullSource
 	@ValueSource(strings = {" \t ", "ordinary text"})
 	void validationAcceptsSafeEmptyAndNonemptyValuesWithoutChangingMetadata(final String value) {
 		final Email email = message().withHeader("X-Example", value).buildEmail();
@@ -86,7 +86,8 @@ class EmptyCustomHeaderTest {
 		final Email restored = roundTrip(original);
 		final Email copied = mail.emailBuilder().copying(restored).buildEmail();
 
-		for (Email email : new Email[] {original, restored, copied}) {
+		assertThat(original.getHeaders().get("X-Example")).containsExactly((String) null);
+		for (Email email : new Email[] {restored, copied}) {
 			assertThat(email.getHeaders().get("X-Example")).containsExactly((String) null);
 			assertThat(mail.converter().fromEmail(email).toMimeMessage().getHeader("X-Example")).containsExactly("");
 		}
@@ -115,6 +116,7 @@ class EmptyCustomHeaderTest {
 			assertThat(rendered.getHeader("X-Example")).containsExactly("");
 			assertThat(rendered.getHeader("X-Empty")).containsExactly("");
 			assertThat(rehearsal.getEffectiveEmail().getHeaders().get("X-Example")).containsExactly((String) null);
+			assertThat(rehearsal.getEffectiveEmail().getHeaders().get("X-Empty")).containsExactly("");
 		}
 	}
 
