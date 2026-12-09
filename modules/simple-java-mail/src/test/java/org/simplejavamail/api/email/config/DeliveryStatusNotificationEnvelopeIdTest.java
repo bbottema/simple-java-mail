@@ -60,9 +60,7 @@ class DeliveryStatusNotificationEnvelopeIdTest {
     void invalidIdentifiersFailBeforeTheyCanReachAnEmail(final String identifier) {
         assertThatThrownBy(() -> DeliveryStatusNotification.builder().envelopeId(identifier).build())
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("DSN envelope identifier");
-        assertThatThrownBy(() -> mail.emailBuilder().startingBlank().withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().fixingEnvelopeId(identifier).build()))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> exactBuilder().withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().fixingEnvelopeId(identifier).build()).buildEmail())
+        assertThatThrownBy(() -> SmtpDeliveryOptions.builder().fixingEnvelopeId(identifier).build())
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
