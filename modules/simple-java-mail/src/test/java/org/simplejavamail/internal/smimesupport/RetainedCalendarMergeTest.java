@@ -43,10 +43,9 @@ class RetainedCalendarMergeTest {
         msg = ProtectedCalendarFixture.outlook(resources, eml);
     }
 
-    @ParameterizedTest(name = "native protected calendar, fluent={0}")
-    @ValueSource(booleans = {true, false})
-    void nativeMsgImportSelectsTheProtectedCalendarAsOneUnit(boolean fluent) {
-        Email result = read(fluent).buildEmail();
+    @Test
+    void nativeMsgImportSelectsTheProtectedCalendarAsOneUnit() {
+        Email result = read(false).buildEmail();
         assertCalendarProjection(result);
         assertProtectedCalendar(result);
         assertOriginal(result, msg);
@@ -104,6 +103,8 @@ class RetainedCalendarMergeTest {
     @Test
     void completeRetainedNativeOriginalCanBeReimportedWithoutReconstructingTheSignedContent() {
         Email received = read(true).buildEmail();
+        assertCalendarProjection(received);
+        assertProtectedCalendar(received);
         byte[] original = received.getInspection().getOriginalMessage().readAllBytes();
         assertThat(original).containsExactly(msg);
         Email again = ProtectedCalendarFixture.MAIL.converter().fromOutlookMsg(new ByteArrayInputStream(original))
