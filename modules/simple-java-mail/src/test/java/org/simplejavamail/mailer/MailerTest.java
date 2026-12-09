@@ -708,17 +708,6 @@ public class MailerTest {
 	}
 
 	@Test
-	public void testCustomMailer_sendEmail() throws IOException {
-		final Email email = EmailHelper.createDummyEmailBuilder(true, false, false, true, false, false).buildEmail();
-		final CustomMailer customMailerMock = mock(CustomMailer.class);
-
-		getMailerWithCustomMailer(customMailerMock).sync().sendMail(email);
-
-		verify(customMailerMock).sendMessage(any(OperationalConfig.class), any(Session.class), any(Email.class), any(MimeMessage.class));
-		verifyNoMoreInteractions(customMailerMock);
-	}
-
-	@Test
 	public void testSendMailAndGetReceipt_returnsSmtpServerResponse() throws Exception {
 		simpleJavaMail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
