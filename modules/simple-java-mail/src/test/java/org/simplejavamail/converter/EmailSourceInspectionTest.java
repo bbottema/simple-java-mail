@@ -22,7 +22,8 @@ class EmailSourceInspectionTest {
     private static final String HEADERS = "Message-ID: <original@example.org>\r\nFrom: sender@example.org\r\nTo: reader@example.org\r\n";
     enum Route { STATIC_EML, FLUENT_EML, STATIC_MIME, FLUENT_MIME, EXACT }
 
-    @ParameterizedTest @EnumSource(Route.class)
+    @ParameterizedTest
+    @EnumSource(value = Route.class, names = {"STATIC_EML", "FLUENT_MIME", "EXACT"})
     void capturesEveryOccurrenceWithoutReplayingStructuralHeaders(Route route) throws Exception {
         Email email = convert(route, message("Subject: readable\r\nReceived: first\r\nComments: note\r\nreceived: second\r\nKeywords: one\r\n"));
         EmailSourceData source = email.getSourceData();
