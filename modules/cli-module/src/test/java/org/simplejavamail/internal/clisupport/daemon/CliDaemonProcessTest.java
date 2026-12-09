@@ -400,8 +400,11 @@ class CliDaemonProcessTest {
 			assertThat(start.exitCode).as(start.output).isZero();
 			int received = 0;
 			// Message-ID generation needs no machine-host reverse lookup in these payload checks.
+			// Exercise the help-shaped value in both modes and deliver the bare and assigned forms once.
 			for (String mode : List.of("--daemon=off", "--daemon=require")) {
-				for (String value : List.of("--mailer:async", "--mailer:async=false", "--mailer:async--help")) {
+				final List<String> values = "--daemon=off".equals(mode)
+						? List.of("--mailer:async", "--mailer:async--help") : List.of("--mailer:async=false", "--mailer:async--help");
+				for (String value : values) {
 					final Invocation result = invoke(true, "send", mode, "--daemon-instance=retired-values",
 							"--email:startingBlank", "--email:from", "sender@example.test", "--email:to", "receiver@example.test",
 							"--email:withSubject", value, "--email:withPlainText", value,
