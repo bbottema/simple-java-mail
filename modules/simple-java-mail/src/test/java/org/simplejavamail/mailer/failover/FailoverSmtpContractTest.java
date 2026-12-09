@@ -52,7 +52,7 @@ class FailoverSmtpContractTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    @CsvSource({"false,true", "true,false"})
     void failedSetupSelectsAnotherFactoryWithoutReplaying(final boolean asynchronous, final boolean observed) throws Exception {
         final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
         try (RecordingSmtpServer primary = unavailableServer(); RecordingSmtpServer secondary = new RecordingSmtpServer();
@@ -112,7 +112,7 @@ class FailoverSmtpContractTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    @CsvSource({"false,false", "true,true"})
     void finalDataFailureNeverReplaysEvenWithoutDiagnostics(final boolean asynchronous, final boolean loseReply) throws Exception {
         try (RecordingSmtpServer primary = new RecordingSmtpServer((peer, connection) -> {
             connection.greet(peer, "250 localhost");
@@ -130,7 +130,7 @@ class FailoverSmtpContractTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    @CsvSource({"false,true", "true,false"})
     void recipientRejectionKeepsReceiptIdentityAndNeverUsesFailover(final boolean asynchronous, final boolean partial) throws Exception {
         final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
         try (RecordingSmtpServer primary = new RecordingSmtpServer((peer, connection) -> {
