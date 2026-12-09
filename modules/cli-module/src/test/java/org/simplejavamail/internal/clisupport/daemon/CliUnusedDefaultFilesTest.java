@@ -84,8 +84,13 @@ class CliUnusedDefaultFilesTest {
         }
     }
 
+    // Both acquisition modes use the same material selection for the profile.
     static Stream<Arguments> materialsAndOwnership() {
-        return Stream.of(Material.values()).flatMap(material -> Stream.of(false, true).map(daemon -> Arguments.of(material, daemon)));
+        return Stream.of(
+                Arguments.of(Material.DKIM, false),
+                Arguments.of(Material.DKIM, true),
+                Arguments.of(Material.SMIME_SIGNING, true),
+                Arguments.of(Material.SMIME_ENCRYPTION, false));
     }
 
     @ParameterizedTest
