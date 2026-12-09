@@ -37,33 +37,26 @@ class ForwardedTemplateGovernanceTest {
 	private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
 
 	@Test
-	void defaultForwardAlsoAppliesThroughExplicitBuilderCompletion() throws Exception {
-		final MimeMessage source = source("Default source");
-		try (Mailer mailer = mailer(forward(source).buildEmail(), blank().buildEmail())) {
-			final Email completed = blank().buildEmailCompletedWithDefaultsAndOverrides(mailer.getEmailGovernance());
-
-			assertThat(completed.getEmailToForward()).isSameAs(source);
-		}
-	}
-
-	@Test
-	void suppliedForwardWinsOverTheDefault() throws Exception {
-		final MimeMessage supplied = source("Supplied source");
-		try (Mailer mailer = mailer(forward(source("Default source")).buildEmail(), blank().buildEmail())) {
-			assertThat(govern(mailer, forward(supplied).buildEmail()).getEmailToForward()).isSameAs(supplied);
-		}
-	}
-
-	@Test
-	void localForwardClearHasTheScalarTemplateOwnerAndPermitsDefaultFallback() throws Exception {
+	void defaultForwardFollowsTheSuppliedChoiceAndSuppression() throws Exception {
 		assertThat(ConfigurationAdoptionCatalogue.API_OWNERS).containsEntry(
 				"org.simplejavamail.api.email.EmailPopulatingBuilder#clearEmailToForward():org.simplejavamail.api.email.EmailPopulatingBuilder",
 				ConfigurationAdoptionCatalogue.Owner.EMAIL_TEMPLATE);
-		final MimeMessage defaultSource = source("Default source");
-		final Email cleared = forward(source("Supplied source")).clearEmailToForward().buildEmail();
+		final MimeMessage source = source("Default source");
+		final MimeMessage supplied = source("Supplied source");
+		final Email cleared = forward(supplied).clearEmailToForward().buildEmail();
+		final EmailPopulatingBuilder globallySuppressed = blank();
+		globallySuppressed.withTemplateOptions(globallySuppressed.getTemplateOptions().toBuilder().ignoringDefaults().build());
+		final EmailPopulatingBuilder fieldSuppressed = blank();
+		fieldSuppressed.withTemplateOptions(fieldSuppressed.getTemplateOptions().toBuilder().dontApplyDefaultValueFor(MAIL_TO_FORWARD).build());
 
-		try (Mailer mailer = mailer(forward(defaultSource).buildEmail(), blank().buildEmail())) {
-			assertThat(govern(mailer, cleared).getEmailToForward()).isSameAs(defaultSource);
+		try (Mailer mailer = mailer(forward(source).buildEmail(), blank().buildEmail())) {
+			final Email completed = blank().buildEmailCompletedWithDefaultsAndOverrides(mailer.getEmailGovernance());
+			assertThat(completed.getEmailToForward()).isSameAs(source);
+			assertThat(govern(mailer, forward(supplied).buildEmail()).getEmailToForward()).isSameAs(supplied);
+			assertThat(govern(mailer, cleared).getEmailToForward()).isSameAs(source);
+			assertThat(govern(mailer, null).getEmailToForward()).isSameAs(source);
+			assertThat(govern(mailer, globallySuppressed.buildEmail()).getEmailToForward()).isNull();
+			assertThat(govern(mailer, fieldSuppressed.buildEmail()).getEmailToForward()).isNull();
 		}
 	}
 
@@ -75,20 +68,6 @@ class ForwardedTemplateGovernanceTest {
 
 			assertThat(resolved.getEmailToForward()).isSameAs(overridden);
 			assertThat(resolved.getSubject()).isEqualTo("Fwd: Override source");
-		}
-	}
-
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void suppressingDefaultsRemovesTheirForwardedSource(final boolean globally) throws Exception {
-		final EmailPopulatingBuilder provided = blank();
-		if (globally) {
-			provided.withTemplateOptions(provided.getTemplateOptions().toBuilder().ignoringDefaults().build());
-		} else {
-			provided.withTemplateOptions(provided.getTemplateOptions().toBuilder().dontApplyDefaultValueFor(MAIL_TO_FORWARD).build());
-		}
-		try (Mailer mailer = mailer(forward(source("Default source")).buildEmail(), blank().buildEmail())) {
-			assertThat(govern(mailer, provided.buildEmail()).getEmailToForward()).isNull();
 		}
 	}
 
@@ -124,14 +103,6 @@ class ForwardedTemplateGovernanceTest {
 			assertThat(resolved.getEmailToForward()).isNull();
 			assertThat(resolved.getSubject()).isEqualTo("Default subject");
 			assertThat(resolved.getPlainText()).isEqualTo("Original body");
-		}
-	}
-
-	@Test
-	void nullSubmittedEmailCanStillUseAForwardedTemplate() throws Exception {
-		final MimeMessage source = source("Default source");
-		try (Mailer mailer = mailer(forward(source).buildEmail(), blank().buildEmail())) {
-			assertThat(govern(mailer, null).getEmailToForward()).isSameAs(source);
 		}
 	}
 
