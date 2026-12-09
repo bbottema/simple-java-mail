@@ -3,7 +3,6 @@ package org.simplejavamail.internal.clisupport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.SmtpConnectionPhase;
 import org.simplejavamail.api.mailer.SmtpConnectionReport;
@@ -17,6 +16,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -34,22 +34,6 @@ import static org.mockito.Mockito.when;
 
 /** Keeps command status, output ownership and invocation-only authentication separate from Mailer configuration. */
 class CliProbeCommandTest {
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void printsTheExactReportAndWaitsForTheSynchronousProbe(final boolean authenticate) {
-		final SmtpConnectionReport report = report(authenticate);
-		final MailerProvider.Lease lease = lease(report);
-		try (CliExecutionEnvironment environment = environment((profile, factory) -> lease)) {
-			final CliExecutionResult result = execute(environment, authenticate ? new String[]{"probe", "--authenticate"} : new String[]{"probe"});
-			assertThat(result.exitCode()).isZero();
-			assertThat(result.stdout()).isEqualTo(report + System.lineSeparator());
-			assertThat(result.stderr()).isEmpty();
-			verify(lease.mailer().sync()).probeConnection(authenticate);
-			verify(lease.mailer(), never()).async();
-			verify(lease).close();
-		}
-	}
-
 	@ParameterizedTest
 	@EnumSource(value = SmtpConnectionPhase.class, names = {"SETUP", "CLOSE"})
 	void retainsPartialReportsWhenTheProbeFails(final SmtpConnectionPhase phase) {
@@ -164,7 +148,7 @@ class CliProbeCommandTest {
 	void concurrentRequestsOwnTheirReportsAndWaitForLeaseRelease() throws Exception {
 		final CountDownLatch bothProbing = new CountDownLatch(2);
 		final CountDownLatch finish = new CountDownLatch(1);
-		final AtomicInteger released = new AtomicInteger();
+		final List<AtomicInteger> closes = new CopyOnWriteArrayList<>();
 		final Mailer mailer = mock(Mailer.class);
 		final Mailer.Sync sync = mock(Mailer.Sync.class);
 		when(mailer.sync()).thenReturn(sync);
@@ -173,9 +157,13 @@ class CliProbeCommandTest {
 			assertThat(finish.await(15, SECONDS)).isTrue();
 			return report(invocation.getArgument(0));
 		});
-		final MailerProvider provider = (profile, factory) -> new MailerProvider.Lease() {
-			@Override public Mailer mailer() { return mailer; }
-			@Override public void close() { released.incrementAndGet(); }
+		final MailerProvider provider = (profile, factory) -> {
+			final AtomicInteger closeCount = new AtomicInteger();
+			closes.add(closeCount);
+			return new MailerProvider.Lease() {
+				@Override public Mailer mailer() { return mailer; }
+				@Override public void close() { closeCount.incrementAndGet(); }
+			};
 		};
 		final ExecutorService requests = Executors.newFixedThreadPool(2);
 		try (CliExecutionEnvironment environment = environment(provider)) {
@@ -184,11 +172,20 @@ class CliProbeCommandTest {
 			assertThat(bothProbing.await(15, SECONDS)).isTrue();
 			assertThat(anonymous.isDone()).isFalse();
 			assertThat(authenticated.isDone()).isFalse();
-			assertThat(released).hasValue(0);
+			assertThat(closes).hasSize(2).allSatisfy(count -> assertThat(count).hasValue(0));
 			finish.countDown();
-			assertThat(anonymous.get(5, SECONDS).stdout()).isEqualTo(report(false) + System.lineSeparator());
-			assertThat(authenticated.get(5, SECONDS).stdout()).isEqualTo(report(true) + System.lineSeparator());
-			assertThat(released).hasValue(2);
+			final CliExecutionResult anonymousResult = anonymous.get(5, SECONDS);
+			assertThat(anonymousResult.exitCode()).isZero();
+			assertThat(anonymousResult.stdout()).isEqualTo(report(false) + System.lineSeparator());
+			assertThat(anonymousResult.stderr()).isEmpty();
+			final CliExecutionResult authenticatedResult = authenticated.get(5, SECONDS);
+			assertThat(authenticatedResult.exitCode()).isZero();
+			assertThat(authenticatedResult.stdout()).isEqualTo(report(true) + System.lineSeparator());
+			assertThat(authenticatedResult.stderr()).isEmpty();
+			assertThat(closes).hasSize(2).allSatisfy(count -> assertThat(count).hasValue(1));
+			verify(sync).probeConnection(false);
+			verify(sync).probeConnection(true);
+			verify(mailer, never()).async();
 		} finally {
 			finish.countDown();
 			requests.shutdownNow();
