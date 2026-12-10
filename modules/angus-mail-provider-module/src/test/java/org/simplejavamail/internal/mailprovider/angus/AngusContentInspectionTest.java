@@ -59,7 +59,16 @@ class AngusContentInspectionTest {
     void allLineBreakFormsResetTheCountIncludingSplitCrLf() throws Exception {
         final String prefix = "x\n".repeat(3597) + "x".repeat(997);
         for (final String lineBreak : new String[] {"\r", "\n", "\r\n"}) {
-            assertThat(inspect((prefix + lineBreak + "x".repeat(998)).getBytes(StandardCharsets.US_ASCII), false)).isNull();
+            final byte[] body = (prefix + lineBreak + "x".repeat(998)).getBytes(StandardCharsets.US_ASCII);
+            final AtomicBoolean closed = new AtomicBoolean();
+            final InputStream input = new ByteArrayInputStream(body) {
+                @Override
+                public void close() {
+                    closed.set(true);
+                }
+            };
+            assertThat(resolve(streamedMessage(input), ContentRequirement.NORMAL)).isNull();
+            assertThat(closed).isTrue();
         }
     }
 
@@ -90,19 +99,6 @@ class AngusContentInspectionTest {
         };
         assertThatThrownBy(() -> resolve(streamedMessage(input), ContentRequirement.NORMAL))
                 .hasMessageContaining("longer than the supported limit of 998 bytes");
-        assertThat(closed).isTrue();
-    }
-
-    @Test
-    void successfulReadClosesTheStream() throws Exception {
-        final AtomicBoolean closed = new AtomicBoolean();
-        final InputStream input = new ByteArrayInputStream("ASCII body\r\n".getBytes(StandardCharsets.US_ASCII)) {
-            @Override
-            public void close() {
-                closed.set(true);
-            }
-        };
-        assertThat(resolve(streamedMessage(input), ContentRequirement.NORMAL)).isNull();
         assertThat(closed).isTrue();
     }
 
