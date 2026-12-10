@@ -68,7 +68,7 @@ class SmtpConnectionReportTest {
     }
 
     @Test
-    void reportKeepsOnlyTheApplicableCapabilities() {
+    void reportKeepsOnlyTheApplicableCapabilities() throws Exception {
         final SmtpCapabilities before = new SmtpCapabilities(Map.of("STARTTLS", List.of("")));
         final SmtpCapabilities after = new SmtpCapabilities(Map.of("DSN", List.of("")));
         final SmtpConnectionReport plain = report().connected(true).beforeTls(before).build();
@@ -76,7 +76,13 @@ class SmtpConnectionReportTest {
         assertThat(plain.toBuilder().tlsActive(true).afterTls(after).build().getEffectiveCapabilities()).contains(after);
         assertThat(plain.toBuilder().tlsActive(true).build().getEffectiveCapabilities()).isEmpty();
         assertThat(plain.toBuilder().startTlsAttempted(true).build().getEffectiveCapabilities()).isEmpty();
-        assertThat(plain.toBuilder().connected(false).build().getEffectiveCapabilities()).isEmpty();
+        final SmtpConnectionReport original = plain.toBuilder().connected(false).greeting("A".repeat(10000)).build();
+        assertThat(original.getEffectiveCapabilities()).isEmpty();
+        assertThat(original.getGreeting()).hasSizeLessThanOrEqualTo(2055);
+        final SmtpConnectionReport copy = (SmtpConnectionReport) roundTrip(original);
+        assertThat(copy.toString()).isEqualTo(original.toString());
+        assertThatThrownBy(() -> copy.getBeforeTls().orElseThrow().getExtensions().clear())
+                .isInstanceOf(UnsupportedOperationException.class);
     }
 
     @Test
@@ -109,21 +115,6 @@ class SmtpConnectionReportTest {
         assertThat(tls.getPeerIdentities()).containsExactly("CN=peer\\nforged log line");
         assertThatThrownBy(() -> report.getWarnings().clear()).isInstanceOf(UnsupportedOperationException.class);
         assertThatThrownBy(() -> tls.getPeerIdentities().clear()).isInstanceOf(UnsupportedOperationException.class);
-    }
-
-    @Test
-    void boundsDisplayedServerTextAndSurvivesSerialization() throws Exception {
-        final SmtpConnectionReport original = report().greeting("A".repeat(10000)).beforeTls(new SmtpCapabilities(Map.of("DSN", List.of("")))).build();
-        assertThat(original.getGreeting()).hasSizeLessThanOrEqualTo(2055);
-        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (ObjectOutputStream output = new ObjectOutputStream(bytes)) {
-            output.writeObject(original);
-        }
-        try (ObjectInputStream input = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
-            final SmtpConnectionReport copy = (SmtpConnectionReport) input.readObject();
-            assertThat(copy.toString()).isEqualTo(original.toString());
-            assertThatThrownBy(() -> copy.getBeforeTls().orElseThrow().getExtensions().clear()).isInstanceOf(UnsupportedOperationException.class);
-        }
     }
 
     @Test
