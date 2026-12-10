@@ -56,38 +56,25 @@ class SmtpMessageSizeTest {
     private static final String MAIL_FROM = "MAIL FROM:<sender@example.test>";
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
-    @Test
-    void exactLimitIsAllowedAndObserverReceivesTheSameSizedReceipt() throws Exception {
-        final byte[] content = eml(".first\r\n..second\r\nlast\r\n");
-        final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
-        try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, UTF_8, peer -> {
-            peer.greet("250-localhost\r\n250 SIZE " + content.length);
-            assertThat(acceptSizedMessage(peer, (long) content.length).getBytes(UTF_8)).containsExactly(content);
-            finishConnection(peer);
-        }); Mailer mailer = builder(server).withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer()) {
-            final MailSubmissionReceipt receipt = mailer.async().sendMail(exactEmail(content)).getCompletion().get(10, SECONDS);
-            assertThat(receipt.getMessageSize()).isEqualTo((long) content.length);
-            assertThat(receipt.getServerMaximumMessageSize()).isEqualTo((long) content.length);
-            assertThat(receipt.getStatus()).isEqualTo(ACCEPTED);
-            assertThat(outcomes).singleElement().satisfies(outcome -> assertThat(outcome.getSubmissionReceipt()).containsSame(receipt));
-        }
-    }
-
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void rejectsBeforeMailAndReusesTheSameHealthyLeaseWithoutStaleFacts(final boolean oversizedDiagnostics) throws Exception {
-        final byte[] small = eml("small\r\n");
+        final byte[] small = eml(".first\r\n..second\r\nlast\r\n");
         final byte[] large = eml("too large".repeat(40) + "\r\n");
         final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
-        try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, peer -> {
+        try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, UTF_8, peer -> {
             peer.greet("250-localhost\r\n" + (oversizedDiagnostics ? "250-X-LONG " + "x".repeat(70000) + "\r\n" : "")
                     + "250 SIZE " + small.length);
-            acceptSizedMessage(peer, (long) small.length);
+            assertThat(acceptSizedMessage(peer, (long) small.length).getBytes(UTF_8)).containsExactly(small);
             // No MAIL, RCPT, DATA or RSET for the oversized attempt; only the following small message arrives.
             acceptSizedMessage(peer, (long) small.length);
             finishConnection(peer);
         }); Mailer mailer = builder(server).withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer()) {
-            mailer.sync().sendMail(exactEmail(small));
+            final MailSubmissionReceipt first = mailer.async().sendMail(exactEmail(small)).getCompletion().get(10, SECONDS);
+            assertThat(first.getMessageSize()).isEqualTo((long) small.length);
+            assertThat(first.getServerMaximumMessageSize()).isEqualTo((long) small.length);
+            assertThat(first.getStatus()).isEqualTo(ACCEPTED);
+            assertThat(outcomes).singleElement().satisfies(outcome -> assertThat(outcome.getSubmissionReceipt()).containsSame(first));
             final Throwable thrown = catchThrowable(() -> mailer.sync().sendMail(exactEmail(large)));
             assertThat(thrown).isInstanceOf(MailSubmissionException.class).hasCauseInstanceOf(MailTransportCompatibilityException.class);
             assertThat(thrown.getCause()).hasMessageContaining("Reduce its content or attachments");
