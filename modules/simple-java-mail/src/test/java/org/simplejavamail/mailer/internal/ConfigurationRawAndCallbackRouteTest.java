@@ -42,8 +42,8 @@ class ConfigurationRawAndCallbackRouteTest {
     @ParameterizedTest
     @EnumSource(RawRoute.class)
     void everyRawInputRouteReachesTheOperationalAndSessionViews(final RawRoute route) throws Exception {
-        final var config = ConfigLoader.builder().withMap(Map.of("simplejavamail.extraproperties.application.marker", "configured")).load();
-        final MailerRegularBuilder<?> builder = SimpleJavaMail.withConfig(config).mailerBuilder().withTransportModeLoggingOnly(true);
+        final MailerRegularBuilder<?> builder = SimpleJavaMail.withConfig(RawRouteFixture.CONFIG)
+                .mailerBuilder().withTransportModeLoggingOnly(true);
         final AtomicInteger renders = new AtomicInteger();
         final Object opaque = new Object() {
             @Override public String toString() { throw new AssertionError("An opaque bulk property must not be rendered"); }
@@ -231,6 +231,11 @@ class ConfigurationRawAndCallbackRouteTest {
         record("field", "core.VALUE_FALLBACK");
         record("rule", "core.value-fallback");
         record("case", "core.value-fallback-overloads");
+    }
+
+    private static final class RawRouteFixture {
+        private static final SimpleJavaMailConfig CONFIG = ConfigLoader.builder()
+                .withMap(Map.of("simplejavamail.extraproperties.application.marker", "configured")).load();
     }
 
     private static Method method(final String name, final Class<?>... parameters) throws NoSuchMethodException {
