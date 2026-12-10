@@ -13,28 +13,24 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ImportLimitsConfigTest {
 
     @Test
-    void emptyChoicesInheritAndInspectionDoesNotResolveTheUnlimitedFallback() {
+    void inheritedAndExplicitUnlimitedLimitsRemainDistinct() {
         final ImportLimitsConfig.Builder choices = ImportLimitsConfig.builder();
         assertThat(choices.getMaximumInputBytes()).isNull();
         assertThat(choices.getMaximumPartCount()).isNull();
         assertThat(choices.getMaximumNestingDepth()).isNull();
-        final ImportLimitsConfig value = choices.build();
-        assertThat(value.getMaximumInputBytes()).isNull();
-        assertThat(value.getMaximumPartCount()).isNull();
-        assertThat(value.getMaximumNestingDepth()).isNull();
-    }
+        final ImportLimitsConfig inherited = choices.build();
+        assertThat(inherited.getMaximumInputBytes()).isNull();
+        assertThat(inherited.getMaximumPartCount()).isNull();
+        assertThat(inherited.getMaximumNestingDepth()).isNull();
 
-    @Test
-    void resetsSelectExplicitUnlimitedWhileRestorationReturnsToInheritance() {
-        final ImportLimitsConfig.Builder choices = ImportLimitsConfig.builder()
-                .withMaximumInputBytes(25_000_000L).withMaximumPartCount(1000).withMaximumNestingDepth(30);
+        choices.withMaximumInputBytes(25_000_000L).withMaximumPartCount(1000).withMaximumNestingDepth(30);
         choices.resetMaximumInputBytes().resetMaximumPartCount().resetMaximumNestingDepth();
         assertThat(choices.getMaximumInputBytes()).isEqualTo(ImportLimitsConfig.Builder.DEFAULT_MAXIMUM_INPUT_BYTES).isZero();
         assertThat(choices.getMaximumPartCount()).isEqualTo(ImportLimitsConfig.Builder.DEFAULT_MAXIMUM_PART_COUNT).isZero();
         assertThat(choices.getMaximumNestingDepth()).isEqualTo(ImportLimitsConfig.Builder.DEFAULT_MAXIMUM_NESTING_DEPTH).isZero();
         final ImportLimitsConfig unlimited = choices.build();
         choices.useConfiguredMaximumInputBytes().useConfiguredMaximumPartCount().useConfiguredMaximumNestingDepth();
-        assertThat(choices.build()).isEqualTo(ImportLimitsConfig.builder().build());
+        assertThat(choices.build()).isEqualTo(inherited);
         assertThat(unlimited.getMaximumInputBytes()).isZero();
         assertThat(unlimited.getMaximumPartCount()).isZero();
         assertThat(unlimited.getMaximumNestingDepth()).isZero();
