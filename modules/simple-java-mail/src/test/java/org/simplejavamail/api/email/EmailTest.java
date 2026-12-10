@@ -44,8 +44,13 @@ public class EmailTest {
 	}
 
 	@Test
-	public void testToStringEmpty() {
-		assertThat(SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank().buildEmail().toString()).isEqualTo("Email{\n"
+	public void blankEmailRetainsItsStringAndEqualityContracts() {
+		final Email emptyEmail = b().buildEmail();
+		assertThat(emptyEmail).isNotEqualTo(null);
+		assertThat(emptyEmail).isNotEqualTo(22);
+		assertThat(emptyEmail).isEqualTo(emptyEmail);
+
+		assertThat(emptyEmail.toString()).isEqualTo("Email{\n"
 				+ "\tid=null\n"
 				+ "\tsentDate=null\n"
 				+ "\tfromRecipient=null,\n"
@@ -135,14 +140,6 @@ public class EmailTest {
 				+ "	}],\n"
 				+ "	forwardingEmail=true\n"
 				+ "}");
-	}
-
-	@Test
-	public void testEqualsEmail_EqualityCompletelyBlank() {
-		final Email emptyEmail = b().buildEmail();
-		assertThat(emptyEmail).isNotEqualTo(null);
-		assertThat(emptyEmail).isNotEqualTo(22);
-		assertThat(emptyEmail).isEqualTo(emptyEmail);
 	}
 
 	@Test
