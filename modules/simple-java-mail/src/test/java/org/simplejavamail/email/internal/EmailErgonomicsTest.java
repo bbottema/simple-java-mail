@@ -41,8 +41,9 @@ class EmailErgonomicsTest {
 
         assertThat(copied.getPropertiesNotToApplyDefaultValueFor()).containsExactlyInAnyOrder(SUBJECT, BODY_TEXT);
         assertThat(copied.getPropertiesNotToApplyOverrideValueFor()).containsExactlyInAnyOrder(SUBJECT, BODY_TEXT);
-        assertThat(govern(copied).getSubject()).isNull();
-        assertThat(govern(copied).getPlainText()).isNull();
+        final Email completedCopy = govern(copied);
+        assertThat(completedCopy.getSubject()).isNull();
+        assertThat(completedCopy.getPlainText()).isNull();
         assertThat(original.getPropertiesNotToApplyDefaultValueFor()).containsExactlyInAnyOrder(SUBJECT, BODY_TEXT);
     }
 
@@ -53,11 +54,13 @@ class EmailErgonomicsTest {
         final Email original = builder.buildEmail();
 
         builder.withTemplateOptions(builder.getTemplateOptions().toBuilder().allowDefaultValueFor(SUBJECT).allowDefaultValueFor(SUBJECT).allowDefaultValueFor().build());
-        assertThat(govern(builder.buildEmail()).getSubject()).isEqualTo("default");
-        assertThat(govern(builder.buildEmail()).getPlainText()).isNull();
+        final Email defaultSubject = govern(builder.buildEmail());
+        assertThat(defaultSubject.getSubject()).isEqualTo("default");
+        assertThat(defaultSubject.getPlainText()).isNull();
         builder.withTemplateOptions(builder.getTemplateOptions().toBuilder().allowOverrideValueFor(SUBJECT).allowOverrideValueFor(SUBJECT).allowOverrideValueFor().build());
-        assertThat(govern(builder.buildEmail()).getSubject()).isEqualTo("override");
-        assertThat(govern(builder.buildEmail()).getPlainText()).isNull();
+        final Email overrideSubject = govern(builder.buildEmail());
+        assertThat(overrideSubject.getSubject()).isEqualTo("override");
+        assertThat(overrideSubject.getPlainText()).isNull();
         assertThat(govern(original).getSubject()).isNull();
         assertThat(original.getPropertiesNotToApplyOverrideValueFor()).containsExactlyInAnyOrder(SUBJECT, BODY_TEXT);
     }
@@ -68,11 +71,13 @@ class EmailErgonomicsTest {
 
         assertThat(builder.getTemplateOptions().getPropertiesNotToApplyDefaultValueFor()).isEmpty();
         assertThat(builder.getTemplateOptions().getPropertiesNotToApplyOverrideValueFor()).isEmpty();
-        assertThat(govern(builder.buildEmail()).getSubject()).isNull();
-        assertThat(govern(builder.buildEmail()).getPlainText()).isNull();
+        final Email ignoredTemplates = govern(builder.buildEmail());
+        assertThat(ignoredTemplates.getSubject()).isNull();
+        assertThat(ignoredTemplates.getPlainText()).isNull();
         builder.withTemplateOptions(builder.getTemplateOptions().toBuilder().ignoringDefaults(false).ignoringOverrides(false).build());
-        assertThat(govern(builder.buildEmail()).getSubject()).isEqualTo("override");
-        assertThat(govern(builder.buildEmail()).getPlainText()).isEqualTo("override body");
+        final Email overridden = govern(builder.buildEmail());
+        assertThat(overridden.getSubject()).isEqualTo("override");
+        assertThat(overridden.getPlainText()).isEqualTo("override body");
     }
 
     @Test
