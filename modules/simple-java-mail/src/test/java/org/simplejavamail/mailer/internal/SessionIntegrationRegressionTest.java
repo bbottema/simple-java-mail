@@ -76,50 +76,52 @@ class SessionIntegrationRegressionTest {
     }
 
     @Test
-    void debugCapturePreservesNativeFlagAndPrinterWithoutWritingToEitherDestination() throws Exception {
-        final ByteArrayOutputStream applicationBytes = new ByteArrayOutputStream();
-        final PrintStream printer = new PrintStream(applicationBytes, true, StandardCharsets.UTF_8.name());
-        final Session session = Session.getInstance(new Properties());
-        session.setDebugOut(printer);
-        session.setDebug(true);
-        session.getProperties().setProperty("mail.debug", "false");
-        applicationBytes.reset();
+    void suppliedAndOwnedDebugSetupKeepTheirPrintersWithoutWritingToStandardOutput() throws Exception {
         final ByteArrayOutputStream standardBytes = new ByteArrayOutputStream();
         final PrintStream original = System.out;
-        try {
-            System.setOut(new PrintStream(standardBytes, true, StandardCharsets.UTF_8.name()));
+        try (PrintStream captured = new PrintStream(standardBytes, true, StandardCharsets.UTF_8.name())) {
+            System.setOut(captured);
+            try {
+                assertSuppliedSessionDebugCapture();
+                assertThat(standardBytes.toString(StandardCharsets.UTF_8.name())).isEmpty();
+
+                assertOwnedSessionDebugCapture();
+                assertThat(standardBytes.toString(StandardCharsets.UTF_8.name())).isEmpty();
+            } finally {
+                System.setOut(original);
+            }
+        }
+    }
+
+    private static void assertSuppliedSessionDebugCapture() throws Exception {
+        final ByteArrayOutputStream applicationBytes = new ByteArrayOutputStream();
+        try (PrintStream printer = new PrintStream(applicationBytes, true, StandardCharsets.UTF_8.name())) {
+            final Session session = Session.getInstance(new Properties());
+            session.setDebugOut(printer);
+            session.setDebug(true);
+            session.getProperties().setProperty("mail.debug", "false");
+            applicationBytes.reset();
+
             try (Mailer mailer = factory().mailerBuilder(session).buildMailer()) {
                 assertThat(mailer.getSession()).isSameAs(session);
                 assertThat(mailer.getOperationalConfig().getDebugConfig().getEnabled()).isTrue();
                 assertThat(session.getDebugOut()).isSameAs(printer);
                 assertThat(session.getProperty("mail.debug")).isEqualTo("false");
             }
-        } finally {
-            System.setOut(original);
+            assertThat(applicationBytes.toString(StandardCharsets.UTF_8.name())).isEmpty();
         }
-        assertThat(standardBytes.toString(StandardCharsets.UTF_8.name())).isEmpty();
-        assertThat(applicationBytes.toString(StandardCharsets.UTF_8.name())).isEmpty();
     }
 
-    @Test
-    void ownedRawDebugDoesNotBootstrapOnStandardOutput() throws Exception {
+    private static void assertOwnedSessionDebugCapture() throws Exception {
         final ByteArrayOutputStream selectedBytes = new ByteArrayOutputStream();
-        final PrintStream printer = new PrintStream(selectedBytes, true, StandardCharsets.UTF_8.name());
-        final ByteArrayOutputStream standardBytes = new ByteArrayOutputStream();
-        final PrintStream original = System.out;
-        try {
-            System.setOut(new PrintStream(standardBytes, true, StandardCharsets.UTF_8.name()));
-            try (Mailer mailer = factory().mailerBuilder().withSMTPServer("localhost", 25)
-                    .withProperty("mail.debug", "true")
-                    .withDebugConfig(SessionDebugConfig.builder().withEnabled(true).withPrinter(printer).build()).buildMailer()) {
-                assertThat(mailer.getSession().getDebug()).isTrue();
-                assertThat(mailer.getSession().getDebugOut()).isSameAs(printer);
-                assertThat(mailer.getSession().getProperty("mail.debug")).isEqualTo("true");
-            }
-        } finally {
-            System.setOut(original);
+        try (PrintStream printer = new PrintStream(selectedBytes, true, StandardCharsets.UTF_8.name());
+             Mailer mailer = factory().mailerBuilder().withSMTPServer("localhost", 25)
+                     .withProperty("mail.debug", "true")
+                     .withDebugConfig(SessionDebugConfig.builder().withEnabled(true).withPrinter(printer).build()).buildMailer()) {
+            assertThat(mailer.getSession().getDebug()).isTrue();
+            assertThat(mailer.getSession().getDebugOut()).isSameAs(printer);
+            assertThat(mailer.getSession().getProperty("mail.debug")).isEqualTo("true");
         }
-        assertThat(standardBytes.toString(StandardCharsets.UTF_8.name())).isEmpty();
     }
 
     @Test
