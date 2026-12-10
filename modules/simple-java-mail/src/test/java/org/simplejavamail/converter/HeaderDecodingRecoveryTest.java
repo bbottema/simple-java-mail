@@ -3,7 +3,6 @@ package org.simplejavamail.converter;
 import jakarta.mail.Header;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
-import jakarta.mail.internet.MimeUtility;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -60,21 +59,27 @@ class HeaderDecodingRecoveryTest {
 		assertThat(imported.getAttachments().get(0).readAllBytes()).isEqualTo("payload".getBytes(UTF_8));
 	}
 
-	@ParameterizedTest
-	@ValueSource(strings = {"\r\n ", "\r\n\t"})
-	void safelyUnfoldedRecoveryCanBeRenderedValidatedAndRehearsed(final String fold) throws Exception {
-		final String sourceValue = UNDECODABLE + fold + "neighboring text";
-		final String expected = MimeUtility.unfold(sourceValue);
-		final Email imported = MAIL.converter().fromEml(multipart("X-Legacy: " + sourceValue + "\r\n")).toEmail();
+	@Test
+	void safelyUnfoldedRecoveryCanBeRenderedValidatedAndRehearsed() throws Exception {
+		final String expectedSpace = UNDECODABLE + " neighboring text";
+		final String expectedTab = UNDECODABLE + "\tsecond text";
+		final Email imported = MAIL.converter().fromEml(multipart("X-Folded-Space: " + UNDECODABLE + "\r\n neighboring text\r\n"
+				+ "X-Folded-Tab: " + UNDECODABLE + "\r\n\tsecond text\r\n")).toEmail();
 
-		assertThat(imported.getHeaders().get("X-Legacy")).containsExactly(expected);
-		assertThat(expected).contains(UNDECODABLE, "neighboring text").doesNotContain("\r", "\n");
+		assertUnfoldedHeaders(imported, expectedSpace, expectedTab);
 		assertThatNoException().isThrownBy(() -> MailerHelper.validate(imported));
-		assertThat(MAIL.converter().fromEmail(imported).toMimeMessage().getHeader("X-Legacy")).containsExactly(expected);
+		final MimeMessage mime = MAIL.converter().fromEmail(imported).toMimeMessage();
+		assertThat(mime.getHeader("X-Folded-Space")).containsExactly(expectedSpace);
+		assertThat(mime.getHeader("X-Folded-Tab")).containsExactly(expectedTab);
 		try (Mailer mailer = MAIL.mailerBuilder().withSMTPServer("unused.example.org", 25).buildMailer()) {
 			final byte[] rendered = mailer.rehearse(imported).getEmlBytes();
-			assertThat(MAIL.converter().fromEml(rendered).toEmail().getHeaders().get("X-Legacy")).containsExactly(expected);
+			assertUnfoldedHeaders(MAIL.converter().fromEml(rendered).toEmail(), expectedSpace, expectedTab);
 		}
+	}
+
+	private static void assertUnfoldedHeaders(final Email email, final String space, final String tab) {
+		assertThat(email.getHeaders().get("X-Folded-Space")).containsExactly(space);
+		assertThat(email.getHeaders().get("X-Folded-Tab")).containsExactly(tab);
 	}
 
 	@Test
