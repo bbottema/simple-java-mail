@@ -64,6 +64,14 @@ class SemanticHeaderOutputTest {
             assertThat(mailer.rehearse(edited).getEnvelopeSender()).isEqualTo("bounce@example.org");
         }
         assertThat(received.getHeaders().get("Subject")).containsExactly("Original");
+
+        final Email authored = MAIL.emailBuilder().copying(received).withHeader("Sender", "current-agent@example.org", true)
+                .withHeader("Comments", "Current comment", true).withHeader("Keywords", "current", true).buildEmail();
+        final MimeMessage authoredOutput = MAIL.converter().fromEmail(authored).toMimeMessage();
+        assertThat(authoredOutput.getHeader("Sender")).containsExactly("current-agent@example.org");
+        assertThat(authoredOutput.getHeader("Comments")).containsExactly("Current comment");
+        assertThat(authoredOutput.getHeader("Keywords")).containsExactly("current");
+        assertThat(received.getHeaders().get("Sender")).containsExactly("prior-agent@example.org");
     }
 
     @ParameterizedTest
@@ -76,18 +84,6 @@ class SemanticHeaderOutputTest {
                 .withPlainText("body").withHeader(name, "Return-Path".equals(name) ? "bounce@example.org" : "explicit value").buildEmail();
         assertThatThrownBy(() -> MAIL.converter().fromEmail(email).toEmlBytes()).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining(name).hasMessageContaining("owned");
-    }
-
-    @Test
-    void explicitAdditionalAuthoredHeadersRemainAvailableWithoutRevivingImportedClaims() throws Exception {
-        final Email received = MAIL.converter().fromEml(SOURCE).toEmail();
-        final Email edited = MAIL.emailBuilder().copying(received).withHeader("Sender", "current-agent@example.org", true)
-                .withHeader("Comments", "Current comment", true).withHeader("Keywords", "current", true).buildEmail();
-        final MimeMessage output = MAIL.converter().fromEmail(edited).toMimeMessage();
-        assertThat(output.getHeader("Sender")).containsExactly("current-agent@example.org");
-        assertThat(output.getHeader("Comments")).containsExactly("Current comment");
-        assertThat(output.getHeader("Keywords")).containsExactly("current");
-        assertThat(received.getHeaders().get("Sender")).containsExactly("prior-agent@example.org");
     }
 
     @Test
