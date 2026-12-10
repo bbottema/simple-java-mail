@@ -29,10 +29,19 @@ import static org.mockito.Mockito.*;
 class ClaimObservationOwnershipTest {
 
 	@Test
-	void cancelledPhysicalSetupRetiresTheClaimAssociationBeforeReturning() throws Exception {
+	void claimObserverAssociationsStayScopedAcrossCancellationReuseAndFailure() throws Exception {
 		final PoolSettings settings = PoolSettings.from(BatchTransportPoolConfiguration.builder()
 				.withCorePoolSize(0).withMaxPoolSize(1).withClaimTimeout(Duration.ofMillis(1000)).withExpireAfter(Duration.ofMillis(0)).build());
 		final BatchTransportEngine<String> engine = new BatchTransportEngine<>(settings);
+		try {
+			assertCancelledClaim(engine, settings);
+			assertScopedClaimLifecycle(engine, settings);
+		} finally {
+			engine.shutdown().get(5, SECONDS);
+		}
+	}
+
+	private static void assertCancelledClaim(final BatchTransportEngine<String> engine, final PoolSettings settings) throws Exception {
 		final Session session = mock(Session.class);
 		final Transport transport = mock(Transport.class);
 		when(session.getProperties()).thenReturn(new Properties());
@@ -40,28 +49,22 @@ class ClaimObservationOwnershipTest {
 		final PoolConnectionObserver.Attempt observation = mock(PoolConnectionObserver.Attempt.class);
 		try (MailSendControl control = new MailSendControl(null, mock(ScheduledExecutorService.class))) {
 			doAnswer(invocation -> { control.requestCancellation(); return null; }).when(transport).connect();
-			engine.register("cluster", session, settings);
-			final SmtpTransportSelection selected = engine.select("cluster", session, control);
+			engine.register("cancelled", session, settings);
+			final SmtpTransportSelection selected = engine.select("cancelled", session, control);
 			final PoolConnectionObserver observer = new PoolConnectionObserver() {
 				@Override public Attempt connectionStarting() { return observation; }
 			};
-			assertThatThrownBy(() -> engine.claimSelected("cluster", selected, control, observer))
+			assertThatThrownBy(() -> engine.claimSelected("cancelled", selected, control, observer))
 					.isInstanceOf(MailSendCancelledException.class);
 			assertNoClaimAssociations(engine);
 			verify(observation).abandoned();
 			verify(observation, never()).connected();
 			verify(observation, never()).failed(any());
 			verify(transport).close();
-		} finally {
-			engine.shutdown().get(5, SECONDS);
 		}
 	}
 
-	@Test
-	void physicalClaimUsesItsScopedObserverAndRemovesItAfterSuccessFailureAndCapacityTimeout() throws Exception {
-		final PoolSettings settings = PoolSettings.from(BatchTransportPoolConfiguration.builder()
-				.withCorePoolSize(0).withMaxPoolSize(1).withClaimTimeout(Duration.ofMillis(1000)).withExpireAfter(Duration.ofMillis(0)).build());
-		final BatchTransportEngine<String> engine = new BatchTransportEngine<>(settings);
+	private static void assertScopedClaimLifecycle(final BatchTransportEngine<String> engine, final PoolSettings settings) throws Exception {
 		final Session session = mock(Session.class);
 		final Transport transport = mock(Transport.class);
 		when(session.getProperties()).thenReturn(new Properties());
@@ -71,35 +74,31 @@ class ClaimObservationOwnershipTest {
 		final AtomicInteger scopedStarts = new AtomicInteger();
 		final PoolConnectionObserver independent = observer(independentStarts);
 		final PoolConnectionObserver scoped = observer(scopedStarts);
+		engine.register("cluster", session, settings, independent);
+		final SmtpTransportSelection selected = engine.select("cluster", session, null);
+		final SmtpTransportLease held = engine.claimSelected("cluster", selected, null, scoped);
+		assertThat(scopedStarts).hasValue(1);
+		assertThat(independentStarts).hasValue(0);
+		assertNoClaimAssociations(engine);
 		try {
-			engine.register("cluster", session, settings, independent);
-			final SmtpTransportSelection selected = engine.select("cluster", session, null);
-			final SmtpTransportLease held = engine.claimSelected("cluster", selected, null, scoped);
-			assertThat(scopedStarts).hasValue(1);
-			assertThat(independentStarts).hasValue(0);
-			assertNoClaimAssociations(engine);
-			try {
-				assertThatThrownBy(() -> engine.claimSelected("cluster", selected, null, scoped)).isInstanceOf(BatchTransportException.class);
-				assertNoClaimAssociations(engine);
-				assertThat(scopedStarts).hasValue(1); // Waiting for capacity did not create a connection observation.
-			} finally {
-				engine.release(held);
-			}
-			final SmtpTransportLease reused = engine.claimSelected("cluster", selected, null, scoped);
-			assertThat(scopedStarts).hasValue(1); // Healthy reuse does not manufacture a physical connection attempt.
-			engine.invalidate(reused);
-			doThrow(new MessagingException("fixture connect failure")).when(transport).connect();
 			assertThatThrownBy(() -> engine.claimSelected("cluster", selected, null, scoped)).isInstanceOf(BatchTransportException.class);
 			assertNoClaimAssociations(engine);
-			assertThat(scopedStarts).hasValue(2);
-			doNothing().when(transport).connect();
-			final SmtpTransportLease unrelated = engine.claimSelected("cluster", selected, null);
-			engine.release(unrelated);
-			assertThat(independentStarts).hasValue(1);
-			assertThat(scopedStarts).hasValue(2);
+			assertThat(scopedStarts).hasValue(1); // Waiting for capacity did not create a connection observation.
 		} finally {
-			engine.shutdown().get(5, SECONDS);
+			engine.release(held);
 		}
+		final SmtpTransportLease reused = engine.claimSelected("cluster", selected, null, scoped);
+		assertThat(scopedStarts).hasValue(1); // Healthy reuse does not manufacture a physical connection attempt.
+		engine.invalidate(reused);
+		doThrow(new MessagingException("fixture connect failure")).when(transport).connect();
+		assertThatThrownBy(() -> engine.claimSelected("cluster", selected, null, scoped)).isInstanceOf(BatchTransportException.class);
+		assertNoClaimAssociations(engine);
+		assertThat(scopedStarts).hasValue(2);
+		doNothing().when(transport).connect();
+		final SmtpTransportLease unrelated = engine.claimSelected("cluster", selected, null);
+		engine.release(unrelated);
+		assertThat(independentStarts).hasValue(1);
+		assertThat(scopedStarts).hasValue(2);
 	}
 
 	private static PoolConnectionObserver observer(final AtomicInteger starts) {
