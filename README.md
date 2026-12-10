@@ -433,6 +433,10 @@ Exact EML must be non-empty, parseable, use canonical CRLF line endings, and end
 
 ## Diagnostics, conversion, and integrations
 
+Use the [SJM Integration Toolbox](https://www.simplejavamail.org/integration-toolbox.html) when an application queue or Spring Integration flow already
+owns the job. A worker can compose the email from the job or submit finalized EML with an explicit envelope. It returns the Mailer’s submission receipt
+and preserves any send failure. The application decides when to acknowledge a job and how to handle redelivery.
+
 For application traces and metrics, add the optional `open-telemetry-module` and configure:
 
 ```java
