@@ -59,7 +59,8 @@ public class SmtpServerExtension implements BeforeEachCallback, AfterEachCallbac
 
 	@Override
 	public void beforeEach(ExtensionContext context) {
-		this.wiser = Wiser.create(SMTPServer.port(port)
+		// SubEthaSMTP otherwise resolves the workstation hostname for every fixture startup.
+		this.wiser = Wiser.create(SMTPServer.port(port).hostName("localhost")
 				.authenticationHandlerFactory(new EasyAuthenticationHandlerFactory(new RequiredUsernamePasswordValidator(username, password)))
 				.requireAuth(password != null)
 				.insertReceivedHeaders(insertReceivedHeaders));
