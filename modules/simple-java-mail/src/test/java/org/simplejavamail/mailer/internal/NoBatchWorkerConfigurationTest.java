@@ -19,13 +19,16 @@ import static org.mockito.Mockito.mockStatic;
 
 class NoBatchWorkerConfigurationTest {
     @Test
-    void keepAliveChoicesAreIndependentFromTheWorkerCountWithoutPooling() throws Exception {
+    void noBatchWorkerFallbackIsIndependentOfKeepAliveChoices() throws Exception {
         try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, Mockito.CALLS_REAL_METHODS)) {
             modules.when(ModuleLoader::batchModuleAvailable).thenReturn(false);
-            try (Mailer fromProperties = factory(Map.of("simplejavamail.defaults.poolsize.keepalivetime", "7"))
+            final SimpleJavaMail unconfigured = factory(Map.of());
+            try (Mailer mailer = unconfigured.mailerBuilder().withSMTPServer("localhost", 25).buildMailer();
+                 Mailer fromProperties = factory(Map.of("simplejavamail.defaults.poolsize.keepalivetime", "7"))
                     .mailerBuilder().withSMTPServer("localhost", 25).buildMailer();
-                 Mailer explicit = factory(Map.of()).mailerBuilder().withSMTPServer("localhost", 25)
+                 Mailer explicit = unconfigured.mailerBuilder().withSMTPServer("localhost", 25)
                          .withAsyncExecutionConfig(AsyncExecutionConfig.builder().withKeepAliveTime(Duration.ofMillis(11)).build()).buildMailer()) {
+                assertThat(mailer.getAsyncQueueSnapshot().orElseThrow().getWorkerLimit()).isOne();
                 final ThreadPoolExecutor inheritedExecutor = (ThreadPoolExecutor) fromProperties.getOperationalConfig().getExecutorService();
                 final ThreadPoolExecutor explicitExecutor = (ThreadPoolExecutor) explicit.getOperationalConfig().getExecutorService();
                 assertThat(inheritedExecutor.getMaximumPoolSize()).isOne();
@@ -57,16 +60,6 @@ class NoBatchWorkerConfigurationTest {
             try (Mailer mailer = factory(Map.of("simplejavamail.defaults.poolsize", "2")).mailerBuilder()
                     .withSMTPServer("localhost", 25).buildMailer()) {
                 assertThat(mailer.getAsyncQueueSnapshot().orElseThrow().getWorkerLimit()).isEqualTo(2);
-            }
-        }
-    }
-
-    @Test
-    void absentWorkerChoiceKeepsTheSingleWorkerFallbackWithoutPooling() throws Exception {
-        try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, Mockito.CALLS_REAL_METHODS)) {
-            modules.when(ModuleLoader::batchModuleAvailable).thenReturn(false);
-            try (Mailer mailer = factory(Map.of()).mailerBuilder().withSMTPServer("localhost", 25).buildMailer()) {
-                assertThat(mailer.getAsyncQueueSnapshot().orElseThrow().getWorkerLimit()).isOne();
             }
         }
     }
