@@ -22,6 +22,7 @@ import static testutil.configcontracts.ConfigurationContractCoverage.record;
 class DurationConfigurationTest {
     @Test
     void everyMigratedSettingRejectsFractionalMillisecondsAndOverflow() {
+        final SimpleJavaMail mail = factory(Map.of());
         final List<BiConsumer<MailerRegularBuilder<?>, Duration>> setters = List.of(
                 (builder, value) -> builder.withConnectionConfig(builder.getConnectionConfig().toBuilder().withSessionTimeout(value).build()),
                 (builder, value) -> builder.withAsyncExecutionConfig(builder.getAsyncExecutionConfig().toBuilder().withKeepAliveTime(value).build()),
@@ -30,9 +31,9 @@ class DurationConfigurationTest {
                 (builder, value) -> builder.withConnectionPoolConfig(builder.getConnectionPoolConfig().toBuilder().withExpireAfter(value).build()),
                 (builder, value) -> builder.withConnectionPoolConfig(builder.getConnectionPoolConfig().toBuilder().withExpireAfterCreation(value).build()));
         for (BiConsumer<MailerRegularBuilder<?>, Duration> setter : setters) {
-            assertThatThrownBy(() -> setter.accept(factory(Map.of()).mailerBuilder(), Duration.ofNanos(1)))
+            assertThatThrownBy(() -> setter.accept(mail.mailerBuilder(), Duration.ofNanos(1)))
                     .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("whole number of milliseconds");
-            assertThatThrownBy(() -> setter.accept(factory(Map.of()).mailerBuilder(), Duration.ofMillis((long) Integer.MAX_VALUE + 1)))
+            assertThatThrownBy(() -> setter.accept(mail.mailerBuilder(), Duration.ofMillis((long) Integer.MAX_VALUE + 1)))
                     .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("integer-millisecond range");
         }
     }
