@@ -2,6 +2,7 @@ package org.simplejavamail.internal.smimesupport;
 
 import jakarta.activation.DataHandler;
 import jakarta.mail.Message;
+import jakarta.mail.Part;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeBodyPart;
 import jakarta.mail.internet.MimeMessage;
@@ -152,12 +153,14 @@ class DetachedSignedParentAttachmentTest {
     @EnumSource(value = Route.class, names = {"FLUENT_MIME_LAZY", "FLUENT_EML_EAGER"})
     void sameNamedOrdinaryFileAndParentSignatureRemainDistinctAcrossCopies(final Route route) throws Exception {
         final Fixture fixture = fixture(encryptedChild(), SIGNATURE_NAME);
+        final MimeMultipart parent = (MimeMultipart) message(fixture.signed).getContent();
+        final byte[] signature = readPart(parent.getBodyPart(1));
         final Email imported = read(fixture.signed, route, loadPkcs12KeyStore());
         final byte[] expectedBody = decodedMessageBody(openedMessage(read(fixture.unsigned, route, loadPkcs12KeyStore())));
         for (final Email value : List.of(imported, factory().emailBuilder().copying(imported).buildEmail(), serializedCopy(imported))) {
             assertParent(value, fixture.signed);
             assertThat(decodedMessageBody(openedMessage(value))).containsExactly(expectedBody);
-            assertSameNamedOccurrences(value, fixture.signature);
+            assertSameNamedOccurrences(value, signature);
         }
     }
 
@@ -236,9 +239,11 @@ class DetachedSignedParentAttachmentTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void opaqueSignedAndEncryptedParentsAlsoProcessTheIndependentFile(final boolean opaqueSigned) throws Exception {
-        final Fixture fixture = fixture(false);
+        final MimeBodyPart encryptedFile = encryptedChild();
+        final byte[] ciphertext = readPart(encryptedFile);
+        final byte[] unsigned = unsignedParent(encryptedFile, null);
         final MimeBodyPart entity = new MimeBodyPart();
-        entity.setContent((MimeMultipart) message(fixture.unsigned).getContent());
+        entity.setContent((MimeMultipart) message(unsigned).getContent());
         final MimeBodyPart protectedParent = opaqueSigned ? signer().generateEncapsulated(entity)
                 : SmimeCryptoSupport.encrypt(entity, certificate(),
                         SmimeCryptoSupport.DEFAULT_KEY_ENCAPSULATION_ALGORITHM, SmimeCryptoSupport.DEFAULT_CIPHER);
@@ -254,7 +259,7 @@ class DetachedSignedParentAttachmentTest {
         assertThat(imported.getCalendarText()).isEqualTo(CALENDAR);
         assertPlainProtection(imported, opaqueSigned ? SignatureStatus.VERIFIED : SignatureStatus.UNSIGNED,
                 opaqueSigned ? EncryptionStatus.NOT_ENCRYPTED : EncryptionStatus.DECRYPTED);
-        assertThat(imported.getInspection().getOriginalAttachment(0).readAllBytes()).containsExactly(fixture.ciphertext);
+        assertThat(imported.getInspection().getOriginalAttachment(0).readAllBytes()).containsExactly(ciphertext);
         assertThat(imported.getInspection().getAttachment(0).getEncryptionStatus()).isEqualTo(EncryptionStatus.DECRYPTED);
         assertThat(readOpenedContent(openedMessage(imported)).getPlainText()).contains("This is an encrypted message");
     }
@@ -404,9 +409,17 @@ class DetachedSignedParentAttachmentTest {
     }
 
     private static Fixture fixture(final MimeBodyPart encrypted, final String ordinarySiblingName) throws Exception {
-        final byte[] ciphertext;
-        try (InputStream input = encrypted.getInputStream()) { ciphertext = input.readAllBytes(); }
+        final byte[] ciphertext = readPart(encrypted);
+        final byte[] unsignedBytes = unsignedParent(encrypted, ordinarySiblingName);
+        final MimeBodyPart entity = new MimeBodyPart();
+        entity.setContent((MimeMultipart) message(unsignedBytes).getContent());
+        final MimeMultipart signed = signer().generate(entity);
+        ((MimeBodyPart) signed.getBodyPart(1)).setFileName(SIGNATURE_NAME);
+        final byte[] signedBytes = bytes(envelope(signed));
+        return new Fixture(unsignedBytes, signedBytes, ciphertext);
+    }
 
+    private static byte[] unsignedParent(final MimeBodyPart encrypted, final String ordinarySiblingName) throws Exception {
         final MimeBodyPart plain = new MimeBodyPart();
         plain.setText(BODY, "UTF-8");
         final MimeBodyPart html = new MimeBodyPart();
@@ -429,18 +442,13 @@ class DetachedSignedParentAttachmentTest {
             note.setFileName(ordinarySiblingName);
             clear.addBodyPart(note);
         }
-        final MimeMessage unsigned = envelope(clear);
-        final byte[] unsignedBytes = bytes(unsigned);
-        final MimeBodyPart entity = new MimeBodyPart();
-        entity.setContent((MimeMultipart) message(unsignedBytes).getContent());
-        final MimeMultipart signed = signer().generate(entity);
-        ((MimeBodyPart) signed.getBodyPart(1)).setFileName(SIGNATURE_NAME);
-        final byte[] signedBytes = bytes(envelope(signed));
-        final byte[] signature;
-        try (InputStream input = ((MimeMultipart) message(signedBytes).getContent()).getBodyPart(1).getInputStream()) {
-            signature = input.readAllBytes();
+        return bytes(envelope(clear));
+    }
+
+    private static byte[] readPart(final Part part) throws Exception {
+        try (InputStream input = part.getInputStream()) {
+            return input.readAllBytes();
         }
-        return new Fixture(unsignedBytes, signedBytes, ciphertext, signature);
     }
 
     private static SMIMESignedGenerator signer() throws Exception {
@@ -506,13 +514,11 @@ class DetachedSignedParentAttachmentTest {
         private final byte[] unsigned;
         private final byte[] signed;
         private final byte[] ciphertext;
-        private final byte[] signature;
 
-        private Fixture(final byte[] unsigned, final byte[] signed, final byte[] ciphertext, final byte[] signature) {
+        private Fixture(final byte[] unsigned, final byte[] signed, final byte[] ciphertext) {
             this.unsigned = unsigned;
             this.signed = signed;
             this.ciphertext = ciphertext;
-            this.signature = signature;
         }
     }
 }
