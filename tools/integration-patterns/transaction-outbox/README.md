@@ -4,7 +4,7 @@ Save the business intent first, then let a durable job send it without turning r
 
 The application commits its mail intent to PostgreSQL. Its outbox poller enqueues a stable JobRunr job. The worker commits a submission guard, invokes SJM and stores the returned receipt facts.
 
-JobRunr owns background execution and its persistent job history. The application owns the outbox and the decision to hold uncertain mail. SJM owns one SMTP submission, not the transaction spanning those systems.
+JobRunr owns background execution and its persistent job history. The application owns the outbox and the decision to hold uncertain mail. The [SJM Integration Toolbox](https://www.simplejavamail.org/integration-toolbox.html) worker composes and submits the email once the application has claimed the job.
 
 ## Start here
 

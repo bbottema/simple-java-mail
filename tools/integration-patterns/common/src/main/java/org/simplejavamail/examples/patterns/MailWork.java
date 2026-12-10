@@ -6,6 +6,8 @@ import org.simplejavamail.api.email.EmailPopulatingBuilder;
 import org.simplejavamail.api.email.config.SmimeSigningConfig;
 import org.simplejavamail.api.email.config.SmimeEncryptionConfig;
 import org.simplejavamail.api.email.config.SmtpDeliveryOptions;
+import org.simplejavamail.api.integration.MailIntegration;
+import org.simplejavamail.api.integration.MailJobPreparationException;
 import org.simplejavamail.api.mailer.Mailer;
 import org.springframework.stereotype.Service;
 
@@ -15,11 +17,13 @@ import java.util.Map;
 @Service
 public class MailWork {
     private final SimpleJavaMail mail;
+    private final MailIntegration integration;
     private final Mailer mailer;
     private final JobStore jobs;
 
     public MailWork(SimpleJavaMail mail, Mailer mailer, JobStore jobs) {
         this.mail = mail;
+        this.integration = mail.integration();
         this.mailer = mailer;
         this.jobs = jobs;
     }
@@ -43,20 +47,12 @@ public class MailWork {
         }
 
         // Commit the guard before preparing or submitting anything. A crash must not make an uncertain send look untouched.
-        final Email email;
+        var worker = integration.worker(mailer,
+                (String jobId) -> prepareEmail(jobId, jobs.get(jobId), signing, encryption, partnerDocument));
         try {
-            email = prepareEmail(id, jobs.get(id), signing, encryption, partnerDocument);
-        } catch (RuntimeException preparationFailure) {
+            worker.send(id);
+        } catch (MailJobPreparationException preparationFailure) {
             jobs.recordPreparationFailure(id);
-            return;
-        }
-
-        submitClaimedEmail(id, email);
-    }
-
-    private void submitClaimedEmail(String id, Email email) {
-        try {
-            mailer.sync().sendMail(email);
         } catch (RuntimeException failure) {
             // PatternApplication registers JobStore.recordMailOutcome as an inline result observer. Its receipt is authoritative,
             // even if sending throws because cleanup failed after acceptance. Never replace it with a receipt guessed here.
