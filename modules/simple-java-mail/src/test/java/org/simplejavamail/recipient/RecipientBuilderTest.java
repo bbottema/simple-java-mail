@@ -21,7 +21,7 @@ import static org.simplejavamail.api.email.config.DeliveryStatusNotification.Not
 public class RecipientBuilderTest {
 
     @Test
-    public void convenienceFactoriesUseRecipientBuilderAddressValidation() {
+    public void shortcutsValidateMissingInputAndRetainMultipleMailboxSource() {
         final IRecipientBuilder builder = SimpleJavaMail.fromDefaults().recipientBuilder();
         assertThatThrownBy(() -> builder.to("Alice", ""))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -32,10 +32,15 @@ public class RecipientBuilderTest {
         assertThatThrownBy(() -> builder.bcc("Archive", ""))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("address is required");
+
+        final String unsplitAddresses = "alice@example.com;bob@example.com";
+        assertThat(builder.to("Team", unsplitAddresses).getAddress()).isEqualTo(unsplitAddresses);
+        assertThat(builder.cc("Team", unsplitAddresses).getAddress()).isEqualTo(unsplitAddresses);
+        assertThat(builder.bcc("Team", unsplitAddresses).getAddress()).isEqualTo(unsplitAddresses);
     }
 
     @Test
-    public void shortcutsReplaceRecipientIdentityAndRetainConfiguredMetadata() {
+    public void namedAndAddressOnlyShortcutsReplaceIdentityAndRetainMetadata() {
         final X509Certificate certificate = mock(X509Certificate.class);
         final IRecipientBuilder builder = SimpleJavaMail.fromDefaults().recipientBuilder()
                 .withName("Original")
@@ -52,6 +57,13 @@ public class RecipientBuilderTest {
         assertThat(cc).isEqualTo(new Recipient("Audit", "audit@example.com", CC, certificate, singleton(FAILURE)));
         assertThat(bcc).isEqualTo(new Recipient("Archive", "archive@example.com", BCC, certificate, singleton(FAILURE)));
         assertThat(builder.build()).isEqualTo(bcc);
+
+        assertThat(builder.withName("Previous").to("alice@example.com"))
+                .isEqualTo(new Recipient(null, "alice@example.com", TO, certificate, singleton(FAILURE)));
+        assertThat(builder.withName("Previous").cc("audit@example.com"))
+                .isEqualTo(new Recipient(null, "audit@example.com", CC, certificate, singleton(FAILURE)));
+        assertThat(builder.withName("Previous").bcc("archive@example.com"))
+                .isEqualTo(new Recipient(null, "archive@example.com", BCC, certificate, singleton(FAILURE)));
     }
 
     @Test
@@ -63,28 +75,6 @@ public class RecipientBuilderTest {
                 .isEqualTo(new Recipient(null, "audit@example.com", CC, null));
         assertThat(builder.withName("Previous").bcc(null, "archive@example.com"))
                 .isEqualTo(new Recipient(null, "archive@example.com", BCC, null));
-    }
-
-    @Test
-    public void shortcutsDoNotSplitAddressLists() {
-        final IRecipientBuilder builder = SimpleJavaMail.fromDefaults().recipientBuilder();
-        final String unsplitAddresses = "alice@example.com;bob@example.com";
-        assertThat(builder.to("Team", unsplitAddresses).getAddress()).isEqualTo(unsplitAddresses);
-        assertThat(builder.cc("Team", unsplitAddresses).getAddress()).isEqualTo(unsplitAddresses);
-        assertThat(builder.bcc("Team", unsplitAddresses).getAddress()).isEqualTo(unsplitAddresses);
-    }
-
-    @Test
-    public void addressOnlyShortcutsClearNamesAndRetainMetadata() {
-        final X509Certificate certificate = mock(X509Certificate.class);
-        final IRecipientBuilder builder = SimpleJavaMail.fromDefaults().recipientBuilder()
-                .withName("Previous").withSmimeCertificate(certificate).withDeliveryStatusNotificationNotifyOptions(FAILURE);
-        assertThat(builder.to("alice@example.com"))
-                .isEqualTo(new Recipient(null, "alice@example.com", TO, certificate, singleton(FAILURE)));
-        assertThat(builder.withName("Previous").cc("audit@example.com"))
-                .isEqualTo(new Recipient(null, "audit@example.com", CC, certificate, singleton(FAILURE)));
-        assertThat(builder.withName("Previous").bcc("archive@example.com"))
-                .isEqualTo(new Recipient(null, "archive@example.com", BCC, certificate, singleton(FAILURE)));
     }
 
     @Test
