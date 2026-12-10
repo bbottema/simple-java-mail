@@ -26,22 +26,18 @@ class ForwardConversionInspectionTest {
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
 
     @Test
-    void aNormalForwardDoesNotInheritItsInputsInspectionHistory() {
+    void forwardDiffersFromItsSourceAndOnlyReportsNewConversionEvidence() throws Exception {
         final Email received = mail.converter().fromEml(EML).toEmail();
         assertThat(received.getProblems()).isNotEmpty();
 
-        final Email forward = mail.emailBuilder().forwarding(received).buildEmail();
+        final Email plainForward = mail.emailBuilder().forwarding(received).buildEmail();
 
-        assertThat(forward.getEmailToForward()).isNotNull();
-        assertThat(forward.getProblems()).isEmpty();
-        assertThat(forward.getSourceData().getOrigin()).isNull();
-        assertThat(forward.getSourceData().getParts()).isEmpty();
+        assertThat(plainForward.getEmailToForward()).isNotNull();
+        assertThat(plainForward.getProblems()).isEmpty();
+        assertThat(plainForward.getSourceData().getOrigin()).isNull();
+        assertThat(plainForward.getSourceData().getParts()).isEmpty();
         assertThat(received.getProblems()).isNotEmpty();
-    }
 
-    @Test
-    void aForwardKeepsNewConversionEvidenceWithoutReplayingTheOldLedger() throws Exception {
-        final Email received = mail.converter().fromEml(EML).toEmail();
         final EmailProblem old = received.getProblems().get(0);
         final KeyPairGenerator keys = KeyPairGenerator.getInstance("RSA");
         keys.initialize(2048);
