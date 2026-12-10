@@ -83,12 +83,23 @@ class CliEnvelopeIdTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"--email:fixingEnvelopeId--help", "--email:fixingExactEnvelopeId--help"})
-    void optionHelpDescribesTheEncodedIdentifierLimit(final String option) {
+    @CsvSource(delimiter = '|', value = {
+            "--email:fixingEnvelopeId--help|--email:withDeliveryStatusNotificationNotifyOptions--help|--email:withDeliveryStatusNotificationReturnOption--help",
+            "--email:fixingExactEnvelopeId--help|--email:withEnvelopeDsnNotifyOptions--help|--email:withEnvelopeDsnReturnOption--help"
+    })
+    void optionHelpDescribesEnvelopeIdentifiersAndDsnChoices(final String identifierOption, final String notifyOption, final String returnOption) {
         try (CliExecutionEnvironment environment = new CliExecutionEnvironment(ConfigLoader.builder().load(), mock(MailerProvider.class))) {
-            final CliExecutionResult help = execute(environment, List.of("send", option));
-            assertThat(help.exitCode()).isZero();
-            assertThat(help.stdout()).contains("94", "ENVID");
+            final CliExecutionResult identifierHelp = execute(environment, List.of("send", identifierOption));
+            assertThat(identifierHelp.exitCode()).isZero();
+            assertThat(identifierHelp.stdout()).contains("94", "ENVID");
+
+            final CliExecutionResult notifyHelp = execute(environment, List.of("send", notifyOption));
+            assertThat(notifyHelp.exitCode()).isZero();
+            assertThat(notifyHelp.stdout()).contains("SUCCESS", "FAILURE", "DELAY", "NEVER");
+
+            final CliExecutionResult returnHelp = execute(environment, List.of("send", returnOption));
+            assertThat(returnHelp.exitCode()).isZero();
+            assertThat(returnHelp.stdout()).contains("FULL_MESSAGE", "HEADERS_ONLY", "HDRS");
         }
     }
 
@@ -137,26 +148,6 @@ class CliEnvelopeIdTest {
             assertThat(result.exitCode()).as(result.stderr()).isEqualTo(CliExitCode.CLI_ERROR.code());
             assertThat(result.stderr()).contains(option);
             verifyNoInteractions(provider);
-        }
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"--email:withDeliveryStatusNotificationNotifyOptions--help", "--email:withEnvelopeDsnNotifyOptions--help"})
-    void notificationHelpListsAllTextChoices(final String option) {
-        try (CliExecutionEnvironment environment = new CliExecutionEnvironment(ConfigLoader.builder().load(), mock(MailerProvider.class))) {
-            final CliExecutionResult help = execute(environment, List.of("send", option));
-            assertThat(help.exitCode()).isZero();
-            assertThat(help.stdout()).contains("SUCCESS", "FAILURE", "DELAY", "NEVER");
-        }
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"--email:withDeliveryStatusNotificationReturnOption--help", "--email:withEnvelopeDsnReturnOption--help"})
-    void returnHelpListsReadableChoicesAndExistingWireAliases(final String option) {
-        try (CliExecutionEnvironment environment = new CliExecutionEnvironment(ConfigLoader.builder().load(), mock(MailerProvider.class))) {
-            final CliExecutionResult help = execute(environment, List.of("send", option));
-            assertThat(help.exitCode()).isZero();
-            assertThat(help.stdout()).contains("FULL_MESSAGE", "HEADERS_ONLY", "HDRS");
         }
     }
 
