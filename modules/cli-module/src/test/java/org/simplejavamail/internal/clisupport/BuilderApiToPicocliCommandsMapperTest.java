@@ -116,7 +116,7 @@ public class BuilderApiToPicocliCommandsMapperTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"failure,delay", "FAILURE;DELAY", "notify_failure, notify_delay", "failure,delay,failure"})
+	@ValueSource(strings = {"failure,delay", "FAILURE;DELAY", "notify_failure, notify_delay, failure"})
 	void notificationArrayConverterPreservesTextAliasesAndRemovesDuplicates(final String value) throws Exception {
 		final Method notify = CliEmailConfigurationBuilder.class.getMethod("withDeliveryStatusNotificationNotifyOptions", NotifyOption[].class);
 		assertThat(methodIsCliCompatible(notify).isCompatible()).isTrue();
