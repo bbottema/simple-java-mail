@@ -52,7 +52,11 @@ class ConnectionFactoryMatrixTest {
     void factoryRuleCategories(final String rule, final TransportStrategy strategy, final ConnectionConflictPolicy policy,
             final int configuredClass, final int rawClass, final int rawInstance, final int localClass, final int localInstance,
             final int expectedClass, final int expectedInstance, final int expectedPhysicalClass, final boolean rejects) {
-        final SSLSocketFactory[] instances = {null, mock(SSLSocketFactory.class), mock(SSLSocketFactory.class)};
+        final SSLSocketFactory first = rawInstance == 1 || localInstance == 1 || expectedInstance == 1
+                ? mock(SSLSocketFactory.class) : null;
+        final SSLSocketFactory second = rawInstance == 2 || localInstance == 2 || expectedInstance == 2
+                ? mock(SSLSocketFactory.class) : null;
+        final SSLSocketFactory[] instances = {null, first, second};
         final Map<String, Object> configuration = new LinkedHashMap<>();
         if (configuredClass != 0) {
             configuration.put(configuredClass == 2 ? "simplejavamail.locked.custom.sslfactory.class" : "simplejavamail.custom.sslfactory.class", CLASS_A);
