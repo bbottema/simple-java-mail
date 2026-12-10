@@ -139,6 +139,8 @@ class OrderedRecipientListTest {
 
     private Mailer mailer(final RecordingSmtpServer server) {
         return mail.mailerBuilder().withSMTPServer("127.0.0.1", server.port())
+                // Keep Message-ID generation independent of workstation hostname lookup.
+                .withProperty("mail.host", "localhost")
                 .withConnectionConfig(ConnectionConfig.builder().withSmtpClientHostname("probe.example.test").build()).buildMailer();
     }
 
