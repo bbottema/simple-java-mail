@@ -110,20 +110,29 @@ class AttachmentContentTypeTest {
 		assertThat(encodedExtension.getParameter("x-title")).isEqualTo("caf\u00e9");
 	}
 
-	@ParameterizedTest
-	@ValueSource(strings = {
-			"NAME=untrusted.txt; FILENAME=other.txt",
-			"name*=utf-8''untrusted.txt; filename*=utf-8''other.txt",
-			"name*0*=utf-8''untrusted; name*1*=.txt; filename*0=other; filename*1=.txt",
-			"name*3=orphan.txt; filename*3=other.txt"
-	})
-	void suppliedNamingParametersCannotReplaceTheSelectedFilename(final String names) throws Exception {
-		final BodyPart part = exportedAttachment("text/plain; charset=ISO-8859-1; " + names);
+	@Test
+	void suppliedNamingParametersCannotReplaceTheSelectedFilename() throws Exception {
+		final String type = "text/plain; charset=ISO-8859-1; ";
+		final Email email = mail.emailBuilder().startingBlank().from("sender@example.org").to("reader@example.org")
+				.withAttachment("uppercase.txt", CONTENT, type + "NAME=untrusted.txt; FILENAME=other.txt")
+				.withAttachment("encoded.txt", CONTENT, type + "name*=utf-8''untrusted.txt; filename*=utf-8''other.txt")
+				.withAttachment("continued.txt", CONTENT, type + "name*0*=utf-8''untrusted; name*1*=.txt; filename*0=other; filename*1=.txt")
+				.withAttachment("orphaned.txt", CONTENT, type + "name*3=orphan.txt; filename*3=other.txt").buildEmail();
+		final MimeMultipart parts = (MimeMultipart) mail.converter().fromEmail(email).toMimeMessage().getContent();
+		assertThat(parts.getCount()).isEqualTo(4);
+
+		assertSelectedFilename(parts.getBodyPart(0), "uppercase.txt");
+		assertSelectedFilename(parts.getBodyPart(1), "encoded.txt");
+		assertSelectedFilename(parts.getBodyPart(2), "continued.txt");
+		assertSelectedFilename(parts.getBodyPart(3), "orphaned.txt");
+	}
+
+	private static void assertSelectedFilename(final BodyPart part, final String name) throws Exception {
 		final ContentType type = new ContentType(part.getContentType());
 		assertThat(type.getParameter("charset")).isEqualTo("ISO-8859-1");
-		assertThat(type.getParameter("name")).isEqualTo("notes.txt");
+		assertThat(type.getParameter("name")).isEqualTo(name);
 		assertThat(type.getParameter("filename")).isNull();
-		assertThat(part.getFileName()).isEqualTo("notes.txt");
+		assertThat(part.getFileName()).isEqualTo(name);
 		assertThat(part.getContentType()).doesNotContain("untrusted", "other.txt", "orphan.txt");
 	}
 
@@ -149,11 +158,20 @@ class AttachmentContentTypeTest {
 		assertThat(part.getContentType()).doesNotContain("X-Bad");
 	}
 
-	@ParameterizedTest
-	@ValueSource(strings = {" ", "not-a-type; charset=ISO-8859-1"})
-	void unusableBaseTypeKeepsTheExistingBinaryFallback(final String sourceType) throws Exception {
-		assertThat(new ContentType(exportedAttachment(sourceType).getContentType()).getBaseType())
-				.isEqualTo("application/octet-stream");
+	@Test
+	void unusableBaseTypeKeepsTheExistingBinaryFallback() throws Exception {
+		final Email email = mail.emailBuilder().startingBlank().from("sender@example.org").to("reader@example.org")
+				.withAttachment("blank.bin", CONTENT, " ")
+				.withAttachment("invalid.bin", CONTENT, "not-a-type; charset=ISO-8859-1").buildEmail();
+		final MimeMultipart parts = (MimeMultipart) mail.converter().fromEmail(email).toMimeMessage().getContent();
+		assertThat(parts.getCount()).isEqualTo(2);
+
+		final ContentType blank = new ContentType(parts.getBodyPart(0).getContentType());
+		assertThat(blank.getParameter("name")).isEqualTo("blank.bin");
+		assertThat(blank.getBaseType()).isEqualTo("application/octet-stream");
+		final ContentType invalid = new ContentType(parts.getBodyPart(1).getContentType());
+		assertThat(invalid.getParameter("name")).isEqualTo("invalid.bin");
+		assertThat(invalid.getBaseType()).isEqualTo("application/octet-stream");
 	}
 
 	@ParameterizedTest
