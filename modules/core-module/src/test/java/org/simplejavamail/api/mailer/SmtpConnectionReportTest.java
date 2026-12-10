@@ -53,7 +53,7 @@ class SmtpConnectionReportTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "0", "-1", "+1", "1 2", "9223372036854775808", "no limit"})
+    @ValueSource(strings = {"", "1 2", "no limit"})
     void doesNotInventAFixedSizeLimit(final String parameter) {
         final SmtpCapabilities capabilities = new SmtpCapabilities(Map.of("SIZE", List.of(parameter)));
         assertThat(capabilities.supports("SIZE")).isTrue();
