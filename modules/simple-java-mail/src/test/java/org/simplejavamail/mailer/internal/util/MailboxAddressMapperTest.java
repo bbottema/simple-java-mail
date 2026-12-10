@@ -27,7 +27,7 @@ class MailboxAddressMapperTest {
 	}
 
 	@Test
-	void receiptMappingOmitsProviderEntriesWithoutAMailboxRepresentation() throws Exception {
+	void receiptAndRehearsalTreatMissingMailboxEntriesDifferently() throws Exception {
 		final Address[] addresses = {
 				new InternetAddress("receiver@example.com"),
 				null,
@@ -37,12 +37,6 @@ class MailboxAddressMapperTest {
 		final List<String> mailboxAddresses = toMailboxAddresses(addresses);
 
 		assertThat(mailboxAddresses).containsExactly("receiver@example.com");
-	}
-
-	@Test
-	void rehearsalMappingRejectsAnIncompleteEnvelopeSnapshot() throws Exception {
-		final Address[] addresses = {new InternetAddress("receiver@example.com"), null};
-
 		assertThatThrownBy(() -> requireMailboxAddresses(addresses))
 				.isInstanceOf(MessagingException.class)
 				.hasMessage("Unable to resolve an envelope recipient address");
