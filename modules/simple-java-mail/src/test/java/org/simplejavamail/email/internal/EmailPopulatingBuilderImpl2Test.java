@@ -99,6 +99,8 @@ public class EmailPopulatingBuilderImpl2Test {
 		value.put(DEFAULT_BCC_NAME, "test BCC name");
 		value.put(DEFAULT_SUBJECT, "test subject");
 		value.put(DEFAULT_CONTENT_TRANSFER_ENCODING, BASE_64);
+		value.put(DEFAULT_DELIVERY_STATUS_NOTIFICATION_NOTIFY, "FAILURE,DELAY");
+		value.put(DEFAULT_DELIVERY_STATUS_NOTIFICATION_RETURN_OPTION, "HEADERS_ONLY");
 		value.put(SMIME_SIGNING_KEYSTORE, "src/test/resources/pkcs12/smime_keystore.pkcs12");
 		value.put(SMIME_SIGNING_KEYSTORE_PASSWORD, "letmein");
 		value.put(SMIME_SIGNING_KEY_ALIAS, "smime_test_user_alias_rsa");
@@ -111,7 +113,10 @@ public class EmailPopulatingBuilderImpl2Test {
 		value.put(DKIM_SELECTOR, "ignore");
 		value.put(DKIM_EXCLUDED_HEADERS_FROM_DEFAULT_SIGNING_LIST, "Ignored");
 
-		EmailAssert.assertThat(SimpleJavaMail.withConfig(ConfigLoaderTestHelper.config(value)).emailBuilder().startingBlank().buildEmail())
+		final EmailPopulatingBuilder builder = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.config(value)).emailBuilder().startingBlank();
+		final Email draft = builder.buildEmail();
+		assertThat(draft.getDeliveryStatusNotification()).isNull();
+		EmailAssert.assertThat(draft)
 				.hasFromRecipient(null)
 				.hasNoReplyToRecipients()
 				.hasBounceToRecipient(null)
@@ -121,7 +126,10 @@ public class EmailPopulatingBuilderImpl2Test {
 				.hasSmimeEncryptionConfig(null)
 				.hasDkimConfig(null);
 
-		EmailAssert.assertThat(SimpleJavaMail.withConfig(ConfigLoaderTestHelper.config(value)).emailBuilder().startingBlank().buildEmailCompletedWithDefaultsAndOverrides())
+		final Email completed = builder.buildEmailCompletedWithDefaultsAndOverrides();
+		assertThat(completed.getDeliveryStatusNotification())
+				.isEqualTo(org.simplejavamail.api.email.config.DeliveryStatusNotification.of(HEADERS_ONLY, FAILURE, DELAY));
+		EmailAssert.assertThat(completed)
 				.hasFromRecipient(new Recipient("Test From", "test_from@domain.com", null, null))
 				.hasReplyToRecipients(new Recipient("Test Replyto", "test_replyto@domain.com", null, null))
 				.hasBounceToRecipient(new Recipient("Test Bounceto", "test_boundeto@domain.com", null, null))
@@ -212,17 +220,6 @@ public class EmailPopulatingBuilderImpl2Test {
 		assertThat(email.getPlainTextContentTransferEncoding()).isEqualTo(BIT7);
 		assertThat(email.getHTMLTextContentTransferEncoding()).isEqualTo(BINARY);
 		assertThat(email.getCalendarTextContentTransferEncoding()).isEqualTo(BIT7);
-	}
-
-	@Test
-	public void testConstructorApplyingPreconfiguredDeliveryStatusNotificationDefaults() throws Exception {
-		Map<Property, Object> value = new HashedMap<>();
-		value.put(DEFAULT_DELIVERY_STATUS_NOTIFICATION_NOTIFY, "FAILURE,DELAY");
-		value.put(DEFAULT_DELIVERY_STATUS_NOTIFICATION_RETURN_OPTION, "HEADERS_ONLY");
-
-		assertThat(SimpleJavaMail.withConfig(ConfigLoaderTestHelper.config(value)).emailBuilder().startingBlank().buildEmail().getDeliveryStatusNotification()).isNull();
-		assertThat(SimpleJavaMail.withConfig(ConfigLoaderTestHelper.config(value)).emailBuilder().startingBlank().buildEmailCompletedWithDefaultsAndOverrides().getDeliveryStatusNotification())
-				.isEqualTo(org.simplejavamail.api.email.config.DeliveryStatusNotification.of(HEADERS_ONLY, FAILURE, DELAY));
 	}
 
 	@Test
