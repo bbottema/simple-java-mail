@@ -22,48 +22,34 @@ class SmimeRequiredConfigTest {
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
     @Test
-    void missingSigningConfigOnAFreshBuilderFailsWithoutChangingItsChoices() {
+    void missingSigningConfigPreservesUnconfiguredAndConfiguredChoices() {
         final EmailPopulatingBuilder builder = mail.emailBuilder().startingBlank();
-
         assertThatThrownBy(() -> builder.signWithSmime((SmimeSigningConfig) null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("smimeSigningConfig is required");
-
         assertThat(builder.getSmimeSigningConfig()).isNull();
         assertThat(builder.getSmimeEncryptionConfig()).isNull();
-    }
 
-    @Test
-    void missingEncryptionConfigOnAFreshBuilderFailsWithoutChangingItsChoices() {
-        final EmailPopulatingBuilder builder = mail.emailBuilder().startingBlank();
-
-        assertThatThrownBy(() -> builder.encryptWithSmime((SmimeEncryptionConfig) null))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("smimeEncryptionConfig is required");
-
-        assertThat(builder.getSmimeSigningConfig()).isNull();
-        assertThat(builder.getSmimeEncryptionConfig()).isNull();
-    }
-
-    @Test
-    void missingSigningConfigFailsBeforeRemovingTheExistingChoice() {
         final SmimeSigningConfig signing = mock(SmimeSigningConfig.class);
-        final EmailPopulatingBuilder builder = mail.emailBuilder().startingBlank().signWithSmime(signing);
-
+        builder.signWithSmime(signing);
         assertThatThrownBy(() -> builder.signWithSmime((SmimeSigningConfig) null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("smimeSigningConfig is required");
-
         assertThat(builder.getSmimeSigningConfig()).isSameAs(signing);
         assertThat(builder.buildEmail().getSmimeSigningConfig()).isSameAs(signing);
         verifyNoInteractions(signing);
     }
 
     @Test
-    void missingEncryptionConfigFailsBeforeRemovingTheExistingChoice() {
-        final SmimeEncryptionConfig encryption = mock(SmimeEncryptionConfig.class);
-        final EmailPopulatingBuilder builder = mail.emailBuilder().startingBlank().encryptWithSmime(encryption);
-
+    void missingEncryptionConfigPreservesUnconfiguredAndConfiguredChoices() {
+        final EmailPopulatingBuilder builder = mail.emailBuilder().startingBlank();
         assertThatThrownBy(() -> builder.encryptWithSmime((SmimeEncryptionConfig) null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("smimeEncryptionConfig is required");
+        assertThat(builder.getSmimeSigningConfig()).isNull();
+        assertThat(builder.getSmimeEncryptionConfig()).isNull();
 
+        final SmimeEncryptionConfig encryption = mock(SmimeEncryptionConfig.class);
+        builder.encryptWithSmime(encryption);
+        assertThatThrownBy(() -> builder.encryptWithSmime((SmimeEncryptionConfig) null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("smimeEncryptionConfig is required");
         assertThat(builder.getSmimeEncryptionConfig()).isSameAs(encryption);
         assertThat(builder.buildEmail().getSmimeEncryptionConfig()).isSameAs(encryption);
         verifyNoInteractions(encryption);
