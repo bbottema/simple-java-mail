@@ -73,7 +73,7 @@ class BatchTransportSelectionTest {
 	}
 
 	@Test
-	void oneSessionCanHaveIndependentLimitsInDifferentClustersButCannotReplaceALivePoolsLimits() throws Exception {
+	void sessionLimitsStayIndependentAndStaleSelectionsCannotRevive() throws Exception {
 		final BatchSupport batch = new BatchSupport();
 		final UUID firstCluster = UUID.randomUUID();
 		final UUID secondCluster = UUID.randomUUID();
@@ -91,10 +91,14 @@ class BatchTransportSelectionTest {
 					.hasMessageContaining("Reuse the Mailer").hasMessageContaining("separate Session");
 			assertThat(batch.selectTransport(firstCluster, session, true, null).getSendingAllowance()).isSameAs(first);
 			batch.shutdownConnectionPools(session).get(5, SECONDS);
+			assertThatThrownBy(() -> selected.acquireTransport(null)).isInstanceOf(BatchTransportException.class);
 			batch.registerToCluster(configuration(), firstCluster, session, second);
 			assertThat(selected.getSendingAllowance()).isSameAs(first);
 			assertThatThrownBy(() -> selected.acquireTransport(null)).isInstanceOf(BatchTransportException.class);
-			assertThat(batch.selectTransport(firstCluster, session, true, null).getSendingAllowance()).isSameAs(second);
+			verify(session, never()).getTransport();
+			final SelectedPoolTransport replacement = batch.selectTransport(firstCluster, session, true, null);
+			assertThat(replacement.getSendingAllowance()).isSameAs(second);
+			assertAcquiredFrom(replacement, session);
 		} finally {
 			batch.shutdownConnectionPools(session).get(5, SECONDS);
 		}
@@ -137,25 +141,6 @@ class BatchTransportSelectionTest {
 			assertThatThrownBy(() -> selected.acquireTransport(control)).isInstanceOf(MailSendCancelledException.class);
 			verify(session, never()).getTransport();
 			assertAcquiredFrom(selected, session);
-		} finally {
-			batch.shutdownConnectionPools(session).get(5, SECONDS);
-		}
-	}
-
-	@Test
-	void selectedRegistrationCannotBeRevivedAfterShutdown() throws Exception {
-		final BatchSupport batch = new BatchSupport();
-		final UUID cluster = UUID.randomUUID();
-		final Session session = session();
-		try {
-			batch.registerToCluster(configuration(), cluster, session, mock(SendingAllowance.class));
-			final SelectedPoolTransport selected = batch.selectTransport(cluster, session, true, null);
-			batch.shutdownConnectionPools(session).get(5, SECONDS);
-			assertThatThrownBy(() -> selected.acquireTransport(null)).isInstanceOf(BatchTransportException.class);
-			batch.registerToCluster(configuration(), cluster, session, mock(SendingAllowance.class));
-			assertThatThrownBy(() -> selected.acquireTransport(null)).isInstanceOf(BatchTransportException.class);
-			verify(session, never()).getTransport();
-			assertAcquiredFrom(batch.selectTransport(cluster, session, true, null), session);
 		} finally {
 			batch.shutdownConnectionPools(session).get(5, SECONDS);
 		}
