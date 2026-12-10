@@ -227,11 +227,10 @@ class ConnectionFailoverTest {
         }, "connection-contract-test"));
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void buildingWithoutFailoverLeavesBackgroundRecoveryEnabled(final boolean callerOwnedSession) throws Exception {
-        try (Mailer plain = callerOwnedSession ? builder(new State()).buildMailer()
-                : mail.mailerBuilder().withSMTPServer("localhost", 2525).withConnectionPoolConfig(ConnectionPoolConfig.builder().withCoreSize(0).build()).buildMailer()) {
+    @Test
+    void buildingWithoutFailoverLeavesBackgroundRecoveryEnabled() throws Exception {
+        try (Mailer plain = mail.mailerBuilder().withSMTPServer("localhost", 2525)
+                .withConnectionPoolConfig(ConnectionPoolConfig.builder().withCoreSize(0).build()).buildMailer()) {
             final DestinationConnectionObserver observer = ((MailerImpl) plain).connectionObserver();
             observer.connectionStarting().failed(new ConnectException("temporary outage"));
             assertThat(plain.getOperationalConfig().getFailoverPolicy()).isNull();
@@ -258,6 +257,7 @@ class ConnectionFailoverTest {
              Mailer last = builder(new State()).buildMailer();
              Mailer middle = builder(new State()).withFailoverMailer(last, FailoverPolicy.builder().build()).buildMailer();
              Mailer first = builder(new State()).withFailoverMailer(middle, FailoverPolicy.builder().build()).buildMailer()) {
+            assertThat(unrelated.getOperationalConfig().getFailoverPolicy()).isNull();
             for (Mailer participant : List.of(first, middle, last, unrelated)) {
                 final DestinationConnectionObserver observer = ((MailerImpl) participant).connectionObserver();
                 observer.connectionStarting().failed(new ConnectException("temporary outage"));
