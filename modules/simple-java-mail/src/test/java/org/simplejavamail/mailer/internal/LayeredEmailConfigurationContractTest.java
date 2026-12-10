@@ -170,7 +170,8 @@ class LayeredEmailConfigurationContractTest {
         }
     }
 
-    private static final List<Scalar> TEXT_FIELDS = List.of(Scalar.SUBJECT, Scalar.PLAIN, Scalar.HTML);
+    private static final List<Scalar> MESSAGE_FIELDS = List.of(Scalar.SUBJECT, Scalar.PLAIN, Scalar.HTML,
+            Scalar.FROM, Scalar.BOUNCE, Scalar.MESSAGE_ID, Scalar.SENT_DATE);
     private static final List<Scalar> ENCODING_FIELDS = List.of(
             Scalar.ENCODING, Scalar.PLAIN_ENCODING, Scalar.HTML_ENCODING, Scalar.CALENDAR_ENCODING);
     private static final List<ScalarCase> FIELD_MAPPING_CASES = List.of(
@@ -209,14 +210,14 @@ class LayeredEmailConfigurationContractTest {
         // Four mapping cases per field are sufficient once source authority and eligibility are covered as rules.
         for (Scalar field : Scalar.values()) {
             field.verifyCategoryBinding();
-            final List<ScalarCase> scenarios = ENCODING_FIELDS.contains(field) || TEXT_FIELDS.contains(field)
+            final List<ScalarCase> scenarios = ENCODING_FIELDS.contains(field) || MESSAGE_FIELDS.contains(field)
                     ? List.of(ScalarCase.FIELD_OVERRIDE_SUPPRESSED) : FIELD_MAPPING_CASES;
             for (ScalarCase scenario : scenarios) {
                 verifyScalar(field, scenario);
             }
         }
         verifyEncodingSelection();
-        verifyTextSelection();
+        verifyMessageSelection();
     }
 
     @Test
@@ -256,27 +257,37 @@ class LayeredEmailConfigurationContractTest {
                 .build()).buildEmail();
     }
 
-    private void verifyTextSelection() throws Exception {
-        final String[] defaults = {"default subject", "default plain text", "<p>Default HTML</p>"};
-        final String[] selected = {"selected subject", "selected plain text", "<p>Selected HTML</p>"};
-        final Email defaultTemplate = textTemplate(defaults);
+    private void verifyMessageSelection() throws Exception {
+        final Object[] defaults = {"default subject", "default plain text", "<p>Default HTML</p>",
+                new Recipient("Default author", "default-author@example.test", null, null),
+                new Recipient("Default bounce", "default-bounce@example.test", null, null),
+                "<default-id@example.test>", new Date(1_000L)};
+        final Object[] selected = {"selected subject", "selected plain text", "<p>Selected HTML</p>",
+                new Recipient("Selected author", "selected-author@example.test", null, null),
+                new Recipient("Selected bounce", "selected-bounce@example.test", null, null),
+                "<selected-id@example.test>", new Date(2_000L)};
+        final Email defaultTemplate = messageTemplate(defaults);
         final Email empty = mail.emailBuilder().startingBlank().buildEmail();
         try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true)
                 .withEmailDefaults(defaultTemplate).withEmailOverrides(empty).buildMailer()) {
-            verifyScalarSelection(TEXT_FIELDS, mailer, empty, new String[TEXT_FIELDS.size()], defaults, ScalarCase.DEFAULT);
-            verifyScalarSelection(TEXT_FIELDS, mailer, textTemplate(selected), selected, selected, ScalarCase.SUBMITTED);
+            verifyScalarSelection(MESSAGE_FIELDS, mailer, empty, new Object[MESSAGE_FIELDS.size()], defaults, ScalarCase.DEFAULT);
+            verifyScalarSelection(MESSAGE_FIELDS, mailer, messageTemplate(selected), selected, selected, ScalarCase.SUBMITTED);
         }
         try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true)
-                .withEmailDefaults(defaultTemplate).withEmailOverrides(textTemplate(selected)).buildMailer()) {
-            verifyScalarSelection(TEXT_FIELDS, mailer, textTemplate(defaults), defaults, selected, ScalarCase.OVERRIDE);
+                .withEmailDefaults(defaultTemplate).withEmailOverrides(messageTemplate(selected)).buildMailer()) {
+            verifyScalarSelection(MESSAGE_FIELDS, mailer, messageTemplate(defaults), defaults, selected, ScalarCase.OVERRIDE);
         }
-        for (Scalar field : TEXT_FIELDS) { record("field", "email." + field.property.name()); }
+        for (Scalar field : MESSAGE_FIELDS) { record("field", "email." + field.property.name()); }
         record("rule", "email.scalar-precedence");
         record("rule", "email.repeated-completion");
     }
 
-    private Email textTemplate(final String[] text) {
-        return mail.emailBuilder().startingBlank().withSubject(text[0]).withPlainText(text[1]).withHTMLText(text[2]).buildEmail();
+    private Email messageTemplate(final Object[] values) {
+        final EmailPopulatingBuilder builder = mail.emailBuilder().startingBlank();
+        for (int index = 0; index < MESSAGE_FIELDS.size(); index++) {
+            MESSAGE_FIELDS.get(index).set(builder, values[index]);
+        }
+        return builder.buildEmail();
     }
 
     private void verifyScalarSelection(final List<Scalar> fields, final Mailer mailer, final Email raw,
