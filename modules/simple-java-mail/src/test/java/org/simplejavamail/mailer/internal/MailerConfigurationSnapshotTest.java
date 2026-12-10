@@ -56,20 +56,7 @@ class MailerConfigurationSnapshotTest {
     }
 
     @Test
-    void reusingBuilderCannotChangeAnExistingOperationalSnapshot() throws Exception {
-        final MailerRegularBuilder<?> builder = builder().withProperty("vendor.route", "first");
-        try (Mailer first = builder.buildMailer()) {
-            builder.withProperty("vendor.route", "second");
-            try (Mailer second = builder.buildMailer()) {
-                assertThat(first.getOperationalConfig().getProperties().getProperty("vendor.route")).isEqualTo("first");
-                assertThat(first.getSession().getProperty("vendor.route")).isEqualTo("first");
-                assertThat(second.getOperationalConfig().getProperties().getProperty("vendor.route")).isEqualTo("second");
-            }
-        }
-    }
-
-    @Test
-    void propertyInspectionReturnsIndependentContainersAndPreservesSuppliedObjectIdentity() throws Exception {
+    void propertyContainersAndOperationalSnapshotsRemainIndependent() throws Exception {
         final Object providerObject = new Object();
         final Properties source = new Properties();
         source.put("vendor.factory", providerObject);
@@ -80,12 +67,19 @@ class MailerConfigurationSnapshotTest {
 
         assertThat(builder.getProperties().getProperty("vendor.route")).isEqualTo("original");
         assertThat(builder.getProperties().get("vendor.factory")).isSameAs(providerObject);
-        try (Mailer mailer = builder.buildMailer()) {
-            mailer.getOperationalConfig().getProperties().setProperty("vendor.route", "snapshot getter changed");
-            assertThat(mailer.getOperationalConfig().getProperties().getProperty("vendor.route")).isEqualTo("original");
-            assertThat(mailer.getOperationalConfig().getProperties().get("vendor.factory")).isSameAs(providerObject);
-            assertThat(mailer.getSession().getProperty("vendor.route")).isEqualTo("original");
+        try (Mailer first = builder.buildMailer()) {
+            first.getOperationalConfig().getProperties().setProperty("vendor.route", "snapshot getter changed");
+            assertThat(first.getOperationalConfig().getProperties().getProperty("vendor.route")).isEqualTo("original");
+            assertThat(first.getOperationalConfig().getProperties().get("vendor.factory")).isSameAs(providerObject);
+            assertThat(first.getSession().getProperty("vendor.route")).isEqualTo("original");
             assertThat(builder.getProperties().getProperty("vendor.route")).isEqualTo("original");
+
+            builder.withProperty("vendor.route", "second");
+            try (Mailer second = builder.buildMailer()) {
+                assertThat(first.getOperationalConfig().getProperties().getProperty("vendor.route")).isEqualTo("original");
+                assertThat(first.getSession().getProperty("vendor.route")).isEqualTo("original");
+                assertThat(second.getOperationalConfig().getProperties().getProperty("vendor.route")).isEqualTo("second");
+            }
         }
     }
 
