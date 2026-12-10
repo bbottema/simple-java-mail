@@ -123,7 +123,10 @@ class MessageSnapshotSmtpTest {
 	}
 
 	private Mailer smtpMailer() {
-		return mail.mailerBuilder().withSMTPServer("localhost", smtpServer.getPort()).withAsyncExecutionConfig(AsyncExecutionConfig.builder().withThreadPoolSize(4).build())
+		return mail.mailerBuilder().withSMTPServer("localhost", smtpServer.getPort())
+				.withProperty("mail.smtp.localhost", "probe.example.test")
+				.withProperty("mail.host", "localhost")
+				.withAsyncExecutionConfig(AsyncExecutionConfig.builder().withThreadPoolSize(4).build())
 				.withConnectionPoolConfig(ConnectionPoolConfig.builder().withClusterKey(UUID.randomUUID()).withCoreSize(0).withMaxSize(4).build()).buildMailer();
 	}
 }

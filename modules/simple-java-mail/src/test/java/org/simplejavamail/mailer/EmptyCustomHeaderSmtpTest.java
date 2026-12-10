@@ -26,6 +26,8 @@ class EmptyCustomHeaderSmtpTest {
 				.withHeader("X-Example", "last").buildEmail();
 
 		try (Mailer mailer = mail.mailerBuilder().withSMTPServer("localhost", smtpServer.getPort())
+				.withProperty("mail.smtp.localhost", "probe.example.test")
+				.withProperty("mail.host", "localhost")
 				.withConnectionPoolConfig(ConnectionPoolConfig.builder().withClusterKey(UUID.randomUUID()).build()).buildMailer()) {
 			assertThat(mailer.sync().sendMail(email).getAcceptedRecipients()).containsExactly("reader@example.org");
 		}
