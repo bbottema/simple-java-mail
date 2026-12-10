@@ -669,22 +669,24 @@ public class MailerSmtpIntegrationTest {
 	}
 
 	@Test
-	public void createMailSession_ReplyToMessage()
+	public void replyAllAndSingleReplyKeepTheirRecipientsAndThread()
 			throws MessagingException, ExecutionException, InterruptedException {
 		// send initial mail
 		mailer.sync().sendMail(readOutlookMessage("test-messages/HTML mail with replyto and attachment and embedded image.msg").buildEmail());
 		MimeMessageAndEnvelope receivedMimeMessage = smtpServerExtension.getOnlyMessage();
 		EmailPopulatingBuilder receivedEmailPopulatingBuilder = mimeMessageToEmailBuilder(receivedMimeMessage.getMimeMessage());
 
-		// send reply to initial mail
-		Email reply = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder()
-				.replyingToAll(assertSendingEmail(receivedEmailPopulatingBuilder, false, false, false, true, false).email)
+		final Email receivedOriginal = assertSendingEmail(receivedEmailPopulatingBuilder, false, false, false, true, false).email;
+
+		// Reply to every original recipient.
+		Email replyAll = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder()
+				.replyingToAll(receivedOriginal)
 				.from("dummy@domain.com")
 				.withPlainText("This is the reply")
 				.buildEmail();
 
 		// test received reply to initial mail
-		mailer.sync().sendMail(reply);
+		mailer.sync().sendMail(replyAll);
 		MimeMessage receivedMimeMessageReply1 = smtpServerExtension.getMessage("lo.pop.replyto@somemail.com");
 		MimeMessage receivedMimeMessageReply2 = smtpServerExtension.getMessage("benny.bottema@aegon.nl");
 		Email receivedReply1 = mimeMessageToEmail(receivedMimeMessageReply1);
@@ -699,19 +701,11 @@ public class MailerSmtpIntegrationTest {
 
 		assertThat(receivedReply1.getHeaders()).contains(entry("In-Reply-To", singletonList(receivedEmailPopulatingBuilder.getId())));
 		assertThat(receivedReply1.getHeaders()).contains(entry("References", singletonList(receivedEmailPopulatingBuilder.getId())));
-	}
+		assertThat(smtpServerExtension.getMessages()).isEmpty();
 
-	@Test
-	public void createMailSession_ReplyToMessage_NotAll_AndCustomReferences()
-			throws MessagingException, ExecutionException, InterruptedException {
-		// send initial mail
-		mailer.sync().sendMail(readOutlookMessage("test-messages/HTML mail with replyto and attachment and embedded image.msg").buildEmail());
-		MimeMessageAndEnvelope receivedMimeMessage = smtpServerExtension.getOnlyMessage();
-		EmailPopulatingBuilder receivedEmailPopulatingBuilder = mimeMessageToEmailBuilder(receivedMimeMessage.getMimeMessage());
-
-		// send reply to initial mail
+		// Start a single-recipient reply from the same delivered message.
 		Email reply = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder()
-				.replyingTo(assertSendingEmail(receivedEmailPopulatingBuilder, false, false, false, true, false).email)
+				.replyingTo(receivedOriginal)
 				.from("Moo Shmoo", "dummy@domain.com")
 				.withPlainText("This is the reply")
 				.buildEmail();
