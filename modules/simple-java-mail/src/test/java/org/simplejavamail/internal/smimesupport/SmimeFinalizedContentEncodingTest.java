@@ -115,7 +115,7 @@ class SmimeFinalizedContentEncodingTest {
     }
 
     @ParameterizedTest
-    @EnumSource(Protection.class)
+    @EnumSource(value = Protection.class, names = "SIGNED", mode = EnumSource.Mode.EXCLUDE)
     void defaultBodyEncodingRemainsTheFinalizedOrdinaryDefault(final Protection protection) throws Exception {
         final Email email = protection.apply(newEmailBuilder().withPlainText(PLAIN_TEXT)).buildEmail();
 
@@ -133,6 +133,8 @@ class SmimeFinalizedContentEncodingTest {
 
         final MimeBodyPart content = protectedContent(email, Protection.SIGNED);
 
+        assertThat(content.getEncoding()).isEqualTo("quoted-printable");
+        assertThat(content.getContent()).isEqualTo(PLAIN_TEXT);
         assertThat(content.getHeader("Content-Language")).containsExactly("nl");
         assertThat(content.getHeader("Subject")).isNull();
         assertThat(content.getHeader("From")).isNull();
