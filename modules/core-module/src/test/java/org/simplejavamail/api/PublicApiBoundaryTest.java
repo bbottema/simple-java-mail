@@ -28,6 +28,7 @@ import org.simplejavamail.api.outlook.OutlookEmailConversionResult;
 import org.simplejavamail.api.outlook.OutlookMessageData;
 import org.simplejavamail.config.SimpleJavaMailConfig;
 
+import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
@@ -116,19 +117,17 @@ class PublicApiBoundaryTest {
 
     @Test
     void flatConfiguredConversionEntryPointsDoNotCompile() throws Exception {
-        for (final String invocation : List.of(
+        final List<String> invocations = List.of(
                 "mimeMessageToEmailBuilder((jakarta.mail.internet.MimeMessage) null)",
                 "emlToEmailBuilder((java.io.InputStream) null)",
                 "emlToEmailBuilder((java.nio.file.Path) null)",
                 "outlookMsgToEmailBuilderWithOutlookData(\"source.msg\", null)",
                 "outlookMsgToEmailBuilderWithOutlookData((java.io.File) null, null)",
                 "outlookMsgToEmailBuilderWithOutlookData((java.nio.file.Path) null, null)",
-                "outlookMsgToEmailBuilderWithOutlookData((java.io.InputStream) null, null)")) {
-            final Path source = output.resolve("FlatConversion.java");
-            Files.writeString(source, "class FlatConversion { Object result = ((org.simplejavamail.api.converter.ConfiguredEmailConverter) null)."
-                    + invocation + "; }");
-            assertThat(compile(source)).as(invocation).withFailMessage(compilationDetails).isFalse();
-        }
+                "outlookMsgToEmailBuilderWithOutlookData((java.io.InputStream) null, null)");
+        final String target = "((org.simplejavamail.api.converter.ConfiguredEmailConverter) null).";
+        assertExpressionsDoNotCompile("FlatConversion", invocations.stream()
+                .map(invocation -> target + invocation).collect(Collectors.toList()));
     }
 
     @Test
@@ -172,7 +171,7 @@ class PublicApiBoundaryTest {
 
     @Test
     void resultAssemblyAndRemovedImplementationEntryPointsDoNotCompile() throws Exception {
-        for (final String expression : List.of(
+        assertExpressionsDoNotCompile("Forbidden", List.of(
                 "org.simplejavamail.api.mailer.MailSendDiagnostics.builder()",
                 "org.simplejavamail.api.mailer.MailSendProgress.builder()",
                 "org.simplejavamail.api.email.DeliveryStatusReport.builder()",
@@ -205,11 +204,7 @@ class PublicApiBoundaryTest {
                 "((org.simplejavamail.api.mailer.Mailer) null).shutdownConnectionPool()",
                 "((org.simplejavamail.api.mailer.MailSendTelemetry) null).bind(false)",
                 "io.opentelemetry.api.OpenTelemetry.noop()",
-                "org.simplejavamail.otel.OtelAdapter.wrap(null)")) {
-            final Path source = output.resolve("Forbidden.java");
-            Files.writeString(source, "class Forbidden { Object result = " + expression + "; }");
-            assertThat(compile(source)).as(expression).isFalse();
-        }
+                "org.simplejavamail.otel.OtelAdapter.wrap(null)"));
     }
 
     @Test
@@ -290,9 +285,32 @@ class PublicApiBoundaryTest {
                 .extracting(java.lang.reflect.Method::getName).containsAll(expected));
     }
 
-    private boolean compile(final Path source) throws Exception {
-        final JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+    private void assertExpressionsDoNotCompile(final String classPrefix, final List<String> expressions) throws Exception {
+        final StringBuilder program = new StringBuilder();
+        for (int index = 0; index < expressions.size(); index++) {
+            // Each probe has its own declaration and diagnostic line even when another probe fails.
+            program.append("class ").append(classPrefix).append(index)
+                    .append(" { Object result = ").append(expressions.get(index)).append("; }\n");
+        }
+        final Path source = output.resolve(classPrefix + ".java");
+        Files.writeString(source, program);
         final DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
+        assertThat(compile(source, diagnostics)).as(compilationDetails).isFalse();
+        final List<Long> errorLines = diagnostics.getDiagnostics().stream()
+                .filter(diagnostic -> diagnostic.getKind() == Diagnostic.Kind.ERROR)
+                .map(Diagnostic::getLineNumber).collect(Collectors.toList());
+        for (int index = 0; index < expressions.size(); index++) {
+            assertThat(errorLines).as("Compilation error for %s. Diagnostics: %s", expressions.get(index), compilationDetails)
+                    .contains(index + 1L);
+        }
+    }
+
+    private boolean compile(final Path source) throws Exception {
+        return compile(source, new DiagnosticCollector<>());
+    }
+
+    private boolean compile(final Path source, final DiagnosticCollector<JavaFileObject> diagnostics) throws Exception {
+        final JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         try (StandardJavaFileManager files = compiler.getStandardFileManager(diagnostics, null, null)) {
             final boolean compiled = compiler.getTask(null, files, diagnostics,
                     List.of("--release", "11", "-proc:none", "-classpath", System.getProperty("java.class.path"), "-d", output.toString()),
