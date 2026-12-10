@@ -55,9 +55,13 @@ class MailSendRetryPolicyTest {
     }
 
     @Test void omittedChoicesStayAbsentAndExplicitResetsUsePublishedMailerConstants() {
-        final MailSendRetryPolicy.Builder builder = MailSendRetryPolicy.builder().withMaximumAttempts(3).withRetryDelay(Duration.ofSeconds(2));
+        final MailSendRetryPolicy.Builder builder = MailSendRetryPolicy.builder().withMaximumAttempts(2).withMaximumAttempts(4)
+                .withRetryDelay(Duration.ofSeconds(1)).withRetryDelay(Duration.ofSeconds(2));
         final MailSendRetryPolicy omitted = builder.build();
+        assertThat(omitted.getMaximumAttempts()).isEqualTo(4);
+        assertThat(omitted.getRetryDelay()).isEqualTo(Duration.ofSeconds(2));
         assertThat(omitted.getRetryBackoffMultiplier()).isNull();
+        assertThat(omitted.getMaximumRetryDelay()).isNull();
         assertThat(omitted.getRetryJitter()).isNull();
         assertThat(omitted.getWaitingCapacity()).isNull();
         assertThat(omitted.getMaximumMessageSize()).isNull();
@@ -83,16 +87,6 @@ class MailSendRetryPolicyTest {
         assertThat(MailSendRetryPolicy.builder().withRetryDelay(Duration.ofSeconds(1)).build().getRetryDelay()).isEqualTo(Duration.ofSeconds(1));
         assertThat(MailSendRetryPolicy.builder().withRetryJitter(0.2).build().getRetryJitter()).isEqualTo(0.2);
         assertThat(MailSendRetryPolicy.builder().withRetryBackoff(2, Duration.ofSeconds(1)).build().getRetryBackoffMultiplier()).isEqualTo(2);
-    }
-
-    @Test void retainsOmittedChoicesAndSupportsReplacement() {
-        final MailSendRetryPolicy policy = MailSendRetryPolicy.builder().withMaximumAttempts(2).withMaximumAttempts(4)
-                .withRetryDelay(Duration.ofSeconds(1)).withRetryDelay(Duration.ofSeconds(2)).build();
-        assertThat(policy.getMaximumAttempts()).isEqualTo(4);
-        assertThat(policy.getRetryDelay()).isEqualTo(Duration.ofSeconds(2));
-        assertThat(policy.getRetryBackoffMultiplier()).isNull();
-        assertThat(policy.getMaximumRetryDelay()).isNull();
-        assertThat(policy.getRetryJitter()).isNull();
     }
 
     @Test void validatesSuppliedAndSerializedInvariants() throws Exception {
