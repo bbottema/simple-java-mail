@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CliSendingLimitsTest {
 
 	@Test
-	void generatedTypedOptionsReachOperationalConfiguration() {
+	void generatedRateOptionsApplyAndHelpExplainsTheirDefaults() {
 		final AtomicReference<OperationalConfig> selected = new AtomicReference<>();
 		final OneShotMailerProvider delegate = new OneShotMailerProvider();
 		final MailerProvider provider = (profile, factory) -> delegate.acquire(profile, () -> {
@@ -31,21 +31,18 @@ class CliSendingLimitsTest {
 					"--mailer:withRateLimitGroup", "company-account", "--mailer:withRateLimitBurstsAllowed", "false");
 			assertThat(result.exitCode()).as(result.stderr()).isZero();
 			assertThat(result.stdout()).isEmpty();
-			assertThat(selected.get().getMessageRateLimit()).isEqualTo(new SendingRateLimit(30, Duration.ofMinutes(1)));
-			assertThat(selected.get().getRecipientRateLimit()).isEqualTo(new SendingRateLimit(100, Duration.ofMinutes(1)));
-			assertThat(selected.get().getRateLimitGroup()).isEqualTo("company-account");
-			assertThat(selected.get().isRateLimitBurstsAllowed()).isFalse();
-		}
-	}
+			final OperationalConfig configuration = selected.get();
+			assertThat(configuration.getMessageRateLimit()).isEqualTo(new SendingRateLimit(30, Duration.ofMinutes(1)));
+			assertThat(configuration.getRecipientRateLimit()).isEqualTo(new SendingRateLimit(100, Duration.ofMinutes(1)));
+			assertThat(configuration.getRateLimitGroup()).isEqualTo("company-account");
+			assertThat(configuration.isRateLimitBurstsAllowed()).isFalse();
 
-	@Test
-	void generatedHelpExplainsCountingAndDoesNotIntroduceAnImplicitRate() {
-		try (CliExecutionEnvironment environment = new CliExecutionEnvironment(ConfigLoader.builder().load(), new OneShotMailerProvider())) {
 			final CliExecutionResult help = execute(environment, "send", "--mailer:withMessageRateLimit--help");
 			assertThat(help.exitCode()).isZero();
 			assertThat(help.stdout()).contains("count(=NUM)", "period(=DURATION)", "rolling", "no limit by default", "CustomMailer");
 			final CliExecutionResult all = execute(environment, "send", "--help");
 			assertThat(all.stdout()).contains("--mailer:withRecipientRateLimit", "--mailer:resetMessageRateLimit", "--mailer:resetRateLimitGroup");
+			assertThat(selected.get()).isSameAs(configuration);
 		}
 	}
 
