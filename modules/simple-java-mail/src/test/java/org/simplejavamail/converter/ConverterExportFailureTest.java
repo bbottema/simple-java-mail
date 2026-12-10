@@ -8,8 +8,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Properties;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.config.ConfigLoader;
@@ -23,17 +21,22 @@ class ConverterExportFailureTest {
 
 	private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
 
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void retainsReadableBodyAfterAttachmentReadFailureDuringEmailExport(final boolean textOutput) {
+	@Test
+	void mimeExportFormatsRetainTheBodyAfterAnAttachmentReadFailure() {
 		final IOException failure = new IOException("attachment storage is offline");
 		final Email email = mail.emailBuilder().startingBlank().from("sender@example.org")
 				.withRecipients(mail.recipientBuilder().to(null, "reader@example.org")).withPlainText("body")
 				.withAttachment("invoice.pdf", unavailableAttachment(failure)).buildEmail();
 
-		final Email restored = textOutput
-				? mail.converter().fromEml(mail.converter().fromEmail(email).toEml()).toEmail()
-				: mail.converter().fromEml(mail.converter().fromEmail(email).toEmlBytes()).toEmail();
+
+		final Email restoredFromBytes = mail.converter().fromEml(mail.converter().fromEmail(email).toEmlBytes()).toEmail();
+		assertRecoveredBody(restoredFromBytes, email);
+
+		final Email restoredFromText = mail.converter().fromEml(mail.converter().fromEmail(email).toEml()).toEmail();
+		assertRecoveredBody(restoredFromText, email);
+	}
+
+	private static void assertRecoveredBody(final Email restored, final Email email) {
 		assertThat(restored.getPlainText()).contains("body");
 		assertThat(restored.getAttachments()).isEmpty();
 		assertThat(email.getAttachments()).hasSize(1);
