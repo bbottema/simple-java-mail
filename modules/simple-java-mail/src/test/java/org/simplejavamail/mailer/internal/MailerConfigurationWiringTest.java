@@ -2,6 +2,7 @@ package org.simplejavamail.mailer.internal;
 
 import com.sanctionco.jmail.EmailValidator;
 import com.sanctionco.jmail.JMail;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.simplejavamail.api.mailer.MailSendTelemetry;
@@ -23,6 +24,7 @@ import org.simplejavamail.api.mailer.config.SessionDebugConfig;
 import org.simplejavamail.api.mailer.config.SessionDebugOutput;
 import org.simplejavamail.api.mailer.config.ValidationConfig;
 import org.simplejavamail.config.ConfigLoader;
+import org.simplejavamail.config.SimpleJavaMailConfig;
 import testutil.configcontracts.ConfigurationContractCoverage;
 
 import java.io.OutputStream;
@@ -47,7 +49,9 @@ import static testutil.configcontracts.ConfigurationContractCoverage.invoke;
 import static testutil.configcontracts.ConfigurationContractCoverage.record;
 
 /** Each frozen overload is invoked independently and its selected member is inspected through the real capture route. */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class MailerConfigurationWiringTest {
+    private final SimpleJavaMailConfig configuration = captureWiringConfiguration();
     private static final UUID CONFIGURED_CLUSTER = UUID.fromString("e48b62c8-771f-4f17-b33e-df78216c1b36");
     private static final UUID JAVA_CLUSTER = UUID.fromString("aa960e7f-3122-4fe4-8df8-d742fdd6a86d");
     private static final ExecutorService EXECUTOR = mock(ExecutorService.class);
@@ -486,7 +490,11 @@ class MailerConfigurationWiringTest {
     private static List<Object> failoverBackoff(final FailoverPolicy value) { return list(value.getPrimaryRecheckBackoffMultiplier(), value.getPrimaryMaximumRecheckInterval()); }
     private static List<Object> retrySchedule(final MailSendRetryPolicy value) { return list(value.getMaximumAttempts(), value.getRetryDelay(), value.getRetryBackoffMultiplier(), value.getMaximumRetryDelay(), value.getRetryJitter()); }
 
-    private static MailerRegularBuilderImpl mailer() {
+    private MailerRegularBuilderImpl mailer() {
+        return new MailerRegularBuilderImpl(configuration).withSMTPServerHost("relay.example.test");
+    }
+
+    private static SimpleJavaMailConfig captureWiringConfiguration() {
         final Map<String, Object> values = new LinkedHashMap<>();
         values.put("simplejavamail.defaults.connectionpool.coresize", 1); values.put("simplejavamail.defaults.connectionpool.maxsize", 7);
         values.put("simplejavamail.defaults.connectionpool.claimtimeout.millis", 200); values.put("simplejavamail.defaults.connectionpool.expireafter.millis", 400);
@@ -505,6 +513,6 @@ class MailerConfigurationWiringTest {
         values.put("simplejavamail.smtp.retry.jitter", 0.1); values.put("simplejavamail.defaults.mailsend.retry.waitingcapacity", 8);
         values.put("simplejavamail.defaults.mailsend.retry.maximummessagesize", 4L * 1024 * 1024);
         values.put("simplejavamail.defaults.mailsend.retry.memorylimit", 64L * 1024 * 1024);
-        return new MailerRegularBuilderImpl(ConfigLoader.builder().withMap("wiring fixture", values).load()).withSMTPServerHost("relay.example.test");
+        return ConfigLoader.builder().withMap("wiring fixture", values).load();
     }
 }
