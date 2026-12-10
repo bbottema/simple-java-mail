@@ -267,6 +267,7 @@ field	provider.allow8bitMime	angus-mail-provider-module	library
 rule	email.scalar-precedence	simple-java-mail	library
 rule	email.collection-additions	simple-java-mail	library
 rule	email.headers	simple-java-mail	library
+rule	email.headers.copyPreservesSelectedAndCarrierValues	simple-java-mail	library
 rule	email.calendar	simple-java-mail	library
 rule	email.atomic-policy	simple-java-mail	library
 rule	email.suppression	simple-java-mail	library
@@ -663,7 +664,6 @@ test	org.simplejavamail.mailer.internal.MailerAdoptionRegressionTest#groupReplac
 test	org.simplejavamail.mailer.internal.MailerAdoptionRegressionTest#aCreationAgeClearBlocksTheConfiguredValueUntilRestoration	simple-java-mail	library
 test	org.simplejavamail.email.internal.EmailConfigurationIdentityTest#subjectAndBodyKeepSeparateLogicalTargetsDespiteSharingTheirJavaType	simple-java-mail	library
 test	org.simplejavamail.email.internal.SmimeHeaderResolutionTest#innerHeadersReplaceWholeOuterListsWithoutChangingEitherSource	simple-java-mail	library
-test	org.simplejavamail.email.internal.SmimeHeaderResolutionTest#copyingSelectedHeadersDoesNotRestoreDisplacedCarrierValues	simple-java-mail	library
 test	org.simplejavamail.email.internal.SmimeHeaderResolutionTest#templateGovernanceStillAppliesAfterTheSignedContentMerge	simple-java-mail	library
 test	org.simplejavamail.email.internal.SmimeHeaderResolutionTest#legacyCaseCollisionsRetainLastMatchingEntryPrecedence	simple-java-mail	library
 test	org.simplejavamail.mailer.internal.SubjectResolutionContractTest#subjectPresenceAndSuppressionRulesPreserveTheirOwnPrecedence	simple-java-mail	library

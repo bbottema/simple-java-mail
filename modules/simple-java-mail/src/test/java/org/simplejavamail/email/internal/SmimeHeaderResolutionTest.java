@@ -6,6 +6,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
+import org.simplejavamail.api.email.EmailSourceHeader;
 import org.simplejavamail.api.email.config.EmailTemplateOptions;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.config.ConfigLoader;
@@ -21,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static testutil.configcontracts.ConfigurationContractCoverage.record;
 
 class SmimeHeaderResolutionTest {
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
@@ -38,20 +40,13 @@ class SmimeHeaderResolutionTest {
                 .containsEntry("X-Outer", List.of("outer-only")).containsEntry("X-Inner", List.of("inner-only"));
         assertThat(outer.getHeaders()).isEqualTo(outerBefore);
         assertThat(inner.getHeaders()).hasSize(2).containsEntry(innerName, List.of("inner-one", "inner-two"));
+        assertThat(merged.getSourceData().getHeaders()).filteredOn(header -> "X-Route".equalsIgnoreCase(header.getName()))
+                .extracting(EmailSourceHeader::getRawValue).containsExactly("outer-one", "outer-two");
         assertThat(mail.emailBuilder().copying(merged).buildEmail().getHeaders()).isEqualTo(merged.getHeaders());
         assertThat(roundTrip(merged).getHeaders()).isEqualTo(merged.getHeaders());
         outer.withHeader("X-Route", "later");
         assertThat(merged.getHeaders().get("X-Route")).containsExactly("inner-one", "inner-two");
-    }
-
-    @Test
-    void copyingSelectedHeadersDoesNotRestoreDisplacedCarrierValues() throws Exception {
-        final Email inner = mail.emailBuilder().startingBlank().withHeader("x-route", "inner").buildEmail();
-        final Email outer = outerWithSignedContent(inner).buildEmail();
-        assertThat(outer.getSourceData().getHeaders()).filteredOn(header -> "X-Route".equalsIgnoreCase(header.getName()))
-                .extracting(org.simplejavamail.api.email.EmailSourceHeader::getRawValue).containsExactly("outer-one", "outer-two");
-        final Email selected = mail.emailBuilder().copying(outer).buildEmail();
-        assertThat(selected.getHeaders()).containsEntry("X-Route", List.of("inner"));
+        record("rule", "email.headers.copyPreservesSelectedAndCarrierValues");
     }
 
     @ParameterizedTest
