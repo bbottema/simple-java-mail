@@ -101,13 +101,18 @@ class SimpleJavaMailFactoryTest {
 	}
 
 	@Test
-	void factoryExposesTheExactImmutableConfigurationSnapshot() throws Exception {
+	void configuredFactoryKeepsItsSnapshotAndTheSuppliedSession() throws Exception {
 		final SimpleJavaMailConfig config = config("smtp.example.test", 2525);
 		final SimpleJavaMail factory = SimpleJavaMail.withConfig(config);
 
 		assertThat(factory.getConfig()).isSameAs(config);
 		assertThat(factory.getConfig().getDiagnostics()).isSameAs(config.getDiagnostics());
 		assertThat(SimpleJavaMail.class.getMethod("getConfig").getAnnotation(Cli.ExcludeApi.class)).isNotNull();
+
+		final Session session = Session.getInstance(new Properties());
+		final MailerFromSessionBuilder<?> builder = factory.mailerBuilder(session);
+
+		assertThat(builder.getSession()).isSameAs(session);
 	}
 
 	@Test
@@ -147,15 +152,6 @@ class SimpleJavaMailFactoryTest {
 		builderA1.withSMTPServerHost("override.example.test");
 		assertThat(builderA2.getHost()).isEqualTo("a.example.test");
 		assertThat(factoryA.emailBuilder().startingBlank()).isNotNull();
-	}
-
-	@Test
-	void suppliesAConfiguredBuilderForACallerSession() {
-		final Session session = Session.getInstance(new Properties());
-		final MailerFromSessionBuilder<?> builder = SimpleJavaMail.withConfig(config("ignored.example.test", 2525))
-				.mailerBuilder(session);
-
-		assertThat(builder.getSession()).isSameAs(session);
 	}
 
 	@Test
