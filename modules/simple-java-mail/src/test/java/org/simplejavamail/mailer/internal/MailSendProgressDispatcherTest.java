@@ -135,7 +135,11 @@ class MailSendProgressDispatcherTest {
         final BlockingQueue<Runnable> handedOff = new LinkedBlockingQueue<>();
         final AtomicInteger calls = new AtomicInteger();
         final AtomicInteger handoffs = new AtomicInteger();
-        try (MailSendProgressDispatcher dispatcher = new MailSendProgressDispatcher(ignored -> calls.incrementAndGet(), task -> {
+        try (MailSendProgressDispatcher dispatcher = new MailSendProgressDispatcher(ignored -> {
+            if (calls.incrementAndGet() <= 2) {
+                throw new IllegalStateException("broken dashboard");
+            }
+        }, task -> {
             handedOff.add(task);
             if (handoffs.incrementAndGet() == 1) {
                 throw new RejectedExecutionException("retained but rejected");
@@ -144,13 +148,18 @@ class MailSendProgressDispatcherTest {
             dispatcher.offer(snapshot(UUID.randomUUID(), 1));
             final Runnable rejected = take(handedOff);
             dispatcher.offer(snapshot(UUID.randomUUID(), 1));
-            final Runnable completed = take(handedOff); // Dispatch of the second task proves rejection cleanup has completed.
-            assertDetached(rejected);
+            final Runnable firstThrowing = take(handedOff);
+            assertDetached(rejected); // A later handoff proves rejection cleanup has completed.
             rejected.run();
+            firstThrowing.run();
+            dispatcher.offer(snapshot(UUID.randomUUID(), 1));
+            take(handedOff).run();
+            dispatcher.offer(snapshot(UUID.randomUUID(), 1));
+            final Runnable completed = take(handedOff);
             completed.run();
             assertDetached(completed);
             completed.run();
-            assertThat(calls).hasValue(1);
+            assertThat(calls).hasValue(3);
         }
     }
 
@@ -208,32 +217,6 @@ class MailSendProgressDispatcherTest {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new AssertionError(interrupted);
-        }
-    }
-
-    @Test
-    void rejectionAndThrowingCallbacksDoNotStopLaterReporting() throws Exception {
-        final BlockingQueue<Runnable> executor = new LinkedBlockingQueue<>();
-        final CountDownLatch rejected = new CountDownLatch(1);
-        final AtomicInteger handoffs = new AtomicInteger();
-        final AtomicInteger callbacks = new AtomicInteger();
-        try (MailSendProgressDispatcher dispatcher = new MailSendProgressDispatcher(ignored -> {
-            callbacks.incrementAndGet();
-            throw new IllegalStateException("broken dashboard");
-        }, task -> {
-            if (handoffs.incrementAndGet() == 1) {
-                rejected.countDown();
-                throw new RejectedExecutionException("full application executor");
-            }
-            executor.add(task);
-        })) {
-            dispatcher.offer(snapshot(UUID.randomUUID(), 1));
-            assertThat(rejected.await(5, SECONDS)).isTrue();
-            dispatcher.offer(snapshot(UUID.randomUUID(), 1));
-            take(executor).run();
-            dispatcher.offer(snapshot(UUID.randomUUID(), 1));
-            take(executor).run();
-            assertThat(callbacks).hasValue(2);
         }
     }
 
