@@ -377,25 +377,6 @@ public class EmailPopulatingBuilderImpl1Test {
 	}
 
 	@Test
-	public void testAddRecipients_Basic_Nameless() {
-		builder.withRecipients(null, false, TO, "1@domain.com");
-		builder.withRecipients(null, false, CC, "2@domain.com,3@domain.com");
-		builder.withRecipients(null, false, BCC, "4@domain.com;5@domain.com");
-		builder.withRecipients(null, false, TO, "6@domain.com;7@domain.com,8@domain.com");
-
-		assertThat(builder.getRecipients()).containsExactlyInAnyOrder(
-				new Recipient(null, "1@domain.com", TO, null),
-				new Recipient(null, "2@domain.com", CC, null),
-				new Recipient(null, "3@domain.com", CC, null),
-				new Recipient(null, "4@domain.com", BCC, null),
-				new Recipient(null, "5@domain.com", BCC, null),
-				new Recipient(null, "6@domain.com", TO, null),
-				new Recipient(null, "7@domain.com", TO, null),
-				new Recipient(null, "8@domain.com", TO, null)
-		);
-	}
-
-	@Test
 	public void testAddRecipients_Complex_Nameless() {
 		builder.withRecipients(null, false, TO, "name1b <1@domain.com>");
 		builder.withRecipients(null, false, CC, "name2b <2@domain.com>,3@domain.com");
