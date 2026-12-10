@@ -3,6 +3,7 @@ package org.simplejavamail.internal.dkimsupport;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.simplejavamail.api.SimpleJavaMail;
@@ -34,7 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 class DkimProviderInitializationTest {
-    @TempDir Path temporary;
+    @TempDir static Path temporary;
 
     @Test
     void availabilityLoadingAndRsaDoNotInitializeTheEdProvider() throws Throwable {
@@ -104,7 +105,8 @@ class DkimProviderInitializationTest {
         return runtime(null);
     }
 
-    private URLClassLoader runtime(final String unavailable) throws Exception {
+    @BeforeAll
+    static void compileRecordingProvider() throws Exception {
         final Path probe = temporary.resolve("fixture/ProviderProbe.java");
         final Path provider = temporary.resolve("org/bouncycastle/jce/provider/BouncyCastleProvider.java");
         Files.createDirectories(probe.getParent());
@@ -115,6 +117,9 @@ class DkimProviderInitializationTest {
                 + "fixture.ProviderProbe.constructed++; if (fixture.ProviderProbe.fail) throw new IllegalStateException(\"provider construction failed\"); } }");
         assertThat(ToolProvider.getSystemJavaCompiler()).as("tests run with a JDK").isNotNull();
         assertThat(ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", temporary.toString(), probe.toString(), provider.toString())).isZero();
+    }
+
+    private URLClassLoader runtime(final String unavailable) throws Exception {
         final String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
         final List<URL> urls = new ArrayList<>();
         urls.add(temporary.toUri().toURL());
