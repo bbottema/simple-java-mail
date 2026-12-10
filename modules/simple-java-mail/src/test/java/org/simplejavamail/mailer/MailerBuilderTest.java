@@ -21,20 +21,14 @@ import static org.simplejavamail.api.mailer.MailerGenericBuilder.DEFAULT_CONNECT
 
 public class MailerBuilderTest {
 	@Test
-	public void clearEmailValidatorRemovesAddressPolicy() {
+	public void clearingAndResettingTheEmailValidatorPreservesEachChoice() throws Exception {
 		final MailerRegularBuilder<?> builder = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder().withSMTPServer("moo", 0);
-
-		builder.withValidationConfig(builder.getValidationConfig().toBuilder().clearEmailValidator().build());
-
+		final ValidationConfig.Builder validation = builder.getValidationConfig().toBuilder();
+		builder.withValidationConfig(validation.clearEmailValidator().build());
 		assertThat(builder.getValidationConfig().getEmailValidator()).isNull();
-		builder.buildMailer(); // clearing the address policy is a valid configuration; see #335
-	}
+		builder.buildMailer().close(); // clearing the address policy remains valid; see #335
 
-	@Test
-	public void resetEmailValidatorRestoresStrictDefault() {
-		final MailerRegularBuilder<?> builder = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder().withSMTPServer("moo", 0)
-				.withValidationConfig(ValidationConfig.builder().clearEmailValidator().resetEmailValidator().build());
-
+		builder.withValidationConfig(validation.resetEmailValidator().build());
 		final EmailValidator restoredValidator = builder.getValidationConfig().getEmailValidator();
 		assertThat(restoredValidator).isNotNull();
 		assertThat(restoredValidator.isValid("alice@example.com")).isTrue();
