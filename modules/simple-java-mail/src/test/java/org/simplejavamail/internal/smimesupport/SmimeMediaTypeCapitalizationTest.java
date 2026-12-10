@@ -102,12 +102,6 @@ class SmimeMediaTypeCapitalizationTest {
         assertThat(new SMIMESupport().openIncomingLayer(message.getSession(), message, null).isRecognized()).isTrue();
     }
 
-    @Test
-    void unrelatedSignedProtocolsDoNotBecomeSmime() throws Exception {
-        assertThat(SmimeRecognitionUtil.isSmimeContentType(new ContentType("Multipart/Signed; protocol=\"application/pgp-signature\""))).isFalse();
-        assertThat(SmimeRecognitionUtil.isSmimeContentType(new ContentType("Application/Octet-Stream"))).isFalse();
-    }
-
     @ParameterizedTest
     @ValueSource(strings = {"multipart/signed", "MULTIPART/SIGNED"})
     void brokenSignedInputRetainsItsActualDeclarationAndProblems(final String mediaType) throws Exception {

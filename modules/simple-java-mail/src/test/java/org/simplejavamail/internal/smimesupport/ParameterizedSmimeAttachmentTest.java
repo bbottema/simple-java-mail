@@ -151,8 +151,8 @@ class ParameterizedSmimeAttachmentTest {
 
     @Test
     void unrelatedMediaTypesDoNotBecomeSmime() throws Exception {
-        for (String type : new String[] {"application/octet-stream; name=smime.p7m", "text/plain; charset=UTF-8",
-                "multipart/signed; protocol=\"application/pgp-signature\"; boundary=other",
+        for (String type : new String[] {"Application/Octet-Stream; name=smime.p7m", "text/plain; charset=UTF-8",
+                "Multipart/Signed; protocol=\"application/pgp-signature\"; boundary=other",
                 "application/pkcs7-mime-extra; name=smime.p7m"}) {
             assertThat(SmimeRecognitionUtil.isSmimeContentType(new ContentType(type))).as(type).isFalse();
         }
