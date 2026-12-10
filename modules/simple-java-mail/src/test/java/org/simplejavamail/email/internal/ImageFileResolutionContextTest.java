@@ -18,39 +18,31 @@ class ImageFileResolutionContextTest {
     @TempDir Path directory;
 
     @Test
-    void scopedConstructionUsesTheRequestDirectoryAndThenRestoresOrdinaryLibraryResolution() throws Exception {
+    void scopedResolutionRestoresItsParentAndTheOrdinaryWorkingDirectory() throws Exception {
         final Path image = Files.write(directory.resolve("logo.png"), new byte[] {1, 2, 3});
         final String workingDirectory = System.getProperty("user.dir");
-        try (ImageFileResolutionContext ignored = ImageFileResolutionContext.install(directory, Path.of("."))) {
-            assertThat(build("logo.png").getEmbeddedImages().get(0).readAllBytes()).containsExactly((byte) 1, (byte) 2, (byte) 3);
-            assertThat(System.getProperty("user.dir")).isEqualTo(workingDirectory);
-        }
-
-        final String processRelativeImage = Path.of("").toAbsolutePath().relativize(image.toAbsolutePath()).toString();
-        assertThat(build(processRelativeImage).getEmbeddedImages().get(0).readAllBytes()).containsExactly((byte) 1, (byte) 2, (byte) 3);
-        assertThat(System.getProperty("user.dir")).isEqualTo(workingDirectory);
-    }
-
-    @Test
-    void nestedScopesRestoreTheirParentAndRejectOutOfOrderClosure() throws Exception {
-        Files.write(directory.resolve("logo.png"), new byte[] {1});
         final Path nestedDirectory = Files.createDirectory(directory.resolve("nested"));
         Files.write(nestedDirectory.resolve("logo.png"), new byte[] {2});
         assertThatThrownBy(() -> ImageFileResolutionContext.install(directory, null)).isInstanceOf(NullPointerException.class);
-        final ImageFileResolutionContext first = ImageFileResolutionContext.install(directory, directory);
+        final ImageFileResolutionContext first = ImageFileResolutionContext.install(directory, Path.of("."));
         try {
+            assertThat(System.getProperty("user.dir")).isEqualTo(workingDirectory);
             assertThatThrownBy(() -> ImageFileResolutionContext.install(directory, null)).isInstanceOf(NullPointerException.class);
             try (ImageFileResolutionContext nested = ImageFileResolutionContext.install(nestedDirectory, directory)) {
                 assertThat(build("logo.png").getEmbeddedImages().get(0).readAllBytes()).containsExactly((byte) 2);
                 assertThatThrownBy(first::close).isInstanceOf(IllegalStateException.class);
             }
-            assertThat(build("logo.png").getEmbeddedImages().get(0).readAllBytes()).containsExactly((byte) 1);
+            assertThat(build("logo.png").getEmbeddedImages().get(0).readAllBytes()).containsExactly((byte) 1, (byte) 2, (byte) 3);
         } finally {
             first.close();
         }
+        final String processRelativeImage = Path.of("").toAbsolutePath().relativize(image.toAbsolutePath()).toString();
+        assertThat(build(processRelativeImage).getEmbeddedImages().get(0).readAllBytes()).containsExactly((byte) 1, (byte) 2, (byte) 3);
+        assertThat(System.getProperty("user.dir")).isEqualTo(workingDirectory);
+
         try (ImageFileResolutionContext second = ImageFileResolutionContext.install(directory, directory)) {
             first.close();
-            assertThat(build("logo.png").getEmbeddedImages().get(0).readAllBytes()).containsExactly((byte) 1);
+            assertThat(build("logo.png").getEmbeddedImages().get(0).readAllBytes()).containsExactly((byte) 1, (byte) 2, (byte) 3);
         }
     }
 
