@@ -147,18 +147,6 @@ class PublicApiBoundaryTest {
     }
 
     @Test
-    void emailConstructionRequiresThePublicBuilderRoute() throws Exception {
-        final Path source = output.resolve("DirectEmailConstruction.java");
-        Files.writeString(source, "class DirectEmailConstruction { org.simplejavamail.api.email.Email create("
-                + "org.simplejavamail.api.email.EmailPopulatingBuilder builder) { return new org.simplejavamail.api.email.Email(builder); } }");
-        assertThat(compile(source)).withFailMessage("Direct Email construction must be internal: %s", compilationDetails).isFalse();
-
-        Files.writeString(source, "class DirectEmailConstruction { org.simplejavamail.api.email.Email create("
-                + "org.simplejavamail.api.email.EmailPopulatingBuilder builder) { return builder.buildEmail(); } }");
-        assertThat(compile(source)).withFailMessage(compilationDetails).isTrue();
-    }
-
-    @Test
     void emailConstructorIsProtectedForTheLibraryImplementation() throws Exception {
         assertThat(Email.class.getConstructors()).isEmpty();
         assertThat(Modifier.isProtected(Email.class.getDeclaredConstructor(EmailPopulatingBuilder.class).getModifiers())).isTrue();
@@ -172,6 +160,7 @@ class PublicApiBoundaryTest {
     @Test
     void resultAssemblyAndRemovedImplementationEntryPointsDoNotCompile() throws Exception {
         assertExpressionsDoNotCompile("Forbidden", List.of(
+                "new org.simplejavamail.api.email.Email((org.simplejavamail.api.email.EmailPopulatingBuilder) null)",
                 "org.simplejavamail.api.mailer.MailSendDiagnostics.builder()",
                 "org.simplejavamail.api.mailer.MailSendProgress.builder()",
                 "org.simplejavamail.api.email.DeliveryStatusReport.builder()",
