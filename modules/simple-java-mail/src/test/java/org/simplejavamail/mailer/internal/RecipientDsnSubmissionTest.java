@@ -449,9 +449,8 @@ class RecipientDsnSubmissionTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void rehearsalAndValidationRejectTheSameEnvelopePolicyMismatchAsSendPreparation(final boolean processSecurity) throws Exception {
+    @Test
+    void rehearsalAndValidationRejectTheSameEnvelopePolicyMismatchAsSendPreparation() throws Exception {
         final String newsgroup = "example.discussion";
         final Email email = mail.emailBuilder().copying(email(recipient(RecipientType.TO, NEVER)))
                 .withHeader("Newsgroups", newsgroup).buildEmailCompletedWithDefaultsAndOverrides();
@@ -465,30 +464,32 @@ class RecipientDsnSubmissionTest {
                     .hasMessageContaining("non-SMTP destinations such as Newsgroups")
                     .hasMessageContaining("withOverrideReceivers(...)");
             assertThat(preparationFailure.getMessage()).doesNotContain(ADDRESS, newsgroup, "one mailbox per Recipient");
-            assertThatThrownBy(() -> mailer.rehearse(email, processSecurity))
-                    .hasCauseInstanceOf(MailTransportCompatibilityException.class).hasRootCauseMessage(preparationFailure.getMessage());
-            assertThatThrownBy(() -> mailer.validate(email, processSecurity))
-                    .hasCauseInstanceOf(MailTransportCompatibilityException.class).hasRootCauseMessage(preparationFailure.getMessage());
+            for (final boolean processSecurity : List.of(false, true)) {
+                assertThatThrownBy(() -> mailer.rehearse(email, processSecurity))
+                        .hasCauseInstanceOf(MailTransportCompatibilityException.class).hasRootCauseMessage(preparationFailure.getMessage());
+                assertThatThrownBy(() -> mailer.validate(email, processSecurity))
+                        .hasCauseInstanceOf(MailTransportCompatibilityException.class).hasRootCauseMessage(preparationFailure.getMessage());
+            }
             assertThatThrownBy(() -> mailer.rehearse(email)).hasCauseInstanceOf(MailTransportCompatibilityException.class);
             assertThatThrownBy(() -> mailer.validate(email)).hasCauseInstanceOf(MailTransportCompatibilityException.class);
         }
     }
 
-    @ParameterizedTest
-    // Both message representations retain offline preparation without SMTP capability checks.
-    @CsvSource({"false, false", "true, true"})
-    void rehearsalAndValidationLeaveServerCapabilitiesToTheActualSend(final boolean processSecurity, final boolean exact) throws Exception {
+    @Test
+    void rehearsalAndValidationLeaveServerCapabilitiesToTheActualSend() throws Exception {
         final byte[] eml = "From: sender@example.test\r\nTo: visible@example.test\r\n\r\nExact content.\r\n".getBytes(US_ASCII);
-        final Email email = exact ? mail.emailBuilder().startingFromExactEml(eml).withEnvelopeRecipients(recipient(RecipientType.TO, NEVER))
-                .withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().fixingEnvelopeId("requires-dsn-on-send").build()).buildEmail()
-                : mail.emailBuilder().copying(email(recipient(RecipientType.TO, NEVER))).withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().fixingEnvelopeId("requires-dsn-on-send").build()).buildEmail();
         try (Mailer mailer = mail.mailerBuilder().withSMTPServer("localhost", 1).withConnectionPoolConfig(ConnectionPoolConfig.builder().withCoreSize(0).build()).buildMailer()) {
-            final MailRehearsal rehearsal = mailer.rehearse(email, processSecurity);
-            assertThat(rehearsal.getEnvelopeRecipients()).containsExactly(ADDRESS);
-            if (exact) {
-                assertThat(rehearsal.getEmlBytes()).containsExactly(eml);
+            for (final boolean exact : List.of(false, true)) {
+                final Email email = exact ? mail.emailBuilder().startingFromExactEml(eml).withEnvelopeRecipients(recipient(RecipientType.TO, NEVER))
+                        .withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().fixingEnvelopeId("requires-dsn-on-send").build()).buildEmail()
+                        : mail.emailBuilder().copying(email(recipient(RecipientType.TO, NEVER))).withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().fixingEnvelopeId("requires-dsn-on-send").build()).buildEmail();
+                final MailRehearsal rehearsal = mailer.rehearse(email, exact);
+                assertThat(rehearsal.getEnvelopeRecipients()).containsExactly(ADDRESS);
+                if (exact) {
+                    assertThat(rehearsal.getEmlBytes()).containsExactly(eml);
+                }
+                mailer.validate(email, exact);
             }
-            mailer.validate(email, processSecurity);
         }
     }
 
