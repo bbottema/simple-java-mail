@@ -73,35 +73,6 @@ class MailerLifecycleTest {
     }
 
     @Test
-    void completionViewsCannotCancelOrCompleteTheActualCleanup() throws Exception {
-        final BlockingCustomMailer delivery = new BlockingCustomMailer();
-        final Mailer mailer = mail().mailerBuilder().withCustomMailer(delivery).withAsyncExecutionConfig(AsyncExecutionConfig.builder().withThreadPoolSize(1).build()).buildMailer();
-        try {
-            final CompletableFuture<?> send = mailer.async().sendMail(email()).getCompletion();
-            assertThat(delivery.entered.await(5, SECONDS)).isTrue();
-
-            final CompletableFuture<Void> cancelled = mailer.closeAsync();
-            final CompletableFuture<Void> completed = mailer.closeAsync();
-            final CompletableFuture<Void> failed = mailer.closeAsync();
-            final CompletableFuture<Void> actualCleanup = mailer.closeAsync();
-            assertThat(cancelled.cancel(true)).isTrue();
-            assertThat(completed.complete(null)).isTrue();
-            assertThat(failed.completeExceptionally(new IllegalStateException("application changed its own view"))).isTrue();
-            assertThat(actualCleanup).isNotDone();
-            assertThat(send).isNotDone();
-
-            delivery.finish.countDown();
-            send.get(5, SECONDS);
-            actualCleanup.get(5, SECONDS);
-            mailer.close();
-            assertThat(mailer.getOperationalConfig().getExecutorService().isTerminated()).isTrue();
-        } finally {
-            delivery.finish.countDown();
-            mailer.close();
-        }
-    }
-
-    @Test
     @Timeout(45) // Include cold Mockito setup and teardown; completion waits retain their own five-second bounds.
     void cleanupFailureKeepsItsIdentityAcrossViewsAndBlockingClose() throws Exception {
         final OperationalConfig supplied = EmailHelper.createDummyOperationalConfig(Collections.emptyList(), false, true);

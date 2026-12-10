@@ -244,6 +244,17 @@ class MailSendQueueTest {
             assertThat(closing.isDone()).isFalse();
             final CompletableFuture<Void> sameCleanup = mailer.closeAsync();
             assertThat(sameCleanup).isNotSameAs(closing).isNotDone();
+
+            final CompletableFuture<Void> cancelled = mailer.closeAsync();
+            final CompletableFuture<Void> completed = mailer.closeAsync();
+            final CompletableFuture<Void> failed = mailer.closeAsync();
+            assertThat(cancelled.cancel(true)).isTrue();
+            assertThat(completed.complete(null)).isTrue();
+            assertThat(failed.completeExceptionally(new IllegalStateException("application changed its own view"))).isTrue();
+            assertThat(closing).isNotDone();
+            assertThat(sameCleanup).isNotDone();
+            assertThat(first).isNotDone();
+
             assertReason(failure(mailer.async().sendMail(email("after-close")).getCompletion()), AsyncQueueRejectionReason.EXECUTOR_SHUT_DOWN);
             transport.release.countDown();
             closing.get(5, TimeUnit.SECONDS);
@@ -251,6 +262,8 @@ class MailSendQueueTest {
             assertThat(first).isCompleted();
             assertThat(queued).isCompleted();
             assertThat(transport.subjects).containsExactly("first", "second");
+            mailer.close();
+            assertThat(mailer.getOperationalConfig().getExecutorService().isTerminated()).isTrue();
         } finally {
             transport.release.countDown();
             mailer.close();
