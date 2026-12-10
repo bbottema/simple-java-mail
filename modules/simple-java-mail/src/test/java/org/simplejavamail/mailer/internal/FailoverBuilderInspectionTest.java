@@ -50,7 +50,10 @@ class FailoverBuilderInspectionTest {
                 "simplejavamail.mailers.secondary.smtp.port", "587")).load());
         final MailerRegularBuilder<?> builder = factory.mailerBuilder();
         assertThat(builder.getFailoverMailer()).isNull();
-        assertThat(builder.getFailoverPolicy().getPrimaryRecheckInterval()).isEqualTo(Duration.ofSeconds(7));
+        final FailoverPolicy policy = builder.getFailoverPolicy();
+        assertThat(policy.getPrimaryRecheckInterval()).isEqualTo(Duration.ofSeconds(7));
+        assertThat(policy.getPrimaryMaximumRecheckInterval()).isEqualTo(Duration.ofSeconds(7));
+        assertThat(policy).isEqualTo(FailoverPolicy.builder().withPrimaryRecheckInterval(Duration.ofSeconds(7)).build());
         assertThat(builder.getHost()).isNull();
     }
 }
