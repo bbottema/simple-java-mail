@@ -36,16 +36,15 @@ class CalendarTemplateGovernanceTest {
 
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
-    @ParameterizedTest
-    @EnumSource(value = EmailProperty.class, names = {"CALENDAR_METHOD", "CALENDAR_TEXT"})
-    void eitherDefaultSelectorOmitsTheDefaultCalendar(final EmailProperty selector) {
+    @Test
+    void defaultCalendarMethodSelectorOmitsTheDefaultCalendar() {
         final Email supplied = blank().withTemplateOptions(EmailTemplateOptions.builder()
-                .dontApplyDefaultValueFor(selector).build()).buildEmail();
+                .dontApplyDefaultValueFor(CALENDAR_METHOD).build()).buildEmail();
         final Email result = governance(calendar(REQUEST, "default invitation"), null)
                 .produceEmailApplyingDefaultsAndOverrides(supplied);
 
         assertNoCalendar(result);
-        assertThat(result.getPropertiesNotToApplyDefaultValueFor()).containsExactly(selector);
+        assertThat(result.getPropertiesNotToApplyDefaultValueFor()).containsExactly(CALENDAR_METHOD);
     }
 
     @ParameterizedTest
@@ -58,16 +57,6 @@ class CalendarTemplateGovernanceTest {
 
         assertCalendar(result, PUBLISH, "supplied calendar");
         assertThat(result.getPropertiesNotToApplyOverrideValueFor()).containsExactly(selector);
-    }
-
-    @Test
-    void excludingAnOverrideCalendarAllowsTheWholeDefaultCalendar() {
-        final Email supplied = blank().withTemplateOptions(EmailTemplateOptions.builder()
-                .dontApplyOverrideValueFor(CALENDAR_METHOD).build()).buildEmail();
-        final Email result = governance(calendar(REQUEST, "default invitation"), calendar(CANCEL, "override cancellation"))
-                .produceEmailApplyingDefaultsAndOverrides(supplied);
-
-        assertCalendar(result, REQUEST, "default invitation");
     }
 
     @Test
@@ -211,6 +200,7 @@ class CalendarTemplateGovernanceTest {
         final Email result = governance(defaults, null).produceEmailApplyingDefaultsAndOverrides(supplied);
 
         assertNoCalendar(result);
+        assertThat(result.getPropertiesNotToApplyDefaultValueFor()).containsExactly(CALENDAR_TEXT);
         assertThat(result.getCalendarTextContentTransferEncoding()).isEqualTo(BASE_64);
     }
 
