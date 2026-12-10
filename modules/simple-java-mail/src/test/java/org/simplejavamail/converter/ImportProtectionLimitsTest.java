@@ -120,12 +120,10 @@ class ImportProtectionLimitsTest {
 
     @Test
     void anUnvisitedProtectedInnerBodyKeepsTheCompletedNativeOuterViewAndItsOwnInspection() throws Exception {
-        final Path resources = Path.of("src/test/resources");
-        final byte[] encrypted = ProtectedCalendarFixture.encryptedEml(resources);
-        final byte[] msg = withOuterBody(ProtectedCalendarFixture.outlook(resources, encrypted), "Completed outer body");
+        final byte[] msg = withOuterBody(NativeEnvelopeFixture.message(), "Completed outer body");
 
         final Email imported = mail.converter().fromOutlookMsg(new ByteArrayInputStream(msg))
-                .withSmimeDecryption(ProtectedCalendarFixture.keys(resources))
+                .withSmimeDecryption(NativeEnvelopeFixture.KEYS)
                 .withImportLimitsConfig(ImportLimitsConfig.builder().withMaximumNestingDepth(2).build()).toEmail();
 
         assertThat(imported.getPlainText()).contains("Completed outer body");
@@ -161,11 +159,10 @@ class ImportProtectionLimitsTest {
 
     @Test
     void anOmittedDeclaredNativeEnvelopeKeepsItsUninspectedFactsUnknown() throws Exception {
-        final Path resources = Path.of("src/test/resources");
-        final byte[] msg = ProtectedCalendarFixture.outlook(resources, ProtectedCalendarFixture.encryptedEml(resources));
+        final byte[] msg = NativeEnvelopeFixture.message();
 
         final Email imported = mail.converter().fromOutlookMsg(new ByteArrayInputStream(msg))
-                .withSmimeDecryption(ProtectedCalendarFixture.keys(resources))
+                .withSmimeDecryption(NativeEnvelopeFixture.KEYS)
                 .withImportLimitsConfig(ImportLimitsConfig.builder().withMaximumPartCount(1).build()).toEmail();
 
         assertThat(imported.getInspection().getSmime().isInspectionComplete()).isFalse();
@@ -173,6 +170,24 @@ class ImportProtectionLimitsTest {
         assertThat(imported.getInspection().getSmime().getDecryptions()).isEmpty();
         assertThat(imported.getInspection().getOriginalMessage().readAllBytes()).containsExactly(msg);
         assertThat(imported.getProblems()).anySatisfy(problem -> assertThat(problem.getCode()).isEqualTo(EmailProblem.Code.IMPORT_LIMIT_EXCEEDED));
+    }
+
+    private static final class NativeEnvelopeFixture {
+        private static final Path RESOURCES = Path.of("src/test/resources");
+        private static final byte[] MESSAGE = createMessage();
+        private static final Pkcs12Config KEYS = ProtectedCalendarFixture.keys(RESOURCES);
+
+        private static byte[] message() {
+            return MESSAGE.clone();
+        }
+
+        private static byte[] createMessage() {
+            try {
+                return ProtectedCalendarFixture.outlook(RESOURCES, ProtectedCalendarFixture.encryptedEml(RESOURCES));
+            } catch (Exception failure) {
+                throw new IllegalStateException("Unable to create the native encrypted message fixture", failure);
+            }
+        }
     }
 
     private static MimeBodyPart opaqueSignedFile() throws Exception {
