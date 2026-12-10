@@ -7,7 +7,6 @@ import jakarta.mail.MessagingException;
 import jakarta.mail.internet.InternetAddress;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EnhancedStatusCode;
@@ -29,7 +28,6 @@ import java.io.ObjectOutputStream;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.Collections;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,7 +38,6 @@ class MailSubmissionReceiptTest {
 	@Test
 	void preservesKnownSizeFactsThroughSerializationAndAllowsUnknownFactsIndependently() throws Exception {
 		final Long[][] sizeFacts = {
-				{null, null},
 				{0L, null},
 				{null, 3_000_000_000L},
 				{4_000_000_000L, 3_000_000_000L}
@@ -64,35 +61,6 @@ class MailSubmissionReceiptTest {
 			assertThat(restored.getMessageSize()).isEqualTo(size);
 			assertThat(restored.getServerMaximumMessageSize()).isEqualTo(maximum);
 		}
-	}
-
-	@Test
-	void preservesEffectiveEnvelopeIdentifierThroughSerialization() throws Exception {
-		final MailSubmissionReceipt receipt = MailSubmissionReceiptImpl.builder()
-			.emailId("<message>")
-			.smtpResponse(null)
-			.submittedAt(Instant.now())
-			.status(MailSubmissionStatus.UNKNOWN)
-			.recipientResults(List.of())
-			.retryDisposition(MailRetryDisposition.DUPLICATE_RISK)
-			.envelopeId("submission-1")
-			.requireTlsUsed(true)
-			.build();
-		assertThat(receipt.getEnvelopeId()).isEqualTo("submission-1");
-		final MailSubmissionReceipt restored = roundTrip(receipt);
-		assertThat(restored.getEnvelopeId()).isEqualTo("submission-1");
-		assertThat(receipt.isRequireTlsUsed()).isTrue();
-		assertThat(restored.isRequireTlsUsed()).isTrue();
-		final MailSubmissionReceipt unavailable = MailSubmissionReceiptImpl.builder()
-			.emailId("<message>")
-			.smtpResponse(null)
-			.submittedAt(Instant.now())
-			.status(MailSubmissionStatus.UNKNOWN)
-			.recipientResults(Collections.emptyList())
-			.retryDisposition(MailRetryDisposition.CALLER_POLICY_REQUIRED)
-			.build();
-		assertThat(unavailable.getEnvelopeId()).isNull();
-		assertThat(unavailable.isRequireTlsUsed()).isFalse();
 	}
 
 	@Test
@@ -209,8 +177,12 @@ class MailSubmissionReceiptTest {
 			.retryDisposition(MailRetryDisposition.CALLER_POLICY_REQUIRED)
 			.build();
 		assertStableViews(legacy);
+		assertThat(legacy.getEnvelopeId()).isNull();
+		assertThat(legacy.isRequireTlsUsed()).isFalse();
 		final MailSubmissionReceipt restored = roundTrip(legacy);
 		assertStableViews(restored);
+		assertThat(restored.getMessageSize()).isNull();
+		assertThat(restored.getServerMaximumMessageSize()).isNull();
 		assertThat(restored.getRetryDisposition()).isEqualTo(MailRetryDisposition.CALLER_POLICY_REQUIRED);
 		assertThat(restored.getRecipientResults()).hasSize(2).allSatisfy(recipient -> {
 			assertThat(recipient.getRcptAttempted()).isNull();
@@ -240,20 +212,28 @@ class MailSubmissionReceiptTest {
 	}
 
 	@Test
-	void unknownFinalAcceptanceDoesNotTurnPositiveRcptIntoRetryPermission() {
+	void unknownFinalAcceptanceAndTransportMetadataSurviveSerialization() throws Exception {
 		final MailRecipientResult ambiguous = recipient("ambiguous@example.org", MailRecipientDisposition.UNKNOWN, 250);
 		final MailSubmissionReceipt receipt = MailSubmissionReceiptImpl.builder()
-			.emailId(null)
+			.emailId("<message>")
 			.smtpResponse(null)
 			.submittedAt(Instant.now())
 			.status(MailSubmissionStatus.UNKNOWN)
 			.recipientResults(List.of(ambiguous))
 			.retryDisposition(MailRetryDisposition.DUPLICATE_RISK)
+			.envelopeId("submission-1")
+			.requireTlsUsed(true)
 			.build();
 		assertThat(ambiguous.getRcptStatus()).isEqualTo(SmtpRecipientStatus.ACCEPTED);
 		assertThat(receipt.getAcceptedRecipients()).isEmpty();
 		assertThat(receipt.getValidUnsentRecipients()).isEmpty();
 		assertThat(receipt.getRetryableRecipients()).isEmpty();
+		assertThat(receipt.getEnvelopeId()).isEqualTo("submission-1");
+		assertThat(receipt.isRequireTlsUsed()).isTrue();
+
+		final MailSubmissionReceipt restored = roundTrip(receipt);
+		assertThat(restored.getEnvelopeId()).isEqualTo("submission-1");
+		assertThat(restored.isRequireTlsUsed()).isTrue();
 	}
 
 	@Test
