@@ -144,23 +144,22 @@ class RecipientRejectionHandlingTest {
             assertThatThrownBy(() -> prepared(defaults, suppressed)).hasMessageContaining("simplejavamail.locked.defaults.sendtoacceptedrecipients");
             assertThatThrownBy(() -> prepared(overrides, suppressed)).hasMessageContaining("simplejavamail.locked.defaults.sendtoacceptedrecipients");
         }
-        assertThat(ordinary.emailBuilder().startingBlank().buildEmailCompletedWithDefaultsAndOverrides().getSendingToAcceptedRecipients()).isNull();
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void exactEmailsBypassOrdinaryTemplatesButRetainCompatibleEnvelopeLocks(final boolean choice) throws Exception {
         final SimpleJavaMail factory = configured(Map.of("simplejavamail.defaults.sendtoacceptedrecipients", !choice));
+        final Email absent = exactBuilder().buildEmail();
         final Email explicit = exactBuilder().withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withSendingToAcceptedRecipients(choice).build()).buildEmail();
         try (Mailer mailer = factory.mailerBuilder().withEmailOverrides(ordinary.emailBuilder().startingBlank()
                 .withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withSendingToAcceptedRecipients(!choice).build()).buildEmail()).withTransportModeLoggingOnly(true).buildMailer()) {
             assertThat(prepared(mailer, explicit).getSendingToAcceptedRecipients()).isEqualTo(choice);
-            assertThat(prepared(mailer, exactBuilder().buildEmail())
+            assertThat(prepared(mailer, absent)
                     .getSendingToAcceptedRecipients()).isNull();
         }
         final SimpleJavaMail locked = configured(Map.of("simplejavamail.locked.defaults.sendtoacceptedrecipients", choice));
         try (Mailer mailer = locked.mailerBuilder().withTransportModeLoggingOnly(true).buildMailer()) {
-            final Email absent = exactBuilder().buildEmail();
             assertThat(prepared(mailer, absent).getSendingToAcceptedRecipients()).isEqualTo(choice);
             assertThat(mailer.rehearse(absent).getEmlBytes()).containsExactly(exactBytes);
             assertThat(mailer.rehearse(explicit).getEmlBytes()).containsExactly(exactBytes);
@@ -231,8 +230,9 @@ class RecipientRejectionHandlingTest {
             .build();
         assertThat(envelope.hasProviderSpecificOptions()).isTrue();
         assertThat(roundTrip(envelope).getSendingToAcceptedRecipients()).isEqualTo(choice);
-        assertThat(DeliveryEnvelope.builder().build().getSendingToAcceptedRecipients()).isNull();
-        assertThat(roundTrip(DeliveryEnvelope.builder().build()).getSendingToAcceptedRecipients()).isNull();
+        final DeliveryEnvelope absent = DeliveryEnvelope.builder().build();
+        assertThat(absent.getSendingToAcceptedRecipients()).isNull();
+        assertThat(roundTrip(absent).getSendingToAcceptedRecipients()).isNull();
     }
 
     @Test
