@@ -3,7 +3,6 @@ package org.simplejavamail.mailer.internal;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.simplejavamail.api.mailer.config.ServerConfig;
-import testutil.ConfigLoaderTestHelper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
@@ -11,9 +10,14 @@ import static org.assertj.core.api.Assertions.fail;
 public class ServerConfigTest {
 
 	@Test
-	public void NoArgconstructor_WithoutConfigFile_MissingPasswordOrUsername() {
+	public void unauthenticatedConfigurationsRetainTheAvailableServerDetails() {
 		ServerConfig serverConfig = new ServerConfigImpl("host", 1234, "username", null, null, null);
 		verifyServerConfig(serverConfig, "host", 1234, "username", null, null, null);
+
+		assertThat(serverConfig.toString()).isEqualTo("host:1234, username: username");
+
+		final ServerConfig anonymous = new ServerConfigImpl("host", 1234, null, null, null, null);
+		assertThat(anonymous.toString()).isEqualTo("host:1234");
 
 		try {
 			new ServerConfigImpl("host", 1234, null, "password", null, null);
@@ -24,18 +28,9 @@ public class ServerConfigTest {
 	}
 
 	@Test
-	public void NoArgconstructor_WithoutConfigFile_Authenticated() {
+	public void authenticatedConfigurationExposesCredentialsWithoutRenderingThePassword() {
 		ServerConfig serverConfig = new ServerConfigImpl("host", 1234, "username", "password", null, null);
 		verifyServerConfig(serverConfig, "host", 1234, "username", "password", null, null);
-	}
-
-	@Test
-	public void testToString() {
-		ServerConfig serverConfig = new ServerConfigImpl("host", 1234, null, null, null, null);
-		assertThat(serverConfig.toString()).isEqualTo("host:1234");
-		serverConfig = new ServerConfigImpl("host", 1234, "username", null, null, null);
-		assertThat(serverConfig.toString()).isEqualTo("host:1234, username: username");
-		serverConfig = new ServerConfigImpl("host", 1234, "username", "password", null, null);
 		assertThat(serverConfig.toString()).isEqualTo("host:1234, username: username (authenticated)");
 	}
 
