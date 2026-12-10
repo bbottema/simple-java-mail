@@ -309,13 +309,13 @@ class CliDaemonProcessTest {
 
 	@Test
 	@ResourceLock(Resources.SYSTEM_PROPERTIES)
-	void helpLikeValuesKeepOneShotAndRequiredDaemonSendsComplete() throws Exception {
+	void helpSelectorAndRetiredOptionSpellingsRemainLiteralInOneShotAndDaemonMessages() throws Exception {
 		final Wiser smtp = Wiser.accepter((sender, recipient) -> true).server(SMTPServer.port(0).hostName("localhost"));
 		smtp.start();
 		Invocation start = null;
 		try {
 			final String[] arguments = {
-					"send", "--daemon=require", "--daemon-instance=help-values", "--email:startingBlank",
+					"send", "--daemon=require", "--daemon-instance=selector-values", "--email:startingBlank",
 					"--email:from", "sender@example.test", "--email:to", "receiver@example.test",
 					"--email:withSubject", "How to use --help", "--email:withPlainText", "Here are the instructions.",
 					"--mailer:withSMTPServer", "127.0.0.1", Integer.toString(smtp.getServer().getPortAllocated()),
@@ -327,7 +327,7 @@ class CliDaemonProcessTest {
 			assertThat(absent.exitCode).as(absent.output).isEqualTo(CliExitCode.DAEMON_ABSENT.code());
 			assertThat(smtp.getMessages()).isEmpty();
 
-			start = invoke(true, "daemon", "start", "--daemon-instance=help-values");
+			start = invoke(true, "daemon", "start", "--daemon-instance=selector-values");
 			assertThat(start.exitCode).as(start.output).isZero();
 			final Invocation routed = invoke(true, arguments);
 			assertThat(routed.exitCode).as(routed.output).isZero();
@@ -345,25 +345,9 @@ class CliDaemonProcessTest {
 				assertThat(message.getMimeMessage().getContent().toString().stripTrailing()).isEqualTo("Here are the instructions.");
 			}
 			assertThat(subjects).containsExactly("How to use --help", "--email:notAnOption--help", "One-shot --help");
-			assertDaemonMailerCount(statusClient("help-values"), 1);
-		} finally {
-			if (start != null && start.exitCode == CliExitCode.SUCCESS.code()) {
-				final Invocation stop = invoke(true, "daemon", "stop", "--daemon-instance=help-values");
-				assertThat(stop.exitCode).as(stop.output).isZero();
-			}
-			smtp.stop();
-		}
-	}
+			assertDaemonMailerCount(statusClient("selector-values"), 1);
 
-	@Test
-	void selectorAndRetiredOptionSpellingsRemainLiteralInOneShotAndDaemonMessages() throws Exception {
-		final Wiser smtp = Wiser.accepter((sender, recipient) -> true).server(SMTPServer.port(0).hostName("localhost"));
-		smtp.start();
-		Invocation start = null;
-		try {
-			start = invoke(true, "daemon", "start", "--daemon-instance=selector-values");
-			assertThat(start.exitCode).as(start.output).isZero();
-			int received = 0;
+			int received = smtp.getMessages().size();
 			// Message-ID generation needs no machine-host reverse lookup in these payload checks.
 			for (String mode : List.of("--daemon=off", "--daemon=require")) {
 				final List<String> values = new ArrayList<>(List.of("--daemon=require", "--daemon-instance=../literal", "-d"));
