@@ -415,7 +415,8 @@ public class ConnectionConfig {
         /** @see #withSmtpPipelining(boolean) */
         @Nullable public Boolean getSmtpPipelining() { return smtpPipelining; }
         /**
-         * Selects the built-in permission rather than the captured configuration. Conflict and lock rules still apply.
+         * Explicitly selects the built-in default ({@value MailerGenericBuilder#DEFAULT_SMTP_PIPELINING})
+         * rather than inheriting configuration.
          * @see #withSmtpPipelining(boolean)
          */
         @NotNull public Builder resetSmtpPipelining() { return withSmtpPipelining(MailerGenericBuilder.DEFAULT_SMTP_PIPELINING); }

@@ -167,7 +167,8 @@ public class MailerImpl implements Mailer {
 		} else {
 			executor = settings.getExecutorService();
 		}
-		final OperationalConfig operational = settings.createOperationalConfig(resolved.getSessionSettings(), executor, plan.getConnection().targetSession() == null);
+		final boolean ownsSession = plan.getConnection().targetSession() == null;
+		final OperationalConfig operational = settings.createOperationalConfig(resolved.getSessionSettings(), executor, ownsSession);
 		allowance.notifier = bindObserverNotifier(inputs, settings);
 		return new MailerImpl(plan.getConnection().serverConfig(), inputs.isRegularMailer() ? resolved.getSessionSettings().getTransportStrategy() : null,
 				resolved.getGovernance(), verifyNonnull(resolved.getSessionSettings().getProxyConfig()), plan.getConnection().targetSession(), operational,

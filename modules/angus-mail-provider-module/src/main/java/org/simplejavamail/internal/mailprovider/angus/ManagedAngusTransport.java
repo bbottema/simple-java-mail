@@ -53,7 +53,8 @@ public final class ManagedAngusTransport extends SMTPTransport {
     private boolean awaitingGreeting;
     @Nullable private MessagingException connectionSetupReadFailure;
     private final AtomicReference<MailTransportProgress> connectionProgress = new AtomicReference<>();
-    private int outgoingRecipientIndex = -1;
+    // Angus may prepare several commands before reading replies. Keep one slot per command,
+    // even for MAIL FROM, so its reply cannot be mistaken for the first recipient's reply.
     private final Deque<PendingReply> pendingReplies = new ArrayDeque<>();
     @Nullable private SmtpServerResponse finalResponse;
     private final List<SmtpServerResponse> recipientResponses = new ArrayList<>();
@@ -288,7 +289,6 @@ public final class ManagedAngusTransport extends SMTPTransport {
 
     private void beginSubmission(final Message message) {
         commitPossible = false;
-        outgoingRecipientIndex = -1;
         pendingReplies.clear();
         finalResponse = null;
         recipientResponses.clear();
@@ -302,7 +302,6 @@ public final class ManagedAngusTransport extends SMTPTransport {
     private void endSubmission() {
         sending = false;
         pendingReplies.clear();
-        outgoingRecipientIndex = -1;
         activeRecipientCommands = null;
         activeMailFromParameters = null;
         if (activeMessage != null) {
@@ -389,11 +388,9 @@ public final class ManagedAngusTransport extends SMTPTransport {
 
     @Override
     protected void sendCommand(final String command) throws MessagingException {
-        if (sending) {
-            trackOutgoingCommand(command);
-        }
+        final int recipientIndex = sending ? trackOutgoingCommand(command) : -1;
         final String mailCommand = activeMailFromParameters == null ? command : activeMailFromParameters.applyToCommand(command);
-        final String outgoing = applyRecipientParameters(mailCommand);
+        final String outgoing = applyRecipientParameters(mailCommand, recipientIndex);
         observeCommandCategory(outgoing);
         super.sendCommand(outgoing);
     }
@@ -432,27 +429,30 @@ public final class ManagedAngusTransport extends SMTPTransport {
         }
     }
 
-    private void trackOutgoingCommand(final String command) {
+    private int trackOutgoingCommand(final String command) {
         if ("RSET".equals(command)) {
             // A failed group may have captured a later command without writing it. RSET starts its own reply sequence.
             pendingReplies.clear();
         }
-        final boolean finalResponse = ".".equals(command) || command.startsWith("BDAT ") && command.endsWith(" LAST");
-        if (finalResponse) {
+        final boolean expectsFinalReply = ".".equals(command) || command.startsWith("BDAT ") && command.endsWith(" LAST");
+        if (expectsFinalReply) {
             // Mark before writing: an interrupted final command can still have reached the server.
             commitPossible = true;
         }
-        outgoingRecipientIndex = -1;
+        final int recipientIndex;
         if (command.startsWith("RCPT TO:")) {
-            outgoingRecipientIndex = recipientResponses.size();
+            recipientIndex = recipientResponses.size();
             recipientResponses.add(null);
+        } else {
+            recipientIndex = -1;
         }
-        pendingReplies.addLast(new PendingReply(outgoingRecipientIndex, finalResponse));
+        pendingReplies.addLast(new PendingReply(recipientIndex, expectsFinalReply));
+        return recipientIndex;
     }
 
-    private String applyRecipientParameters(final String command) throws MessagingException {
-        return outgoingRecipientIndex >= 0 && activeRecipientCommands != null
-                ? activeRecipientCommands.applyToRecipientCommand(command, outgoingRecipientIndex)
+    private String applyRecipientParameters(final String command, final int recipientIndex) throws MessagingException {
+        return recipientIndex >= 0 && activeRecipientCommands != null
+                ? activeRecipientCommands.applyToRecipientCommand(command, recipientIndex)
                 : command;
     }
 
@@ -465,7 +465,7 @@ public final class ManagedAngusTransport extends SMTPTransport {
             connectionStage(MailSendProgressStage.WAITING_FOR_GREETING);
         }
         final PendingReply pendingReply = pendingReplies.peekFirst();
-        if (pendingReply != null && pendingReply.finalResponse && activeProgress != null) {
+        if (pendingReply != null && pendingReply.expectsFinalReply && activeProgress != null) {
             // Angus has written/flushed the final DATA terminator or LAST chunk before entering this read.
             activeProgress.waitingForResponse();
         }
@@ -514,18 +514,18 @@ public final class ManagedAngusTransport extends SMTPTransport {
         if (reply.recipientIndex >= 0) {
             recipientResponses.set(reply.recipientIndex, observed);
         }
-        if (reply.finalResponse) {
+        if (reply.expectsFinalReply) {
             finalResponse = observed;
         }
     }
 
     private static final class PendingReply {
         final int recipientIndex;
-        final boolean finalResponse;
+        final boolean expectsFinalReply;
 
-        PendingReply(final int recipientIndex, final boolean finalResponse) {
+        PendingReply(final int recipientIndex, final boolean expectsFinalReply) {
             this.recipientIndex = recipientIndex;
-            this.finalResponse = finalResponse;
+            this.expectsFinalReply = expectsFinalReply;
         }
     }
 
