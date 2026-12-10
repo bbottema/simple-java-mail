@@ -13,20 +13,15 @@ import static org.mockito.Mockito.verifyNoInteractions;
 class CliEmailGovernanceTest {
 
 	@Test
-	void generatedHelpOmitsTheRemovedDkimClearOption() {
-		try (CliExecutionEnvironment environment = new CliExecutionEnvironment(ConfigLoader.builder().load(), mock(MailerProvider.class))) {
-			final CliExecutionResult result = execute(environment, "send", "--help");
-			assertThat(result.exitCode()).isZero();
-			assertThat(result.stdout())
-					.doesNotContain("--mailer:clearDefaultDkimSigning", "--mailer:withDefaultDkimSigning")
-					.contains("--email:clearDkim", "--email:ignoringDefaultsYesNo");
-		}
-	}
-
-	@Test
-	void removedDkimClearOptionFailsBeforeAcquiringAMailer() {
+	void removedDkimOptionsStayOutOfHelpAndFailBeforeAcquiringAMailer() {
 		final MailerProvider provider = mock(MailerProvider.class);
 		try (CliExecutionEnvironment environment = new CliExecutionEnvironment(ConfigLoader.builder().load(), provider)) {
+			final CliExecutionResult help = execute(environment, "send", "--help");
+			assertThat(help.exitCode()).isZero();
+			assertThat(help.stdout())
+					.doesNotContain("--mailer:clearDefaultDkimSigning", "--mailer:withDefaultDkimSigning")
+					.contains("--email:clearDkim", "--email:ignoringDefaultsYesNo");
+
 			final CliExecutionResult result = execute(environment, "connect", "--mailer:clearDefaultDkimSigning");
 			assertThat(result.exitCode()).isEqualTo(CliExitCode.CLI_ERROR.code());
 			assertThat(result.stderr()).contains("--mailer:clearDefaultDkimSigning");
