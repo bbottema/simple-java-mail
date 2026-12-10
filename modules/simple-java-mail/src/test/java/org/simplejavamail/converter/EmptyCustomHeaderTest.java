@@ -73,11 +73,17 @@ class EmptyCustomHeaderTest {
 
 	@Test
 	void replacingWithNullRemovesEarlierValuesAndLeavesAnEmptyField() throws Exception {
-		final Email email = message().withHeader("X-Example", "old").withHeader("x-example", null, true).buildEmail();
+		final Email email = message().withHeader("X-Example", "old").withHeader("x-example", null, true)
+				.withHeader("X-Empty", "").withHeader("Subject", null).buildEmail();
 
-		assertThat(email.getHeaders()).containsOnlyKeys("From", "To", "X-Example");
+		assertThat(email.getHeaders()).containsOnlyKeys("From", "To", "Subject", "X-Example", "X-Empty");
 		assertThat(email.getHeaders().get("X-Example")).containsExactly((String) null);
-		assertThat(mail.converter().fromEmail(email).toMimeMessage().getHeader("X-Example")).containsExactly("");
+		assertThat(email.getHeaders().get("X-Empty")).containsExactly("");
+		assertThat(email.getSubject()).isEmpty();
+		final MimeMessage rendered = mail.converter().fromEmail(email).toMimeMessage();
+		assertThat(rendered.getHeader("X-Example")).containsExactly("");
+		assertThat(rendered.getHeader("X-Empty")).containsExactly("");
+		assertThat(rendered.getHeader("Subject")).containsExactly("");
 	}
 
 	@Test

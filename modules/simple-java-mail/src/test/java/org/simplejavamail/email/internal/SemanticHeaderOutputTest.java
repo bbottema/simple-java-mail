@@ -272,19 +272,6 @@ class SemanticHeaderOutputTest {
     }
 
     @Test
-    void nullAndEmptyAdditionalHeadersRemainDistinctStoredChoicesAndPresentEmptyOutput() throws Exception {
-        final Email email = MAIL.emailBuilder().startingBlank().from("author@example.org").to("reader@example.org")
-                .withHeader("X-Null", null).withHeader("X-Empty", "").withHeader("Subject", null).withPlainText("body").buildEmail();
-        assertThat(email.getHeaders().get("X-Null")).containsExactly((String) null);
-        assertThat(email.getHeaders().get("X-Empty")).containsExactly("");
-        assertThat(email.getSubject()).isEmpty();
-        final MimeMessage output = MAIL.converter().fromEmail(email).toMimeMessage();
-        assertThat(output.getHeader("X-Null")).containsExactly("");
-        assertThat(output.getHeader("X-Empty")).containsExactly("");
-        assertThat(output.getHeader("Subject")).containsExactly("");
-    }
-
-    @Test
     void replyAncestryUsesTheSingleParentFallbackWithoutInventingALinearMultipleParentChain() {
         final Email single = MAIL.converter().fromEml(SOURCE.replace("X-Ticket-ID: 42", "In-Reply-To: <earlier@example.org>\r\nX-Ticket-ID: 42")).toEmail();
         final Email singleReply = MAIL.emailBuilder().replyingTo(single).buildEmail();
