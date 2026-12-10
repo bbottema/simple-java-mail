@@ -92,17 +92,6 @@ class SmtpConnectionProbePortTest {
         assertThat(properties.getProperty("mail.smtp.port")).isEqualTo("2523");
     }
 
-    @Test
-    void aDirectIntegerTakesPrecedenceOverInheritedStringPort() {
-        final Properties defaults = new Properties();
-        defaults.setProperty("mail.transport.protocol", "smtp");
-        defaults.setProperty("mail.smtp.port", "0x9db");
-        final Properties properties = new Properties(defaults);
-        properties.put("mail.smtp.port", 2524);
-
-        assertPort(properties, 2524);
-    }
-
     private static void assertPort(final Properties properties, final int expectedPort) {
         final SmtpConnectionReport report = SmtpProbeReports.begin(Session.getInstance(properties), false)
                 .completedAt(Instant.now()).build();
@@ -131,8 +120,9 @@ class SmtpConnectionProbePortTest {
                 defaults.setProperty("mail.smtp.port", "0x" + Integer.toHexString(port));
             }
         },
-        DIRECT_INTEGER {
+        DIRECT_INTEGER_OVER_INHERITED_HEXADECIMAL {
             @Override void configure(final Properties direct, final Properties defaults, final int port) {
+                defaults.setProperty("mail.smtp.port", "0x9db");
                 direct.put("mail.smtp.port", port);
             }
         };
