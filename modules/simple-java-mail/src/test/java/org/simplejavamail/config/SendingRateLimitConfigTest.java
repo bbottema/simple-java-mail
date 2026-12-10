@@ -34,17 +34,21 @@ class SendingRateLimitConfigTest {
 		properties.clear();
 		final MailerRegularBuilder<?> builder = factory.mailerBuilder().withSMTPServer("localhost", 25);
 		assertThat(builder.getSendingLimitsConfig().getMessageRateLimit()).isNull();
-		try (Mailer inherited = SimpleJavaMail.withConfig(config).mailerBuilder().withSMTPServer("localhost", 25).buildMailer()) {
+		try (Mailer inherited = SimpleJavaMail.withConfig(config).mailerBuilder().withSMTPServer("localhost", 25).buildMailer();
+			 Mailer mailer = builder.withSendingLimitsConfig(builder.getSendingLimitsConfig().toBuilder()
+					.withRateLimitGroup("company-account").withMessageRateLimit(10, Duration.ofSeconds(1)).build()).buildMailer()) {
 			assertThat(inherited.getOperationalConfig().getMessageRateLimit()).isEqualTo(new SendingRateLimit(40, Duration.ofMinutes(1)));
 			assertThat(inherited.getOperationalConfig().getRecipientRateLimit()).isEqualTo(new SendingRateLimit(100, Duration.ofMinutes(1)));
 			assertThat(inherited.getOperationalConfig().getRateLimitGroup()).isEqualTo("company-account");
 			assertThat(inherited.getOperationalConfig().isRateLimitBurstsAllowed()).isFalse();
-		}
-		try (Mailer mailer = builder.withSendingLimitsConfig(builder.getSendingLimitsConfig().toBuilder().withMessageRateLimit(10, Duration.ofSeconds(1)).build()).buildMailer()) {
 			assertThat(mailer.getOperationalConfig().getMessageRateLimit()).isEqualTo(new SendingRateLimit(10, Duration.ofSeconds(1)));
 			assertThat(config.getDiagnostics().toString()).contains("40 (source: environment)", "PT1M (source: file)", "false (source: file)");
 			assertThat(config.getDiagnostics().getProperties(ConfigDiagnosticGroup.EXECUTION_AND_POOLING)).hasSize(6)
 					.allSatisfy(property -> assertThat(property.isRedacted()).isFalse());
+			assertThatThrownBy(() -> factory.mailerBuilder().withSMTPServer("localhost", 25)
+					.withSendingLimitsConfig(SendingLimitsConfig.builder().withRateLimitGroup("company-account")
+							.withMessageRateLimit(40, Duration.ofMinutes(1)).build())
+					.buildMailer()).hasMessageContaining("must use the same");
 		}
 		assertThat(factory.mailerBuilder().getSendingLimitsConfig().getMessageRateLimit()).isNull();
 		try (Mailer unchanged = factory.mailerBuilder().withSMTPServer("localhost", 25)
@@ -86,19 +90,5 @@ class SendingRateLimitConfigTest {
 		final MailerRegularBuilder<?> builder = SimpleJavaMail.withConfig(ConfigLoader.builder().load()).mailerBuilder();
 		assertThatThrownBy(() -> builder.withSendingLimitsConfig(builder.getSendingLimitsConfig().toBuilder().withRateLimitGroup(" ").build())).hasMessageContaining("clearRateLimitGroup");
 		assertThatThrownBy(() -> builder.withSendingLimitsConfig(builder.getSendingLimitsConfig().toBuilder().withRateLimitGroup(null).build())).isInstanceOf(NullPointerException.class);
-	}
-
-	@Test
-	void groupDeclarationsMustAgreeButIndependentFactoriesDoNotConflict() throws Exception {
-		final SimpleJavaMailConfig config = ConfigLoader.builder().load();
-		final SimpleJavaMail factory = SimpleJavaMail.withConfig(config);
-		try (Mailer first = factory.mailerBuilder().withSMTPServer("localhost", 25).withSendingLimitsConfig(SendingLimitsConfig.builder().withRateLimitGroup("shared").withMessageRateLimit(30, Duration.ofMinutes(1)).build())
-				.buildMailer();
-			 Mailer independent = SimpleJavaMail.withConfig(config).mailerBuilder().withSMTPServer("localhost", 25).withSendingLimitsConfig(SendingLimitsConfig.builder().withRateLimitGroup("shared").withMessageRateLimit(50, Duration.ofMinutes(1)).build())
-					.buildMailer()) {
-			assertThatThrownBy(() -> factory.mailerBuilder().withSMTPServer("localhost", 25).withSendingLimitsConfig(SendingLimitsConfig.builder().withRateLimitGroup("shared").withMessageRateLimit(50, Duration.ofMinutes(1)).build())
-					.buildMailer()).hasMessageContaining("must use the same");
-			assertThat(independent.getOperationalConfig().getMessageRateLimit().getCount()).isEqualTo(50);
-		}
 	}
 }
