@@ -43,46 +43,37 @@ class MailSendProgressDispatcherTest {
     }
 
     @Test
-    void boundsPendingIdsAndEvictsTheOldestWithoutLimitingSenders() throws Exception {
-        final BlockingQueue<Runnable> executor = new LinkedBlockingQueue<>();
-        final List<MailSendProgress> delivered = new ArrayList<>();
-        try (MailSendProgressDispatcher dispatcher = new MailSendProgressDispatcher(delivered::add, executor::add)) {
-            dispatcher.offer(snapshot(UUID.randomUUID(), 1));
-            final Runnable first = take(executor);
-            final UUID evicted = UUID.randomUUID();
-            dispatcher.offer(snapshot(evicted, 1));
-            for (int i = 0; i < MailSendProgressDispatcher.MAX_PENDING_IDS; i++) {
-                dispatcher.offer(snapshot(UUID.randomUUID(), 1));
-            }
-            first.run();
-            for (int i = 0; i < MailSendProgressDispatcher.MAX_PENDING_IDS; i++) {
-                take(executor).run();
-            }
-            assertThat(delivered).hasSize(MailSendProgressDispatcher.MAX_PENDING_IDS + 1);
-            assertThat(delivered).extracting(MailSendProgress::getObservationId).doesNotContain(evicted);
-        }
-    }
-
-    @Test
     void refreshingAnOlderIdKeepsItsNewSnapshotInsteadOfEvictingIt() throws Exception {
         final BlockingQueue<Runnable> executor = new LinkedBlockingQueue<>();
         final List<MailSendProgress> delivered = new ArrayList<>();
         try (MailSendProgressDispatcher dispatcher = new MailSendProgressDispatcher(delivered::add, executor::add)) {
             dispatcher.offer(snapshot(UUID.randomUUID(), 1));
             final Runnable blocked = take(executor);
+            final UUID evicted = UUID.randomUUID();
+            final UUID next = UUID.randomUUID();
+            dispatcher.offer(snapshot(evicted, 1));
+            dispatcher.offer(snapshot(next, 1));
             final UUID refreshed = UUID.randomUUID();
             final UUID oldestUnchanged = UUID.randomUUID();
             dispatcher.offer(snapshot(refreshed, 1));
             dispatcher.offer(snapshot(oldestUnchanged, 1));
-            for (int i = 2; i < MailSendProgressDispatcher.MAX_PENDING_IDS; i++) {
+            for (int i = 4; i < MailSendProgressDispatcher.MAX_PENDING_IDS; i++) {
                 dispatcher.offer(snapshot(UUID.randomUUID(), 1));
             }
-            dispatcher.offer(snapshot(refreshed, 2));
             dispatcher.offer(snapshot(UUID.randomUUID(), 1));
             blocked.run();
+            final Runnable afterOverflow = take(executor);
+
+            dispatcher.offer(snapshot(UUID.randomUUID(), 1));
+            dispatcher.offer(snapshot(refreshed, 2));
+            dispatcher.offer(snapshot(UUID.randomUUID(), 1));
+            afterOverflow.run();
             for (int i = 0; i < MailSendProgressDispatcher.MAX_PENDING_IDS; i++) {
                 take(executor).run();
             }
+            assertThat(delivered).hasSize(MailSendProgressDispatcher.MAX_PENDING_IDS + 2);
+            assertThat(delivered.get(1).getObservationId()).isEqualTo(next);
+            assertThat(delivered).extracting(MailSendProgress::getObservationId).doesNotContain(evicted);
             assertThat(delivered).extracting(MailSendProgress::getObservationId).contains(refreshed).doesNotContain(oldestUnchanged);
             assertThat(delivered).filteredOn(value -> value.getObservationId().equals(refreshed))
                     .extracting(MailSendProgress::getSequence).containsExactly(2L);
