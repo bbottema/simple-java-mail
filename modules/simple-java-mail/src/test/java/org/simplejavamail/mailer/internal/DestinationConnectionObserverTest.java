@@ -18,8 +18,10 @@ class DestinationConnectionObserverTest {
     @Test
     void authenticatedProxyNeverStartsBackgroundConnectionsOutsideAnOperationOwnedScope() throws Exception {
         final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
-        try (Mailer mailer = mail.mailerBuilder().withSMTPServer("localhost", 25).withProxyConfig(SocksProxyConfig.builder().withHost("localhost").withPort(1080).withUsername("user").withPassword("password").build())
+        try (Mailer mailer = mail.mailerBuilder().withSMTPServer("localhost", 25).withProxyConfig(SocksProxyConfig.builder().withHost("proxy.example.com").withPort(1080).withUsername("user").withPassword("password").build())
                 .withConnectionPoolConfig(ConnectionPoolConfig.builder().withCoreSize(0).build()).buildMailer()) {
+            assertThat(mailer.getProxyConfig().toString()).contains("proxy.example.com:1080").doesNotContain("bridge", "loopback", "password");
+            assertThat(mailer.getSession().getProperty("mail.smtp.socks.host")).isEqualTo("proxy.example.com");
             final MailerImpl implementation = (MailerImpl) mailer;
             assertThat(MailTransportLifecycleResolver.supportsDirectAuthenticatedSocks(mailer.getSession())).isTrue();
             assertThat(mailer.getSession().getProperties().get("mail.smtp.socketFactory.transport") != null).isTrue();

@@ -5,27 +5,12 @@ import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.simplejavamail.api.mailer.config.ProxyConfig;
 import org.simplejavamail.api.SimpleJavaMail;
-import org.simplejavamail.internal.util.MailTransportLifecycleResolver;
 import testutil.ConfigLoaderTestHelper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 
 public class MailerBuilderProxyConfigTest {
-
-	@Test
-	public void authenticatedProxyUsesTheRemoteEndpointWithoutALocalListener() throws Exception {
-		try (org.simplejavamail.api.mailer.Mailer mailer = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder()
-				.withSMTPServer("smtp.example.com", 25)
-				.withProxyConfig(SocksProxyConfig.builder().withHost("proxy.example.com").withPort(1080).withUsername("username").withPassword("password").build())
-				.buildMailer()) {
-			assertThat(mailer.getProxyConfig().toString()).contains("proxy.example.com:1080").doesNotContain("bridge", "loopback", "password");
-			assertThat(MailTransportLifecycleResolver.supportsDirectAuthenticatedSocks(mailer.getSession())).isTrue();
-			assertThat(mailer.getSession().getProperty("mail.smtp.socks.host")).isEqualTo("proxy.example.com");
-			assertThat(mailer.getSession().getProperty("mail.smtp.socks.port")).isEqualTo("1080");
-			assertThat(mailer.getSession().getProperties().get("mail.smtp.socketFactory.transport") != null).isTrue();
-		}
-	}
 
 	@Test
 	public void NoArgconstructor_WithoutConfigFile_WithoutHost() {
