@@ -69,29 +69,40 @@ class ExactEmailSendingTest {
 	}
 
 	@Test
-	void absentMessageIdRemainsAbsentFromReceiptAndObserverOutcome() throws Exception {
-		final byte[] exactEml = ("Subject: No identifier\r\n"
+	void loggingOnlySendsPreserveAbsentAndExplicitMessageIds() throws Exception {
+		final byte[] withoutId = ("Subject: No identifier\r\n"
 				+ "Content-Type: text/plain; charset=us-ascii\r\n"
 				+ "\r\n"
 				+ "body\r\n").getBytes(StandardCharsets.US_ASCII);
-		final Email email = exactEmail(exactEml, "recipient@example.org", null);
+		final Email unidentified = exactEmail(withoutId, "recipient@example.org", null);
+		final byte[] withId = exactEml("logging-exact", "Logging only", "logging body");
+		final Email identified = exactEmail(withId, "recipient@example.org", null);
 		final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
 
-		final MailSubmissionReceipt receipt;
+		final MailSubmissionReceipt syncReceipt;
+		final MailSubmissionReceipt asyncReceipt;
 		try (Mailer mailer = simpleJavaMail.mailerBuilder()
 				.withSMTPServer("unreachable.example.invalid", 25)
 				.withTransportModeLoggingOnly(true)
 				.withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build())
 				.buildMailer()) {
-			receipt = mailer.sync().sendMail(email);
+			syncReceipt = mailer.sync().sendMail(unidentified);
+			asyncReceipt = mailer.async().sendMail(identified).getCompletion().get(5, TimeUnit.SECONDS);
 		}
 
-		assertThat(receipt.getEmailId()).isNull();
-		assertThat(email.getId()).isNull();
-		assertThat(outcomes).singleElement().satisfies(outcome -> {
-			assertThat(outcome.getInitialMessageId()).isNull();
-			assertThat(outcome.getEffectiveMessageId()).isNull();
-			assertThat(outcome.getSubmissionReceipt()).containsSame(receipt);
+		assertThat(syncReceipt.getEmailId()).isNull();
+		assertThat(unidentified.getId()).isNull();
+		assertThat(asyncReceipt.getEmailId()).isEqualTo("<logging-exact@simplejavamail.org>");
+		assertThat(outcomes).satisfiesExactly(sync -> {
+			assertThat(sync.getInitialMessageId()).isNull();
+			assertThat(sync.getEffectiveMessageId()).isNull();
+			assertThat(sync.getSubmissionReceipt()).containsSame(syncReceipt);
+		}, async -> {
+			assertThat(async.getInitialMessageId()).isEqualTo("<logging-exact@simplejavamail.org>");
+			assertThat(async.getEffectiveMessageId()).isEqualTo("<logging-exact@simplejavamail.org>");
+			assertThat(async.isSuccessful()).isTrue();
+			assertThat(async.isLoggingOnly()).isTrue();
+			assertThat(async.getSubmissionReceipt()).containsSame(asyncReceipt);
 		});
 	}
 
@@ -125,31 +136,6 @@ class ExactEmailSendingTest {
 		assertThat(email.getSubject()).isEqualTo("Original subject");
 		assertThat(email.getFromRecipient().getAddress()).isEqualTo("visible-sender@example.org");
 		assertThat(EmailConverter.mimeMessageToEMLByteArray(messageCaptor.getValue())).containsExactly(exactEml);
-	}
-
-	@Test
-	void loggingOnlyAsyncSendReportsTheUnchangedMessageId() throws Exception {
-		final byte[] exactEml = exactEml("logging-exact", "Logging only", "logging body");
-		final Email email = exactEmail(exactEml, "recipient@example.org", null);
-		final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
-
-		final MailSubmissionReceipt receipt;
-		try (Mailer mailer = simpleJavaMail.mailerBuilder()
-				.withSMTPServer("unreachable.example.invalid", 25)
-				.withTransportModeLoggingOnly(true)
-				.withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build())
-				.buildMailer()) {
-			receipt = mailer.async().sendMail(email).getCompletion().get(5, TimeUnit.SECONDS);
-		}
-
-		assertThat(receipt.getEmailId()).isEqualTo("<logging-exact@simplejavamail.org>");
-		assertThat(outcomes).singleElement().satisfies(outcome -> {
-			assertThat(outcome.getInitialMessageId()).isEqualTo("<logging-exact@simplejavamail.org>");
-			assertThat(outcome.getEffectiveMessageId()).isEqualTo("<logging-exact@simplejavamail.org>");
-			assertThat(outcome.isSuccessful()).isTrue();
-			assertThat(outcome.isLoggingOnly()).isTrue();
-			assertThat(outcome.getSubmissionReceipt()).containsSame(receipt);
-		});
 	}
 
 	@Test
