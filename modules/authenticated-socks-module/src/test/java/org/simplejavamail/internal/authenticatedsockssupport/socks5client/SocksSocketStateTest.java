@@ -15,37 +15,27 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SocksSocketStateTest {
     @Test
-    void anUnconnectedFacadeHasNoInventedDestinationAddress() throws Exception {
-        try (Socket socket = facade(new PhysicalSocket())) {
+    void unconnectedSocketRetainsItsOptionsAndRemainsInspectableAfterClosure() throws Exception {
+        final PhysicalSocket physical = new PhysicalSocket();
+        try (Socket socket = facade(physical)) {
             assertThat(socket.getInetAddress()).isNull();
             assertThat(socket.getRemoteSocketAddress()).isNull();
             assertThat(socket.getPort()).isZero();
             assertThat(socket.isConnected()).isFalse();
-        }
-    }
 
-    @Test
-    void closingRetainsUsableStateInspectionAndClosesTheSamePhysicalSocketOnce() throws Exception {
-        final PhysicalSocket physical = new PhysicalSocket();
-        final Socket socket = facade(physical);
-        socket.close();
-        socket.close();
-        assertThat(socket.isClosed()).isTrue();
-        assertThat(socket.isConnected()).isFalse();
-        assertThat(socket.getRemoteSocketAddress()).isNull();
-        assertThat(physical.closes).isEqualTo(1);
-        assertThatThrownBy(socket::getInputStream).isInstanceOf(SocketException.class);
-    }
-
-    @Test
-    void genericSocketOptionsBelongToTheSuppliedPhysicalSocket() throws Exception {
-        final PhysicalSocket physical = new PhysicalSocket();
-        try (Socket socket = facade(physical)) {
             assertThat(socket.getOption(StandardSocketOptions.SO_KEEPALIVE)).isTrue();
             assertThat(socket.setOption(StandardSocketOptions.SO_KEEPALIVE, false)).isSameAs(socket);
             assertThat(physical.keepAlive).isFalse();
             assertThat(socket.supportedOptions()).containsExactly(StandardSocketOptions.SO_KEEPALIVE);
+
+            socket.close();
+            socket.close();
+            assertThat(socket.isClosed()).isTrue();
+            assertThat(socket.isConnected()).isFalse();
+            assertThat(socket.getRemoteSocketAddress()).isNull();
+            assertThatThrownBy(socket::getInputStream).isInstanceOf(SocketException.class);
         }
+        assertThat(physical.closes).isEqualTo(1);
     }
 
     private static Socket facade(final PhysicalSocket physical) throws IOException {
