@@ -27,7 +27,7 @@ class DynamicImageMalformedUrlTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"http://[", "http://example.invalid:bad-port/logo.png"})
-    void optionalMalformedSourcesRemainUnresolvedWithOrWithoutAValidBase(final String source) throws Exception {
+    void malformedSourcesStayUnresolvedWhenOptionalAndRejectRequiredBuilds(final String source) throws Exception {
         for (final String base : new String[] {null, "https://example.invalid/images/", images.toUri().toString()}) {
             final String html = image(source);
             final EmailPopulatingBuilder draft = mail.emailBuilder().startingBlank()
@@ -38,17 +38,8 @@ class DynamicImageMalformedUrlTest {
             assertThat(first.getEmbeddedImages()).isEmpty();
             assertThat(draft.buildEmail().getHTMLText()).isEqualTo(html);
             assertThat(draft.getEmbeddedImages()).isEmpty();
-        }
-    }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"http://[", "http://example.invalid:bad-port/logo.png"})
-    void requiredMalformedSourcesStillRejectThePassAndPreserveTheDraft(final String source) throws Exception {
-        for (final String base : new String[] {null, "https://example.invalid/images/", images.toUri().toString()}) {
-            final String html = image(source);
-            final EmailPopulatingBuilder draft = mail.emailBuilder().startingBlank()
-                    .withImageResolutionConfig(resolution(base, true)).withHTMLText(html);
-
+            draft.withImageResolutionConfig(resolution(base, true));
             for (int attempt = 0; attempt < 2; attempt++) {
                 assertThatThrownBy(draft::buildEmail).as("base %s", base).isInstanceOf(MailException.class)
                         .hasMessageContaining(source);
