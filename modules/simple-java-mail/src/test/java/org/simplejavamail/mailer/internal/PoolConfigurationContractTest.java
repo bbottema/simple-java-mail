@@ -25,7 +25,7 @@ class PoolConfigurationContractTest {
     @ParameterizedTest
     @CsvSource({"coreSize,coresize,-1", "maxSize,maxsize,0", "claimTimeoutMillis,claimtimeout.millis,-1",
             "expireAfterMillis,expireafter.millis,-1", "expireAfterCreationMillis,expireaftercreation.millis,0"})
-    void validatesClusterValuesOnlyWhenTheBatchModuleUsesThem(final String field, final String tail, final int value) throws Exception {
+    void rejectsInvalidValuesOfTheSelectedCluster(final String field, final String tail, final int value) throws Exception {
         final ConnectionPoolClusterConfig.ConnectionPoolClusterConfigBuilder builder = ConnectionPoolClusterConfig.builder();
         switch (field) {
             case "coreSize": builder.coreSize(value); break;
@@ -37,11 +37,6 @@ class PoolConfigurationContractTest {
         assertThat(builder.build()).isNotNull();
         final UUID cluster = UUID.randomUUID();
         final SimpleJavaMail mail = factory(Map.of("defaults.connectionpool.clusters." + cluster + "." + tail, Integer.toString(value)));
-        try (MockedStatic<ModuleLoader> modules = Mockito.mockStatic(ModuleLoader.class, Mockito.CALLS_REAL_METHODS)) {
-            modules.when(ModuleLoader::batchModuleAvailable).thenReturn(false);
-            buildAndClose(mail.mailerBuilder().withConnectionPoolConfig(ConnectionPoolConfig.builder().withClusterKey(cluster).build()));
-            modules.verify(ModuleLoader::loadBatchModule, Mockito.never());
-        }
         assertThatThrownBy(() -> buildAndClose(mail.mailerBuilder().withConnectionPoolConfig(ConnectionPoolConfig.builder().withClusterKey(cluster).build())))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining(field);
     }
@@ -53,6 +48,13 @@ class PoolConfigurationContractTest {
             final SimpleJavaMail mail = factory(Map.of("defaults.connectionpool.coresize", "-1",
                     "defaults.connectionpool.maxsize", "0", "defaults.connectionpool.expireaftercreation.millis", "0"));
             buildAndClose(mail.mailerBuilder().withConnectionPoolConfig(ConnectionPoolConfig.builder().withClaimTimeout(Duration.ofMillis(-1)).withExpireAfterCreation(Duration.ofMillis(-1)).build()));
+
+            final UUID cluster = UUID.randomUUID();
+            final String prefix = "defaults.connectionpool.clusters." + cluster + ".";
+            final SimpleJavaMail selected = factory(Map.of(prefix + "coresize", "-1",
+                    prefix + "maxsize", "0", prefix + "claimtimeout.millis", "-1",
+                    prefix + "expireafter.millis", "-1", prefix + "expireaftercreation.millis", "0"));
+            buildAndClose(selected.mailerBuilder().withConnectionPoolConfig(ConnectionPoolConfig.builder().withClusterKey(cluster).build()));
             modules.verify(ModuleLoader::loadBatchModule, Mockito.never());
         }
     }
