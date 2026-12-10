@@ -34,7 +34,14 @@ class MessageSnapshotSmtpTest {
 	private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
 	@Test
-	void copyingKeepsTestDeliverySeparateFromVisibleRecipients() throws Exception {
+	void copiedAndBuiltSnapshotsKeepTheirOwnRecipientsAndContent() throws Exception {
+		try (Mailer mailer = smtpMailer()) {
+			assertCopiedMessageSubmission(mailer);
+			assertBuiltSnapshotSubmission(mailer);
+		}
+	}
+
+	private void assertCopiedMessageSubmission(final Mailer mailer) throws Exception {
 		final Email original = mail.emailBuilder().startingBlank()
 				.from("sender@example.org")
 				.withRecipients(mail.recipientBuilder().to("Visible To", "to@example.org"))
@@ -46,10 +53,8 @@ class MessageSnapshotSmtpTest {
 				.buildEmail();
 		final Email copied = mail.emailBuilder().copying(original).withSubject("Copied subject").buildEmail();
 
-		try (Mailer mailer = smtpMailer()) {
-			final MailSubmissionReceipt receipt = mailer.async().sendMail(copied).getCompletion().get(20, TimeUnit.SECONDS);
-			assertThat(receipt.getAcceptedRecipients()).containsExactly("test-inbox@example.org");
-		}
+		final MailSubmissionReceipt receipt = mailer.async().sendMail(copied).getCompletion().get(20, TimeUnit.SECONDS);
+		assertThat(receipt.getAcceptedRecipients()).containsExactly("test-inbox@example.org");
 
 		assertThat(smtpServer.getMessages()).singleElement().satisfies(received -> {
 			assertThat(received.getEnvelopeReceiver()).isEqualTo("test-inbox@example.org");
@@ -63,8 +68,7 @@ class MessageSnapshotSmtpTest {
 		assertThat(copied.getRecipients()).containsExactlyElementsOf(original.getRecipients());
 	}
 
-	@Test
-	void changesToBuilderInputAndGetterCopiesDoNotChangeTheSubmittedMessage() throws Exception {
+	private void assertBuiltSnapshotSubmission(final Mailer mailer) throws Exception {
 		final byte[] attachment = "original attachment".getBytes(US_ASCII);
 		final Recipient actual = mail.recipientBuilder().to("Actual", "actual@example.org");
 		final Recipient changed = mail.recipientBuilder().to("Changed", "changed@example.org");
@@ -80,12 +84,10 @@ class MessageSnapshotSmtpTest {
 				.withReplyTo("changed-reply@example.org");
 		Arrays.fill(attachment, (byte) 'x');
 
-		try (Mailer mailer = smtpMailer()) {
-			assertThat(mailer.sync().sendMail(snapshot).getAcceptedRecipients()).containsExactly("actual@example.org");
-		}
+		assertThat(mailer.sync().sendMail(snapshot).getAcceptedRecipients()).containsExactly("actual@example.org");
 
-		assertThat(smtpServer.getMessages()).hasSize(1);
-		final WiserMessage received = smtpServer.getMessages().get(0);
+		assertThat(smtpServer.getMessages()).hasSize(2);
+		final WiserMessage received = smtpServer.getMessages().get(1);
 		assertThat(received.getEnvelopeReceiver()).isEqualTo("actual@example.org");
 		assertThat(received.getMimeMessage().getHeader("X-Route")).containsExactly("original");
 		final Email parsed = EmailConverter.mimeMessageToEmail(received.getMimeMessage());
