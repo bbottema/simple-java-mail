@@ -94,8 +94,15 @@ class MailerSessionOwnershipTest {
 			final Properties before = (Properties) properties.clone();
 			assertThatThrownBy(() -> builder(second, "owner-b").buildMailer()).isInstanceOf(IllegalArgumentException.class);
 			assertThat(properties).isEqualTo(before);
-			owner.sync().sendMail(email());
-			assertThat(state.senders).containsExactly("owner-a@example.test");
+			final State secondState = new State();
+			try (Mailer independentOwner = builder(session(new Properties(), secondState), "owner-b").buildMailer()) {
+				owner.sync().sendMail(email());
+				assertThat(state.senders).containsExactly("owner-a@example.test");
+				independentOwner.sync().sendMail(email());
+				owner.async().sendMail(email()).getCompletion().get(5, SECONDS);
+				assertThat(state.senders).containsExactly("owner-a@example.test", "owner-a@example.test");
+				assertThat(secondState.senders).containsExactly("owner-b@example.test");
+			}
 		}
 	}
 
@@ -120,20 +127,6 @@ class MailerSessionOwnershipTest {
 			final Properties before = (Properties) owner.getSession().getProperties().clone();
 			assertThatThrownBy(() -> builder(owner.getSession(), "other").buildMailer()).isInstanceOf(IllegalArgumentException.class);
 			assertThat(owner.getSession().getProperties()).isEqualTo(before);
-		}
-	}
-
-	@Test
-	void independentSessionsKeepTheirOwnTemplatesEvenWithTheSameSmtpSettings() throws Exception {
-		final State firstState = new State();
-		final State secondState = new State();
-		try (Mailer first = builder(session(new Properties(), firstState), "owner-a").buildMailer();
-			 Mailer second = builder(session(new Properties(), secondState), "owner-b").buildMailer()) {
-			first.sync().sendMail(email());
-			second.sync().sendMail(email());
-			first.async().sendMail(email()).getCompletion().get(5, SECONDS);
-			assertThat(firstState.senders).containsExactly("owner-a@example.test", "owner-a@example.test");
-			assertThat(secondState.senders).containsExactly("owner-b@example.test");
 		}
 	}
 
