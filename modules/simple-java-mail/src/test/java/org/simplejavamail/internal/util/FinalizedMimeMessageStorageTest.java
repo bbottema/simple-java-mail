@@ -119,7 +119,9 @@ class FinalizedMimeMessageStorageTest {
     }
 
     private static MimeMessage message(final String body) throws Exception {
-        final MimeMessage message = new MimeMessage(Session.getInstance(new Properties()));
+        final Properties properties = new Properties();
+        properties.setProperty("mail.host", "localhost");
+        final MimeMessage message = new MimeMessage(Session.getInstance(properties));
         message.setFrom(new InternetAddress("sender@example.com"));
         message.setRecipients(jakarta.mail.Message.RecipientType.TO, "receiver@example.com");
         message.setSubject("repeatable");

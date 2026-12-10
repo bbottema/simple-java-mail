@@ -261,7 +261,9 @@ class EmailSerializationTest {
 	}
 
 	private static MimeMessage createMessageToForward() throws Exception {
-		final MimeMessage forwarded = new MimeMessage(Session.getInstance(new Properties()));
+		final Properties properties = new Properties();
+		properties.setProperty("mail.host", "localhost");
+		final MimeMessage forwarded = new MimeMessage(Session.getInstance(properties));
 		forwarded.setFrom(new InternetAddress("original-sender@example.org"));
 		forwarded.setRecipient(RecipientType.TO, new InternetAddress("original-recipient@example.org"));
 		forwarded.setSubject("Forwarded subject", UTF_8.name());
