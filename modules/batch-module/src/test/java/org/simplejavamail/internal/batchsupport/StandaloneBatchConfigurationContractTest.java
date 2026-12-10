@@ -27,11 +27,18 @@ import static testutil.configcontracts.ConfigurationContractCoverage.record;
 /** Calls the supported standalone setup routes and checks their produced values and selected runtime pool settings. */
 class StandaloneBatchConfigurationContractTest {
     @Test
-    void theStateCarryingPoolFactoryCreatesAnIndependentDraft() throws Exception {
-        final BatchTransportPoolConfiguration original = BatchTransportPoolConfiguration.builder()
-                .withCorePoolSize(1).withMaxPoolSize(7).withClaimTimeout(Duration.ofMillis(303))
-                .withExpireAfter(Duration.ofMillis(505)).withExpireAfterCreation(Duration.ofMillis(707))
-                .withLoadBalancingStrategy(BatchLoadBalancingStrategy.RANDOM_ACCESS).build();
+    void poolValueRoutesAndCopyFactoryRetainIndependentSnapshots() throws Exception {
+        final BatchTransportPoolConfiguration.Builder builder = BatchTransportPoolConfiguration.builder();
+        call(builder, "withCorePoolSize", int.class, 1);
+        call(builder, "withMaxPoolSize", int.class, 7);
+        call(builder, "withClaimTimeout", Duration.class, Duration.ofMillis(303));
+        call(builder, "withExpireAfter", Duration.class, Duration.ofMillis(505));
+        call(builder, "withExpireAfterCreation", Duration.class, Duration.ofMillis(707));
+        call(builder, "withLoadBalancingStrategy", BatchLoadBalancingStrategy.class, BatchLoadBalancingStrategy.RANDOM_ACCESS);
+        final BatchTransportPoolConfiguration original = builder.build();
+        assertThat(original).extracting("corePoolSize", "maxPoolSize", "claimTimeout", "expireAfter", "expireAfterCreation", "loadBalancingStrategy")
+                .containsExactly(1, 7, Duration.ofMillis(303), Duration.ofMillis(505), Duration.ofMillis(707), BatchLoadBalancingStrategy.RANDOM_ACCESS);
+
         final BatchTransportPoolConfiguration.Builder draft = (BatchTransportPoolConfiguration.Builder) ConfigurationContractCoverage.invoke(
                 null, BatchTransportPoolConfiguration.class.getMethod("builder", BatchTransportPoolConfiguration.class), original);
         final BatchTransportPoolConfiguration retained = draft.build();
@@ -43,20 +50,6 @@ class StandaloneBatchConfigurationContractTest {
         assertThat(original.getExpireAfterCreation()).isEqualTo(Duration.ofMillis(707));
         assertThat(retained.getMaxPoolSize()).isEqualTo(7);
         record("case", "batch.pool-copy-factory");
-    }
-
-    @Test
-    void poolValueBuilderRoutesProduceIndependentCompleteValues() throws Exception {
-        final BatchTransportPoolConfiguration.Builder builder = BatchTransportPoolConfiguration.builder();
-        call(builder, "withCorePoolSize", int.class, 1);
-        call(builder, "withMaxPoolSize", int.class, 7);
-        call(builder, "withClaimTimeout", Duration.class, Duration.ofMillis(303));
-        call(builder, "withExpireAfter", Duration.class, Duration.ofMillis(505));
-        call(builder, "withExpireAfterCreation", Duration.class, Duration.ofMillis(707));
-        call(builder, "withLoadBalancingStrategy", BatchLoadBalancingStrategy.class, BatchLoadBalancingStrategy.RANDOM_ACCESS);
-        final BatchTransportPoolConfiguration original = builder.build();
-        assertThat(original).extracting("corePoolSize", "maxPoolSize", "claimTimeout", "expireAfter", "expireAfterCreation", "loadBalancingStrategy")
-                .containsExactly(1, 7, Duration.ofMillis(303), Duration.ofMillis(505), Duration.ofMillis(707), BatchLoadBalancingStrategy.RANDOM_ACCESS);
 
         call(builder, "clearExpireAfterCreation");
         assertThat(builder.build().getExpireAfterCreation()).isNull();
