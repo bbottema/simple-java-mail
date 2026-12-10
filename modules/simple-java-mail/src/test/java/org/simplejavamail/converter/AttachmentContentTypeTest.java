@@ -86,21 +86,28 @@ class AttachmentContentTypeTest {
 		assertThat(imported.getPlainText()).isEqualTo("Body");
 	}
 
-	@ParameterizedTest
-	@ValueSource(strings = {
-			"text/plain;\r\n\tcharset=ISO-8859-1;\r\n x-caption=\"a; b\\\"c\\\\d\"",
-			"text/\r\n\tplain; charset=ISO-8859-1; x-caption=\"a; b\\\"c\\\\d\""
-	})
-	void exportPreservesQuotedEscapedAndFoldedParameters(final String sourceType) throws Exception {
-		final ContentType type = new ContentType(exportedAttachment(sourceType).getContentType());
-		assertThat(type.getParameter("charset")).isEqualTo("ISO-8859-1");
-		assertThat(type.getParameter("x-caption")).isEqualTo("a; b\"c\\d");
-	}
-
 	@Test
-	void exportPreservesEncodedExtensionParameters() throws Exception {
-		final ContentType type = new ContentType(exportedAttachment("text/plain; x-title*=utf-8''caf%C3%A9").getContentType());
-		assertThat(type.getParameter("x-title")).isEqualTo("caf\u00e9");
+	void exportPreservesQuotedFoldedAndEncodedAttachmentParameters() throws Exception {
+		final Email email = mail.emailBuilder().startingBlank().from("sender@example.org").to("reader@example.org")
+				.withAttachment("folded-parameters.txt", CONTENT, "text/plain;\r\n\tcharset=ISO-8859-1;\r\n x-caption=\"a; b\\\"c\\\\d\"")
+				.withAttachment("folded-media-type.txt", CONTENT, "text/\r\n\tplain; charset=ISO-8859-1; x-caption=\"one; two\\\"three\\\\four\"")
+				.withAttachment("encoded-extension.txt", CONTENT, "text/plain; x-title*=utf-8''caf%C3%A9").buildEmail();
+		final MimeMultipart parts = (MimeMultipart) mail.converter().fromEmail(email).toMimeMessage().getContent();
+		assertThat(parts.getCount()).isEqualTo(3);
+
+		final ContentType foldedParameters = new ContentType(parts.getBodyPart(0).getContentType());
+		assertThat(foldedParameters.getParameter("name")).isEqualTo("folded-parameters.txt");
+		assertThat(foldedParameters.getParameter("charset")).isEqualTo("ISO-8859-1");
+		assertThat(foldedParameters.getParameter("x-caption")).isEqualTo("a; b\"c\\d");
+
+		final ContentType foldedMediaType = new ContentType(parts.getBodyPart(1).getContentType());
+		assertThat(foldedMediaType.getParameter("name")).isEqualTo("folded-media-type.txt");
+		assertThat(foldedMediaType.getParameter("charset")).isEqualTo("ISO-8859-1");
+		assertThat(foldedMediaType.getParameter("x-caption")).isEqualTo("one; two\"three\\four");
+
+		final ContentType encodedExtension = new ContentType(parts.getBodyPart(2).getContentType());
+		assertThat(encodedExtension.getParameter("name")).isEqualTo("encoded-extension.txt");
+		assertThat(encodedExtension.getParameter("x-title")).isEqualTo("caf\u00e9");
 	}
 
 	@ParameterizedTest
