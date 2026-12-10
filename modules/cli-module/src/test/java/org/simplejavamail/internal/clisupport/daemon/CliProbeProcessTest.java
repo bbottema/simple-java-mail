@@ -36,7 +36,7 @@ class CliProbeProcessTest {
 
 	@ParameterizedTest
 	@ValueSource(booleans = {false, true})
-	void reportsAuthenticationFailuresAndRecoveryWithoutSendingOrRetainingAuthentication(final boolean daemon) throws Exception {
+	void reportsAuthenticationConnectionAndArgumentFailuresIndependently(final boolean daemon) throws Exception {
 		final ExecutorService peers = Executors.newSingleThreadExecutor();
 		try (ServerSocket smtp = smtpEndpoint()) {
 			if (daemon) {
@@ -69,6 +69,7 @@ class CliProbeProcessTest {
 					assertSuccess(status);
 					assertThat(status.stdout()).contains("mailers=1");
 				}
+				assertConnectionAndArgumentFailures(daemon);
 			} finally {
 				if (daemon) {
 					assertSuccess(invoke("daemon", "stop", "--daemon-instance=probe"));
@@ -79,31 +80,20 @@ class CliProbeProcessTest {
 		}
 	}
 
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void failedConnectionsKeepTheirReportAndArgumentErrorsDoNotBecomeProbeFailures(final boolean daemon) throws Exception {
+	private void assertConnectionAndArgumentFailures(final boolean daemon) throws Exception {
 		final int closedPort;
 		try (ServerSocket unusedEndpoint = smtpEndpoint()) {
 			closedPort = unusedEndpoint.getLocalPort();
 		}
-		if (daemon) {
-			assertSuccess(invoke("daemon", "start", "--daemon-instance=probe"));
-		}
-		try {
-			final Invocation failure = invoke(probeArguments(closedPort, daemon, false));
-			assertThat(failure.exitCode()).as(failure.toString()).isEqualTo(CliExitCode.COMMAND_FAILED.code());
-			assertThat(failure.stdout()).contains("SMTP connection probe: FAILED", "Failure at CONNECT");
-			assertThat(failure.stderr()).isEmpty();
-			final Invocation invalid = invoke("probe", daemon ? "--daemon=require" : "--daemon=off",
-					"--daemon-instance=probe", "--email:from", "sender@example.org");
-			assertThat(invalid.exitCode()).as(invalid.toString()).isEqualTo(CliExitCode.CLI_ERROR.code());
-			assertThat(invalid.stdout()).doesNotContain("SMTP connection probe:");
-			assertThat(invalid.stderr()).contains("--email:from");
-		} finally {
-			if (daemon) {
-				assertSuccess(invoke("daemon", "stop", "--daemon-instance=probe"));
-			}
-		}
+		final Invocation failure = invoke(probeArguments(closedPort, daemon, false));
+		assertThat(failure.exitCode()).as(failure.toString()).isEqualTo(CliExitCode.COMMAND_FAILED.code());
+		assertThat(failure.stdout()).contains("SMTP connection probe: FAILED", "Failure at CONNECT");
+		assertThat(failure.stderr()).isEmpty();
+		final Invocation invalid = invoke("probe", daemon ? "--daemon=require" : "--daemon=off",
+				"--daemon-instance=probe", "--email:from", "sender@example.org");
+		assertThat(invalid.exitCode()).as(invalid.toString()).isEqualTo(CliExitCode.CLI_ERROR.code());
+		assertThat(invalid.stdout()).doesNotContain("SMTP connection probe:");
+		assertThat(invalid.stderr()).contains("--email:from");
 	}
 
 	@Test
