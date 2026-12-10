@@ -316,6 +316,8 @@ class SpringEnvironmentConfigSourceTest {
 		final StandardEnvironment environment = new StandardEnvironment();
 		environment.getPropertySources().addFirst(source("low priority", SMTP_HOST.key(), "low.example.test"));
 		environment.getPropertySources().addFirst(source("application-production.properties", SMTP_HOST.key(), "smtp.example.test"));
+		ConfigurationPropertySources.attach(environment);
+		assertThat(environment.getPropertySources().get("configurationProperties")).isNotNull();
 
 		final ConfigPropertyDiagnostic diagnostic = diagnostic(load(environment), SMTP_HOST.key());
 
@@ -408,16 +410,6 @@ class SpringEnvironmentConfigSourceTest {
 
 		assertThat(diagnostic.getDisplayValue()).isEqualTo("5");
 		assertThat(diagnostic.getSourceName()).isEqualTo("profile override");
-	}
-
-	@Test
-	void ignoresBootsSyntheticConfigurationPropertiesAggregator() {
-		final StandardEnvironment environment = new StandardEnvironment();
-		environment.getPropertySources().addFirst(source("applicationConfig", SMTP_HOST.key(), "smtp.example.test"));
-		ConfigurationPropertySources.attach(environment);
-
-		assertThat(environment.getPropertySources().get("configurationProperties")).isNotNull();
-		assertThat(diagnostic(load(environment), SMTP_HOST.key()).getSourceName()).isEqualTo("applicationConfig");
 	}
 
 	@Test
