@@ -45,6 +45,7 @@ class BatchConfigurationResolutionTest {
     void everyPartialClusterMemberCombinationRetainsOmittedOperationalValues() {
         final UUID cluster = UUID.randomUUID();
         for (boolean baselineCreationAge : new boolean[] {false, true}) {
+            final OperationalConfig operational = operationalDefaults(baselineCreationAge);
             for (int mask = 0; mask < 64; mask++) {
                 final ConnectionPoolClusterConfig.ConnectionPoolClusterConfigBuilder override = ConnectionPoolClusterConfig.builder();
                 if (selected(mask, 0)) { override.coreSize(2); }
@@ -53,7 +54,6 @@ class BatchConfigurationResolutionTest {
                 if (selected(mask, 3)) { override.expireAfter(Duration.ZERO); }
                 if (selected(mask, 4)) { override.expireAfterCreation(Duration.ofMillis(2000)); }
                 if (selected(mask, 5)) { override.loadBalancingStrategy(LoadBalancingStrategy.RANDOM_ACCESS); }
-                final OperationalConfig operational = operationalDefaults(baselineCreationAge);
                 when(operational.getConnectionPoolClusterConfigs()).thenReturn(Map.of(cluster, override.build()));
 
                 final ClusterConfig<UUID, Session, SessionTransport> actual = PoolSettings.from(operational, cluster)
