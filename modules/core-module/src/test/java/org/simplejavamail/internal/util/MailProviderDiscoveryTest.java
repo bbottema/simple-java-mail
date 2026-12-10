@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.Iterator;
 import java.util.List;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
@@ -32,13 +33,17 @@ class MailProviderDiscoveryTest {
 
     @Test
     void scansOnceButConstructsFreshProvidersForEveryIteration() throws Exception {
-        final DiscoveryLoader loader = loader(FirstProvider.class);
+        final DiscoveryLoader loader = loader(SecondProvider.class, FirstProvider.class, SecondProvider.class);
         inContext(loader, () -> {
             final Iterable<Runnable> providers = MailProviderDiscovery.newProviders(Runnable.class);
-            final Runnable first = providers.iterator().next();
+            final Iterator<Runnable> ordered = providers.iterator();
+            final Runnable first = ordered.next();
+            assertThat(first).isInstanceOf(SecondProvider.class);
+            assertThat(ordered.next()).isInstanceOf(FirstProvider.class);
+            assertThat(ordered.hasNext()).isFalse();
             final Runnable nextIteration = providers.iterator().next();
             final Runnable nextOperation = MailProviderDiscovery.newProviders(Runnable.class).iterator().next();
-            assertThat(first).isInstanceOf(FirstProvider.class).isNotSameAs(nextIteration).isNotSameAs(nextOperation);
+            assertThat(first).isNotSameAs(nextIteration).isNotSameAs(nextOperation);
             assertThat(nextIteration).isNotSameAs(nextOperation);
             return null;
         });
@@ -72,12 +77,6 @@ class MailProviderDiscoveryTest {
         assertThat(firstProvider.getClass()).isNotEqualTo(secondProvider.getClass());
         assertThat(firstProvider.getClass().getClassLoader()).isSameAs(first);
         assertThat(secondProvider.getClass().getClassLoader()).isSameAs(second);
-    }
-
-    @Test
-    void retainsRegistrationOrderAndStandardDuplicateElimination() throws Exception {
-        final DiscoveryLoader loader = loader(SecondProvider.class, FirstProvider.class, SecondProvider.class);
-        assertThat(inContext(loader, MailProviderDiscoveryTest::providerTypes)).containsExactly(SecondProvider.class, FirstProvider.class);
     }
 
     @Test
