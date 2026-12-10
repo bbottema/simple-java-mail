@@ -1,6 +1,7 @@
 package org.simplejavamail.mailer.internal;
 
 import jakarta.mail.Session;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.simplejavamail.api.SimpleJavaMail;
@@ -9,13 +10,18 @@ import org.simplejavamail.api.mailer.config.ConnectionConflictPolicy;
 import org.simplejavamail.api.mailer.config.SocksProxyConfig;
 import org.simplejavamail.api.mailer.config.TransportStrategy;
 import org.simplejavamail.config.ConfigLoader;
+import org.simplejavamail.config.SimpleJavaMailConfig;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ConnectionProxyMatrixTest {
+    private final Map<Map<String, String>, SimpleJavaMailConfig> snapshots = new LinkedHashMap<>();
+
     @ParameterizedTest(name = "{0}")
     @CsvSource(delimiter = '|', nullValues = "~", value = {
             // Source: 0 factory, 1 Java raw, 2 Session. Java choices: 0 inherit, 1 equivalent, 2 different, 3 remove.
@@ -53,9 +59,11 @@ class ConnectionProxyMatrixTest {
         final Properties properties = new Properties();
         if (rawHost != null) { properties.setProperty(strategy.propertyNameSocksHost(), rawHost); }
         if (rawPort != null) { properties.setProperty(strategy.propertyNameSocksPort(), rawPort); }
-        final Map<String, String> captured = new java.util.LinkedHashMap<>();
+        final Map<String, String> captured = new LinkedHashMap<>();
         if (source == 0) { properties.forEach((key, value) -> captured.put("simplejavamail.extraproperties." + key, value.toString())); }
-        final var factory = SimpleJavaMail.withConfig(ConfigLoader.builder().withMap(captured).load());
+        final SimpleJavaMailConfig snapshot = snapshots.computeIfAbsent(captured,
+                values -> ConfigLoader.builder().withMap(values).load());
+        final var factory = SimpleJavaMail.withConfig(snapshot);
         final Properties sessionProperties = new Properties();
         sessionProperties.setProperty("mail.transport.protocol", strategy == TransportStrategy.SMTP ? "smtp" : "smtps");
         if (source == 2) { sessionProperties.putAll(properties); }

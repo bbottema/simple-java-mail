@@ -1,6 +1,7 @@
 package org.simplejavamail.mailer.internal;
 
 import jakarta.mail.Session;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.simplejavamail.api.SimpleJavaMail;
@@ -9,6 +10,7 @@ import org.simplejavamail.api.mailer.config.ConnectionConflictPolicy;
 import org.simplejavamail.api.mailer.config.SocksProxyConfig;
 import org.simplejavamail.api.mailer.config.TransportStrategy;
 import org.simplejavamail.config.ConfigLoader;
+import org.simplejavamail.config.SimpleJavaMailConfig;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -16,7 +18,10 @@ import java.util.Properties;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ConnectionProxyCredentialsMatrixTest {
+    private final Map<Map<String, Object>, SimpleJavaMailConfig> snapshots = new LinkedHashMap<>();
+
     @ParameterizedTest(name = "{0}")
     @CsvSource(delimiter = '|', value = {
             // Values: 0 absent/inherit, 1 first, 2 second; local 3 removes and local 4 supplies empty text.
@@ -46,7 +51,9 @@ class ConnectionProxyCredentialsMatrixTest {
         final Map<String, Object> properties = new LinkedHashMap<>();
         if (configuredUser != 0) { properties.put("simplejavamail.proxy.username", value("user", configuredUser)); }
         if (configuredPassword != 0) { properties.put("simplejavamail.proxy.password", value("test-password", configuredPassword)); }
-        final var factory = SimpleJavaMail.withConfig(ConfigLoader.builder().withMap(properties).load());
+        final SimpleJavaMailConfig snapshot = snapshots.computeIfAbsent(properties,
+                values -> ConfigLoader.builder().withMap(values).load());
+        final var factory = SimpleJavaMail.withConfig(snapshot);
         final Properties endpoint = new Properties();
         endpoint.setProperty("mail.transport.protocol", strategy == TransportStrategy.SMTP ? "smtp" : "smtps");
         endpoint.setProperty(strategy.propertyNameSocksHost(), "proxy.example.org");
