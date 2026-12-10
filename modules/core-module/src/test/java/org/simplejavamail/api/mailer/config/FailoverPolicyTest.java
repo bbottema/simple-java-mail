@@ -53,17 +53,6 @@ class FailoverPolicyTest {
 	}
 
 	@Test
-	void policyDefaultsUseThePublishedMailerConstants() {
-		final FailoverPolicy policy = FailoverPolicy.builder().build();
-		assertThat(policy.getPrimaryConnectionAttempts()).isEqualTo(MailerGenericBuilder.DEFAULT_FAILOVER_PRIMARY_CONNECTION_ATTEMPTS);
-		assertThat(policy.getPrimaryConnectionRetryDelay()).isEqualTo(MailerGenericBuilder.DEFAULT_FAILOVER_PRIMARY_CONNECTION_RETRY_DELAY);
-		assertThat(policy.getPrimaryRecheckInterval()).isEqualTo(MailerGenericBuilder.DEFAULT_FAILOVER_PRIMARY_RECHECK_INTERVAL);
-		assertThat(policy.getPrimaryRecheckBackoffMultiplier()).isEqualTo(MailerGenericBuilder.DEFAULT_FAILOVER_PRIMARY_RECHECK_BACKOFF_MULTIPLIER);
-		assertThat(policy.isFailoverOnAuthenticationFailure()).isEqualTo(MailerGenericBuilder.DEFAULT_FAILOVER_ON_AUTHENTICATION_FAILURE);
-		assertThat(policy.isFailoverOnCertificateVerificationFailure()).isEqualTo(MailerGenericBuilder.DEFAULT_FAILOVER_ON_CERTIFICATE_VERIFICATION_FAILURE);
-	}
-
-	@Test
 	void fixedMaximumFollowsTheConfiguredInitialIntervalAfterReset() {
 		final Duration chosenInterval = Duration.ofSeconds(7);
 		final FailoverPolicy policy = FailoverPolicy.builder().withPrimaryRecheckInterval(chosenInterval)
@@ -76,13 +65,19 @@ class FailoverPolicyTest {
 	@Test
 	void defaultsAndResetsAgreeAndTheBuilderDoesNotMutateBuiltPolicies() throws Exception {
 		final FailoverPolicy defaults = FailoverPolicy.builder().build();
-		assertThat(defaults.getPrimaryConnectionAttempts()).isEqualTo(1);
-		assertThat(defaults.getPrimaryConnectionRetryDelay()).isZero();
-		assertThat(defaults.getPrimaryRecheckInterval()).isEqualTo(Duration.ofSeconds(30));
+		assertThat(defaults.getPrimaryConnectionAttempts()).isEqualTo(MailerGenericBuilder.DEFAULT_FAILOVER_PRIMARY_CONNECTION_ATTEMPTS)
+				.isEqualTo(1);
+		assertThat(defaults.getPrimaryConnectionRetryDelay()).isEqualTo(MailerGenericBuilder.DEFAULT_FAILOVER_PRIMARY_CONNECTION_RETRY_DELAY)
+				.isZero();
+		assertThat(defaults.getPrimaryRecheckInterval()).isEqualTo(MailerGenericBuilder.DEFAULT_FAILOVER_PRIMARY_RECHECK_INTERVAL)
+				.isEqualTo(Duration.ofSeconds(30));
 		assertThat(defaults.getPrimaryMaximumRecheckInterval()).isEqualTo(Duration.ofSeconds(30));
-		assertThat(defaults.getPrimaryRecheckBackoffMultiplier()).isEqualTo(1);
-		assertThat(defaults.isFailoverOnAuthenticationFailure()).isFalse();
-		assertThat(defaults.isFailoverOnCertificateVerificationFailure()).isFalse();
+		assertThat(defaults.getPrimaryRecheckBackoffMultiplier()).isEqualTo(MailerGenericBuilder.DEFAULT_FAILOVER_PRIMARY_RECHECK_BACKOFF_MULTIPLIER)
+				.isEqualTo(1);
+		assertThat(defaults.isFailoverOnAuthenticationFailure()).isEqualTo(MailerGenericBuilder.DEFAULT_FAILOVER_ON_AUTHENTICATION_FAILURE)
+				.isFalse();
+		assertThat(defaults.isFailoverOnCertificateVerificationFailure()).isEqualTo(MailerGenericBuilder.DEFAULT_FAILOVER_ON_CERTIFICATE_VERIFICATION_FAILURE)
+				.isFalse();
 		final FailoverPolicy.Builder builder = FailoverPolicy.builder().withPrimaryConnectionAttempts(3)
 				.withPrimaryConnectionRetryDelay(Duration.ofMillis(50)).withPrimaryRecheckInterval(Duration.ofSeconds(1))
 				.withPrimaryRecheckBackoff(2, Duration.ofMinutes(1)).withFailoverOnAuthenticationFailure(true)
