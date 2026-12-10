@@ -6,6 +6,7 @@ import org.simplejavamail.api.converter.ConfiguredEmailConverter;
 import org.simplejavamail.api.email.EmailStartingBuilder;
 import org.simplejavamail.api.email.IRecipientBuilder;
 import org.simplejavamail.api.email.IRecipientsBuilder;
+import org.simplejavamail.api.integration.MailIntegration;
 import org.simplejavamail.api.internal.clisupport.model.Cli;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailerFromSessionBuilder;
@@ -14,6 +15,7 @@ import org.simplejavamail.config.ConfigLoader;
 import org.simplejavamail.config.SimpleJavaMailConfig;
 import org.simplejavamail.converter.internal.ConfiguredEmailConverterImpl;
 import org.simplejavamail.email.internal.EmailStartingBuilderImpl;
+import org.simplejavamail.integration.internal.MailIntegrationImpl;
 import org.simplejavamail.mailer.internal.FactoryMailerRuntime;
 import org.simplejavamail.mailer.internal.MailerFromSessionBuilderImpl;
 import org.simplejavamail.mailer.internal.MailerRegularBuilderImpl;
@@ -97,6 +99,16 @@ public final class SimpleJavaMail {
 	@Cli.ExcludeApi(reason = "This API is specifically for Java use")
 	public ConfiguredEmailConverter converter() {
 		return new ConfiguredEmailConverterImpl(config, runtime.smime());
+	}
+
+	/**
+	 * @return An entry point for binding application callbacks and Mailers to producers and workers.
+	 * @see MailIntegration
+	 */
+	@NotNull
+	@Cli.ExcludeApi(reason = "Integration callbacks are supplied by the Java application")
+	public MailIntegration integration() {
+		return new MailIntegrationImpl(this);
 	}
 
 	/**

@@ -13,6 +13,9 @@ import org.simplejavamail.api.email.EmailStartingBuilder;
 import org.simplejavamail.api.email.IRecipientBuilder;
 import org.simplejavamail.api.email.IRecipientsBuilder;
 import org.simplejavamail.api.email.Recipient;
+import org.simplejavamail.api.integration.MailIntegration;
+import org.simplejavamail.api.integration.MailJobProducer;
+import org.simplejavamail.api.integration.MailJobWorker;
 import org.simplejavamail.api.mailer.MailSend;
 import org.simplejavamail.api.mailer.MailSendDiagnostics;
 import org.simplejavamail.api.mailer.MailSendOutcome;
@@ -25,6 +28,20 @@ import org.simplejavamail.config.SimpleJavaMailConfig;
 
 /** Compile-only application code: bootstrap supplies these core contracts; no main implementation or transport provider is on the compile path. */
 public final class CoreOnlyConsumer {
+
+    /** Queue workers, producer acknowledgements and send receipts need only core contracts after bootstrap. */
+    public static MailSubmissionReceipt submitQueuedEmail(final MailIntegration integration, final Mailer mailer, final byte[] eml) {
+        final MailJobWorker<byte[]> worker = integration.exactEmlWorker(mailer, (byte[] bytes) -> bytes,
+                (bytes, envelope) -> envelope.withEnvelopeRecipients("archive@example.test"));
+        return worker.send(eml);
+    }
+
+    public static java.util.concurrent.CompletionStage<String> queueEmail(final MailIntegration integration, final Email email) {
+        final MailJobProducer<java.util.concurrent.CompletionStage<String>> producer = integration.producer(
+                draft -> java.util.concurrent.CompletableFuture.completedFuture(draft.getSubject()));
+        return producer.enqueue(email);
+    }
+
     /** S/MIME reuse policy is captured configuration; reading it needs no optional module or main implementation. */
     public static Integer smimeCapacity(final SimpleJavaMailConfig config) {
         final Integer supplied = config.get(org.simplejavamail.config.ConfigKeys.SMIME_KEY_CACHE_CAPACITY);

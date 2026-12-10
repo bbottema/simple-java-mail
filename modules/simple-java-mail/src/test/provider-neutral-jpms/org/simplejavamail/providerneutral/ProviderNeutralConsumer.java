@@ -18,6 +18,8 @@ import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
 import org.simplejavamail.api.email.ExactEmailBuilder;
 import org.simplejavamail.api.email.Recipient;
+import org.simplejavamail.api.integration.MailIntegration;
+import org.simplejavamail.api.integration.MailJobProducer;
 import org.simplejavamail.api.mailer.spi.DeliveryRecipient;
 import org.simplejavamail.api.email.config.DkimConfig;
 import org.simplejavamail.api.email.config.DeliveryStatusNotification;
@@ -145,9 +147,18 @@ public final class ProviderNeutralConsumer {
 		assertConfigDiagnosticsApiIsAvailable(simpleJavaMail);
 		assertLockedConfigurationApiIsAvailable();
 		assertExactEmailApiIsAvailable(simpleJavaMail);
+		assertMailIntegrationIsAvailable(simpleJavaMail, source);
 		assertJava11ConvenienceApiIsAvailable(simpleJavaMail, source);
 		assertAngusIsAbsent();
 		assertMissingImplementationFailsClearly(source);
+	}
+
+	private static void assertMailIntegrationIsAvailable(final SimpleJavaMail factory, final Email source) {
+		final MailIntegration integration = factory.integration();
+		final MailJobProducer<Email> producer = integration.producer(Function.identity());
+		if (producer.enqueue(source) != source) {
+			throw new AssertionError("The producer must pass the application payload through without a transport provider");
+		}
 	}
 
 	/** Applications read completed reports; their construction belongs to the library. */

@@ -16,6 +16,7 @@ module org.simplejavamail.core {
 	exports org.simplejavamail.api.converter;
 	exports org.simplejavamail.api.converter.config;
 	exports org.simplejavamail.api.email.config;
+	exports org.simplejavamail.api.integration;
 	exports org.simplejavamail.api.internal.authenticatedsockssupport.common;
 	exports org.simplejavamail.api.internal.batchsupport;
 	exports org.simplejavamail.api.internal.clisupport.model;
