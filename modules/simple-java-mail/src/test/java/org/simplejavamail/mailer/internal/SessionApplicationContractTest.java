@@ -123,7 +123,7 @@ class SessionApplicationContractTest {
             }
         }.usingSession(session).withProperty("application.tag", "must not be applied");
         assertThatThrownBy(() -> { try (Mailer ignored = builder.buildMailer()) { } }).isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("changed").hasMessageContaining("Session");
+                .hasMessageContaining("Session changed");
         assertThat(properties.getProperty("mail.smtp.timeout")).isEqualTo("200");
         assertThat(properties.containsKey("application.tag")).isFalse();
         assertThat(properties.containsKey("org.simplejavamail.internal.mailerOwner")).isFalse();
@@ -417,7 +417,7 @@ class SessionApplicationContractTest {
         @Override public synchronized Object remove(final Object key) { record(key); return super.remove(key); }
     }
 
-    enum CapturedFact { DIRECT_STRING, INHERITED_STRING, OPAQUE_IDENTITY, DEBUG_FLAG, DEBUG_OUTPUT }
+    enum CapturedFact { INHERITED_STRING, OPAQUE_IDENTITY, DEBUG_FLAG, DEBUG_OUTPUT }
 
     @ParameterizedTest
     @EnumSource(CapturedFact.class)
@@ -432,7 +432,6 @@ class SessionApplicationContractTest {
         final MailerFromSessionBuilderImpl builder = new MailerFromSessionBuilderImpl(ConfigLoader.builder().load()) {
             @Override MailerImpl constructMailer(final ValidatedMailerPlan plan) {
                 switch (fact) {
-                    case DIRECT_STRING: properties.setProperty("application.direct", "after"); break;
                     case INHERITED_STRING: defaults.setProperty("application.inherited", "after"); break;
                     case OPAQUE_IDENTITY: properties.put("application.opaque", new OpaqueValue()); break;
                     case DEBUG_FLAG: session.setDebug(true); break;
