@@ -16,6 +16,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailProblem;
+import org.simplejavamail.api.email.EmailSourceHeader;
 import org.simplejavamail.api.email.Recipient;
 import org.simplejavamail.api.email.ValueAvailability;
 import org.simplejavamail.api.email.ValueInspection;
@@ -105,51 +106,82 @@ class AbsentFieldRecoveryTest {
         assertThat(email.getPlainText()).isEqualTo("Readable body");
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"From", "Reply-To", "To", "Cc", "Bcc"})
-    void actualCapturedTextRemainsTheFallback(final String field) throws Exception {
-        final String raw = "broken <address";
+    @Test
+    void actualCapturedTextRemainsTheFallback() throws Exception {
+        final List<String> fields = List.of("From", "Reply-To", "To", "Cc", "Bcc");
+        final StringBuilder content = new StringBuilder();
+        for (final String field : fields) {
+            content.append(field).append(": ").append(brokenAddress(field)).append("\r\n");
+        }
         final MessagingException failure = new MessagingException("address reader unavailable");
-        final Email email = MAIL.converter().fromMimeMessage(addressInput(field + ": " + raw + "\r\n" + CONTENT,
-                field, false, failure)).toEmail();
+        final MimeMessage source = addressInput(content.append(CONTENT).toString(), fields, false, failure);
+        final Email email = MAIL.converter().fromMimeMessage(source).toEmail();
 
-        assertThat(addresses(email, field)).containsExactly(raw);
-        assertThat(inspection(email, field).getAvailability()).isEqualTo(ValueAvailability.PRESENT);
         assertThat(email.getPlainText()).isEqualTo("Readable body");
-        assertThat(email.getProblems()).anySatisfy(problem -> {
-            assertThat(problem.getLocation()).isEqualTo(field);
-            assertThat(problem.getMessage()).contains(failure.getMessage());
-            assertThat(problem.getSources()).anySatisfy(header -> assertThat(header)
-                    .isInstanceOf(org.simplejavamail.api.email.EmailSourceHeader.class));
-        });
+        for (final String field : fields) {
+            final String raw = brokenAddress(field);
+            assertThat(addresses(email, field)).as(field).containsExactly(raw);
+            assertThat(inspection(email, field).getAvailability()).as(field).isEqualTo(ValueAvailability.PRESENT);
+            assertThat(email.getProblems()).anySatisfy(problem -> {
+                assertThat(problem.getLocation()).isEqualTo(field);
+                assertThat(problem.getMessage()).contains(failure.getMessage());
+                assertThat(problem.getSources()).anySatisfy(header -> assertThat(header)
+                        .isInstanceOfSatisfying(EmailSourceHeader.class, captured -> {
+                            assertThat(captured.getName()).isEqualTo(field);
+                            assertThat(captured.getRawValue()).isEqualTo(raw);
+                        }));
+            });
+        }
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"Subject", "Message-ID", "Date"})
-    void optionalScalarFailuresAlreadyLeaveUnavailableValuesSafe(final String field) throws Exception {
-        final MessagingException failure = new MessagingException("optional scalar unavailable");
-        final String content = field.equals("Subject") ? CONTENT.replace("Subject: Readable mail\r\n", "") : CONTENT;
+    private static String brokenAddress(final String field) {
+        return "broken <" + field + "-address";
+    }
+
+    @Test
+    void unavailableSubjectKeepsReadableBodyAndAbsentMetadata() throws Exception {
+        final MessagingException failure = new MessagingException("optional subject unavailable");
+        final String content = CONTENT.replace("Subject: Readable mail\r\n", "");
         final MimeMessage source = new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(content.getBytes(UTF_8))) {
             @Override public String getSubject() throws MessagingException {
-                if (field.equals("Subject")) throw failure;
-                return super.getSubject();
+                throw failure;
             }
+        };
+        final Email email = MAIL.converter().fromMimeMessage(source).toEmail();
+
+        assertThat(email.getPlainText()).isEqualTo("Readable body");
+        assertThat(email.getSubject()).isNull();
+        assertThat(email.getId()).isNull();
+        assertThat(email.getSentDate()).isNull();
+        assertUnavailableScalar(email, "Subject", failure);
+    }
+
+    @Test
+    void unavailableMessageIdAndDateKeepTheirOwnProblems() throws Exception {
+        final MessagingException idFailure = new MessagingException("optional message ID unavailable");
+        final MessagingException dateFailure = new MessagingException("optional date unavailable");
+        final MimeMessage source = new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(CONTENT.getBytes(UTF_8))) {
             @Override public String getMessageID() throws MessagingException {
-                if (field.equals("Message-ID")) throw failure;
-                return super.getMessageID();
+                throw idFailure;
             }
+
             @Override public String getHeader(final String name, final String delimiter) throws MessagingException {
-                if (field.equals("Date") && name.equals("Date")) throw failure;
+                if ("Date".equals(name)) throw dateFailure;
                 return super.getHeader(name, delimiter);
             }
         };
         final Email email = MAIL.converter().fromMimeMessage(source).toEmail();
 
         assertThat(email.getPlainText()).isEqualTo("Readable body");
-        assertThat(email.getSubject()).isEqualTo(field.equals("Subject") ? null : "Readable mail");
+        assertThat(email.getSubject()).isEqualTo("Readable mail");
         assertThat(email.getId()).isNull();
         assertThat(email.getSentDate()).isNull();
-        assertThat(inspection(email, field).getAvailability()).isEqualTo(ValueAvailability.UNAVAILABLE);
+        assertUnavailableScalar(email, "Message-ID", idFailure);
+        assertUnavailableScalar(email, "Date", dateFailure);
+    }
+
+    private static void assertUnavailableScalar(final Email email, final String field, final MessagingException failure) {
+        assertThat(inspection(email, field).getAvailability()).as(field).isEqualTo(ValueAvailability.UNAVAILABLE);
         assertThat(email.getProblems()).anySatisfy(problem -> {
             assertThat(problem.getLocation()).isEqualTo(field);
             assertThat(problem.getMessage()).contains(failure.getMessage());
@@ -253,19 +285,24 @@ class AbsentFieldRecoveryTest {
 
     private static MimeMessage addressInput(final String content, final String field, final boolean captureFails,
             final MessagingException failure) throws MessagingException {
+        return addressInput(content, List.of(field), captureFails, failure);
+    }
+
+    private static MimeMessage addressInput(final String content, final List<String> fields, final boolean captureFails,
+            final MessagingException failure) throws MessagingException {
         return new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(content.getBytes(UTF_8))) {
             @Override public Address[] getFrom() throws MessagingException {
-                if (field.equals("From")) throw failure;
+                if (fields.contains("From")) throw failure;
                 return super.getFrom();
             }
 
             @Override public Address[] getReplyTo() throws MessagingException {
-                if (field.equals("Reply-To")) throw failure;
+                if (fields.contains("Reply-To")) throw failure;
                 return super.getReplyTo();
             }
 
             @Override public String getHeader(final String name, final String delimiter) throws MessagingException {
-                if (field.equals(name) && (field.equals("To") || field.equals("Cc") || field.equals("Bcc"))) throw failure;
+                if (("To".equals(name) || "Cc".equals(name) || "Bcc".equals(name)) && fields.contains(name)) throw failure;
                 return super.getHeader(name, delimiter);
             }
 
