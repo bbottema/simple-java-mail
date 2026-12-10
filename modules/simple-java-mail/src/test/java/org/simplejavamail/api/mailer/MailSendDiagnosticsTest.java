@@ -172,15 +172,6 @@ class MailSendDiagnosticsTest {
 	}
 
 	@Test
-	void rendersTheExplicitMeasurementsInStableOrder() {
-		assertThat(report(measured(), measured(), "private-relay.example", 587).toString()).isEqualTo(
-				"Mail send timings:\n  Total: PT1S\n  Preparation: PT0S\n  Scheduling: PT0S"
-						+ "\n  Sending-limit wait: not measured: Sending-limit waiting was not recorded in this snapshot."
-						+ "\n  Retry wait: not measured: Automatic retry waiting was not recorded for this send.\n  Connection acquisition: PT0S"
-						+ "\n  MIME preparation: PT0S\n  Submission: PT0S\n  Cleanup: PT0S");
-	}
-
-	@Test
 	void rendersConnectionHistoryInOrderWithOmissionsButWithoutDestinationDetails() throws Exception {
 		final List<MailSendConnectionStep> steps = List.of(
 				MailSendConnectionStepImpl.builder()
@@ -210,14 +201,18 @@ class MailSendDiagnosticsTest {
 					.elapsed(Duration.ofMillis(8))
 					.explanation(null)
 					.build());
-		final MailSendDiagnostics report = reportBuilder().smtpHost("selected-host").smtpPort(25).rateLimitWait(measured())
+		final MailSendDiagnostics report = reportBuilder().smtpHost("selected-host").smtpPort(25)
 				.connectionHistory(steps).omittedConnectionSteps(3).build();
 		final String expectedHistory = "\n  Connection history:\n    - Connection failed in PT0.024S: Connection refused."
 				+ "\n    - Destination skipped: Recheck pending.\n    - Connection acquired in PT0.008S\n    Intermediate steps omitted: 3";
-		final MailSendDiagnostics withoutHistory = reportBuilder().smtpHost("selected-host").smtpPort(25).rateLimitWait(measured()).build();
-		assertThat(report.toString()).isEqualTo(withoutHistory + expectedHistory)
+		final String expectedTimings = "Mail send timings:\n  Total: PT1S\n  Preparation: PT0S\n  Scheduling: PT0S"
+						+ "\n  Sending-limit wait: not measured: Sending-limit waiting was not recorded in this snapshot."
+						+ "\n  Retry wait: not measured: Automatic retry waiting was not recorded for this send.\n  Connection acquisition: PT0S"
+						+ "\n  MIME preparation: PT0S\n  Submission: PT0S\n  Cleanup: PT0S";
+		final String expected = expectedTimings + expectedHistory;
+		assertThat(report.toString()).isEqualTo(expected)
 				.doesNotContain("primary-name", "primary-host", "other-name", "other-host", "failover-name", "failover-host", "selected-host", "587", "2525", "465");
-		assertThat(roundTrip(report).toString()).isEqualTo(report.toString());
+		assertThat(roundTrip(report).toString()).isEqualTo(expected);
 	}
 
 	@Test
@@ -250,8 +245,9 @@ class MailSendDiagnosticsTest {
 			.failureObservedHere(true)
 			.build();
 		final MailSendDiagnostics report = reportBuilder().rateLimitWait(failedWait).build();
-		assertThat(roundTrip(report).getRateLimitWait().getElapsed()).isEqualTo(Duration.ofMillis(20));
-		assertThat(roundTrip(report).getRateLimitWait().isFailureObservedHere()).isTrue();
+		final MailSendDiagnostics restored = roundTrip(report);
+		assertThat(restored.getRateLimitWait().getElapsed()).isEqualTo(Duration.ofMillis(20));
+		assertThat(restored.getRateLimitWait().isFailureObservedHere()).isTrue();
 		assertThatThrownBy(() -> reportBuilder().preparation(failedWait).rateLimitWait(failedWait).build()).isInstanceOf(IllegalArgumentException.class);
 	}
 
