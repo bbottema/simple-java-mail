@@ -242,15 +242,37 @@ class SmtpConnectionProbeTest {
     @Test
     void aLaterProbeCannotChangeAnEarlierSnapshot() throws Exception {
         final Session session = session(false);
+        final AtomicInteger observations = new AtomicInteger();
+        session.getProperties().setProperty("mail.mime.allowutf8", "true");
         try (Peer first = new Peer(false, peer -> { peer.greet(PLAIN); peer.quit(); });
              Peer second = new Peer(false, peer -> { peer.greet(SECURE); peer.quit(); });
-             Mailer mailer = factory().mailerBuilder(atEndpoint(session, first)).buildMailer()) {
+             Mailer mailer = factory().mailerBuilder(atEndpoint(session, first))
+                     .withSendHandlers(MailSendHandlers.builder().withResultObserver(outcome -> observations.incrementAndGet()).build()).buildMailer()) {
+            final Properties before = (Properties) session.getProperties().clone();
+            final Provider provider = session.getProvider("smtp");
             final SmtpConnectionReport earlier = mailer.sync().probeConnection();
+            assertThat(earlier.isSuccessful()).as(earlier.toString()).isTrue();
+            assertThat(earlier.getGreeting()).isEqualTo("220 localhost capability test peer");
+            assertThat(earlier.getEffectiveCapabilities().orElseThrow().getMaximumMessageSize()).isEqualTo(1024);
+            assertThat(earlier.getBeforeTls()).isPresent();
+            assertThat(earlier.getAfterTls()).isEmpty();
+            assertThat(earlier.getAuthenticationMechanism()).isNull();
+            assertThat(earlier.getWarnings()).isEmpty();
+            assertThat(earlier.isAuthenticated()).isFalse();
+            assertThat(earlier.getCompletedAt()).isAfterOrEqualTo(earlier.getStartedAt());
+            assertThat(session.getProperties()).isEqualTo(before);
+            assertThat(session.getProvider("smtp")).isSameAs(provider);
+            assertThat(observations).hasValue(0);
+
             atEndpoint(session, second);
+            final Properties beforeSecondProbe = (Properties) session.getProperties().clone();
             final SmtpConnectionReport later = mailer.sync().probeConnection();
             assertThat(later.getEffectiveCapabilities().orElseThrow().getMaximumMessageSize()).isEqualTo(4096);
             assertThat(earlier.getEffectiveCapabilities().orElseThrow().getMaximumMessageSize()).isEqualTo(1024);
             assertThat(earlier.getBeforeTls().orElseThrow().supports("DSN")).isFalse();
+            assertThat(session.getProperties()).isEqualTo(beforeSecondProbe);
+            assertThat(session.getProvider("smtp")).isSameAs(provider);
+            assertThat(observations).hasValue(0);
         }
     }
 
@@ -266,9 +288,8 @@ class SmtpConnectionProbeTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void callerCanInspectSynchronouslyOrAsynchronouslyWithoutChangingSessionOrNotifyingObservers(final boolean async) throws Exception {
+    @Test
+    void asyncProbeDoesNotChangeTheSessionOrNotifySendObservers() throws Exception {
         final Session session = session(false);
         final AtomicInteger observations = new AtomicInteger();
         session.getProperties().setProperty("mail.mime.allowutf8", "true");
@@ -277,7 +298,7 @@ class SmtpConnectionProbeTest {
                      .withSendHandlers(MailSendHandlers.builder().withResultObserver(outcome -> observations.incrementAndGet()).build()).buildMailer()) {
             final Properties before = (Properties) session.getProperties().clone();
             final Provider provider = session.getProvider("smtp");
-            final SmtpConnectionReport report = async ? mailer.async().probeConnection().get(10, SECONDS) : mailer.sync().probeConnection();
+            final SmtpConnectionReport report = mailer.async().probeConnection().get(10, SECONDS);
             assertThat(report.isSuccessful()).as(report.toString()).isTrue();
             assertThat(report.getGreeting()).isEqualTo("220 localhost capability test peer");
             assertThat(report.getEffectiveCapabilities().orElseThrow().getMaximumMessageSize()).isEqualTo(1024);
