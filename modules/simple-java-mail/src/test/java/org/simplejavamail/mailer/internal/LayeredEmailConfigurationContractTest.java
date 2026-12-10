@@ -323,6 +323,10 @@ class LayeredEmailConfigurationContractTest {
         boolean visibleRecipients() { return this == TO || this == CC || this == BCC; }
     }
 
+    private static final List<CollectionCase> COLLECTION_MAPPING_CASES = List.of(
+            CollectionCase.DEFAULT, CollectionCase.SUBMITTED_DUPLICATES,
+            CollectionCase.TEMPLATE_ADDITIONS, CollectionCase.FIELD_OVERRIDE_SUPPRESSED);
+
     enum CollectionCase {
         DEFAULT("A A B", "", "", 0), SUBMITTED_DUPLICATES("", "A A B", "", 0),
         TEMPLATE_ADDITIONS("A A B", "A A B", "B C C", 0), FIELD_OVERRIDE_SUPPRESSED("A", "A A B", "B C C", 8),
@@ -343,13 +347,14 @@ class LayeredEmailConfigurationContractTest {
         final Map<String, AttachmentResource> resources = Map.of("A", resource("A", reads), "B", resource("B", reads), "C", resource("C", reads));
         for (CollectionField field : CollectionField.values()) {
             assertApiCategory(field.category, EmailPopulatingBuilder.class, field.methods);
-            for (CollectionCase scenario : new CollectionCase[] {CollectionCase.DEFAULT, CollectionCase.SUBMITTED_DUPLICATES,
-                    CollectionCase.TEMPLATE_ADDITIONS, CollectionCase.FIELD_OVERRIDE_SUPPRESSED}) {
+            for (CollectionCase scenario : COLLECTION_MAPPING_CASES) {
                 verifyCollection(field, scenario, resources, false);
             }
             if (field.visibleRecipients()) { verifyCollection(field, CollectionCase.FIELD_OVERRIDE_SUPPRESSED, resources, true); }
         }
-        for (CollectionCase scenario : CollectionCase.values()) { verifyCollection(CollectionField.TO, scenario, resources, false); }
+        final EnumSet<CollectionCase> additionalRules = EnumSet.allOf(CollectionCase.class);
+        additionalRules.removeAll(COLLECTION_MAPPING_CASES);
+        for (CollectionCase scenario : additionalRules) { verifyCollection(CollectionField.TO, scenario, resources, false); }
         // ALL_RECIPIENTS belongs to visible recipient roles, not Reply-To or envelope/resource collections.
         verifyCollection(CollectionField.REPLY_TO, CollectionCase.FIELD_OVERRIDE_SUPPRESSED, resources, true);
         assertThat(reads).hasValue(0);
