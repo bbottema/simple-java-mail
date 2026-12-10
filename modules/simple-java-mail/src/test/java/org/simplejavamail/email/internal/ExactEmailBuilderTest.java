@@ -49,7 +49,11 @@ class ExactEmailBuilderTest {
 
 	@Test
 	void exactEmlRemainsAuthoritativeWhileNormalEmailGettersRemainAvailable() {
-		final Email email = exactEmail(EXACT_EML);
+		final byte[] mutableInput = EXACT_EML.clone();
+		final ExactEmailBuilder builder = simpleJavaMail.emailBuilder().startingFromExactEml(mutableInput);
+		mutableInput[mutableInput.length - "body\r\n".length()] = 'X';
+		final Email email = builder.withEnvelopeRecipients("first@example.org", "second@example.org").buildEmail();
+		assertThat(EmailConverter.emailToEMLByteArray(email)).containsExactly(EXACT_EML);
 
 		assertThat(email.getId()).isEqualTo("<exact-713@simplejavamail.org>");
 		assertThat(email.getSubject()).isEqualTo("Exact EML");
@@ -60,20 +64,7 @@ class ExactEmailBuilderTest {
 		assertThat(email.getOverrideReceivers()).extracting(Recipient::getAddress)
 				.containsExactly("first@example.org", "second@example.org");
 		assertThat(email.getBounceToRecipient()).isNull();
-		assertThat(EmailConverter.emailToEMLByteArray(email)).containsExactly(EXACT_EML);
 		assertThat(((InternalEmail) email).isExactEml()).isTrue();
-	}
-
-	@Test
-	void inputBytesAreCopiedBeforeTheBuilderIsReturned() {
-		final byte[] mutableInput = EXACT_EML.clone();
-		final ExactEmailBuilder builder = simpleJavaMail.emailBuilder()
-				.startingFromExactEml(mutableInput)
-				.withEnvelopeRecipients("recipient@example.org");
-
-		Arrays.fill(mutableInput, (byte) 'x');
-
-		assertThat(EmailConverter.emailToEMLByteArray(builder.buildEmail())).containsExactly(EXACT_EML);
 	}
 
 	@Test
