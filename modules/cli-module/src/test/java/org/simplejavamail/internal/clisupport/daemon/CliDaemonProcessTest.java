@@ -55,6 +55,20 @@ class CliDaemonProcessTest {
 			final String[] secretProfile = withLoggingOnlyMode(secretValidationArguments(password, body));
 			final Invocation secretBearing = invoke(true, secretProfile);
 			assertThat(secretBearing.exitCode).as(secretBearing.output).isZero();
+
+			final Path exactEml = stateRoot.resolve("daemon-exact.eml");
+			Files.writeString(exactEml, "Message-ID: <daemon-exact@simplejavamail.org>\r\n"
+					+ "Subject: Daemon exact EML\r\n"
+					+ "\r\n"
+					+ "body\r\n", StandardCharsets.US_ASCII);
+			final Invocation validation = invoke(true,
+					"validate", "--daemon=require", "--daemon-instance=integration",
+					"--email:startingFromExactEml", exactEml.toString(),
+					"--email:withEnvelopeRecipients", "recipient@example.org",
+					"--mailer:withSMTPServer", "unreachable.example.invalid", "25");
+
+			assertThat(validation.exitCode).as(validation.output).isZero();
+
 			final DaemonClient statusClient = statusClient("integration");
 			assertDaemonMailerCount(statusClient, 0);
 
@@ -100,29 +114,6 @@ class CliDaemonProcessTest {
 
 		final Invocation stopped = invoke(true, "daemon", "status", "--daemon-instance=integration");
 		assertThat(stopped.exitCode).as(stopped.output).isEqualTo(CliExitCode.DAEMON_ABSENT.code());
-	}
-
-	@Test
-	void daemonValidationLoadsExactEmlFromAFile() throws Exception {
-		final Path exactEml = stateRoot.resolve("daemon-exact.eml");
-		Files.writeString(exactEml, "Message-ID: <daemon-exact@simplejavamail.org>\r\n"
-				+ "Subject: Daemon exact EML\r\n"
-				+ "\r\n"
-				+ "body\r\n", StandardCharsets.US_ASCII);
-		final Invocation start = invoke(true, "daemon", "start", "--daemon-instance=exact-eml");
-		assertThat(start.exitCode).as(start.output).isZero();
-		try {
-			final Invocation validation = invoke(true,
-					"validate", "--daemon=require", "--daemon-instance=exact-eml",
-					"--email:startingFromExactEml", exactEml.toString(),
-					"--email:withEnvelopeRecipients", "recipient@example.org",
-					"--mailer:withSMTPServer", "unreachable.example.invalid", "25");
-
-			assertThat(validation.exitCode).as(validation.output).isZero();
-		} finally {
-			final Invocation stop = invoke(true, "daemon", "stop", "--daemon-instance=exact-eml");
-			assertThat(stop.exitCode).as(stop.output).isZero();
-		}
 	}
 
 	@Test
