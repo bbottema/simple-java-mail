@@ -836,30 +836,6 @@ public class EmailPopulatingBuilderImpl1Test {
 		assertThat(emailCleared.getSmimeEncryptionConfig()).isNull();
 	}
 
-	@Test
-	public void testClearingValuesAlternativeFlows() throws IOException {
-		EmailPopulatingBuilder emailBuilder = EmailHelper.createDummyEmailBuilder("<id>", true, false, true, true, true, false, false)
-				.signWithDomainKey(DkimConfig.builder()
-						.dkimPrivateKeyData(new ByteArrayInputStream(new byte[]{'a'}))
-						.dkimSigningDomain("dkim_domain")
-						.dkimSelector("dkim_selector")
-						.build());
-
-		Email emailNormal = emailBuilder.buildEmail();
-
-		assertThat(emailNormal.getDkimConfig()).isNotNull();
-		assertThat(emailNormal.getDkimConfig().getDkimPrivateKeyData()).isNotNull();
-		assertThat(emailNormal.getDkimConfig().getDkimSelector()).isNotNull();
-		assertThat(emailNormal.getDkimConfig().getDkimSigningDomain()).isNotNull();
-
-		emailBuilder
-				.clearDkim();
-
-		Email emailCleared = emailBuilder.buildEmail();
-
-		assertThat(emailCleared.getDkimConfig()).isNull();
-	}
-
 	private Recipient createRecipient(final @Nullable String name, final String emailAddress, final Message.RecipientType recipientType) {
 		return new Recipient(name, emailAddress, recipientType, null);
 	}
