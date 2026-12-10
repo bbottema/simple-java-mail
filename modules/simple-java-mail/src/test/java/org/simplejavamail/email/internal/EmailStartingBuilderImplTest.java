@@ -10,21 +10,17 @@ import org.simplejavamail.api.email.AttachmentResource;
 import org.simplejavamail.api.email.CalendarMethod;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailAssert;
-import org.simplejavamail.api.email.EmailPopulatingBuilder;
 import org.simplejavamail.api.email.config.DeliveryStatusNotification;
 import org.simplejavamail.api.email.config.DkimConfig;
-import org.simplejavamail.converter.EmailConverter;
 import org.simplejavamail.api.SimpleJavaMail;
 import testutil.ConfigLoaderTestHelper;
 import testutil.EmailHelper;
 
-import java.io.File;
 import java.io.IOException;
 import java.util.Date;
 import java.util.List;
 import java.util.Random;
 
-import static demo.ResourceFolderHelper.determineResourceFolder;
 import static jakarta.mail.Message.RecipientType.BCC;
 import static jakarta.mail.Message.RecipientType.CC;
 import static jakarta.mail.Message.RecipientType.TO;
@@ -38,9 +34,6 @@ import static org.simplejavamail.api.email.config.DeliveryStatusNotification.Not
 import static org.simplejavamail.api.email.config.DeliveryStatusNotification.ReturnOption.HEADERS_ONLY;
 
 public class EmailStartingBuilderImplTest {
-
-	private static final String RESOURCES_PATH = determineResourceFolder("simple-java-mail") + "/test/resources";
-	private static final String RESOURCES_TEST_MESSAGES = RESOURCES_PATH + "/test-messages";
 
 	@SuppressWarnings("deprecation")
 	@Test
@@ -61,14 +54,6 @@ public class EmailStartingBuilderImplTest {
 				.buildEmail();
 
 		assertThat(email2).isEqualTo(email1);
-	}
-
-	@Test
-	public void testCopyingSmimeSignedOutlookMessage() {
-		final Email emailParsedFromMsg = EmailConverter.outlookMsgToEmail(new File(RESOURCES_TEST_MESSAGES + "/SMIME (signed and clear text).msg"));
-		final EmailPopulatingBuilder copyingEmailBuilder = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().copying(emailParsedFromMsg).withTemplateOptions(EmailTemplateOptions.builder().ignoringDefaults().build());
-		assertThat(copyingEmailBuilder.getHeaders()).isEqualTo(emailParsedFromMsg.getHeaders());
-		EmailAssert.assertThat(copyingEmailBuilder.buildEmail()).isEqualTo(emailParsedFromMsg);
 	}
 
 	@Test

@@ -9,11 +9,15 @@ import org.apache.poi.poifs.filesystem.POIFSFileSystem;
 import org.junit.jupiter.api.Test;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
+import org.simplejavamail.api.email.EmailAssert;
+import org.simplejavamail.api.email.EmailPopulatingBuilder;
 import org.simplejavamail.api.email.Recipient;
 import org.simplejavamail.api.email.SignatureStatus;
 import org.simplejavamail.api.email.SignatureVerification;
 import org.simplejavamail.api.email.ValueOrigin;
+import org.simplejavamail.api.email.config.EmailTemplateOptions;
 import org.simplejavamail.converter.EmailConverter;
+import testutil.ConfigLoaderTestHelper;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -87,6 +91,11 @@ public class ReadSmimeAttachmentsTest {
     public void copiesAndExplicitEditsKeepHistoricalInputWithoutRestoringOldContent() {
         SimpleJavaMail mail = SimpleJavaMail.fromDefaults();
         Email received = NativeArchive.MESSAGE;
+        final EmailPopulatingBuilder copyingEmailBuilder = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig())
+                .emailBuilder().copying(received).withTemplateOptions(EmailTemplateOptions.builder().ignoringDefaults().build());
+        assertThat(copyingEmailBuilder.getHeaders()).isEqualTo(received.getHeaders());
+        EmailAssert.assertThat(copyingEmailBuilder.buildEmail()).isEqualTo(received);
+
         Email copied = mail.emailBuilder().copying(received).buildEmail();
         assertThat(copied).isEqualTo(received);
         assertReadableContent(copied);
