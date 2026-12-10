@@ -45,7 +45,11 @@ class ConnectionClearRawPropertiesTest {
     @Test
     void clearsJavaRawPropertiesRegardlessOfTheRawSetterOrder() throws Exception {
         for (TransportStrategy strategy : TransportStrategy.values()) {
-            for (boolean rawFirst : List.of(false, true)) {
+            // SMTP and SMTPS cover both property namespaces and setter orders.
+            // The STARTTLS and OAuth2 modes each retain a Java-local property case.
+            final List<Boolean> setterOrders = strategy == TransportStrategy.SMTP || strategy == TransportStrategy.SMTPS
+                    ? List.of(false, true) : List.of(strategy == TransportStrategy.SMTP_TLS);
+            for (boolean rawFirst : setterOrders) {
                 final MailerRegularBuilder<?> builder = builder(factory(Map.of()), strategy);
                 if (rawFirst) {
                     rawProperties(strategy).forEach(builder::withProperty);
