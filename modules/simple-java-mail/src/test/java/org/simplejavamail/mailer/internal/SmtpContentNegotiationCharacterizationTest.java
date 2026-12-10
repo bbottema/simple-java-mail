@@ -9,6 +9,8 @@ import jakarta.mail.Message.RecipientType;
 
 import jakarta.mail.Message;
 import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
+import jakarta.mail.internet.MimeUtility;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -27,6 +29,7 @@ import testutil.smtp.ScriptedSmtpServer;
 import org.simplejavamail.recipient.internal.RecipientBuilderImpl;
 import testutil.ConfigLoaderTestHelper;
 
+import java.io.ByteArrayInputStream;
 import java.util.Arrays;
 import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
@@ -195,27 +198,20 @@ class SmtpContentNegotiationCharacterizationTest {
     }
 
     @Test
-    void ordinaryUnicodeHeadersRemainAsciiEncodedWithoutSmtpUtf8() throws Exception {
+    void composedUnicodeSubjectAndCustomHeaderRemainAsciiEncodedWithoutSmtpUtf8() throws Exception {
+        final Email email = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank()
+                .from("sender@example.test").withRecipients(new Recipient(null, RECIPIENT, Message.RecipientType.TO, null))
+                .withSubject("Café rendez-vous").withPlainText("ASCII body")
+                .withHeader("X-Internationalized", "Piñata details").buildEmail();
         try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, UTF_8, peer -> {
             peer.greet("250 localhost");
             final String content = acceptMessage(peer, MAIL_FROM, "", RECIPIENT);
             assertThat(content).contains("Subject: =?UTF-8?").doesNotContain("Subject: Café rendez-vous");
-            finishConnection(peer);
-        }); Mailer mailer = builder(server).buildMailer()) {
-            mailer.sync().sendMail(composedEmail("sender@example.test", RECIPIENT, "Café rendez-vous", "ASCII body"));
-        }
-    }
-
-    @Test
-    void customComposedUnicodeHeaderRemainsAsciiEncodedWithoutSmtpUtf8() throws Exception {
-        final Email email = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank()
-                .from("sender@example.test").withRecipients(new Recipient(null, RECIPIENT, Message.RecipientType.TO, null))
-                .withSubject("ASCII subject").withPlainText("ASCII body")
-                .withHeader("X-Internationalized", "Café rendez-vous").buildEmail();
-        try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, UTF_8, peer -> {
-            peer.greet("250 localhost");
-            final String content = acceptMessage(peer, MAIL_FROM, "", RECIPIENT);
-            assertThat(content).contains("X-Internationalized: =?UTF-8?").doesNotContain("X-Internationalized: Café rendez-vous");
+            assertThat(content).contains("X-Internationalized: =?UTF-8?").doesNotContain("X-Internationalized: Piñata details");
+            final MimeMessage submitted = new MimeMessage(Session.getInstance(new Properties()),
+                    new ByteArrayInputStream(content.getBytes(UTF_8)));
+            assertThat(submitted.getSubject()).isEqualTo("Café rendez-vous");
+            assertThat(MimeUtility.decodeText(submitted.getHeader("X-Internationalized", null))).isEqualTo("Piñata details");
             finishConnection(peer);
         }); Mailer mailer = builder(server).buildMailer()) {
             mailer.sync().sendMail(email);
