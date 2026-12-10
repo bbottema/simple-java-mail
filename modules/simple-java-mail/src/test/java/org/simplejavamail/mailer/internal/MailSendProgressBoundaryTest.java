@@ -151,20 +151,23 @@ class MailSendProgressBoundaryTest {
             @Override public String getName() { return "report"; }
         };
         final Email email = mail.emailBuilder().copying(email()).withAttachment("report.bin", content).buildEmail();
-        try (RecordingSmtpServer baseline = new RecordingSmtpServer(); RecordingSmtpServer observed = new RecordingSmtpServer();
-                Mailer plainMailer = builder(baseline.port()).buildMailer();
-                Mailer progressMailer = builder(observed.port()).withSendHandlers(MailSendHandlers.builder().withProgressObserver(ignored -> { }).build()).buildMailer()) {
+        try (RecordingSmtpServer server = new RecordingSmtpServer();
+                Mailer plainMailer = builder(server.port()).buildMailer();
+                Mailer progressMailer = builder(server.port()).withSendHandlers(MailSendHandlers.builder().withProgressObserver(ignored -> { }).build()).buildMailer()) {
             plainMailer.sync().sendMail(email);
             final int withoutProgress = reads.getAndSet(0);
+            final List<String> baselineCommands = server.commands();
+            assertThat(server.messages()).hasSize(1);
             progressMailer.sync().sendMail(email);
             assertThat(reads).hasValue(withoutProgress);
             assertThat(withoutProgress).isPositive();
             // Dynamic MIME boundaries can differ; the SMTP command categories/count cannot.
-            assertThat(observed.commands()).extracting(command -> command.split(" ")[0])
-                    .containsExactlyElementsOf(baseline.commands().stream().map(command -> command.split(" ")[0])
+            final List<String> allCommands = server.commands();
+            assertThat(allCommands.subList(baselineCommands.size(), allCommands.size())).extracting(command -> command.split(" ")[0])
+                    .containsExactlyElementsOf(baselineCommands.stream().map(command -> command.split(" ")[0])
                             .collect(java.util.stream.Collectors.toList()));
-            assertThat(observed.messages()).hasSize(1);
-            assertThat(baseline.messages()).hasSize(1);
+            assertThat(server.messages()).hasSize(2);
+            assertThat(server.connectionCount()).isEqualTo(2);
         }
     }
 
