@@ -61,7 +61,7 @@ class RetryPolicyBuilderInspectionTest {
     }
 
     @Test
-    void capturedPropertiesAreResolvedOnlyOnOperationalConfiguration() throws Exception {
+    void capturedChoicesRemainPassiveThroughInheritanceResetAndClear() throws Exception {
         final MailerRegularBuilder<?> builder = builder(configuredProperties());
         final MailSendRetryPolicy empty = MailSendRetryPolicy.builder().build();
         assertThat(builder.getMailSendRetryPolicy()).isEqualTo(empty);
@@ -75,6 +75,27 @@ class RetryPolicyBuilderInspectionTest {
             assertThat(resolved.getMaximumMessageSize()).isEqualTo(1024);
             assertThat(resolved.getMemoryLimit()).isEqualTo(4096);
             assertThat(builder.getMailSendRetryPolicy()).isEqualTo(empty);
+        }
+
+        final MailSendRetryPolicy reset = MailSendRetryPolicy.builder().resetRetryBackoff().resetWaitingCapacity().build();
+        builder.withMailSendRetryPolicy(reset);
+        assertThat(builder.getMailSendRetryPolicy()).isEqualTo(reset);
+        assertThat(builder.getMailSendRetryPolicy().isMaximumRetryDelayCleared()).isTrue();
+        assertThat(builder.getMailSendRetryPolicy().getMaximumAttempts()).isNull();
+        assertThat(builder.getMailSendRetryPolicy().getMemoryLimit()).isNull();
+        try (Mailer mailer = builder.buildMailer()) {
+            final MailSendRetryPolicy resolved = mailer.getOperationalConfig().getMailSendRetryPolicy();
+            assertThat(resolved.getMaximumAttempts()).isEqualTo(3);
+            assertThat(resolved.getRetryBackoffMultiplier()).isOne();
+            assertThat(resolved.getMaximumRetryDelay()).isNull();
+            assertThat(resolved.getWaitingCapacity()).isEqualTo(DEFAULT_MAIL_SEND_RETRY_WAITING_CAPACITY);
+            assertThat(resolved.getMemoryLimit()).isEqualTo(4096);
+
+            builder.clearMailSendRetryPolicy();
+            final MailSendRetryPolicy cleared = MailSendRetryPolicy.builder().clearRetrySchedule()
+                    .resetWaitingCapacity().resetMaximumMessageSize().resetMemoryLimit().build();
+            assertThat(builder.getMailSendRetryPolicy()).isEqualTo(cleared);
+            assertThat(mailer.getOperationalConfig().getMailSendRetryPolicy()).isEqualTo(resolved);
         }
     }
 
@@ -95,30 +116,6 @@ class RetryPolicyBuilderInspectionTest {
         try (Mailer mailer = builder.buildMailer()) {
             assertThat(mailer.getOperationalConfig().getMailSendRetryPolicy().isRetryEnabled()).isFalse();
             assertThat(mailer.getOperationalConfig().getMailSendRetryPolicy().getWaitingCapacity()).isEqualTo(7);
-        }
-    }
-
-    @Test
-    void explicitResetsAndWholePolicyClearRemainDistinctFromOmittedChoices() throws Exception {
-        final MailSendRetryPolicy reset = MailSendRetryPolicy.builder().resetRetryBackoff().resetWaitingCapacity().build();
-        final MailerRegularBuilder<?> builder = builder(configuredProperties()).withMailSendRetryPolicy(reset);
-        assertThat(builder.getMailSendRetryPolicy()).isEqualTo(reset);
-        assertThat(builder.getMailSendRetryPolicy().isMaximumRetryDelayCleared()).isTrue();
-        assertThat(builder.getMailSendRetryPolicy().getMaximumAttempts()).isNull();
-        assertThat(builder.getMailSendRetryPolicy().getMemoryLimit()).isNull();
-        try (Mailer mailer = builder.buildMailer()) {
-            final MailSendRetryPolicy resolved = mailer.getOperationalConfig().getMailSendRetryPolicy();
-            assertThat(resolved.getMaximumAttempts()).isEqualTo(3);
-            assertThat(resolved.getRetryBackoffMultiplier()).isOne();
-            assertThat(resolved.getMaximumRetryDelay()).isNull();
-            assertThat(resolved.getWaitingCapacity()).isEqualTo(DEFAULT_MAIL_SEND_RETRY_WAITING_CAPACITY);
-            assertThat(resolved.getMemoryLimit()).isEqualTo(4096);
-
-            builder.clearMailSendRetryPolicy();
-            final MailSendRetryPolicy cleared = MailSendRetryPolicy.builder().clearRetrySchedule()
-                    .resetWaitingCapacity().resetMaximumMessageSize().resetMemoryLimit().build();
-            assertThat(builder.getMailSendRetryPolicy()).isEqualTo(cleared);
-            assertThat(mailer.getOperationalConfig().getMailSendRetryPolicy()).isEqualTo(resolved);
         }
     }
 
