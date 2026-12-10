@@ -230,45 +230,31 @@ public class MailerImplTest {
 	}
 
 	@Test
-	public void testDkimTemplate_UserEmailTakesPrecedence() {
-
-		final DkimConfig defaultDkimConfig = dkimConfig("java-default.com", "java-default");
-		final DkimConfig userDkimConfig = dkimConfig("user.com", "user");
-		final Mailer mailer = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder()
-				.withSMTPServer("host", 25, null, null)
-				.withEmailDefaults(SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank()
-						.signWithDomainKey(defaultDkimConfig).buildEmail())
-				.buildMailer();
-		final Email userEmail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank()
-				.from("from@user.com")
-				.signWithDomainKey(userDkimConfig)
+	public void testDkimTemplate_UserEmailTakesPrecedence() throws Exception {
+		final SimpleJavaMail configuredMail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
+		final Email defaults = configuredMail.emailBuilder().startingBlank()
+				.signWithDomainKey(DkimConfig.builder().dkimPrivateKeyData("key".getBytes()).dkimSigningDomain("inline-default.com")
+						.dkimSelector("inline-default").excludedHeadersFromDkimDefaultSigningList(Collections.singleton("Reply-To")).build())
 				.buildEmail();
+		try (Mailer mailer = configuredMail.mailerBuilder().withSMTPServer("host", 25, null, null)
+				.withEmailDefaults(defaults).buildMailer()) {
+			final Email implicit = configuredMail.emailBuilder().startingBlank().from("from@inline-default.com").buildEmail();
+			final DkimConfig resolvedDkimConfig = mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(implicit).getDkimConfig();
+			assertThat(resolvedDkimConfig).isEqualTo(DkimConfig.builder()
+					.dkimPrivateKeyData("key".getBytes())
+					.dkimSigningDomain("inline-default.com")
+					.dkimSelector("inline-default")
+					.excludedHeadersFromDkimDefaultSigningList("Reply-To")
+					.build());
 
-		final Email resolved = mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(userEmail);
-
-		assertThat(resolved.getDkimConfig()).isEqualTo(userDkimConfig);
-	}
-
-	@Test
-	public void testDkimTemplate_WithInlineArguments() {
-
-		final Mailer mailer = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder()
-				.withSMTPServer("host", 25, null, null)
-				.withEmailDefaults(SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank()
-						.signWithDomainKey(DkimConfig.builder().dkimPrivateKeyData("key".getBytes()).dkimSigningDomain("inline-default.com").dkimSelector("inline-default").excludedHeadersFromDkimDefaultSigningList(Collections.singleton("Reply-To")).build()).buildEmail())
-				.buildMailer();
-		final Email userEmail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank()
-				.from("from@inline-default.com")
-				.buildEmail();
-
-		final DkimConfig resolvedDkimConfig = mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(userEmail).getDkimConfig();
-
-		assertThat(resolvedDkimConfig).isEqualTo(DkimConfig.builder()
-				.dkimPrivateKeyData("key".getBytes())
-				.dkimSigningDomain("inline-default.com")
-				.dkimSelector("inline-default")
-				.excludedHeadersFromDkimDefaultSigningList("Reply-To")
-				.build());
+			final DkimConfig userDkimConfig = dkimConfig("user.com", "user");
+			final Email userEmail = configuredMail.emailBuilder().startingBlank()
+					.from("from@user.com")
+					.signWithDomainKey(userDkimConfig)
+					.buildEmail();
+			final Email resolved = mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(userEmail);
+			assertThat(resolved.getDkimConfig()).isEqualTo(userDkimConfig);
+		}
 	}
 
 	@Test
