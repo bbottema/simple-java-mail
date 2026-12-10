@@ -157,13 +157,29 @@ class ReceivedEmailReadableViewTest {
         assertThat(ProtectionRequirements.builder().requireDecryptedContent().build().check(mixed.getInspection().getPlainText()).isSatisfied()).isFalse();
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void mixedProtectedFileRemainsIndependentWithoutAnAttachmentDisposition(final boolean inline) throws Exception {
-        final MimeBodyPart file = plain("Private file payload"); file.setFileName("invoice.txt");
-        final MimeBodyPart protectedFile = encrypted(file);
-        if (inline) protectedFile.setDisposition("inline"); else protectedFile.removeHeader("Content-Disposition");
-        final byte[] ciphertext = protectedFile.getInputStream().readAllBytes();
+    @Test
+    void mixedProtectedFileRemainsIndependentWithoutAnAttachmentDisposition() throws Exception {
+        final MimeBodyPart file = plain("Private file payload");
+        file.setFileName("invoice.txt");
+        final ByteArrayOutputStream encryptedFile = new ByteArrayOutputStream();
+        encrypted(file).writeTo(encryptedFile);
+        final byte[] protectedPart = encryptedFile.toByteArray();
+
+        assertIndependentProtectedFile(protectedPart, false);
+        assertIndependentProtectedFile(protectedPart, true);
+    }
+
+    private static void assertIndependentProtectedFile(final byte[] protectedPart, final boolean inline) throws Exception {
+        final MimeBodyPart protectedFile = new MimeBodyPart(new ByteArrayInputStream(protectedPart));
+        if (inline) {
+            protectedFile.setDisposition("inline");
+        } else {
+            protectedFile.removeHeader("Content-Disposition");
+        }
+        final byte[] ciphertext;
+        try (var content = protectedFile.getInputStream()) {
+            ciphertext = content.readAllBytes();
+        }
         final MimeMultipart parts = new MimeMultipart("mixed");
         parts.addBodyPart(plain("Public parent")); parts.addBodyPart(protectedFile);
         final Email email = receive(parts);
