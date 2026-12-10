@@ -28,14 +28,16 @@ class ResourceCleanupTest {
         var first = new IllegalStateException("first");
         var later = new IllegalArgumentException("later");
 
-        Exception thrown = assertThrows(Exception.class, () -> ResourceCleanup.closeAll(
+        var thrown = assertThrows(IllegalStateException.class, () -> ResourceCleanup.closeAll(
+                null,
                 () -> { closed.add("first"); throw first; },
+                () -> { closed.add("same failure"); throw first; },
                 () -> closed.add("healthy"),
                 () -> { closed.add("last"); throw later; }));
 
         assertSame(first, thrown);
         assertArrayEquals(new Throwable[]{later}, thrown.getSuppressed());
-        assertEquals(List.of("first", "healthy", "last"), closed);
+        assertEquals(List.of("first", "same failure", "healthy", "last"), closed);
     }
 
     @Test
@@ -63,13 +65,5 @@ class ResourceCleanupTest {
                 () -> closed.add("remaining"))));
 
         assertEquals(List.of("remaining"), closed);
-    }
-
-    @Test
-    void permitsAbsentResourcesAndTheSameFailureInstance() {
-        var failure = new IllegalStateException("shared failure");
-        assertSame(failure, assertThrows(IllegalStateException.class, () -> ResourceCleanup.closeAll(
-                null, () -> { throw failure; }, () -> { throw failure; })));
-        assertEquals(0, failure.getSuppressed().length);
     }
 }
