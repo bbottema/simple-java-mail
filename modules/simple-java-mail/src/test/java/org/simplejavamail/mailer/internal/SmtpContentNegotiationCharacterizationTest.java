@@ -177,17 +177,26 @@ class SmtpContentNegotiationCharacterizationTest {
     }
 
     @Test
-    void ordinaryComposedMailStaysSevenBitByDefaultWhenEightBitMimeIsAvailable() throws Exception {
-        try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, UTF_8, peer -> {
-            peer.greet("250-localhost\r\n250 8BITMIME");
+    void composedMailRetainsItsEncodingWithoutBothEightBitMimeOptInAndServerSupport() throws Exception {
+        final AtomicInteger connections = new AtomicInteger();
+        try (ScriptedSmtpServer server = new ScriptedSmtpServer(2, UTF_8, peer -> {
+            final boolean advertisesEightBitMime = connections.getAndIncrement() == 0;
+            peer.greet(advertisesEightBitMime ? "250-localhost\r\n250 8BITMIME" : "250 localhost");
             final String content = acceptMessage(peer, MAIL_FROM, "", RECIPIENT);
-            assertThat(content).contains("Content-Transfer-Encoding: quoted-printable")
+            assertThat(content).as("server advertises 8BITMIME: %s", advertisesEightBitMime)
+                    .contains("Content-Transfer-Encoding: quoted-printable")
                     .contains("Synthetic caf=C3=A9 content.")
                     .doesNotContain("Content-Transfer-Encoding: 8bit");
             finishConnection(peer);
-        }); Mailer mailer = builder(server).buildMailer()) {
-            mailer.sync().sendMail(eightBitCandidate());
+        })) {
+            try (Mailer mailer = builder(server).buildMailer()) {
+                mailer.sync().sendMail(eightBitCandidate());
+            }
+            try (Mailer mailer = builder(server).withProperty("mail.smtp.allow8bitmime", true).buildMailer()) {
+                mailer.sync().sendMail(eightBitCandidate());
+            }
         }
+        assertThat(connections).hasValue(2);
     }
 
     @Test
@@ -219,20 +228,6 @@ class SmtpContentNegotiationCharacterizationTest {
             assertThat(content).contains("Content-Transfer-Encoding: 8bit")
                     .contains(EIGHT_BIT_TEXT)
                     .doesNotContain("Content-Transfer-Encoding: quoted-printable");
-            finishConnection(peer);
-        }); Mailer mailer = builder(server).withProperty("mail.smtp.allow8bitmime", true).buildMailer()) {
-            mailer.sync().sendMail(eightBitCandidate());
-        }
-    }
-
-    @Test
-    void enabledEightBitMimeKeepsSevenBitTransferEncodingWhenTheServerDoesNotAdvertiseSupport() throws Exception {
-        try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, UTF_8, peer -> {
-            peer.greet("250 localhost");
-            final String content = acceptMessage(peer, MAIL_FROM, "", RECIPIENT);
-            assertThat(content).contains("Content-Transfer-Encoding: quoted-printable")
-                    .contains("Synthetic caf=C3=A9 content.")
-                    .doesNotContain("Content-Transfer-Encoding: 8bit");
             finishConnection(peer);
         }); Mailer mailer = builder(server).withProperty("mail.smtp.allow8bitmime", true).buildMailer()) {
             mailer.sync().sendMail(eightBitCandidate());
