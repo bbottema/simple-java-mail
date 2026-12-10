@@ -11,6 +11,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.jar.Manifest;
 
 import static testutil.configcontracts.ConfigurationContractCoverage.record;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -21,6 +22,16 @@ public class SpringModulePackagingTest {
 			"META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports";
 	private static final String AUTO_CONFIGURATION_METADATA = "META-INF/spring-autoconfigure-metadata.properties";
 	private static final String CONFIGURATION_METADATA = "META-INF/spring-configuration-metadata.json";
+
+	@Test
+	void springIntegrationPackagesAreOptionalForBundleConsumers() throws Exception {
+		final File manifest = new File(productionRoot(), "META-INF/MANIFEST.MF");
+		try (var input = Files.newInputStream(manifest.toPath())) {
+			final String imports = new Manifest(input).getMainAttributes().getValue("Import-Package");
+			assertThat(imports).containsPattern("org\\.springframework\\.integration\\.handler[^,]*;resolution:=optional")
+					.containsPattern("org\\.springframework\\.messaging[^,]*;resolution:=optional");
+		}
+	}
 
 	@Test
 	public void productionOutputMustNotContainSpringApplicationConfig() throws URISyntaxException {

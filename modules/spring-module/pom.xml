@@ -20,6 +20,7 @@
     <properties>
         <automaticModuleName>org.simplejavamail.spring</automaticModuleName>
         <spring.version>5.3.39</spring.version>
+        <spring.integration.version>5.5.20</spring.integration.version>
     </properties>
 
     <dependencies>
@@ -46,6 +47,14 @@
         <dependency>
             <groupId>org.springframework</groupId>
             <artifactId>spring-beans</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Applications that wire the Toolbox endpoint supply their Spring Integration runtime. -->
+        <dependency>
+            <groupId>org.springframework.integration</groupId>
+            <artifactId>spring-integration-core</artifactId>
+            <version>${spring.integration.version}</version>
             <scope>provided</scope>
         </dependency>
 
@@ -104,6 +113,15 @@
 
     <build>
         <plugins>
+            <plugin>
+                <groupId>org.apache.felix</groupId>
+                <artifactId>maven-bundle-plugin</artifactId>
+                <configuration>
+                    <instructions>
+                        <Import-Package>org.springframework.integration.*;resolution:=optional,org.springframework.messaging*;resolution:=optional,*</Import-Package>
+                    </instructions>
+                </configuration>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>

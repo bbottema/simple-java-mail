@@ -59,6 +59,8 @@ class SimpleJavaMailPlainSpringRuntimeIsolationTest {
 			final boolean expectedActivation) throws Exception {
 		assertThatThrownBy(() -> plainSpringClassLoader.loadClass("org.springframework.boot.autoconfigure.AutoConfiguration"))
 				.isInstanceOf(ClassNotFoundException.class);
+		assertThatThrownBy(() -> plainSpringClassLoader.loadClass("org.springframework.integration.handler.AbstractReplyProducingMessageHandler"))
+				.isInstanceOf(ClassNotFoundException.class);
 
 		final Class<?> applicationContextType =
 				plainSpringClassLoader.loadClass("org.springframework.context.annotation.AnnotationConfigApplicationContext");
@@ -106,6 +108,8 @@ class SimpleJavaMailPlainSpringRuntimeIsolationTest {
 	private static URLClassLoader createPlainSpringClassLoader(final String classpathProperties) {
 		final URL[] classpathWithoutBoot = Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
 				.filter(path -> !Paths.get(path).getFileName().toString().startsWith("spring-boot"))
+				.filter(path -> !Paths.get(path).getFileName().toString().startsWith("spring-integration-"))
+				.filter(path -> !Paths.get(path).getFileName().toString().startsWith("spring-messaging-"))
 				.filter(path -> !Paths.get(path).getFileName().toString().startsWith("open-telemetry-module"))
 				.filter(path -> !Paths.get(path).getFileName().toString().startsWith("opentelemetry-"))
 				.map(SimpleJavaMailPlainSpringRuntimeIsolationTest::toUrl)
