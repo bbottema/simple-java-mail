@@ -17,6 +17,7 @@ class EmailAddressListConvenienceTest {
     @Test
     void listConveniencesKeepEveryMailboxNameOrderAndDuplicate() {
         final Email email = mail.emailBuilder().startingBlank()
+                .withReplyTo("Accounts", "Alice <alice@example.org>, bob@example.org")
                 .to("\"Doe, Alice\" <alice@example.org>, Bob <bob@example.org>; alice@example.org")
                 .cc("Team: carol@example.org, Dan <dan@example.org>;")
                 .bcc("Audit", "Original <archive@example.org>, backup@example.org")
@@ -30,14 +31,9 @@ class EmailAddressListConvenienceTest {
         assertThat(email.getCcRecipients()).extracting(Recipient::getAddress).containsExactly("carol@example.org", "dan@example.org");
         assertThat(email.getBccRecipients()).extracting(Recipient::getName).containsExactly("Audit", "Audit");
         assertThat(email.getReplyToRecipients()).extracting(Recipient::getAddress)
-                .containsExactly("alice@example.org", "bob@example.org", "reply@example.org");
-    }
-
-    @Test
-    void explicitReplyNameOverridesEveryParsedName() {
-        final Email email = mail.emailBuilder().startingBlank()
-                .withReplyTo("Accounts", "Alice <alice@example.org>, bob@example.org").buildEmail();
-        assertThat(email.getReplyToRecipients()).extracting(Recipient::getName).containsExactly("Accounts", "Accounts");
+                .containsExactly("alice@example.org", "bob@example.org", "alice@example.org", "bob@example.org", "reply@example.org");
+        assertThat(email.getReplyToRecipients()).extracting(Recipient::getName)
+                .containsExactly("Accounts", "Accounts", "Alice", "Bob", null);
     }
 
     @Test
