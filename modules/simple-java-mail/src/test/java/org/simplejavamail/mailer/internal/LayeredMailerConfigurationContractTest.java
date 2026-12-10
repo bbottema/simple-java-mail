@@ -24,6 +24,7 @@ import org.simplejavamail.api.mailer.config.SendingLimitsConfig;
 import org.simplejavamail.api.mailer.config.SessionDebugConfig;
 import org.simplejavamail.api.mailer.config.ValidationConfig;
 import org.simplejavamail.config.ConfigLoader;
+import org.simplejavamail.config.SimpleJavaMailConfig;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
 import org.simplejavamail.internal.modules.OpenTelemetryModule;
 import org.simplejavamail.internal.telemetry.MailSendTelemetryBridge;
@@ -34,6 +35,7 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -274,12 +276,17 @@ class LayeredMailerConfigurationContractTest {
     void everyLayeredScalarHonorsConfiguredJavaResetAndRestorationChoices(final Member member) throws Exception {
         // The same adapter checks its API/property category and the resulting public behavior.
         member.verifyCategoryBinding();
+        final Map<Integer, SimpleJavaMailConfig> captures = new HashMap<>();
         for (ChoiceScenario scenario : ChoiceScenario.values()) {
             final int source = scenario.source;
             final int local = scenario.local;
             if (local == 4 && (member == Member.SEND_DEADLINE || member == Member.LOGGING_ONLY)) { continue; }
-            final Map<String, Object> values = source == 0 ? Map.of() : Map.of("simplejavamail." + member.property, member.configured(member.value(source)));
-            final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().withMap(values).load());
+            final SimpleJavaMailConfig config = captures.computeIfAbsent(source, marker -> {
+                final Map<String, Object> values = marker == 0 ? Map.of()
+                        : Map.of("simplejavamail." + member.property, member.configured(member.value(marker)));
+                return ConfigLoader.builder().withMap(values).load();
+            });
+            final SimpleJavaMail mail = SimpleJavaMail.withConfig(config);
             final MailerRegularBuilder<?> builder = mail.mailerBuilder().withSMTPServerHost("relay.example.test");
             if (local == 1 || local == 2) { member.set(builder, member.value(local)); }
             if (local == 3) { member.set(builder, member.value(2)); member.reset(builder); }
