@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
@@ -328,35 +327,37 @@ class ExactEmailProtectionInspectionTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void signedSmimeWrapperKeepsUnopenedCiphertextUnknown(final boolean tampered) throws Exception {
+    @Test
+    void signedSmimeWrapperKeepsUnopenedCiphertextUnknown() throws Exception {
         final MimeBodyPart ciphertext = new MimeBodyPart(new ByteArrayInputStream(
                 resource("pkcs12/test messages/S_MIME test message encrypted.eml")));
         ciphertext.setHeader("X-Inner-Marker", "original");
         final byte[] signed = sign(ciphertext, false);
         final String wire = new String(signed, ISO_8859_1);
         assertThat(wire).contains("X-Inner-Marker: original");
-        final byte[] source = tampered ? wire.replace("X-Inner-Marker: original", "X-Inner-Marker: changed").getBytes(ISO_8859_1) : signed;
+        assertSignedWrapper(signed, SignatureVerification.VERIFIED);
+        final byte[] tampered = wire.replace("X-Inner-Marker: original", "X-Inner-Marker: changed").getBytes(ISO_8859_1);
+        assertSignedWrapper(tampered, SignatureVerification.INVALID);
+    }
 
+    private static void assertSignedWrapper(final byte[] source, final SignatureVerification expectedStatus) {
         final Email exact = exact(source);
 
         assertThat(exact.getInspection().getSmime().getSignatures()).isNotEmpty();
         assertThat(exact.getInspection().getSmime().getDecryptions()).noneMatch(attempt -> attempt.getStatus() == DecryptionStatus.DECRYPTED);
         assertThat(exact.getInspection().getSmime().getSignatures()).extracting(SignatureObservation::getStatus)
-                .contains(tampered ? SignatureVerification.INVALID : SignatureVerification.VERIFIED);
+                .contains(expectedStatus);
         assertThat(exact.getInspection().getSmime().getSignatures()).anySatisfy(signature -> assertThat(signature.getSignerName()).isNotBlank());
         assertThat(exact.getInspection().getOriginalMessage().readAllBytes()).containsExactly(source);
         assertThat(exact.getPlainText()).isNull();
         assertThat(exact.getInspection().getAttachment(0).getEncryptionStatus()).isEqualTo(org.simplejavamail.api.email.EncryptionStatus.ENCRYPTED);
-
 
         assertThat(EmailConverter.emailToEMLByteArray(exact)).containsExactly(source);
 
         // Known outer verification remains visible without claiming that unopened inner content was decrypted.
         final Email ordinary = MAIL.converter().fromEml(source).toEmail();
         assertThat(ordinary.getInspection().getSmime().getSignatures()).extracting(SignatureObservation::getStatus)
-                .contains(tampered ? SignatureVerification.INVALID : SignatureVerification.VERIFIED);
+                .contains(expectedStatus);
         assertThat(ordinary.getInspection().getSmime().getDecryptions()).noneMatch(attempt -> attempt.getStatus() == DecryptionStatus.DECRYPTED);
     }
 
