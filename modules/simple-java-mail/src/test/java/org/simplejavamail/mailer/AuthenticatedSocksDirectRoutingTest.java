@@ -46,36 +46,6 @@ class AuthenticatedSocksDirectRoutingTest {
         requireDirectRoute();
     }
 
-    @ParameterizedTest(name = "{0}, suppliedSession={1}")
-    @MethodSource("defaultRoutes")
-    void defaultOwnedAndSuppliedAngusRoutesSendWithoutABridge(final AuthenticatedSocksTestPeer.Protocol protocol,
-            final boolean supplied) throws Exception {
-        try (AuthenticatedSocksTestPeer proxy = new AuthenticatedSocksTestPeer(protocol);
-             Mailer mailer = builder(proxy, protocol, supplied).buildMailer()) {
-            assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
-            assertThat(proxy.authenticated()).isEqualTo(1);
-            assertThat(proxy.accepted()).isEqualTo(1);
-            assertThat(proxy.messages()).isEqualTo(1);
-            assertThat(proxy.tlsHandshakes()).isEqualTo(protocol == AuthenticatedSocksTestPeer.Protocol.SMTP ? 0 : 1);
-            proxy.assertHealthy();
-            assertDirectRoute(mailer, proxy, protocol);
-        }
-    }
-
-    @Test
-    void constructingAndInspectingTheDirectRouteCreatesNoNetworkActors() throws Exception {
-        try (AuthenticatedSocksTestPeer proxy = new AuthenticatedSocksTestPeer(AuthenticatedSocksTestPeer.Protocol.SMTP);
-             Mailer mailer = builder(proxy, AuthenticatedSocksTestPeer.Protocol.SMTP, false).buildMailer()) {
-            assertThat(proxy.accepted()).isZero();
-            assertThat(mailer.getProxyConfig().getRemoteProxyHost()).isEqualTo("127.0.0.1");
-            assertThat(mailer.getProxyConfig().getRemoteProxyPort()).isEqualTo(proxy.port());
-            mailer.getOperationalConfig();
-            mailer.getSession();
-            assertThat(proxy.accepted()).isZero();
-            assertDirectRoute(mailer, proxy, AuthenticatedSocksTestPeer.Protocol.SMTP);
-        }
-    }
-
     enum OfflineSend { LOGGING_ONLY_SINGLE, LOGGING_ONLY_BATCH, LOGGING_ONLY_CALLBACK, EMPTY_BATCH }
 
     @ParameterizedTest
@@ -114,8 +84,23 @@ class AuthenticatedSocksDirectRoutingTest {
             final boolean supplied) throws Exception {
         try (AuthenticatedSocksTestPeer proxy = new AuthenticatedSocksTestPeer(protocol);
              Mailer mailer = builder(proxy, protocol, supplied).buildMailer()) {
+            if (protocol == AuthenticatedSocksTestPeer.Protocol.SMTP && !supplied) {
+                assertThat(proxy.accepted()).isZero();
+                assertThat(mailer.getProxyConfig().getRemoteProxyHost()).isEqualTo("127.0.0.1");
+                assertThat(mailer.getProxyConfig().getRemoteProxyPort()).isEqualTo(proxy.port());
+                mailer.getOperationalConfig();
+                mailer.getSession();
+                assertDirectRoute(mailer, proxy, protocol);
+                assertThat(proxy.accepted()).isZero();
+            }
             assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
             assertThat(proxy.accepted()).isEqualTo(1);
+            assertThat(proxy.authenticated()).isEqualTo(1);
+            assertThat(proxy.messages()).isEqualTo(1);
+            assertThat(proxy.tlsHandshakes()).isEqualTo(protocol == AuthenticatedSocksTestPeer.Protocol.SMTP ? 0 : 1);
+            proxy.assertHealthy();
+            assertDirectRoute(mailer, proxy, protocol);
+
             assertThat(mailer.sync().probeConnection().isSuccessful()).isTrue();
             assertThat(proxy.accepted()).as("the dedicated probe opens another physical proxy socket").isEqualTo(2);
             assertThat(proxy.authenticated()).isEqualTo(2);
