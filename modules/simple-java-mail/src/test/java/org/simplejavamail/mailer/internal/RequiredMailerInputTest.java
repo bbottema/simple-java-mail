@@ -63,11 +63,17 @@ class RequiredMailerInputTest {
     }
 
     @Test
-    void rejectedDefaultsReplacementPreservesGovernanceForExistingAndFutureMailers() throws Exception {
+    void rejectedTemplateReplacementsPreserveDefaultsAndOverridesGovernance() throws Exception {
         final SimpleJavaMail factory = factory();
+        final CountingDelivery delivery = new CountingDelivery();
+        assertRejectedDefaultsReplacement(factory, delivery);
+        assertRejectedOverridesReplacement(factory, delivery);
+    }
+
+    private static void assertRejectedDefaultsReplacement(final SimpleJavaMail factory, final CountingDelivery delivery) throws Exception {
         final Email defaults = factory.emailBuilder().startingBlank().withSubject("Default subject").buildEmail();
         final MailerRegularBuilder<?> builder = factory.mailerBuilder()
-                .withCustomMailer(new CountingDelivery()).withEmailDefaults(defaults);
+                .withCustomMailer(delivery).withEmailDefaults(defaults);
         try (Mailer original = builder.buildMailer()) {
             assertThatThrownBy(() -> builder.withEmailDefaults(null)).isInstanceOf(NullPointerException.class);
 
@@ -81,12 +87,10 @@ class RequiredMailerInputTest {
         }
     }
 
-    @Test
-    void rejectedOverridesReplacementPreservesGovernanceForExistingAndFutureMailers() throws Exception {
-        final SimpleJavaMail factory = factory();
+    private static void assertRejectedOverridesReplacement(final SimpleJavaMail factory, final CountingDelivery delivery) throws Exception {
         final Email overrides = factory.emailBuilder().startingBlank().withSubject("Required subject").buildEmail();
         final MailerRegularBuilder<?> builder = factory.mailerBuilder()
-                .withCustomMailer(new CountingDelivery()).withEmailOverrides(overrides);
+                .withCustomMailer(delivery).withEmailOverrides(overrides);
         try (Mailer original = builder.buildMailer()) {
             assertThatThrownBy(() -> builder.withEmailOverrides(null)).isInstanceOf(NullPointerException.class);
 
