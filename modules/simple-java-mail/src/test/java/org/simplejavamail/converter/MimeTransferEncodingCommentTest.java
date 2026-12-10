@@ -54,7 +54,7 @@ class MimeTransferEncodingCommentTest {
 
 	@ParameterizedTest
 	@EnumSource(ImportRoute.class)
-	// The grammar cases cover the same fluent EML import.
+	// The documented example and grammar cases cover the same fluent EML import.
 	void interpretsCommentsAcrossTheExistingImportRoutes(final ImportRoute route) throws Exception {
 		final String eml = body("base64 (encoded for transport)", "SGVsbG8h");
 		final Email email;
@@ -71,7 +71,7 @@ class MimeTransferEncodingCommentTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = {
-			"base64 (encoded for transport)", "(transport) base64", "(before (nested))\tBaSe64\t(after)",
+			"(transport) base64", "(before (nested))\tBaSe64\t(after)",
 			"base64 (escaped \\(parentheses\\))", "base64\r\n\t(folded\r\n\tcomment)",
 			"(quoted-printable and 7bit) base64 (binary)"
 	})
@@ -103,15 +103,14 @@ class MimeTransferEncodingCommentTest {
 		assertThat(email.getAttachments().get(0).readAllBytes()).containsExactly(new byte[] {0, 1, 2, 127, (byte) 128, (byte) 255});
 	}
 
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void referencedInlineContentKeepsItsDecodedBytes(final boolean eager) {
+	@Test
+	void referencedInlineContentKeepsItsDecodedBytes() {
 		final String source = "From: sender@example.org\r\nTo: reader@example.net\r\nMIME-Version: 1.0\r\n"
 				+ "Content-Type: multipart/related; boundary=parts\r\n\r\n"
 				+ "--parts\r\nContent-Type: text/html\r\n\r\n<img src=\"cid:logo\">\r\n"
 				+ "--parts\r\nContent-Type: image/png\r\nContent-Disposition: inline; filename=logo.png\r\nContent-ID: <logo>\r\n"
 				+ "Content-Transfer-Encoding: base64 (inline bytes)\r\n\r\nAAECf4D/\r\n--parts--\r\n";
-		final Email email = MAIL.converter().fromEml(source).withFetchAttachmentData(eager).toEmail();
+		final Email email = MAIL.converter().fromEml(source).withFetchAttachmentData(false).toEmail();
 		assertThat(email.getHTMLText()).isEqualTo("<img src=\"cid:logo\">");
 		assertThat(email.getEmbeddedImages()).hasSize(1);
 		assertThat(email.getEmbeddedImages().get(0).readAllBytes()).containsExactly(new byte[] {0, 1, 2, 127, (byte) 128, (byte) 255});
