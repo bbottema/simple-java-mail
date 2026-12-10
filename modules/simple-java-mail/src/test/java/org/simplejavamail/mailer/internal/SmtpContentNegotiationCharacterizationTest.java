@@ -80,27 +80,20 @@ class SmtpContentNegotiationCharacterizationTest {
     }
 
     @Test
-    void defaultUtf8RejectsAnInternationalizedRecipientWithoutNegotiatedSupport() throws Exception {
-        final String internationalizedRecipient = "müller@example.test";
-        try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, UTF_8, peer -> {
+    void defaultUtf8RejectsInternationalizedEnvelopeAddressesWithoutNegotiatedSupport() throws Exception {
+        try (ScriptedSmtpServer server = new ScriptedSmtpServer(2, UTF_8, peer -> {
             peer.greet("250 localhost");
             finishConnection(peer);
-        }); Mailer mailer = builder(server).buildMailer()) {
-            assertCompatibilityFailure(catchThrowable(() -> mailer.sync().sendMail(
-                    composedEmail("sender@example.test", internationalizedRecipient, "ASCII subject", "ASCII body"))),
-                    "does not advertise SMTPUTF8");
+        })) {
+            assertMissingSmtpUtf8(server, "sender@example.test", "m\u00fcller@example.test");
+            assertMissingSmtpUtf8(server, "s\u00e9nd\u00e9r@example.test", RECIPIENT);
         }
     }
 
-    @Test
-    void defaultUtf8RejectsAnInternationalizedSenderWithoutNegotiatedSupport() throws Exception {
-        final String internationalizedSender = "séndér@example.test";
-        try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, UTF_8, peer -> {
-            peer.greet("250 localhost");
-            finishConnection(peer);
-        }); Mailer mailer = builder(server).buildMailer()) {
+    private static void assertMissingSmtpUtf8(final ScriptedSmtpServer server, final String sender, final String recipient) throws Exception {
+        try (Mailer mailer = builder(server).buildMailer()) {
             assertCompatibilityFailure(catchThrowable(() -> mailer.sync().sendMail(
-                    composedEmail(internationalizedSender, RECIPIENT, "ASCII subject", "ASCII body"))),
+                    composedEmail(sender, recipient, "ASCII subject", "ASCII body"))),
                     "does not advertise SMTPUTF8");
         }
     }
