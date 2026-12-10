@@ -157,11 +157,19 @@ class DeliveryStatusReportTest {
 	}
 
 	@Test
-	void recoversZeroPaddedStatusesWithoutRewritingExactSourceBytes() throws Exception {
-		final byte[] bytes = report(MESSAGE_FIELDS + "\r\n" + FAILED_RECIPIENT.replace("5.1.1", "5.01.001")).getBytes(UTF_8);
-		final Email email = SimpleJavaMail.fromDefaults().emailBuilder().startingFromExactEml(bytes)
-				.withEnvelopeRecipients("archive@example.test").buildEmail();
-		assertThat(email.getDeliveryStatusReport().getRecipients().get(0).getStatusCode().toString()).isEqualTo("5.1.1");
+	void recoversStatusPaddingAndDateCommentsWithoutRewritingExactSourceBytes() throws Exception {
+		final byte[] bytes = report(MESSAGE_FIELDS + "\r\n" + FAILED_RECIPIENT.replace("5.1.1", "5.01.001")
+				+ "Last-Attempt-Date: Fri, 16 Oct 2026 10:20:30 +0200 (CEST)\r\n"
+				+ "Will-Retry-Until: Sat, 17 Oct 2026 10:20:30 +0200 (relay time)\r\n").getBytes(UTF_8);
+		final ExactEmailBuilder builder = SimpleJavaMail.fromDefaults().emailBuilder().startingFromExactEml(bytes)
+				.withEnvelopeRecipients("archive@example.test");
+		assertThat(builder.getDeliveryStatusReport().getEnvelopeId()).isEqualTo("order-123");
+		final Email email = builder.buildEmail();
+		assertThat(email.getDeliveryStatusReport().getEnvelopeId()).isEqualTo("order-123");
+		final RecipientDeliveryReport recipient = email.getDeliveryStatusReport().getRecipients().get(0);
+		assertThat(recipient.getLastAttemptAt()).isEqualTo(Instant.parse("2026-10-16T08:20:30Z"));
+		assertThat(recipient.getRetryUntil()).isEqualTo(Instant.parse("2026-10-17T08:20:30Z"));
+		assertThat(recipient.getStatusCode().toString()).isEqualTo("5.1.1");
 		assertThat(email.getDeliveryStatusReport().getWarnings()).singleElement().asString().contains("zero-padded");
 		assertThat(EmailConverter.mimeMessageToEMLByteArray(EmailConverter.emailToMimeMessage(email))).containsExactly(bytes);
 		final DeliveryStatusReport longPadding = convert(report(MESSAGE_FIELDS + "\r\n"
@@ -262,23 +270,6 @@ class DeliveryStatusReportTest {
 			assertThat(recipient.getRetryUntil()).as("%s %s", route, zone).isEqualTo(Instant.parse(expected));
 			assertThat(status.getWarnings()).isEmpty();
 		}
-	}
-
-	@Test
-	void interpretsDateCommentsWithoutRewritingExactSourceBytes() throws Exception {
-		final byte[] bytes = report(MESSAGE_FIELDS + "\r\n" + FAILED_RECIPIENT
-				+ "Last-Attempt-Date: Fri, 16 Oct 2026 10:20:30 +0200 (CEST)\r\n"
-				+ "Will-Retry-Until: Sat, 17 Oct 2026 10:20:30 +0200 (relay time)\r\n").getBytes(UTF_8);
-		final ExactEmailBuilder builder = SimpleJavaMail.fromDefaults().emailBuilder().startingFromExactEml(bytes)
-				.withEnvelopeRecipients("archive@example.test");
-		assertThat(builder.getDeliveryStatusReport().getEnvelopeId()).isEqualTo("order-123");
-		final Email email = builder.buildEmail();
-		assertThat(email.getDeliveryStatusReport().getEnvelopeId()).isEqualTo("order-123");
-		final RecipientDeliveryReport recipient = email.getDeliveryStatusReport().getRecipients().get(0);
-		assertThat(recipient.getLastAttemptAt()).isEqualTo(Instant.parse("2026-10-16T08:20:30Z"));
-		assertThat(recipient.getRetryUntil()).isEqualTo(Instant.parse("2026-10-17T08:20:30Z"));
-		assertThat(email.getDeliveryStatusReport().getWarnings()).isEmpty();
-		assertThat(EmailConverter.mimeMessageToEMLByteArray(EmailConverter.emailToMimeMessage(email))).containsExactly(bytes);
 	}
 
 	@Test
