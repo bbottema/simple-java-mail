@@ -321,11 +321,14 @@ class LayeredEmailConfigurationContractTest {
             this.property = property; this.category = category; this.methods = methods;
         }
         boolean visibleRecipients() { return this == TO || this == CC || this == BCC; }
+        RecipientType recipientType() {
+            return this == CC ? RecipientType.CC : this == BCC ? RecipientType.BCC : RecipientType.TO;
+        }
     }
 
-    private static final List<CollectionCase> COLLECTION_MAPPING_CASES = List.of(
-            CollectionCase.DEFAULT, CollectionCase.SUBMITTED_DUPLICATES,
-            CollectionCase.TEMPLATE_ADDITIONS, CollectionCase.FIELD_OVERRIDE_SUPPRESSED);
+    private static final List<CollectionField> VISIBLE_RECIPIENT_FIELDS = List.of(CollectionField.TO, CollectionField.CC, CollectionField.BCC);
+    private static final List<CollectionCase> COLLECTION_SOURCE_CASES = List.of(
+            CollectionCase.DEFAULT, CollectionCase.SUBMITTED_DUPLICATES, CollectionCase.TEMPLATE_ADDITIONS);
 
     enum CollectionCase {
         DEFAULT("A A B", "", "", 0), SUBMITTED_DUPLICATES("", "A A B", "", 0),
@@ -347,17 +350,57 @@ class LayeredEmailConfigurationContractTest {
         final Map<String, AttachmentResource> resources = Map.of("A", resource("A", reads), "B", resource("B", reads), "C", resource("C", reads));
         for (CollectionField field : CollectionField.values()) {
             assertApiCategory(field.category, EmailPopulatingBuilder.class, field.methods);
-            for (CollectionCase scenario : COLLECTION_MAPPING_CASES) {
-                verifyCollection(field, scenario, resources, false);
+            if (!field.visibleRecipients()) {
+                for (CollectionCase scenario : COLLECTION_SOURCE_CASES) { verifyCollection(field, scenario, resources, false); }
             }
+            verifyCollection(field, CollectionCase.FIELD_OVERRIDE_SUPPRESSED, resources, false);
             if (field.visibleRecipients()) { verifyCollection(field, CollectionCase.FIELD_OVERRIDE_SUPPRESSED, resources, true); }
         }
         final EnumSet<CollectionCase> additionalRules = EnumSet.allOf(CollectionCase.class);
-        additionalRules.removeAll(COLLECTION_MAPPING_CASES);
+        additionalRules.removeAll(COLLECTION_SOURCE_CASES);
+        additionalRules.remove(CollectionCase.FIELD_OVERRIDE_SUPPRESSED);
+        for (CollectionCase scenario : COLLECTION_SOURCE_CASES) { verifyVisibleRecipientSources(scenario); }
         for (CollectionCase scenario : additionalRules) { verifyCollection(CollectionField.TO, scenario, resources, false); }
         // ALL_RECIPIENTS belongs to visible recipient roles, not Reply-To or envelope/resource collections.
         verifyCollection(CollectionField.REPLY_TO, CollectionCase.FIELD_OVERRIDE_SUPPRESSED, resources, true);
         assertThat(reads).hasValue(0);
+    }
+
+    private void verifyVisibleRecipientSources(final CollectionCase scenario) throws Exception {
+        try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true)
+                .withEmailDefaults(visibleRecipientTemplate(scenario.defaults))
+                .withEmailOverrides(visibleRecipientTemplate(scenario.overrides)).buildMailer()) {
+            final Email provided = visibleRecipientTemplate(scenario.submitted);
+            final List<String> expected = merge(scenario.defaults, scenario.submitted, scenario.overrides, scenario.flags);
+            final Email completed = mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(provided);
+            assertVisibleRecipients(completed, scenario, expected);
+            assertVisibleRecipients(mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(completed), scenario, expected);
+            assertVisibleRecipients(provided, scenario, scenario.submitted);
+        }
+        for (CollectionField field : VISIBLE_RECIPIENT_FIELDS) { record("field", "email." + field.property.name()); }
+        record("rule", "email.collection-additions");
+        record("rule", "email.repeated-completion");
+    }
+
+    private Email visibleRecipientTemplate(final List<String> values) {
+        final EmailPopulatingBuilder builder = mail.emailBuilder().startingBlank();
+        for (CollectionField field : VISIBLE_RECIPIENT_FIELDS) {
+            for (String value : values) {
+                final String name = field.name() + "-" + value;
+                builder.withRecipients(new Recipient(name, name + "@example.test", field.recipientType(), null));
+            }
+        }
+        return builder.buildEmail();
+    }
+
+    private static void assertVisibleRecipients(final Email email, final CollectionCase scenario, final List<String> expected) {
+        for (CollectionField field : VISIBLE_RECIPIENT_FIELDS) {
+            final List<String> actual = email.getRecipients().stream().filter(recipient -> recipient.getType() == field.recipientType())
+                    .map(Recipient::getName).collect(Collectors.toList());
+            final List<String> expectedNames = expected.stream().map(value -> field.name() + "-" + value).collect(Collectors.toList());
+            assertThat(actual).as("%s %s", field, scenario).containsExactlyElementsOf(expectedNames);
+        }
+        assertThat(email.getRecipients()).hasSize(VISIBLE_RECIPIENT_FIELDS.size() * expected.size());
     }
 
     private void verifyCollection(final CollectionField field, final CollectionCase scenario,
@@ -507,7 +550,7 @@ class LayeredEmailConfigurationContractTest {
         final EmailPopulatingBuilder builder = mail.emailBuilder().startingBlank()
                 .withTemplateOptions(options(allRecipients ? EmailProperty.ALL_RECIPIENTS : field.property, flags));
         for (String value : values) {
-            final RecipientType type = field == CollectionField.CC ? RecipientType.CC : field == CollectionField.BCC ? RecipientType.BCC : RecipientType.TO;
+            final RecipientType type = field.recipientType();
             final Recipient recipient = new Recipient(value, value + "@example.test", type, null);
             switch (field) {
                 case TO: case CC: case BCC: builder.withRecipients(recipient); break;
