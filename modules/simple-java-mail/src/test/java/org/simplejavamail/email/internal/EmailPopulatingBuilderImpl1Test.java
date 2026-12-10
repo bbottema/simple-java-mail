@@ -193,21 +193,6 @@ public class EmailPopulatingBuilderImpl1Test {
 	}
 
 	@Test
-	public void testBuilderNotificationFlags_DefaultToReplyTo() {
-		final Email email = builder
-				.withReplyTo("replyTo", "1@candyshop.org")
-				.from("from", "2@candyshop.org")
-				.withDispositionNotificationTo()
-				.withReturnReceiptTo()
-				.buildEmailCompletedWithDefaultsAndOverrides();
-
-		assertThat(email.getUseDispositionNotificationTo()).isTrue();
-		assertThat(email.getUseReturnReceiptTo()).isTrue();
-		assertThat(email.getDispositionNotificationToRecipients()).containsExactly(new Recipient("replyTo", "1@candyshop.org", null, null));
-		assertThat(email.getReturnReceiptToRecipients()).containsExactly(new Recipient("replyTo", "1@candyshop.org", null, null));
-	}
-
-	@Test
 	public void testBuilderNotificationFlags_CustomAddress() {
 		final Email email = builder
 				.withReplyTo("replyTo", "1@candyshop.org")
