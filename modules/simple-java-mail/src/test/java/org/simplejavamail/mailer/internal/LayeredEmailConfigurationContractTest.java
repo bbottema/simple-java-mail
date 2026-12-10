@@ -33,6 +33,7 @@ import java.util.Collection;
 import java.util.EnumSet;
 import java.util.Date;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -439,26 +440,36 @@ class LayeredEmailConfigurationContractTest {
     @Test
     void headersResolveCaseInsensitivelyAndReplaceTheWholeValueList() throws Exception {
         assertApiCategory(EMAIL_HEADER_COLLECTION, EmailPopulatingBuilder.class, "withHeader", "withHeaders", "clearHeaders");
+        final Map<List<List<String>>, List<HeaderCase>> byTemplates = new LinkedHashMap<>();
         for (HeaderCase scenario : HeaderCase.values()) {
+            final List<List<String>> key = List.of(scenario.defaults, scenario.overrides);
+            byTemplates.computeIfAbsent(key, unused -> new ArrayList<>()).add(scenario);
+        }
+        for (List<HeaderCase> scenarios : byTemplates.values()) {
+            final HeaderCase templates = scenarios.get(0);
             try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true)
-                    .withEmailDefaults(mail.emailBuilder().startingBlank().withHeaders(Map.of("X-Layer", scenario.defaults)).withHeader("X-Default", "d").buildEmail())
-                    .withEmailOverrides(mail.emailBuilder().startingBlank().withHeaders(Map.of("x-layer", scenario.overrides)).withHeader("X-Override", "o").buildEmail()).buildMailer()) {
-                final Email input = mail.emailBuilder().startingBlank().withHeaders(Map.of("X-LAYER", scenario.submitted))
-                        .withTemplateOptions(options(EmailProperty.HEADERS, scenario.flags)).buildEmail();
-                final Map<String, Collection<String>> actual = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-                actual.putAll(mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(input).getHeaders());
-                final List<String> selected = !scenario.overrides.isEmpty() && overridesAllowed(scenario.flags) ? scenario.overrides
-                        : !scenario.submitted.isEmpty() ? scenario.submitted : defaultsAllowed(scenario.flags) ? scenario.defaults : List.of();
-                // Public header setters suppress repeated equal values before template resolution starts.
-                final List<String> expected = new ArrayList<>(new LinkedHashSet<>(selected));
-                if (expected.isEmpty()) { assertThat(actual).doesNotContainKey("X-Layer"); }
-                else { assertThat(actual.get("X-Layer")).containsExactlyElementsOf(expected); }
-                assertThat(actual.containsKey("X-Default")).isEqualTo(defaultsAllowed(scenario.flags));
-                assertThat(actual.containsKey("X-Override")).isEqualTo(overridesAllowed(scenario.flags));
-                record("field", "email.HEADERS");
-                record("rule", "email.headers");
+                    .withEmailDefaults(mail.emailBuilder().startingBlank().withHeaders(Map.of("X-Layer", templates.defaults)).withHeader("X-Default", "d").buildEmail())
+                    .withEmailOverrides(mail.emailBuilder().startingBlank().withHeaders(Map.of("x-layer", templates.overrides)).withHeader("X-Override", "o").buildEmail()).buildMailer()) {
+                for (HeaderCase scenario : scenarios) { verifyHeaderSelection(mailer, scenario); }
             }
         }
+    }
+
+    private void verifyHeaderSelection(final Mailer mailer, final HeaderCase scenario) {
+        final Email input = mail.emailBuilder().startingBlank().withHeaders(Map.of("X-LAYER", scenario.submitted))
+                .withTemplateOptions(options(EmailProperty.HEADERS, scenario.flags)).buildEmail();
+        final Map<String, Collection<String>> actual = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        actual.putAll(mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(input).getHeaders());
+        final List<String> selected = !scenario.overrides.isEmpty() && overridesAllowed(scenario.flags) ? scenario.overrides
+                : !scenario.submitted.isEmpty() ? scenario.submitted : defaultsAllowed(scenario.flags) ? scenario.defaults : List.of();
+        // Public header setters suppress repeated equal values before template resolution starts.
+        final List<String> expected = new ArrayList<>(new LinkedHashSet<>(selected));
+        if (expected.isEmpty()) { assertThat(actual).as("%s", scenario).doesNotContainKey("X-Layer"); }
+        else { assertThat(actual.get("X-Layer")).as("%s", scenario).containsExactlyElementsOf(expected); }
+        assertThat(actual.containsKey("X-Default")).isEqualTo(defaultsAllowed(scenario.flags));
+        assertThat(actual.containsKey("X-Override")).isEqualTo(overridesAllowed(scenario.flags));
+        record("field", "email.HEADERS");
+        record("rule", "email.headers");
     }
 
     enum RecipientCase {
