@@ -170,6 +170,7 @@ class LayeredEmailConfigurationContractTest {
         }
     }
 
+    private static final List<Scalar> TEXT_FIELDS = List.of(Scalar.SUBJECT, Scalar.PLAIN, Scalar.HTML);
     private static final List<Scalar> ENCODING_FIELDS = List.of(
             Scalar.ENCODING, Scalar.PLAIN_ENCODING, Scalar.HTML_ENCODING, Scalar.CALENDAR_ENCODING);
     private static final List<ScalarCase> FIELD_MAPPING_CASES = List.of(
@@ -208,13 +209,14 @@ class LayeredEmailConfigurationContractTest {
         // Four mapping cases per field are sufficient once source authority and eligibility are covered as rules.
         for (Scalar field : Scalar.values()) {
             field.verifyCategoryBinding();
-            final List<ScalarCase> scenarios = ENCODING_FIELDS.contains(field)
+            final List<ScalarCase> scenarios = ENCODING_FIELDS.contains(field) || TEXT_FIELDS.contains(field)
                     ? List.of(ScalarCase.FIELD_OVERRIDE_SUPPRESSED) : FIELD_MAPPING_CASES;
             for (ScalarCase scenario : scenarios) {
                 verifyScalar(field, scenario);
             }
         }
         verifyEncodingSelection();
+        verifyTextSelection();
     }
 
     @Test
@@ -235,12 +237,12 @@ class LayeredEmailConfigurationContractTest {
         final Email empty = mail.emailBuilder().startingBlank().buildEmail();
         try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true)
                 .withEmailDefaults(defaultTemplate).withEmailOverrides(empty).buildMailer()) {
-            verifyEncodings(mailer, empty, new ContentTransferEncoding[ENCODING_FIELDS.size()], defaults, ScalarCase.DEFAULT);
-            verifyEncodings(mailer, encodingTemplate(selected), selected, selected, ScalarCase.SUBMITTED);
+            verifyScalarSelection(ENCODING_FIELDS, mailer, empty, new ContentTransferEncoding[ENCODING_FIELDS.size()], defaults, ScalarCase.DEFAULT);
+            verifyScalarSelection(ENCODING_FIELDS, mailer, encodingTemplate(selected), selected, selected, ScalarCase.SUBMITTED);
         }
         try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true)
                 .withEmailDefaults(defaultTemplate).withEmailOverrides(encodingTemplate(selected)).buildMailer()) {
-            verifyEncodings(mailer, encodingTemplate(defaults), defaults, selected, ScalarCase.OVERRIDE);
+            verifyScalarSelection(ENCODING_FIELDS, mailer, encodingTemplate(defaults), defaults, selected, ScalarCase.OVERRIDE);
         }
         for (Scalar field : ENCODING_FIELDS) { record("field", "email." + field.property.name()); }
         record("rule", "email.scalar-precedence");
@@ -254,13 +256,36 @@ class LayeredEmailConfigurationContractTest {
                 .build()).buildEmail();
     }
 
-    private void verifyEncodings(final Mailer mailer, final Email raw, final ContentTransferEncoding[] submitted,
-            final ContentTransferEncoding[] expected, final ScalarCase scenario) {
+    private void verifyTextSelection() throws Exception {
+        final String[] defaults = {"default subject", "default plain text", "<p>Default HTML</p>"};
+        final String[] selected = {"selected subject", "selected plain text", "<p>Selected HTML</p>"};
+        final Email defaultTemplate = textTemplate(defaults);
+        final Email empty = mail.emailBuilder().startingBlank().buildEmail();
+        try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true)
+                .withEmailDefaults(defaultTemplate).withEmailOverrides(empty).buildMailer()) {
+            verifyScalarSelection(TEXT_FIELDS, mailer, empty, new String[TEXT_FIELDS.size()], defaults, ScalarCase.DEFAULT);
+            verifyScalarSelection(TEXT_FIELDS, mailer, textTemplate(selected), selected, selected, ScalarCase.SUBMITTED);
+        }
+        try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true)
+                .withEmailDefaults(defaultTemplate).withEmailOverrides(textTemplate(selected)).buildMailer()) {
+            verifyScalarSelection(TEXT_FIELDS, mailer, textTemplate(defaults), defaults, selected, ScalarCase.OVERRIDE);
+        }
+        for (Scalar field : TEXT_FIELDS) { record("field", "email." + field.property.name()); }
+        record("rule", "email.scalar-precedence");
+        record("rule", "email.repeated-completion");
+    }
+
+    private Email textTemplate(final String[] text) {
+        return mail.emailBuilder().startingBlank().withSubject(text[0]).withPlainText(text[1]).withHTMLText(text[2]).buildEmail();
+    }
+
+    private void verifyScalarSelection(final List<Scalar> fields, final Mailer mailer, final Email raw,
+            final Object[] submitted, final Object[] expected, final ScalarCase scenario) {
         final Email completed = mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(raw);
         final Email repeated = mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(completed);
         final Email copied = mail.emailBuilder().copying(completed).buildEmail();
-        for (int index = 0; index < ENCODING_FIELDS.size(); index++) {
-            final Scalar field = ENCODING_FIELDS.get(index);
+        for (int index = 0; index < fields.size(); index++) {
+            final Scalar field = fields.get(index);
             assertThat(field.get(completed)).as("%s %s", field, scenario).isEqualTo(expected[index]);
             assertThat(field.get(repeated)).as("%s %s after reapplying templates", field, scenario).isEqualTo(expected[index]);
             assertThat(field.get(copied)).as("%s %s after copying", field, scenario).isEqualTo(expected[index]);
