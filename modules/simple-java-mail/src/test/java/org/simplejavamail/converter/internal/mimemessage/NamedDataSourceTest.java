@@ -1,12 +1,7 @@
 package org.simplejavamail.converter.internal.mimemessage;
 
 import jakarta.activation.DataSource;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.Mockito;
-import org.mockito.junit.jupiter.MockitoExtension;
 import org.simplejavamail.internal.util.NamedDataSource;
 
 import java.io.ByteArrayInputStream;
@@ -14,47 +9,36 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
-@ExtendWith(MockitoExtension.class)
-public class NamedDataSourceTest {
-
-    @Mock
-    private DataSource dataSource;
-
-    @BeforeEach
-    public void setUp() throws IOException {
-        lenient().when(dataSource.getInputStream()).thenReturn(new ByteArrayInputStream("".getBytes()));
-        lenient().when(dataSource.getOutputStream()).thenReturn(new ByteArrayOutputStream());
-        lenient().when(dataSource.getContentType()).thenReturn("");
-    }
+class NamedDataSourceTest {
 
     @Test
-    public void renameWillWork() {
-        DataSource testDataSource = new NamedDataSource("newName", dataSource);
+    void renamesTheSourceAndDelegatesItsContentWithoutReplacingTheStreams() throws IOException {
+        final DataSource dataSource = mock(DataSource.class);
+        final var input = new ByteArrayInputStream(new byte[0]);
+        final var output = new ByteArrayOutputStream();
+        when(dataSource.getInputStream()).thenReturn(input);
+        when(dataSource.getOutputStream()).thenReturn(output);
+        when(dataSource.getContentType()).thenReturn("");
+
+        final DataSource testDataSource = new NamedDataSource("newName", dataSource);
         assertThat(testDataSource.getName()).isEqualTo("newName");
-        Mockito.verifyNoInteractions(dataSource);
-    }
+        verifyNoInteractions(dataSource);
 
-    @Test
-    public void inputStreamWillBeTheSame1() throws Exception {
-        DataSource testDataSource = new NamedDataSource("newName", dataSource);
-        testDataSource.getInputStream();
+        final var borrowedInput = testDataSource.getInputStream();
         verify(dataSource).getInputStream();
-    }
+        assertThat(borrowedInput).isSameAs(input);
 
-    @Test
-    public void outputStreamWillBeTheSame1() throws Exception {
-        DataSource testDataSource = new NamedDataSource("newName", dataSource);
-        testDataSource.getOutputStream();
+        final var borrowedOutput = testDataSource.getOutputStream();
         verify(dataSource).getOutputStream();
-    }
+        assertThat(borrowedOutput).isSameAs(output);
 
-    @Test
-    public void contentTypeStreamWillBeTheSame1() {
-        DataSource testDataSource = new NamedDataSource("newName", dataSource);
-        testDataSource.getContentType();
+        final String mediaType = testDataSource.getContentType();
         verify(dataSource).getContentType();
+        assertThat(mediaType).isEqualTo("application/octet-stream");
     }
 }
