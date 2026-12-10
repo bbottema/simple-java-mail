@@ -48,6 +48,7 @@ import static testutil.MailerTestConfig.updateMailer;
 import static jakarta.mail.Message.RecipientType.TO;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.mockStatic;
 
 @Timeout(20)
@@ -101,17 +102,26 @@ class MailSendQueueTest {
         transport.release.countDown();
         final AtomicReference<Mailer> owner = new AtomicReference<>();
         final AtomicReference<Throwable> closeFailure = new AtomicReference<>();
+        final AtomicBoolean shutdownBeforeAsyncClose = new AtomicBoolean(true);
+        final AtomicReference<CompletableFuture<Void>> closing = new AtomicReference<>();
+        final AtomicBoolean pendingInObserver = new AtomicBoolean();
+        final AtomicReference<Throwable> waitFailure = new AtomicReference<>();
         try (Mailer mailer = builder(transport).withSendHandlers(MailSendHandlers.builder().withResultObserver(outcome -> {
-            try {
-                owner.get().close();
-            } catch (Exception failure) {
-                closeFailure.set(failure);
-            }
+            final Mailer invoking = owner.get();
+            closeFailure.set(catchThrowable(invoking::close));
+            shutdownBeforeAsyncClose.set(snapshot(invoking).isShutdown());
+            final CompletableFuture<Void> cleanup = invoking.closeAsync();
+            closing.set(cleanup);
+            pendingInObserver.set(!cleanup.isDone());
+            waitFailure.set(catchThrowable(invoking::close));
         }).build()).buildMailer()) {
             owner.set(mailer);
             mailer.async().sendMail(email("observed")).getCompletion().get(5, TimeUnit.SECONDS);
             assertThat(closeFailure.get()).isInstanceOf(IllegalStateException.class).hasMessageContaining("own shutdown");
-            assertThat(snapshot(mailer).isShutdown()).isFalse();
+            assertThat(shutdownBeforeAsyncClose).isFalse();
+            assertThat(pendingInObserver).isTrue();
+            assertThat(waitFailure.get()).isInstanceOf(IllegalStateException.class).hasMessageContaining("own shutdown");
+            closing.get().get(5, TimeUnit.SECONDS);
         }
     }
 
