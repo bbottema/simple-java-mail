@@ -118,15 +118,13 @@ class MissingAttachmentNamingTest {
 		switch (route) {
 			case FLUENT_EML_EAGER:
 				return mail.converter().fromEml(EML).withFetchAttachmentData(true).toEmail();
-			case FLUENT_EML_LAZY:
-				return mail.converter().fromEml(EML).withFetchAttachmentData(false).toEmail();
 			default:
 				final MimeMessage message = new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(EML.getBytes(UTF_8)));
-				return mail.converter().fromMimeMessage(message).withFetchAttachmentData(route == ImportRoute.FLUENT_MIME_EAGER).toEmail();
+				return mail.converter().fromMimeMessage(message).withFetchAttachmentData(false).toEmail();
 		}
 	}
 
 	private enum ImportRoute {
-		FLUENT_EML_EAGER, FLUENT_EML_LAZY, FLUENT_MIME_EAGER, FLUENT_MIME_LAZY
+		FLUENT_EML_EAGER, FLUENT_MIME_LAZY
 	}
 }

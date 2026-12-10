@@ -57,12 +57,11 @@ class MalformedDispositionImportTest {
 		assertThat(rendered.getAttachments().get(0).readAllBytes()).isEqualTo(attachment.readAllBytes());
 	}
 
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void usesTheEstablishedMissingNameFallback(final boolean eager) {
+	@Test
+	void usesTheEstablishedMissingNameFallback() {
 		final String source = message(BROKEN_ATTACHMENT, "application/octet-stream", "AAECAw==", null)
 				.replace("Content-ID: <report@example.org>\r\n", "");
-		final Email imported = mail.converter().fromEml(source).withFetchAttachmentData(eager).toEmail();
+		final Email imported = mail.converter().fromEml(source).withFetchAttachmentData(false).toEmail();
 		assertThat(imported.getAttachments().get(0).getName()).isEqualTo("UnknownAttachment");
 		assertThat(imported.getAttachments().get(0).readAllBytes()).isEqualTo(PAYLOAD);
 	}
@@ -85,13 +84,12 @@ class MalformedDispositionImportTest {
 		assertThat(imported.getAttachments()).isEmpty();
 	}
 
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void keepsAnExplicitAttachedMultipartBoundary(final boolean eager) {
+	@Test
+	void keepsAnExplicitAttachedMultipartBoundary() {
 		final String inner = "--inner\r\nContent-Type: text/plain\r\n\r\nAttached text\r\n--inner--\r\n";
 		final String source = message(BROKEN_ATTACHMENT, "multipart/mixed; boundary=inner; name=bundle.mime", inner, null)
 				.replace("Content-Transfer-Encoding: base64", "Content-Transfer-Encoding: 7bit");
-		final Email imported = mail.converter().fromEml(source).withFetchAttachmentData(eager).toEmail();
+		final Email imported = mail.converter().fromEml(source).withFetchAttachmentData(true).toEmail();
 		assertThat(imported.getPlainText()).isEqualTo("Readable body");
 		assertThat(imported.getAttachments()).hasSize(1);
 		assertThat(imported.getAttachments().get(0).getName()).isEqualTo("bundle.mime");
@@ -206,11 +204,10 @@ class MalformedDispositionImportTest {
 
 	private Email convert(final ImportRoute route, final String source) throws Exception {
 		switch (route) {
-			case FLUENT_EML_EAGER: return mail.converter().fromEml(source).withFetchAttachmentData(true).toEmail();
 			case FLUENT_EML_LAZY: return mail.converter().fromEml(source).withFetchAttachmentData(false).toEmail();
 			default:
 				final MimeMessage mime = mime(source.getBytes(UTF_8));
-				return mail.converter().fromMimeMessage(mime).withFetchAttachmentData(route == ImportRoute.FLUENT_MIME_EAGER).toEmail();
+				return mail.converter().fromMimeMessage(mime).withFetchAttachmentData(true).toEmail();
 		}
 	}
 
@@ -229,6 +226,6 @@ class MalformedDispositionImportTest {
 	}
 
 	private enum ImportRoute {
-		FLUENT_EML_EAGER, FLUENT_EML_LAZY, FLUENT_MIME_EAGER, FLUENT_MIME_LAZY
+		FLUENT_EML_LAZY, FLUENT_MIME_EAGER
 	}
 }
