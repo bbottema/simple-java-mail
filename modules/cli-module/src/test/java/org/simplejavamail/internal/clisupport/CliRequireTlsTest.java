@@ -48,29 +48,23 @@ class CliRequireTlsTest {
     }
 
     @Test
-    void generatedHelpExplainsBothFlags() {
+    void helpListsAndExplainsBothOnwardDeliveryFlags() {
         try (CliExecutionEnvironment environment = new CliExecutionEnvironment(ConfigLoader.builder().load(), mock(MailerProvider.class))) {
             final CliExecutionResult help = execute(environment, List.of("send", "--help"));
-
             assertThat(help.exitCode()).isZero();
             assertThat(help.stdout()).contains("--email:withTlsRequiredForOnwardDelivery",
                     "--email:withExactTlsRequiredForOnwardDelivery");
+
+            assertOnwardDeliveryHelp(execute(environment, List.of("send", "--email:withTlsRequiredForOnwardDelivery--help")));
+            final CliExecutionResult exact = execute(environment, List.of("send", "--email:withExactTlsRequiredForOnwardDelivery--help"));
+            assertOnwardDeliveryHelp(exact);
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-            "--email:withTlsRequiredForOnwardDelivery--help",
-            "--email:withExactTlsRequiredForOnwardDelivery--help"
-    })
-    void optionHelpDistinguishesOnwardDeliveryFromTheFirstHop(final String option) {
-        try (CliExecutionEnvironment environment = new CliExecutionEnvironment(ConfigLoader.builder().load(), mock(MailerProvider.class))) {
-            final CliExecutionResult help = execute(environment, List.of("send", option));
-
-            assertThat(help.exitCode()).isZero();
-            assertThat(help.stdout()).contains("onward delivery", "REQUIRETLS")
-                    .doesNotContain("best effort");
-        }
+    private static void assertOnwardDeliveryHelp(final CliExecutionResult help) {
+        assertThat(help.exitCode()).isZero();
+        assertThat(help.stdout()).contains("onward delivery", "REQUIRETLS")
+                .doesNotContain("best effort");
     }
 
     private List<String> arguments(final boolean exact) throws Exception {
