@@ -343,21 +343,46 @@ class SmtpRecipientRepliesTest {
 		}
 	}
 
-	@ParameterizedTest
-	@CsvSource({"true, /pkcs12/test messages/S_MIME test message signed.eml", "false, /pkcs12/test messages/S_MIME test message signed.eml",
-			"true, /openpgpjs/signed-mixed.eml"})
-	void recipientChoicePreservesRealSignedEmlOnTheWire(final boolean continueSending, final String resource) throws Exception {
-		final byte[] signedBytes;
-		try (InputStream input = Objects.requireNonNull(getClass().getResourceAsStream(resource))) {
-			signedBytes = input.readAllBytes();
+	@Test
+	void recipientChoicePreservesRealSmimeOnTheWire() throws Exception {
+		final byte[] signedBytes = readSignedFixture("/pkcs12/test messages/S_MIME test message signed.eml");
+		try (RecipientSmtpServer server = new RecipientSmtpServer()) {
+			assertSignedRecipientChoice(server, signedBytes, false, MailSubmissionStatus.REJECTED);
+			assertThat(server.connections).hasValue(1);
+			assertThat(server.dataCommands).hasValue(0);
+			assertThat(server.contents).isEmpty();
+
+			assertSignedRecipientChoice(server, signedBytes, true, MailSubmissionStatus.PARTIALLY_ACCEPTED);
+			assertThat(server.connections).hasValue(2);
+			assertThat(server.dataCommands).hasValue(1);
+			assertThat(server.contents).containsExactly(new String(signedBytes, StandardCharsets.US_ASCII));
 		}
+	}
+
+	@Test
+	void partialRecipientAcceptancePreservesRealOpenPgpOnTheWire() throws Exception {
+		final byte[] signedBytes = readSignedFixture("/openpgpjs/signed-mixed.eml");
+		try (RecipientSmtpServer server = new RecipientSmtpServer()) {
+			assertSignedRecipientChoice(server, signedBytes, true, MailSubmissionStatus.PARTIALLY_ACCEPTED);
+			assertThat(server.contents).containsExactly(new String(signedBytes, StandardCharsets.US_ASCII));
+		}
+	}
+
+	private byte[] readSignedFixture(final String resource) throws IOException {
+		try (InputStream input = Objects.requireNonNull(getClass().getResourceAsStream(resource))) {
+			return input.readAllBytes();
+		}
+	}
+
+	private static void assertSignedRecipientChoice(final RecipientSmtpServer server, final byte[] signedBytes,
+			final boolean continueSending, final MailSubmissionStatus expectedStatus) throws Exception {
 		final Email exact = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingFromExactEml(signedBytes)
-				.withEnvelopeRecipients("accepted@example.org", "temporary@example.org").withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withSendingToAcceptedRecipients(continueSending).build()).buildEmail();
-		try (RecipientSmtpServer server = new RecipientSmtpServer(); Mailer mailer = builder(server).buildMailer()) {
+				.withEnvelopeRecipients("accepted@example.org", "temporary@example.org")
+				.withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withSendingToAcceptedRecipients(continueSending).build()).buildEmail();
+		try (Mailer mailer = builder(server).buildMailer()) {
 			assertThat(mailer.rehearse(exact).getEmlBytes()).containsExactly(signedBytes);
 			final MailSubmissionReceipt receipt = failure(mailer, exact).getSubmissionReceipt().orElseThrow();
-			assertThat(receipt.getStatus()).isEqualTo(continueSending ? MailSubmissionStatus.PARTIALLY_ACCEPTED : MailSubmissionStatus.REJECTED);
-			assertThat(server.contents).containsExactlyElementsOf(continueSending ? List.of(new String(signedBytes, StandardCharsets.US_ASCII)) : List.of());
+			assertThat(receipt.getStatus()).isEqualTo(expectedStatus);
 		}
 	}
 
