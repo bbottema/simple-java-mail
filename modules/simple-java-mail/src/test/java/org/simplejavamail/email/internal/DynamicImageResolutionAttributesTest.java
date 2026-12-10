@@ -41,7 +41,9 @@ class DynamicImageResolutionAttributesTest {
             assertThat(input).isNotNull();
             content = input.readAllBytes();
         }
-        Files.write(images.resolve(REAL_IMAGE), content);
+        if (source != Source.CLASSPATH) {
+            Files.write(images.resolve(REAL_IMAGE), content);
+        }
 
         final Email email = mail.emailBuilder().startingBlank().withImageResolutionConfig(resolution(source))
                 .withHTMLText(before + REAL_IMAGE + after).buildEmail();

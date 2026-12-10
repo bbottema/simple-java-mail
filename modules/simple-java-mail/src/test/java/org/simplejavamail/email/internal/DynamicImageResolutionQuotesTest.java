@@ -38,7 +38,9 @@ class DynamicImageResolutionQuotesTest {
             assertThat(input).isNotNull();
             content = input.readAllBytes();
         }
-        Files.write(images.resolve(FILENAME), content);
+        if (source == Source.LOCAL_URL) {
+            Files.write(images.resolve(FILENAME), content);
+        }
         final Email email = mail.emailBuilder().startingBlank().withImageResolutionConfig(resolution(source, true))
                 .withHTMLText(image(FILENAME)).buildEmail();
 

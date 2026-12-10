@@ -49,7 +49,6 @@ class DynamicImageResolutionMimeTypeTest {
             assertThat(stream).isNotNull();
             content = stream.readAllBytes();
         }
-        Files.write(images.resolve(FILENAME), content);
         final AtomicInteger requests = new AtomicInteger();
         final HttpServer server = source == Source.URL_WITHOUT_TYPE || source == Source.URL_WITH_REPORTED_TYPE
                 ? imageServer(source, content, requests) : null;
@@ -66,6 +65,7 @@ class DynamicImageResolutionMimeTypeTest {
                             .withEmbeddedImageBaseClassPath(CLASSPATH_BASE);
                     break;
                 case FILE:
+                    Files.write(images.resolve(FILENAME), content);
                     resolution.withEmbeddedImageAutoResolutionForFiles(true).withEmbeddedImageBaseDir(images.toString());
                     break;
                 case URL_WITHOUT_TYPE:
