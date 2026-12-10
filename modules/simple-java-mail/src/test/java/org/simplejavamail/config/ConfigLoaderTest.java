@@ -154,9 +154,13 @@ class ConfigLoaderTest {
 
 	@Test
 	void environmentAndSystemSourcesUseTheirDocumentedNamesAndPrecedence() {
+		final UUID clusterKey = UUID.fromString("00000000-0000-0000-0000-000000000301");
 		final Map<String, String> environment = new LinkedHashMap<>();
 		environment.put("SIMPLEJAVAMAIL_SMTP_HOST", "environment.example.test");
 		environment.put("SIMPLEJAVAMAIL_SMTP_PORT", "2525");
+		environment.put("simplejavamail.extraproperties.mail.smtp.timeout", "1234");
+		environment.put("simplejavamail.defaults.connectionpool.clusters." + clusterKey + ".maxsize", "4");
+		environment.put("SIMPLEJAVAMAIL_EXTRAPROPERTIES_IGNORED", "ignored");
 		final Properties system = new Properties();
 		system.setProperty(SMTP_HOST.key(), "system.example.test");
 
@@ -170,18 +174,6 @@ class ConfigLoaderTest {
 		assertThat(config.get(ConfigKeys.SMTP_PORT)).isEqualTo(2525);
 		assertThat(config.getPropertySource(ConfigKeys.SMTP_HOST)).isEqualTo("system properties");
 		assertThat(config.getPropertySource(ConfigKeys.SMTP_PORT)).isEqualTo("environment variables");
-	}
-
-	@Test
-	void wildcardEnvironmentPropertiesKeepLiteralDottedNames() {
-		final UUID clusterKey = UUID.fromString("00000000-0000-0000-0000-000000000301");
-		final Map<String, String> environment = new LinkedHashMap<>();
-		environment.put("simplejavamail.extraproperties.mail.smtp.timeout", "1234");
-		environment.put("simplejavamail.defaults.connectionpool.clusters." + clusterKey + ".maxsize", "4");
-		environment.put("SIMPLEJAVAMAIL_EXTRAPROPERTIES_IGNORED", "ignored");
-
-		final SimpleJavaMailConfig config = ConfigLoader.builder().withEnvironmentVariables(environment).load();
-
 		assertThat(config.get(ConfigKeys.EXTRA_PROPERTIES))
 				.hasSize(1)
 				.containsEntry("mail.smtp.timeout", "1234");
