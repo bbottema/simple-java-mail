@@ -56,26 +56,6 @@ class ClearForwardedEmailTest {
     }
 
     @Test
-    void copyingKeepsTheForwardUntilAnExplicitClearWithoutChangingBuiltValues() throws Exception {
-        final MimeMessage original = source("Original");
-        final Email forwarded = forward(original).buildEmail();
-        final EmailPopulatingBuilder draft = mail.emailBuilder().copying(forwarded);
-        final Email beforeClear = draft.buildEmail();
-
-        assertThat(beforeClear.getEmailToForward()).isSameAs(original);
-        assertThat(draft.clearEmailToForward()).isSameAs(draft);
-        assertThat(draft.clearEmailToForward()).isSameAs(draft);
-        assertThat(draft.getEmailToForward()).isNull();
-        final Email cleared = draft.buildEmail();
-
-        assertThat(cleared.getEmailToForward()).isNull();
-        assertThat(mail.emailBuilder().copying(cleared).buildEmail().getEmailToForward()).isNull();
-        assertThat(beforeClear.getEmailToForward()).isSameAs(original);
-        assertThat(forwarded.getEmailToForward()).isSameAs(original);
-        assertThat(original.getSubject()).isEqualTo("Original");
-    }
-
-    @Test
     void clearingOnlyTheForwardPreservesOtherChoicesAndDoesNotReadBorrowedContent() throws Exception {
         final CountingMessage original = new CountingMessage();
         original.setSubject("Original");
@@ -96,8 +76,19 @@ class ClearForwardedEmailTest {
                 .fixingSentDate(new Date(12345)).signWithDomainKey(dkim).buildEmail();
 
         final EmailPopulatingBuilder draft = mail.emailBuilder().copying(forwarded);
-        draft.clearEmailToForward();
+        final Email beforeClear = draft.buildEmail();
+
+        assertThat(beforeClear.getEmailToForward()).isSameAs(original);
+        assertThat(draft.clearEmailToForward()).isSameAs(draft);
+        assertThat(draft.clearEmailToForward()).isSameAs(draft);
+        assertThat(draft.getEmailToForward()).isNull();
         final Email cleared = draft.buildEmail();
+
+        assertThat(cleared.getEmailToForward()).isNull();
+        assertThat(mail.emailBuilder().copying(cleared).buildEmail().getEmailToForward()).isNull();
+        assertThat(beforeClear.getEmailToForward()).isSameAs(original);
+        assertThat(forwarded.getEmailToForward()).isSameAs(original);
+        assertThat(original.getSubject()).isEqualTo("Original");
 
         assertThat(cleared.getSubject()).isEqualTo(forwarded.getSubject());
         assertThat(cleared.getPlainText()).isEqualTo(forwarded.getPlainText());
