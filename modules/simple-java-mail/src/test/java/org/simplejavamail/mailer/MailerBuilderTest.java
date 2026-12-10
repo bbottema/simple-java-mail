@@ -51,19 +51,16 @@ public class MailerBuilderTest {
 	}
 
 	@Test
-	public void resetConnectionPoolClaimTimeoutRestoresOnlyClaimTimeout() {
-		final MailerRegularBuilder<?> builder = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder().withSMTPServer("moo", 0)
-				.withConnectionPoolConfig(ConnectionPoolConfig.builder().withClaimTimeout(Duration.ofMillis(1_000)).withExpireAfter(Duration.ofMillis(60_000)).resetClaimTimeout().build());
+	public void connectionPoolTimeoutResetsPreserveTheirOtherChoice() {
+		final MailerRegularBuilder<?> builder = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder().withSMTPServer("moo", 0);
+		final ConnectionPoolConfig configured = ConnectionPoolConfig.builder()
+				.withClaimTimeout(Duration.ofMillis(1_000)).withExpireAfter(Duration.ofMillis(60_000)).build();
 
+		builder.withConnectionPoolConfig(configured.toBuilder().resetClaimTimeout().build());
 		assertThat(builder.getConnectionPoolConfig().getClaimTimeout()).isEqualTo(DEFAULT_CONNECTIONPOOL_CLAIMTIMEOUT);
 		assertThat(builder.getConnectionPoolConfig().getExpireAfter()).isEqualTo(Duration.ofMillis(60_000));
-	}
 
-	@Test
-	public void resetConnectionPoolExpiryRestoresOnlyExpiry() {
-		final MailerRegularBuilder<?> builder = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder().withSMTPServer("moo", 0)
-				.withConnectionPoolConfig(ConnectionPoolConfig.builder().withClaimTimeout(Duration.ofMillis(1_000)).withExpireAfter(Duration.ofMillis(60_000)).resetExpireAfter().build());
-
+		builder.withConnectionPoolConfig(configured.toBuilder().resetExpireAfter().build());
 		assertThat(builder.getConnectionPoolConfig().getClaimTimeout()).isEqualTo(Duration.ofMillis(1_000));
 		assertThat(builder.getConnectionPoolConfig().getExpireAfter()).isEqualTo(DEFAULT_CONNECTIONPOOL_EXPIREAFTER);
 	}
