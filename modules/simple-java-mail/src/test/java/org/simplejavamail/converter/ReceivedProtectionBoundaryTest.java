@@ -198,13 +198,17 @@ class ReceivedProtectionBoundaryTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"Disposition-Notification-To", "Return-Receipt-To"})
-    void clearingGenericHeadersKeepsActivePrivateReceiptDestinationsProtected(final String header) throws Exception {
+    void clearingGenericHeadersAndApplyingGovernanceKeepsPrivateReceiptsProtected(final String header) throws Exception {
         final Email source = MAIL.emailBuilder().copying(encrypting(receivedHeader(header + ": " + PRIVATE_RECEIPT + "\r\n")))
                 .clearHeaders().buildEmail();
         assertEquals(Boolean.TRUE, header.equals("Disposition-Notification-To")
                 ? source.getUseDispositionNotificationTo() : source.getUseReturnReceiptTo());
         assertEquals(PRIVATE_RECEIPT, receiptDestinations(source, header).get(0).getAddress());
         assertConfidentialForwardRefused(source);
+
+        final Email governed = new EmailGovernanceImpl(null, null, null, null).produceEmailApplyingDefaultsAndOverrides(source);
+        assertEquals(PRIVATE_RECEIPT, receiptDestinations(governed, header).get(0).getAddress());
+        assertConfidentialForwardRefused(governed);
     }
 
     @ParameterizedTest
@@ -233,16 +237,6 @@ class ReceivedProtectionBoundaryTest {
                 .withHeader(header, PUBLIC_RECEIPT).buildEmail();
         assertEquals(2, receiptDestinations(source, header).size());
         assertConfidentialForwardRefused(source);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"Disposition-Notification-To", "Return-Receipt-To"})
-    void governanceKeepsTheReceiptOriginAfterGenericHeadersAreCleared(final String header) throws Exception {
-        final Email source = MAIL.emailBuilder().copying(encrypting(receivedHeader(header + ": " + PRIVATE_RECEIPT + "\r\n")))
-                .clearHeaders().buildEmail();
-        final Email governed = new EmailGovernanceImpl(null, null, null, null).produceEmailApplyingDefaultsAndOverrides(source);
-        assertEquals(PRIVATE_RECEIPT, receiptDestinations(governed, header).get(0).getAddress());
-        assertConfidentialForwardRefused(governed);
     }
 
     @ParameterizedTest
