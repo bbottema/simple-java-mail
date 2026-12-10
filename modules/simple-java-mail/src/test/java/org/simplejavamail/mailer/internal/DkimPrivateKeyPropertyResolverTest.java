@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 public class DkimPrivateKeyPropertyResolverTest {
 
 	@Test
-	public void resolvesExplicitFileAndBase64Values() throws Exception {
+	public void resolvesExplicitAndLegacyFileAndInlineValues() throws Exception {
 		final byte[] privateKeyData = new byte[] { 0, 1, 2, 3, -1 };
 		final File privateKeyFile = File.createTempFile("simple-java-mail-dkim-", ".der");
 		try {
@@ -23,18 +23,6 @@ public class DkimPrivateKeyPropertyResolverTest {
 					.containsExactly(privateKeyData);
 			assertThat(DkimPrivateKeyPropertyResolver.resolve("base64:" + Base64.getEncoder().encodeToString(privateKeyData)))
 					.containsExactly(privateKeyData);
-		} finally {
-			//noinspection ResultOfMethodCallIgnored
-			privateKeyFile.delete();
-		}
-	}
-
-	@Test
-	public void preservesLegacyUnprefixedValues() throws Exception {
-		final byte[] privateKeyData = new byte[] { 4, 5, 6 };
-		final File privateKeyFile = File.createTempFile("simple-java-mail-dkim-legacy-", ".der");
-		try {
-			Files.write(privateKeyFile.toPath(), privateKeyData);
 
 			assertThat(DkimPrivateKeyPropertyResolver.resolve(privateKeyFile.getAbsolutePath()))
 					.containsExactly(privateKeyData);
