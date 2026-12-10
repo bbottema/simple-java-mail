@@ -323,6 +323,8 @@ public class MailerTest {
 		
 		assertThat(session.getDebug()).isTrue();
 		assertThat(session.getDebugOut()).isSameAs(System.err);
+		assertThat(mailer.getOperationalConfig().getDebugConfig().getOutput()).isEqualTo(SessionDebugOutput.STDERR);
+		assertThat(mailer.getOperationalConfig().getDebugConfig().getPrinter()).isNull();
 		assertThat(session.getProperty("mail.smtp.host")).isEqualTo("smtp.default.com");
 		assertThat(session.getProperty("mail.smtp.port")).isEqualTo("25");
 		assertThat(session.getProperty("mail.transport.protocol")).isEqualTo("smtp");
@@ -350,20 +352,6 @@ public class MailerTest {
 		assertThat(mailer.getSession().getDebug()).isTrue();
 		assertThat(mailer.getSession().getDebugOut()).isSameAs(debugPrinter);
 		assertThat(mailer.getOperationalConfig().getDebugConfig().getPrinter()).isSameAs(debugPrinter);
-	}
-
-	@Test
-	public void createMailSession_WithBuiltInDebugOutput() {
-		simpleJavaMail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
-
-		Mailer mailer = simpleJavaMail.mailerBuilder().withSMTPServer("host", 25, null, null)
-				.withDebugConfig(SessionDebugConfig.builder().withEnabled(true).withOutput(SessionDebugOutput.STDERR).build())
-				.buildMailer();
-
-		assertThat(mailer.getSession().getDebug()).isTrue();
-		assertThat(mailer.getSession().getDebugOut()).isSameAs(System.err);
-		assertThat(mailer.getOperationalConfig().getDebugConfig().getOutput()).isEqualTo(SessionDebugOutput.STDERR);
-		assertThat(mailer.getOperationalConfig().getDebugConfig().getPrinter()).isNull();
 	}
 
 	@Test
