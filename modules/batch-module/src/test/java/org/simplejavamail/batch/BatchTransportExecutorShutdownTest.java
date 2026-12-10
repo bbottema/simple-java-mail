@@ -13,6 +13,8 @@ import org.simplejavamail.internal.batchsupport.BatchTransportEngine;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -47,9 +49,8 @@ class BatchTransportExecutorShutdownTest {
 
 	private enum ExecutionMode { OWNED, SUPPLIED, DIRECT }
 
-	@ParameterizedTest
-	@EnumSource(ViewMutation.class)
-	void callerMutationCannotChangeAnotherShutdownViewOrReleaseBlockingClose(final ViewMutation mutation) throws Exception {
+	@Test
+	void callerMutationCannotChangeAnotherShutdownViewOrReleaseBlockingClose() throws Exception {
 		final TestSession session = new TestSession();
 		final BatchTransportExecutor<String> pool = builder().build().registerSession("cluster", session.session);
 		final CountDownLatch started = new CountDownLatch(1);
@@ -62,14 +63,19 @@ class BatchTransportExecutorShutdownTest {
 				return "finished";
 			});
 			assertThat(started.await(5, SECONDS)).isTrue();
-			final CompletableFuture<Void> changed = pool.shutdown();
 			final CompletableFuture<Void> untouched = pool.shutdown();
-			mutate(changed, mutation);
+			final List<CompletableFuture<Void>> subsequentViews = new ArrayList<>();
+			for (final ViewMutation mutation : ViewMutation.values()) {
+				final CompletableFuture<Void> changed = pool.shutdown();
+				mutate(changed, mutation);
 
-			assertThat(changed).isDone();
-			assertThat(untouched).isNotDone().isNotSameAs(changed);
-			final CompletableFuture<Void> subsequent = pool.shutdown();
-			assertThat(subsequent).isNotDone().isNotSameAs(untouched).isNotSameAs(changed);
+				assertThat(changed).isDone();
+				assertThat(untouched).isNotDone().isNotSameAs(changed);
+				final CompletableFuture<Void> subsequent = pool.shutdown();
+				assertThat(subsequent).isNotDone().isNotSameAs(untouched).isNotSameAs(changed);
+				subsequentViews.add(subsequent);
+			}
+
 			final CountDownLatch closeEntered = new CountDownLatch(1);
 			final Future<?> close = closingCaller.submit(() -> {
 				closeEntered.countDown();
@@ -82,10 +88,11 @@ class BatchTransportExecutorShutdownTest {
 			release.countDown();
 			assertThat(operation.get(5, SECONDS)).isEqualTo("finished");
 			untouched.get(5, SECONDS);
-			subsequent.get(5, SECONDS);
+			CompletableFuture.allOf(subsequentViews.toArray(new CompletableFuture<?>[0])).get(5, SECONDS);
 			close.get(5, SECONDS);
 			final CompletableFuture<Void> afterCleanup = pool.shutdown();
-			assertThat(afterCleanup).isNotSameAs(subsequent).isCompletedWithValue(null);
+			assertThat(afterCleanup).isCompletedWithValue(null);
+			assertThat(subsequentViews).allSatisfy(view -> assertThat(afterCleanup).isNotSameAs(view));
 			verify(session.transport).close();
 		} finally {
 			release.countDown();
