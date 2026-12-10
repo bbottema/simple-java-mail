@@ -130,36 +130,38 @@ class CliEnvelopeIdTest {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
-            "false|NotifyOptions|NEVER,FAILURE", "true|NotifyOptions|unknown",
-            "false|ReturnOption|unknown"
-    })
-    void invalidDsnValuesFailDuringCliConversionBeforeAcquiringAMailer(final boolean exact, final String setting, final String value) throws Exception {
-        final MailerProvider provider = mock(MailerProvider.class);
-        try (CliExecutionEnvironment environment = new CliExecutionEnvironment(ConfigLoader.builder().load(), provider)) {
-            final List<String> arguments = arguments(exact);
-            arguments.add((exact ? "--email:withEnvelopeDsn" : "--email:withDeliveryStatusNotification") + setting);
-            arguments.add(value);
-            final CliExecutionResult result = execute(environment, arguments);
-            assertThat(result.exitCode()).as(result.stderr()).isNotZero();
-            assertThat(result.stderr()).contains("Unable to parse a command-line value");
-            verifyNoInteractions(provider);
-        }
-    }
-
-    @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void returnOptionStillRequiresACliValueEvenThoughJavaAcceptsNull(final boolean exact) throws Exception {
+    void invalidOrMissingDsnValuesFailBeforeAcquiringAMailer(final boolean exact) throws Exception {
         final MailerProvider provider = mock(MailerProvider.class);
         try (CliExecutionEnvironment environment = new CliExecutionEnvironment(ConfigLoader.builder().load(), provider)) {
-            final List<String> arguments = arguments(exact);
-            final String option = exact ? "--email:withEnvelopeDsnReturnOption" : "--email:withDeliveryStatusNotificationReturnOption";
-            arguments.add(option);
-            final CliExecutionResult result = execute(environment, arguments);
+            final List<String> baseArguments = arguments(exact);
+            final String prefix = exact ? "--email:withEnvelopeDsn" : "--email:withDeliveryStatusNotification";
+            if (exact) {
+                assertInvalidDsnValue(environment, baseArguments, prefix + "NotifyOptions", "unknown");
+            } else {
+                assertInvalidDsnValue(environment, baseArguments, prefix + "NotifyOptions", "NEVER,FAILURE");
+                assertInvalidDsnValue(environment, baseArguments, prefix + "ReturnOption", "unknown");
+            }
+
+            // The CLI requires a return value even though the Java method accepts null.
+            final String option = prefix + "ReturnOption";
+            final List<String> missingValue = new ArrayList<>(baseArguments);
+            missingValue.add(option);
+            final CliExecutionResult result = execute(environment, missingValue);
             assertThat(result.exitCode()).as(result.stderr()).isEqualTo(CliExitCode.CLI_ERROR.code());
             assertThat(result.stderr()).contains(option);
             verifyNoInteractions(provider);
         }
+    }
+
+    private void assertInvalidDsnValue(final CliExecutionEnvironment environment, final List<String> baseArguments,
+            final String option, final String value) {
+        final List<String> arguments = new ArrayList<>(baseArguments);
+        arguments.add(option);
+        arguments.add(value);
+        final CliExecutionResult result = execute(environment, arguments);
+        assertThat(result.exitCode()).as(result.stderr()).isNotZero();
+        assertThat(result.stderr()).contains("Unable to parse a command-line value");
     }
 
     private List<String> arguments(final boolean exact) throws Exception {
