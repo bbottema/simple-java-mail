@@ -399,64 +399,56 @@ public class MailerTest {
 	}
 
 	@Test
-	public void createMailSession_MinimalConstructor_WithConfig_OPPORTUNISTIC_TLS() {
+	public void configuredOpportunisticTlsCanBeOverriddenWithoutChangingSmtpAndProxySettings() throws Exception {
 		Properties properties = new Properties();
 		properties.setProperty(OPPORTUNISTIC_TLS.key(), "false");
 		properties.setProperty("simplejavamail.extraproperties.extra-properties-property2", "override");
-		final SimpleJavaMail configuredMail = SimpleJavaMail.withConfig(ConfigLoader.builder()
+		final SimpleJavaMailConfig configured = ConfigLoader.builder()
 				.withConfig(config)
 				.withProperties("test overrides", properties)
-				.load());
+				.load();
 
-		Mailer mailer = configuredMail.mailerBuilder().withTransportStrategy(TransportStrategy.SMTP).buildMailer();
-		Session session = mailer.getSession();
+		try (Mailer mailer = SimpleJavaMail.withConfig(configured).mailerBuilder().withTransportStrategy(TransportStrategy.SMTP).buildMailer()) {
+			Session session = mailer.getSession();
 
-		assertThat(session.getDebug()).isTrue();
-		assertThat(session.getProperty("mail.smtp.host")).isEqualTo("smtp.default.com");
-		assertThat(session.getProperty("mail.smtp.port")).isEqualTo("25");
-		assertThat(session.getProperty("mail.transport.protocol")).isEqualTo("smtp");
+			assertThat(session.getDebug()).isTrue();
+			assertThat(session.getProperty("mail.smtp.host")).isEqualTo("smtp.default.com");
+			assertThat(session.getProperty("mail.smtp.port")).isEqualTo("25");
+			assertThat(session.getProperty("mail.transport.protocol")).isEqualTo("smtp");
 
-		assertThat(session.getProperty("mail.smtp.starttls.enable")).isNull();
-		assertThat(session.getProperty("mail.smtp.starttls.required")).isNull();
-		assertThat(session.getProperty("mail.smtp.ssl.checkserveridentity")).isEqualTo("true");
+			assertThat(session.getProperty("mail.smtp.starttls.enable")).isNull();
+			assertThat(session.getProperty("mail.smtp.starttls.required")).isNull();
+			assertThat(session.getProperty("mail.smtp.ssl.checkserveridentity")).isEqualTo("true");
 
-		assertThat(session.getProperty("mail.smtp.user")).isEqualTo("username smtp");
-		assertThat(session.getProperty("mail.smtp.auth")).isEqualTo("true");
-		assertAuthenticatedProxyRoute(mailer, "proxy.default.com", 1080);
-		assertThat(session.getProperty("extra-properties-property1")).isEqualTo("value1");
-		assertThat(session.getProperty("extra-properties-property2")).isEqualTo("override");
-	}
+			assertThat(session.getProperty("mail.smtp.user")).isEqualTo("username smtp");
+			assertThat(session.getProperty("mail.smtp.auth")).isEqualTo("true");
+			assertAuthenticatedProxyRoute(mailer, "proxy.default.com", 1080);
+			assertThat(session.getProperty("extra-properties-property1")).isEqualTo("value1");
+			assertThat(session.getProperty("extra-properties-property2")).isEqualTo("override");
+		}
 
-	@Test
-	public void createMailSession_MinimalConstructor_WithConfig_OPPORTUNISTIC_TLS_BuilderOverride() {
-		Properties properties = new Properties();
-		properties.setProperty(OPPORTUNISTIC_TLS.key(), "false");
-		final SimpleJavaMail configuredMail = SimpleJavaMail.withConfig(ConfigLoader.builder()
-				.withConfig(config)
-				.withProperties("test overrides", properties)
-				.load());
-
-		Mailer mailer = configuredMail.mailerBuilder()
+		try (Mailer mailer = SimpleJavaMail.withConfig(configured).mailerBuilder()
 				.withTransportStrategy(TransportStrategy.SMTP)
 				.withTlsConfig(TlsConfig.builder().withOpportunisticTLS(true).build())
-				.buildMailer();
-		Session session = mailer.getSession();
-		
-		assertThat(session.getDebug()).isTrue();
-		assertThat(session.getProperty("mail.smtp.host")).isEqualTo("smtp.default.com");
-		assertThat(session.getProperty("mail.smtp.port")).isEqualTo("25");
-		assertThat(session.getProperty("mail.transport.protocol")).isEqualTo("smtp");
-		
-		assertThat(session.getProperty("mail.smtp.starttls.enable")).isEqualTo("true");
-		assertThat(session.getProperty("mail.smtp.starttls.required")).isEqualTo("false");
-		assertThat(session.getProperty("mail.smtp.ssl.trust")).isEqualTo("192.168.1.122 mymailserver.com ix55432y");
-		assertThat(session.getProperty("mail.smtp.ssl.checkserveridentity")).isEqualTo("true");
-		
-		assertThat(session.getProperty("mail.smtp.user")).isEqualTo("username smtp");
-		assertThat(session.getProperty("mail.smtp.auth")).isEqualTo("true");
-		assertAuthenticatedProxyRoute(mailer, "proxy.default.com", 1080);
+				.buildMailer()) {
+			Session session = mailer.getSession();
+
+			assertThat(session.getDebug()).isTrue();
+			assertThat(session.getProperty("mail.smtp.host")).isEqualTo("smtp.default.com");
+			assertThat(session.getProperty("mail.smtp.port")).isEqualTo("25");
+			assertThat(session.getProperty("mail.transport.protocol")).isEqualTo("smtp");
+
+			assertThat(session.getProperty("mail.smtp.starttls.enable")).isEqualTo("true");
+			assertThat(session.getProperty("mail.smtp.starttls.required")).isEqualTo("false");
+			assertThat(session.getProperty("mail.smtp.ssl.trust")).isEqualTo("192.168.1.122 mymailserver.com ix55432y");
+			assertThat(session.getProperty("mail.smtp.ssl.checkserveridentity")).isEqualTo("true");
+
+			assertThat(session.getProperty("mail.smtp.user")).isEqualTo("username smtp");
+			assertThat(session.getProperty("mail.smtp.auth")).isEqualTo("true");
+			assertAuthenticatedProxyRoute(mailer, "proxy.default.com", 1080);
+		}
 	}
-	
+
 	@Test
 	public void createMailSession_MaximumConstructor_WithConfig() {
 		Mailer mailer = createConfiguredMailerBuilder(false, "overridden ", SMTP_TLS).buildMailer();
