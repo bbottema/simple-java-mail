@@ -271,37 +271,6 @@ class AngusMailTransportAdapterTest {
     @Test
     void requireTlsIsReportedOnlyAfterAngusBuildsTheMailFromCommand() throws Exception {
         final MimeMessage message = tlsMessage("body");
-        try (CommandRecordingTlsTransport transport = new CommandRecordingTlsTransport(message.getSession(), true)) {
-            transport.connect("localhost", 465, null, null);
-
-            final MailTransportResult attempted = new AngusMailTransportAdapter().sendMessage(transport,
-                    PreparedMail.builder()
-                        .withMimeMessage(message)
-                        .withRecipients(recipients())
-                        .withDeliveryEnvelope(requireTlsEnvelope())
-                        .withContentRequirement(ContentRequirement.NORMAL)
-                        .build());
-
-            assertThat(attempted.getFailure()).containsSame(transport.writeFailure);
-            assertThat(attempted.isRequireTlsUsed()).isTrue();
-            assertThat(transport.commands).singleElement().asString().contains(" REQUIRETLS");
-
-            final MailTransportResult notAttempted = new AngusMailTransportAdapter().sendMessage(transport,
-                    PreparedMail.builder()
-                        .withMimeMessage(message)
-                        .withRecipients(new Address[0])
-                        .withDeliveryEnvelope(requireTlsEnvelope())
-                        .withContentRequirement(ContentRequirement.NORMAL)
-                        .build());
-            assertThat(notAttempted.getFailure()).hasValueSatisfying(failure -> assertThat(failure).hasMessage("No recipient addresses"));
-            assertThat(notAttempted.isRequireTlsUsed()).isFalse();
-            assertThat(transport.commands).hasSize(1);
-        }
-    }
-
-    @Test
-    void requireTlsComposesWithDsnMailFromParameters() throws Exception {
-        final MimeMessage message = tlsMessage("body");
         final DeliveryStatusNotification dsn = DeliveryStatusNotification.builder()
                 .returnOption(HEADERS_ONLY)
                 .envelopeId("correlation-id")
@@ -314,7 +283,7 @@ class AngusMailTransportAdapterTest {
         try (CommandRecordingTlsTransport transport = new CommandRecordingTlsTransport(message.getSession(), true)) {
             transport.connect("localhost", 465, null, null);
 
-            final MailTransportResult result = new AngusMailTransportAdapter().sendMessage(transport,
+            final MailTransportResult attempted = new AngusMailTransportAdapter().sendMessage(transport,
                     PreparedMail.builder()
                         .withMimeMessage(message)
                         .withRecipients(recipients())
@@ -322,10 +291,22 @@ class AngusMailTransportAdapterTest {
                         .withContentRequirement(ContentRequirement.NORMAL)
                         .build());
 
-            assertThat(result.getEnvelopeId()).isEqualTo("correlation-id");
-            assertThat(result.isRequireTlsUsed()).isTrue();
+            assertThat(attempted.getFailure()).containsSame(transport.writeFailure);
+            assertThat(attempted.getEnvelopeId()).isEqualTo("correlation-id");
+            assertThat(attempted.isRequireTlsUsed()).isTrue();
             assertThat(transport.commands).singleElement().asString()
                     .contains(" RET=HDRS", " ENVID=correlation-id", " REQUIRETLS");
+
+            final MailTransportResult notAttempted = new AngusMailTransportAdapter().sendMessage(transport,
+                    PreparedMail.builder()
+                        .withMimeMessage(message)
+                        .withRecipients(new Address[0])
+                        .withDeliveryEnvelope(requireTlsEnvelope())
+                        .withContentRequirement(ContentRequirement.NORMAL)
+                        .build());
+            assertThat(notAttempted.getFailure()).hasValueSatisfying(failure -> assertThat(failure).hasMessage("No recipient addresses"));
+            assertThat(notAttempted.isRequireTlsUsed()).isFalse();
+            assertThat(transport.commands).hasSize(1);
         }
     }
 
