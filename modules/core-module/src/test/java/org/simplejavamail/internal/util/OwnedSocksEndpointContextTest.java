@@ -21,7 +21,7 @@ import static org.mockito.Mockito.when;
 
 class OwnedSocksEndpointContextTest {
     @Test
-    void nestedInitializationKeepsExactSessionProtocolAndRestoresTheOuterRoute() throws Exception {
+    void ownedEndpointScopesAreRestoredAfterNestedAndFailedInitialization() throws Exception {
         final Session outer = session("smtp");
         final Session inner = session("smtps");
         final InetSocketAddress outerEndpoint = InetSocketAddress.createUnresolved("::1", 1081);
@@ -46,27 +46,17 @@ class OwnedSocksEndpointContextTest {
             providers.when(() -> MailProviderDiscovery.newProviders(MailTransportLifecycleAdapter.class))
                     .thenReturn(Collections.singletonList(adapter));
             MailTransportLifecycleResolver.configureOwnedSession(outer, outerEndpoint);
-        }
-        assertThat(MailTransportLifecycleResolver.ownedSocksEndpoint(outer, "smtp")).isNull();
-        assertThat(MailTransportLifecycleResolver.ownedSocksEndpoint(inner, "smtps")).isNull();
-        assertThat(outer.getProperties()).isEqualTo(original);
-        assertThat(outerEndpoint.isUnresolved()).isTrue();
-    }
+            assertThat(MailTransportLifecycleResolver.ownedSocksEndpoint(outer, "smtp")).isNull();
+            assertThat(MailTransportLifecycleResolver.ownedSocksEndpoint(inner, "smtps")).isNull();
+            assertThat(outer.getProperties()).isEqualTo(original);
+            assertThat(outerEndpoint.isUnresolved()).isTrue();
 
-    @Test
-    void failedInitializationRemovesItsRoute() throws Exception {
-        final Session selected = session("smtp");
-        final IllegalStateException failure = new IllegalStateException("adapter failed");
-        final MailTransportLifecycleAdapter adapter = mock(MailTransportLifecycleAdapter.class);
-        when(adapter.supportsProvider(any())).thenReturn(true);
-        doAnswer(invocation -> { throw failure; }).when(adapter).configureOwnedSession(any(), anyString());
-        try (MockedStatic<MailProviderDiscovery> providers = mockStatic(MailProviderDiscovery.class)) {
-            providers.when(() -> MailProviderDiscovery.newProviders(MailTransportLifecycleAdapter.class))
-                    .thenReturn(Collections.singletonList(adapter));
-            assertThatThrownBy(() -> MailTransportLifecycleResolver.configureOwnedSession(selected,
+            final IllegalStateException failure = new IllegalStateException("adapter failed");
+            doAnswer(invocation -> { throw failure; }).when(adapter).configureOwnedSession(any(), anyString());
+            assertThatThrownBy(() -> MailTransportLifecycleResolver.configureOwnedSession(outer,
                     InetSocketAddress.createUnresolved("::1", 1080))).isSameAs(failure);
         }
-        assertThat(MailTransportLifecycleResolver.ownedSocksEndpoint(selected, "smtp")).isNull();
+        assertThat(MailTransportLifecycleResolver.ownedSocksEndpoint(outer, "smtp")).isNull();
     }
 
     private static Session session(final String protocol) throws Exception {
