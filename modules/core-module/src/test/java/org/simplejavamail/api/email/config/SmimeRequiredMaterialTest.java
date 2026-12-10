@@ -12,77 +12,26 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 class SmimeRequiredMaterialTest {
     @Test
-    void signingRejectsMissingInitialMaterialWithoutChangingPreferences() {
+    void signingMaterialChoicesRemainAtomicAndDetachCompletedValues() {
         final SmimeSigningConfig.SmimeSigningConfigBuilder builder = SmimeSigningConfig.builder()
                 .signatureAlgorithm("SHA384withRSA");
-
         assertThatThrownBy(() -> builder.pkcs12Config((Pkcs12Config) null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("pkcs12Config is required");
-
         assertThat(builder.getPkcs12Config()).isNull();
         assertThat(builder.getSignatureAlgorithm()).isEqualTo("SHA384withRSA");
-    }
 
-    @Test
-    void encryptionRejectsMissingInitialMaterialWithoutChangingPreferences() {
-        final SmimeEncryptionConfig.SmimeEncryptionConfigBuilder builder = SmimeEncryptionConfig.builder()
-                .keyEncapsulationAlgorithm("RSA_OAEP_SHA256").cipherAlgorithm("AES256_CBC");
-
-        assertThatThrownBy(() -> builder.x509Certificate((X509Certificate) null))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("x509Certificate is required");
-
-        assertThat(builder.getX509Certificate()).isNull();
-        assertThat(builder.getKeyEncapsulationAlgorithm()).isEqualTo("RSA_OAEP_SHA256");
-        assertThat(builder.getCipherAlgorithm()).isEqualTo("AES256_CBC");
-    }
-
-    @Test
-    void rejectedSigningReplacementRetainsMaterialPreferencesAndCompletedValue() {
         final Pkcs12Config original = store((byte) 1);
-        final SmimeSigningConfig.SmimeSigningConfigBuilder builder = SmimeSigningConfig.builder()
-                .pkcs12Config(original).signatureAlgorithm("SHA384withRSA");
-        final SmimeSigningConfig completed = builder.build();
-
+        final SmimeSigningConfig completed = builder.pkcs12Config(original).build();
         assertThatThrownBy(() -> builder.pkcs12Config((Pkcs12Config) null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("pkcs12Config is required");
-
         assertThat(builder.getPkcs12Config()).isSameAs(original);
         assertThat(builder.getSignatureAlgorithm()).isEqualTo("SHA384withRSA");
         assertThat(builder.build().getPkcs12Config()).isSameAs(original);
         assertThat(completed.getPkcs12Config()).isSameAs(original);
         assertThat(completed.getSignatureAlgorithm()).isEqualTo("SHA384withRSA");
-    }
 
-    @Test
-    void rejectedEncryptionReplacementRetainsBorrowedCertificatePreferencesAndCompletedValue() {
-        final X509Certificate original = mock(X509Certificate.class);
-        final SmimeEncryptionConfig.SmimeEncryptionConfigBuilder builder = SmimeEncryptionConfig.builder()
-                .x509Certificate(original).keyEncapsulationAlgorithm("RSA_OAEP_SHA256").cipherAlgorithm("AES256_CBC");
-        final SmimeEncryptionConfig completed = builder.build();
-
-        assertThatThrownBy(() -> builder.x509Certificate((X509Certificate) null))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("x509Certificate is required");
-
-        assertThat(builder.getX509Certificate()).isSameAs(original);
-        assertThat(builder.getKeyEncapsulationAlgorithm()).isEqualTo("RSA_OAEP_SHA256");
-        assertThat(builder.getCipherAlgorithm()).isEqualTo("AES256_CBC");
-        assertThat(builder.build().getX509Certificate()).isSameAs(original);
-        assertThat(completed.getX509Certificate()).isSameAs(original);
-        assertThat(completed.getKeyEncapsulationAlgorithm()).isEqualTo("RSA_OAEP_SHA256");
-        assertThat(completed.getCipherAlgorithm()).isEqualTo("AES256_CBC");
-        verifyNoInteractions(original);
-    }
-
-    @Test
-    void validSigningReplacementKeepsPreferencesAndDoesNotChangeCompletedValue() {
-        final Pkcs12Config original = store((byte) 1);
         final Pkcs12Config replacement = store((byte) 2);
-        final SmimeSigningConfig.SmimeSigningConfigBuilder builder = SmimeSigningConfig.builder()
-                .pkcs12Config(original).signatureAlgorithm("SHA384withRSA");
-        final SmimeSigningConfig completed = builder.build();
-
         assertThat(builder.pkcs12Config(replacement)).isSameAs(builder);
-
         assertThat(builder.getPkcs12Config()).isSameAs(replacement);
         assertThat(builder.getSignatureAlgorithm()).isEqualTo("SHA384withRSA");
         assertThat(builder.build().getPkcs12Config()).isSameAs(replacement);
@@ -90,15 +39,28 @@ class SmimeRequiredMaterialTest {
     }
 
     @Test
-    void validEncryptionReplacementKeepsPreferencesAndDoesNotChangeCompletedValue() {
-        final X509Certificate original = mock(X509Certificate.class);
-        final X509Certificate replacement = mock(X509Certificate.class);
+    void encryptionMaterialChoicesRemainAtomicAndDetachCompletedValues() {
         final SmimeEncryptionConfig.SmimeEncryptionConfigBuilder builder = SmimeEncryptionConfig.builder()
-                .x509Certificate(original).keyEncapsulationAlgorithm("RSA_OAEP_SHA256").cipherAlgorithm("AES256_CBC");
-        final SmimeEncryptionConfig completed = builder.build();
+                .keyEncapsulationAlgorithm("RSA_OAEP_SHA256").cipherAlgorithm("AES256_CBC");
+        assertThatThrownBy(() -> builder.x509Certificate((X509Certificate) null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("x509Certificate is required");
+        assertThat(builder.getX509Certificate()).isNull();
+        assertThat(builder.getKeyEncapsulationAlgorithm()).isEqualTo("RSA_OAEP_SHA256");
+        assertThat(builder.getCipherAlgorithm()).isEqualTo("AES256_CBC");
 
+        final X509Certificate original = mock(X509Certificate.class);
+        final SmimeEncryptionConfig completed = builder.x509Certificate(original).build();
+        assertThatThrownBy(() -> builder.x509Certificate((X509Certificate) null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("x509Certificate is required");
+        assertThat(builder.getX509Certificate()).isSameAs(original);
+        assertThat(builder.getKeyEncapsulationAlgorithm()).isEqualTo("RSA_OAEP_SHA256");
+        assertThat(builder.getCipherAlgorithm()).isEqualTo("AES256_CBC");
+        assertThat(builder.build().getX509Certificate()).isSameAs(original);
+        assertThat(completed.getX509Certificate()).isSameAs(original);
+        verifyNoInteractions(original);
+
+        final X509Certificate replacement = mock(X509Certificate.class);
         assertThat(builder.x509Certificate(replacement)).isSameAs(builder);
-
         assertThat(builder.getX509Certificate()).isSameAs(replacement);
         assertThat(builder.getKeyEncapsulationAlgorithm()).isEqualTo("RSA_OAEP_SHA256");
         assertThat(builder.getCipherAlgorithm()).isEqualTo("AES256_CBC");
