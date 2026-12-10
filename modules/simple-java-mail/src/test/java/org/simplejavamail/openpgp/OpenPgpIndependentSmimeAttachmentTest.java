@@ -106,6 +106,7 @@ class OpenPgpIndependentSmimeAttachmentTest {
         final byte[] ciphertext = encryptedChild();
         final byte[] wire = protectedMail(parent, ciphertext, "enveloped-data", true);
 
+        final byte[] mimeWire = wire.clone();
         final Email imported = read(wire, Route.EML_EAGER, receiving(), null);
 
         assertParent(imported, wire, parent);
@@ -113,17 +114,12 @@ class OpenPgpIndependentSmimeAttachmentTest {
         assertThat(imported.getInspection().getAttachment(0).getEncryptionStatus()).isEqualTo(EncryptionStatus.ENCRYPTED);
         assertThat(imported.getInspection().getAttachment(0).getDecryptions()).anySatisfy(attempt ->
                 assertThat(attempt.getStatus()).isEqualTo(DecryptionStatus.UNAVAILABLE));
-    }
 
-    @Test
-    void explicitlyWrongSmimePasswordsStillFail() throws Exception {
-        final Parent parent = Parent.SIGNED_ENCRYPTED;
-        final byte[] wire = protectedMail(parent, encryptedChild(), "enveloped-data", true);
         final Pkcs12Config keys = loadPkcs12KeyStore();
         final Pkcs12Config wrong = Pkcs12Config.builder().pkcs12Store(keys.getPkcs12StoreData()).storePassword("wrong")
                 .keyAlias(keys.getKeyAlias()).keyPassword(keys.getKeyPassword()).build();
 
-        assertThatThrownBy(() -> read(wire, Route.MIME_EAGER, receiving(), wrong)).isInstanceOf(MailException.class)
+        assertThatThrownBy(() -> read(mimeWire, Route.MIME_EAGER, receiving(), wrong)).isInstanceOf(MailException.class)
                 .hasMessageContaining("PKCS12");
     }
 
@@ -159,10 +155,11 @@ class OpenPgpIndependentSmimeAttachmentTest {
         final EmailPopulatingBuilder builder = mail().converter().fromEml(wire).withOpenPgpReceiveConfig(receiving())
                 .withSmimeDecryption(loadPkcs12KeyStore()).toEmailBuilder();
         final Email first = builder.buildEmail();
+        final byte[] expected = opened(first).readAllBytes();
 
         for (Email value : List.of(first, builder.buildEmail(), mail().emailBuilder().copying(first).buildEmail(), serializedCopy(first))) {
             assertParent(value, wire, Parent.SIGNED);
-            assertThat(opened(value).readAllBytes()).containsExactly(opened(first).readAllBytes());
+            assertThat(opened(value).readAllBytes()).containsExactly(expected);
             assertThat(value.getAttachments()).hasSameSizeAs(first.getAttachments());
             assertThat(opened(value).getEmail()).isNull();
         }
