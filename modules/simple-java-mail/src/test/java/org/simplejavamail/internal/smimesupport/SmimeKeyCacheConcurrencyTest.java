@@ -40,17 +40,18 @@ class SmimeKeyCacheConcurrencyTest {
             .createRuntime(org.simplejavamail.config.ConfigLoader.DEFAULT_SMIME_KEY_CACHE_CAPACITY);
 
     @Test
-    void concurrentFirstUseOfEqualConfigurationsReusesOneParsedKey() throws Exception {
-        final Pkcs12Config keys = independentStore();
+    void concurrentFirstUseReusesItsKeyAndKeepsDistinctAndFailedLoadsIndependent() throws Exception {
+        final Pkcs12Config first = independentStore();
         final int workers = 16;
         final ExecutorService executor = Executors.newFixedThreadPool(workers);
         final CountDownLatch ready = new CountDownLatch(workers);
         final CountDownLatch start = new CountDownLatch(1);
         final List<Future<SmimeKey>> results = new ArrayList<>();
+        final SmimeKey firstKey;
         try {
             for (int worker = 0; worker < workers; worker++) {
                 results.add(executor.submit(() -> {
-                    final Pkcs12Config equalKeys = copy(keys);
+                    final Pkcs12Config equalKeys = copy(first);
                     ready.countDown();
                     assertThat(start.await(10, TimeUnit.SECONDS)).isTrue();
                     return load(equalKeys);
@@ -63,19 +64,15 @@ class SmimeKeyCacheConcurrencyTest {
                 identities.add(result.get(30, TimeUnit.SECONDS));
             }
             assertThat(identities).hasSize(1);
-            assertThat(load(copy(keys))).isSameAs(identities.iterator().next());
+            firstKey = identities.iterator().next();
+            assertThat(load(copy(first))).isSameAs(firstKey);
         } finally {
             start.countDown();
             executor.shutdownNow();
             assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
         }
-    }
 
-    @Test
-    void distinctConfigurationsStaySeparateAndFailedLoadsDoNotPoisonValidReuse() throws Exception {
-        final Pkcs12Config first = independentStore();
         final Pkcs12Config second = independentStore();
-        final SmimeKey firstKey = load(first);
         final SmimeKey secondKey = load(second);
         assertThat(first).isNotEqualTo(second);
         assertThat(secondKey).isNotSameAs(firstKey);
