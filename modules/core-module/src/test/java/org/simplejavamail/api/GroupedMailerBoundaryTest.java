@@ -5,10 +5,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.simplejavamail.api.mailer.MailerRegularBuilder;
 
 import javax.tools.DiagnosticCollector;
-import javax.tools.JavaCompiler;
-import javax.tools.JavaFileObject;
-import javax.tools.StandardJavaFileManager;
-import javax.tools.ToolProvider;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -38,26 +34,19 @@ class GroupedMailerBoundaryTest {
 
     @Test
     void movedScalarSettersAndCompanionsAreRemovedFromSupportedRootContracts() throws Exception {
-        for (final String call : List.of("withConnectionPoolMaxSize(8)", "resetConnectionPoolMaxSize()", "getConnectionPoolMaxSize()",
+        PublicApiBoundaryTest.assertProbesDoNotCompile(output, "RemovedMailerRoute", List.of("withConnectionPoolMaxSize(8)", "resetConnectionPoolMaxSize()", "getConnectionPoolMaxSize()",
                 "withSessionTimeout(java.time.Duration.ofSeconds(1))", "getSessionTimeout()", "withThreadPoolSize(2)",
                 "withAsyncQueueCapacity(10)", "withAsyncQueueOverflowPolicy(org.simplejavamail.api.mailer.config.AsyncQueueOverflowPolicy.REJECT)",
                 "withProxyHost(\"proxy\")", "getProxyPassword()", "trustingAllHosts(true)", "resetTrustingAllHosts()",
                 "withCustomSSLFactoryClass(\"factory\")", "getCustomSSLFactory()", "withMaximumEmailSize(1024)",
-                "clearEmailValidator()", "withMessageRateLimit(1, java.time.Duration.ofSeconds(1))")) {
-            assertThat(compiles("class Consumer { void configure(org.simplejavamail.api.mailer.MailerRegularBuilder<?> builder) { builder."
-                    + call + "; } }")).as(call).isFalse();
-        }
+                "clearEmailValidator()", "withMessageRateLimit(1, java.time.Duration.ofSeconds(1))"),
+                " { void configure(org.simplejavamail.api.mailer.MailerRegularBuilder<?> builder) { builder.", "; } }");
         assertThat(MailerRegularBuilder.class.getMethods()).noneMatch(method -> method.toGenericString().contains(".internal."));
     }
 
     private boolean compiles(final String source) throws Exception {
         final Path file = output.resolve("Consumer.java");
         Files.writeString(file, source);
-        final JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        final DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
-        try (StandardJavaFileManager files = compiler.getStandardFileManager(diagnostics, null, null)) {
-            return compiler.getTask(null, files, diagnostics, List.of("--release", "11", "-proc:none", "-classpath",
-                    System.getProperty("java.class.path"), "-d", output.toString()), null, files.getJavaFileObjects(file)).call();
-        }
+        return PublicApiBoundaryTest.compile(file, output, new DiagnosticCollector<>());
     }
 }

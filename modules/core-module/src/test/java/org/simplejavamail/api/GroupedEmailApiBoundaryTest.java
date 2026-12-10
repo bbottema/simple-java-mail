@@ -4,10 +4,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.tools.DiagnosticCollector;
-import javax.tools.JavaCompiler;
-import javax.tools.JavaFileObject;
-import javax.tools.StandardJavaFileManager;
-import javax.tools.ToolProvider;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -49,7 +45,7 @@ class GroupedEmailApiBoundaryTest {
 
     @Test
     void advancedSettingsAndTheirInspectionCannotBeCalledOnTheSupportedRootBuilders() throws Exception {
-        for (final String invocation : List.of(
+        PublicApiBoundaryTest.assertProbesDoNotCompile(output, "RemovedEmailRoute", List.of(
                 "email.ignoringDefaults()", "email.ignoringOverrides()", "email.isIgnoreDefaults()",
                 "email.getPropertiesNotToApplyDefaultValueFor()", "email.withEmbeddedImageAutoResolutionForFiles(true)",
                 "email.clearEmbeddedImageBaseDir()", "email.withContentTransferEncoding(null)",
@@ -60,22 +56,14 @@ class GroupedEmailApiBoundaryTest {
                 "email.signWithSmime((java.nio.file.Path) null, \"store\", \"alias\", \"key\", null)",
                 "email.encryptWithSmime((java.io.File) null, null, null)",
                 "email.encryptWithSmime((java.nio.file.Path) null, null, null)",
-                "exact.withTlsRequiredForOnwardDelivery()", "exact.getSendingToAcceptedRecipients()")) {
-            assertThat(compile("class GroupedEmailConsumer { void configure("
-                    + "org.simplejavamail.api.email.EmailPopulatingBuilder email, org.simplejavamail.api.email.ExactEmailBuilder exact) {"
-                    + invocation + "; } }" )).as(invocation).isFalse();
-        }
+                "exact.withTlsRequiredForOnwardDelivery()", "exact.getSendingToAcceptedRecipients()"),
+                " { void configure(org.simplejavamail.api.email.EmailPopulatingBuilder email, "
+                        + "org.simplejavamail.api.email.ExactEmailBuilder exact) {", "; } }");
     }
 
     private boolean compile(final String source) throws Exception {
         final Path file = output.resolve("GroupedEmailConsumer.java");
         Files.writeString(file, source);
-        final JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        final DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
-        try (StandardJavaFileManager files = compiler.getStandardFileManager(diagnostics, null, null)) {
-            return compiler.getTask(null, files, diagnostics,
-                    List.of("--release", "11", "-proc:none", "-classpath", System.getProperty("java.class.path"), "-d", output.toString()),
-                    null, files.getJavaFileObjects(file)).call();
-        }
+        return PublicApiBoundaryTest.compile(file, output, new DiagnosticCollector<>());
     }
 }

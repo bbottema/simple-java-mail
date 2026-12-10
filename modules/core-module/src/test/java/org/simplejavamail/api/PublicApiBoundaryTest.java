@@ -286,37 +286,45 @@ class PublicApiBoundaryTest {
     }
 
     private void assertExpressionsDoNotCompile(final String classPrefix, final List<String> expressions) throws Exception {
+        assertProbesDoNotCompile(output, classPrefix, expressions, " { Object result = ", "; }");
+    }
+
+    static void assertProbesDoNotCompile(final Path output, final String classPrefix, final List<String> probes,
+            final String beforeProbe, final String afterProbe) throws Exception {
         final StringBuilder program = new StringBuilder();
-        for (int index = 0; index < expressions.size(); index++) {
-            // Each probe has its own declaration and diagnostic line even when another probe fails.
+        for (int index = 0; index < probes.size(); index++) {
+            // An error in one probe must not stand in for an error in another.
             program.append("class ").append(classPrefix).append(index)
-                    .append(" { Object result = ").append(expressions.get(index)).append("; }\n");
+                    .append(beforeProbe).append(probes.get(index)).append(afterProbe).append('\n');
         }
         final Path source = output.resolve(classPrefix + ".java");
         Files.writeString(source, program);
         final DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
-        assertThat(compile(source, diagnostics)).as(compilationDetails).isFalse();
+        final boolean compiled = compile(source, output, diagnostics);
+        final String details = diagnostics.getDiagnostics().toString();
+        assertThat(compiled).as(details).isFalse();
         final List<Long> errorLines = diagnostics.getDiagnostics().stream()
                 .filter(diagnostic -> diagnostic.getKind() == Diagnostic.Kind.ERROR)
                 .map(Diagnostic::getLineNumber).collect(Collectors.toList());
-        for (int index = 0; index < expressions.size(); index++) {
-            assertThat(errorLines).as("Compilation error for %s. Diagnostics: %s", expressions.get(index), compilationDetails)
+        for (int index = 0; index < probes.size(); index++) {
+            assertThat(errorLines).as("Compilation error for %s. Diagnostics: %s", probes.get(index), details)
                     .contains(index + 1L);
         }
     }
 
     private boolean compile(final Path source) throws Exception {
-        return compile(source, new DiagnosticCollector<>());
+        final DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
+        final boolean compiled = compile(source, output, diagnostics);
+        compilationDetails = diagnostics.getDiagnostics().toString();
+        return compiled;
     }
 
-    private boolean compile(final Path source, final DiagnosticCollector<JavaFileObject> diagnostics) throws Exception {
+    static boolean compile(final Path source, final Path output, final DiagnosticCollector<JavaFileObject> diagnostics) throws Exception {
         final JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         try (StandardJavaFileManager files = compiler.getStandardFileManager(diagnostics, null, null)) {
-            final boolean compiled = compiler.getTask(null, files, diagnostics,
+            return compiler.getTask(null, files, diagnostics,
                     List.of("--release", "11", "-proc:none", "-classpath", System.getProperty("java.class.path"), "-d", output.toString()),
                     null, files.getJavaFileObjects(source)).call();
-            compilationDetails = diagnostics.getDiagnostics().toString();
-            return compiled;
         }
     }
 }
