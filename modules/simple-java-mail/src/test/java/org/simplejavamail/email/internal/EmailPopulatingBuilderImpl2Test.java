@@ -114,7 +114,7 @@ public class EmailPopulatingBuilderImpl2Test {
 		value.put(DKIM_PRIVATE_KEY_FILE_OR_DATA, "src/test/resources/dkim/dkim_dummy_key.der");
 		value.put(DKIM_SIGNING_DOMAIN, "ignore.com");
 		value.put(DKIM_SELECTOR, "ignore");
-		value.put(DKIM_EXCLUDED_HEADERS_FROM_DEFAULT_SIGNING_LIST, "Ignored");
+		value.put(DKIM_EXCLUDED_HEADERS_FROM_DEFAULT_SIGNING_LIST, "fRoM");
 
 		final EmailPopulatingBuilder builder = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.config(value)).emailBuilder().startingBlank();
 		final Email draft = builder.buildEmail();
@@ -140,6 +140,7 @@ public class EmailPopulatingBuilderImpl2Test {
 		assertThat(completed.getPlainTextContentTransferEncoding()).isEqualTo(BIT7);
 		assertThat(completed.getHTMLTextContentTransferEncoding()).isEqualTo(BINARY);
 		assertThat(completed.getCalendarTextContentTransferEncoding()).isEqualTo(BIT7);
+		assertThat(completed.getDkimConfig().getExcludedHeadersFromDkimDefaultSigningList()).containsExactly("fRoM");
 		EmailAssert.assertThat(completed)
 				.hasFromRecipient(new Recipient("Test From", "test_from@domain.com", null, null))
 				.hasReplyToRecipients(new Recipient("Test Replyto", "test_replyto@domain.com", null, null))
@@ -162,7 +163,7 @@ public class EmailPopulatingBuilderImpl2Test {
 						.dkimPrivateKeyPath(RESOURCES_PATH + "/dkim/dkim_dummy_key.der")
 						.dkimSigningDomain("ignore.com")
 						.dkimSelector("ignore")
-						.excludedHeadersFromDkimDefaultSigningList("Ignored")
+						.excludedHeadersFromDkimDefaultSigningList("fRoM")
 						.build());
 	}
 
@@ -198,19 +199,6 @@ public class EmailPopulatingBuilderImpl2Test {
 				.hasSmimeEncryptionConfig(SmimeEncryptionConfig.builder()
 						.x509Certificate(CertificationUtil.readFromPem(new File(RESOURCES_PATH + "/pkcs12/smime_test_user.pem.standard.crt")))
 						.build());
-	}
-
-	@Test
-	public void testPropertyDefaultDkimExclusionsRemainSuppliedData() throws Exception {
-		final Map<Property, Object> values = new HashedMap<>();
-		values.put(DKIM_PRIVATE_KEY_FILE_OR_DATA, "src/test/resources/dkim/dkim_dummy_key.der");
-		values.put(DKIM_SIGNING_DOMAIN, "example.com");
-		values.put(DKIM_SELECTOR, "selector");
-		values.put(DKIM_EXCLUDED_HEADERS_FROM_DEFAULT_SIGNING_LIST, "fRoM");
-
-		final Email email = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.config(values)).emailBuilder().startingBlank()
-				.buildEmailCompletedWithDefaultsAndOverrides();
-		assertThat(email.getDkimConfig().getExcludedHeadersFromDkimDefaultSigningList()).containsExactly("fRoM");
 	}
 
 	@Test
