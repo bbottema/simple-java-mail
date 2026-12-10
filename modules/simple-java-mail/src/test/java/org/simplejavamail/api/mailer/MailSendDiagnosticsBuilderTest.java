@@ -39,7 +39,14 @@ class MailSendDiagnosticsBuilderTest {
 		final MailSendMeasurement rateWait = measured(7);
 		final MailSendMeasurement retryWait = measured(8);
 		final MailSendConnectionStep connection = connectionStep();
-		final MailSendSubmissionStep invocation = submissionStep();
+		final MailSendSubmissionStep refused = submissionStep("temporary\nrefusal");
+		final MailSendSubmissionStep accepted = MailSendSubmissionStepImpl.builder()
+			.attemptNumber(2)
+			.submissionStatus(MailSubmissionStatus.ACCEPTED)
+			.smtpReplyCode(250)
+			.elapsed(Duration.ofMillis(20))
+			.build();
+		final List<MailSendSubmissionStep> submissions = new ArrayList<>(List.of(refused, accepted));
 		final MailSendDiagnostics report = MailSendDiagnosticsImpl.builder()
 			.elapsed(Duration.ofSeconds(1))
 			.preparation(preparation)
@@ -54,10 +61,11 @@ class MailSendDiagnosticsBuilderTest {
 			.smtpPort(2525)
 			.connectionHistory(List.of(connection))
 			.omittedConnectionSteps(2)
-			.submissionHistory(List.of(invocation))
+			.submissionHistory(submissions)
 			.omittedSubmissionSteps(3)
 			.build();
 
+		submissions.clear();
 		assertThat(report.getElapsed()).isEqualTo(Duration.ofSeconds(1));
 		assertThat(report.getPreparation()).isSameAs(preparation);
 		assertThat(report.getScheduling()).isSameAs(scheduling);
@@ -70,12 +78,17 @@ class MailSendDiagnosticsBuilderTest {
 		assertThat(report.getSmtpHost()).isEqualTo("private\\nrelay");
 		assertThat(report.getSmtpPort()).isEqualTo(2525);
 		assertThat(report.getConnectionHistory()).containsExactly(connection);
-		assertThat(report.getSubmissionHistory()).containsExactly(invocation);
+		assertThat(report.getSubmissionHistory()).containsExactly(refused, accepted);
 		assertThat(report.getOmittedConnectionSteps()).isEqualTo(2);
 		assertThat(report.getOmittedSubmissionSteps()).isEqualTo(3);
 
 		final MailSendDiagnostics copy = roundTrip(report);
+		assertThatThrownBy(() -> report.getSubmissionHistory().clear()).isInstanceOf(UnsupportedOperationException.class);
+		assertThat(report.toString()).contains("Attempt 1: REJECTED (SMTP 451)", "next delay=PT30S", "Attempt 2: ACCEPTED (SMTP 250)",
+				"Intermediate submissions omitted: 3", "temporary\\nrefusal").doesNotContain("private", "2525", "temporary\nrefusal");
 		assertThat(copy.toString()).isEqualTo(report.toString());
+		assertThat(copy.getSubmissionHistory().get(0).getExplanation()).isEqualTo("temporary\\nrefusal");
+		assertThat(copy.getOmittedSubmissionSteps()).isEqualTo(3);
 		assertThat(copy.getSmtpHost()).isEqualTo(report.getSmtpHost());
 		assertThat(copy.getSmtpPort()).isEqualTo(report.getSmtpPort());
 		assertThat(copy.getRateLimitWait().getElapsed()).isEqualTo(Duration.ofMillis(7));
@@ -97,7 +110,7 @@ class MailSendDiagnosticsBuilderTest {
 	@Test
 	void copiesCollectionsAtEachBuildAndDoesNotShareSnapshotMutation() throws Exception {
 		final List<MailSendConnectionStep> connections = new ArrayList<>(List.of(connectionStep()));
-		final List<MailSendSubmissionStep> submissions = new ArrayList<>(List.of(submissionStep()));
+		final List<MailSendSubmissionStep> submissions = new ArrayList<>(List.of(submissionStep(null)));
 		final MailSendDiagnosticsImplBuilder builder = requiredBuilder().connectionHistory(connections).submissionHistory(submissions);
 		final MailSendDiagnostics first = builder.build();
 		connections.clear();
@@ -128,7 +141,7 @@ class MailSendDiagnosticsBuilderTest {
 		assertThatThrownBy(() -> requiredBuilder().preparation(failed).retryWait(failed).build()).isInstanceOf(IllegalArgumentException.class);
 		assertThatThrownBy(() -> requiredBuilder().connectionHistory(Collections.nCopies(65, connectionStep())).build())
 				.isInstanceOf(IllegalArgumentException.class);
-		assertThatThrownBy(() -> requiredBuilder().submissionHistory(Collections.nCopies(65, submissionStep())).build())
+		assertThatThrownBy(() -> requiredBuilder().submissionHistory(Collections.nCopies(65, submissionStep(null))).build())
 				.isInstanceOf(IllegalArgumentException.class);
 		assertThatThrownBy(() -> requiredBuilder().omittedConnectionSteps(-1).build()).isInstanceOf(IllegalArgumentException.class);
 		assertThatThrownBy(() -> requiredBuilder().omittedSubmissionSteps(-1).build()).isInstanceOf(IllegalArgumentException.class);
@@ -136,7 +149,7 @@ class MailSendDiagnosticsBuilderTest {
 
 	@Test
 	void aFreshBuilderCannotInheritAnotherBuildersOptionalFacts() {
-		requiredBuilder().smtpHost("private-relay").smtpPort(587).submissionHistory(List.of(submissionStep())).build();
+		requiredBuilder().smtpHost("private-relay").smtpPort(587).submissionHistory(List.of(submissionStep(null))).build();
 		final MailSendDiagnostics separate = requiredBuilder().build();
 		assertThat(separate.getRateLimitWait().getElapsed()).isNull();
 		assertThat(separate.getRateLimitWait().getUnavailableReason()).isNotNull();
@@ -196,14 +209,14 @@ class MailSendDiagnosticsBuilderTest {
 			.build();
 	}
 
-	private static MailSendSubmissionStep submissionStep() {
+	private static MailSendSubmissionStep submissionStep(final String explanation) {
 		return MailSendSubmissionStepImpl.builder()
 			.attemptNumber(1)
 			.submissionStatus(MailSubmissionStatus.REJECTED)
 			.smtpReplyCode(451)
 			.elapsed(Duration.ZERO)
 			.retryDelay(Duration.ofSeconds(30))
-			.explanation(null)
+			.explanation(explanation)
 			.build();
 	}
 
