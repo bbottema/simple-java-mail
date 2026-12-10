@@ -84,7 +84,12 @@ class DaemonStartupConfigurationProcessTest {
 				assertSuccess(invoke(original, "daemon", "start", "--daemon-instance=" + instance));
 				assertSuccess(invoke(Map.of(), validation("require", instance)));
 			} else {
-				assertSuccess(invoke(original, validation("acquire", instance)));
+				final String[] acquisition = validation("acquire", instance);
+				acquisition[1] = "-d";
+				assertSuccess(invoke(original, acquisition));
+				final Invocation status = invoke(Map.of(), "daemon", "status", "--daemon-instance=" + instance);
+				assertSuccess(status);
+				assertThat(status.output()).contains("state=READY", "transport=TCP", "mailers=0", "recentRequests=1");
 			}
 
 			final Map<String, String> laterClient = Map.of("simplejavamail.smtp.host", "client.example.invalid",

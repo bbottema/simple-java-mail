@@ -126,23 +126,6 @@ class CliDaemonProcessTest {
 	}
 
 	@Test
-	void acquireShorthandStartsTheSelectedDaemonBeforeExecuting() throws Exception {
-		final String[] command = validationArguments("localhost");
-		command[1] = "-d";
-		command[2] = "--daemon-instance=acquire";
-		final Invocation acquired = invoke(true, command);
-		assertThat(acquired.exitCode).as(acquired.output).isZero();
-		try {
-			final Invocation status = invoke(true, "daemon", "status", "--daemon-instance=acquire");
-			assertThat(status.exitCode).as(status.output).isZero();
-			assertThat(status.output).contains("state=READY", "transport=TCP", "mailers=0", "recentRequests=1");
-		} finally {
-			final Invocation stop = invoke(true, "daemon", "stop", "--daemon-instance=acquire");
-			assertThat(stop.exitCode).as(stop.output).isZero();
-		}
-	}
-
-	@Test
 	void prefersUnixDomainSocketsWhenTheRuntimeSupportsThem() throws Exception {
 		final Invocation start = invoke(false, "daemon", "start", "--daemon-instance=unix");
 		assertThat(start.exitCode).as(start.output).isZero();
