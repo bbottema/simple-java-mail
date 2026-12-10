@@ -86,11 +86,18 @@ class BatchSupportTest {
 		final UUID cluster = UUID.randomUUID();
 		final Session first = session();
 		final Session second = session();
-		batch.registerToCluster(operationalConfig(0, 2, 100, 5000, LoadBalancingStrategy.ROUND_ROBIN), cluster, first, mock(SendingAllowance.class));
-		batch.registerToCluster(operationalConfig(0, 7, 200, 6000, LoadBalancingStrategy.RANDOM_ACCESS), cluster, second, mock(SendingAllowance.class));
-		batch.shutdownConnectionPools(first).get();
-		assertPoolConfig(smtpConnectionPool(batch).getClusterConfig(cluster), 0, 2, 100, "RoundRobinLoadBalancing");
-		batch.shutdownConnectionPools(second).get();
+		try {
+			try {
+				batch.registerToCluster(operationalConfig(0, 2, 100, 5000, LoadBalancingStrategy.ROUND_ROBIN), cluster, first, mock(SendingAllowance.class));
+				batch.registerToCluster(operationalConfig(0, 7, 200, 6000, LoadBalancingStrategy.RANDOM_ACCESS), cluster, second, mock(SendingAllowance.class));
+				assertPoolConfig(smtpConnectionPool(batch).getClusterConfig(cluster), 0, 2, 100, "RoundRobinLoadBalancing");
+			} finally {
+				batch.shutdownConnectionPools(first).get();
+			}
+			assertPoolConfig(smtpConnectionPool(batch).getClusterConfig(cluster), 0, 2, 100, "RoundRobinLoadBalancing");
+		} finally {
+			batch.shutdownConnectionPools(second).get();
+		}
 		assertThat(clusterSettings(batch)).isEmpty();
 		batch.registerToCluster(operationalConfig(0, 7, 200, 6000, LoadBalancingStrategy.RANDOM_ACCESS), cluster, second, mock(SendingAllowance.class));
 		try {
@@ -235,25 +242,6 @@ class BatchSupportTest {
 			SmtpConnectionPoolClustered<UUID> smtpConnectionPool = smtpConnectionPool(batchSupport);
 			assertPoolConfig(smtpConnectionPool.getClusterConfig(clusterA), 0, 2, 100, "RoundRobinLoadBalancing");
 			assertPoolConfig(smtpConnectionPool.getClusterConfig(clusterB), 0, 7, 200, "RandomAccessLoadBalancing");
-		} finally {
-			batchSupport.shutdownConnectionPools(sessionA).get();
-			batchSupport.shutdownConnectionPools(sessionB).get();
-		}
-	}
-
-	@Test
-	void registerToClusterKeepsFirstPoolConfigForSameClusterKey() throws Exception {
-		BatchSupport batchSupport = new BatchSupport();
-		UUID cluster = UUID.randomUUID();
-		Session sessionA = session();
-		Session sessionB = session();
-
-		try {
-			batchSupport.registerToCluster(operationalConfig(0, 2, 100, 5000, LoadBalancingStrategy.ROUND_ROBIN), cluster, sessionA, mock(SendingAllowance.class));
-			batchSupport.registerToCluster(operationalConfig(0, 7, 200, 6000, LoadBalancingStrategy.RANDOM_ACCESS), cluster, sessionB, mock(SendingAllowance.class));
-
-			SmtpConnectionPoolClustered<UUID> smtpConnectionPool = smtpConnectionPool(batchSupport);
-			assertPoolConfig(smtpConnectionPool.getClusterConfig(cluster), 0, 2, 100, "RoundRobinLoadBalancing");
 		} finally {
 			batchSupport.shutdownConnectionPools(sessionA).get();
 			batchSupport.shutdownConnectionPools(sessionB).get();
