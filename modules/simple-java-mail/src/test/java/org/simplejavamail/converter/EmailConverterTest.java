@@ -369,17 +369,17 @@ public class EmailConverterTest {
 		final String eml = normalizeNewlines(EmailConverter.emailToEML(email));
 		final String emlRoundtrip = normalizeNewlines(EmailConverter.emailToEML(EmailConverter.emlToEmail(eml)));
 
-		assertThat(normalizeNewlines(eml)).contains("Content-Transfer-Encoding: quoted-printable\n"
+		assertThat(eml).contains("Content-Transfer-Encoding: quoted-printable\n"
 				+ "\n"
 				+ "We should meet up!");
-		assertThat(normalizeNewlines(eml)).contains("Content-Transfer-Encoding: quoted-printable\n"
+		assertThat(eml).contains("Content-Transfer-Encoding: quoted-printable\n"
 				+ "\n"
 				+ "<b>We should meet up!</b><img src=3D'cid:thumbsup'>");
 
-		assertThat(normalizeNewlines(emlRoundtrip)).contains("Content-Transfer-Encoding: quoted-printable\n"
+		assertThat(emlRoundtrip).contains("Content-Transfer-Encoding: quoted-printable\n"
 				+ "\n"
 				+ "We should meet up!");
-		assertThat(normalizeNewlines(emlRoundtrip)).contains("Content-Transfer-Encoding: quoted-printable\n"
+		assertThat(emlRoundtrip).contains("Content-Transfer-Encoding: quoted-printable\n"
 				+ "\n"
 				+ "<b>We should meet up!</b><img src=3D'cid:thumbsup'>");
 	}
@@ -389,8 +389,9 @@ public class EmailConverterTest {
 
 		final Email email = EmailHelper.createDummyEmailBuilder(true, true, false, false, false, false)
 				.withContentEncodingConfig(ContentEncodingConfig.builder().withContentTransferEncoding(ContentTransferEncoding.BASE_64).build()).buildEmail();
-		final String eml = normalizeNewlines(EmailConverter.emailToEML(email));
-		final String emlRoundtrip = normalizeNewlines(EmailConverter.emailToEML(EmailConverter.emlToEmail(EmailConverter.emailToEML(email))));
+		final String originalEml = EmailConverter.emailToEML(email);
+		final String eml = normalizeNewlines(originalEml);
+		final String emlRoundtrip = normalizeNewlines(EmailConverter.emailToEML(EmailConverter.emlToEmail(originalEml)));
 
 		assertThat(eml).contains("Content-Transfer-Encoding: base64\n\n"
 				+ asBase64("We should meet up!"));
@@ -684,8 +685,9 @@ public class EmailConverterTest {
 				.withAttachment(AttachmentResource.builder().withName("dummy text4.txt").withDataSource(new ByteArrayDataSource("this should not have a Content-Description header", "text/plain")).withContentTransferEncoding(BIT7).build())
 				.buildEmail();
 
-		final String eml = normalizeNewlines(EmailConverter.emailToEML(email));
-		final String emlRoundtrip = normalizeNewlines(EmailConverter.emailToEML(EmailConverter.emlToEmail(EmailConverter.emailToEML(email))));
+		final String originalEml = EmailConverter.emailToEML(email);
+		final String eml = normalizeNewlines(originalEml);
+		final String emlRoundtrip = normalizeNewlines(EmailConverter.emailToEML(EmailConverter.emlToEmail(originalEml)));
 
 		assertThat(eml).contains("Content-Type: text/plain; name=\"dummy text1.txt\"\n"
 				+ "Content-Transfer-Encoding: 7bit\n"
