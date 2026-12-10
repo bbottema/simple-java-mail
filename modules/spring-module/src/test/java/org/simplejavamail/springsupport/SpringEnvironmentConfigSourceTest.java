@@ -381,35 +381,27 @@ class SpringEnvironmentConfigSourceTest {
 	@Test
 	void reportsIndividualSourcesForWildcardProperties() {
 		final StandardEnvironment environment = new StandardEnvironment();
+		final String clusterPrefix = "simplejavamail.defaults.connectionpool.clusters.orders.";
+		final String maximumSize = clusterPrefix + "maxsize";
 		final Map<String, Object> lowPriority = new LinkedHashMap<>();
+		lowPriority.put(clusterPrefix + "clusterkey.uuid", "00000000-0000-0000-0000-000000000301");
+		lowPriority.put(maximumSize, "3");
 		lowPriority.put(extra("mail.smtp.timeout"), "1000");
 		lowPriority.put(extra("mail.smtp.connectiontimeout"), "500");
 		environment.getPropertySources().addFirst(new MapPropertySource("low priority", lowPriority));
-		environment.getPropertySources().addFirst(source("profile override", extra("mail.smtp.timeout"), "2000"));
+		environment.getPropertySources().addFirst(new MapPropertySource("profile override",
+				Map.of(extra("mail.smtp.timeout"), "2000", maximumSize, "05")));
 
 		final ConfigDiagnostics diagnostics = load(environment);
 
 		assertThat(diagnostic(diagnostics, extra("mail.smtp.timeout")).getDisplayValue()).isEqualTo("2000");
 		assertThat(diagnostic(diagnostics, extra("mail.smtp.timeout")).getSourceName()).isEqualTo("profile override");
 		assertThat(diagnostic(diagnostics, extra("mail.smtp.connectiontimeout")).getSourceName()).isEqualTo("low priority");
+		final ConfigPropertyDiagnostic clusterSize = diagnostic(diagnostics, maximumSize);
+		assertThat(clusterSize.getDisplayValue()).isEqualTo("5");
+		assertThat(clusterSize.getSourceName()).isEqualTo("profile override");
 		record("rule", "spring.wildcard-provenance");
 		record("case", "spring.wildcard-source");
-	}
-
-	@Test
-	void reportsIndividualSourcesForConnectionPoolClusterFields() {
-		final StandardEnvironment environment = new StandardEnvironment();
-		final String clusterPrefix = "simplejavamail.defaults.connectionpool.clusters.orders.";
-		final Map<String, Object> clusterDefaults = new LinkedHashMap<>();
-		clusterDefaults.put(clusterPrefix + "clusterkey.uuid", "00000000-0000-0000-0000-000000000301");
-		clusterDefaults.put(clusterPrefix + "maxsize", "3");
-		environment.getPropertySources().addFirst(new MapPropertySource("cluster defaults", clusterDefaults));
-		environment.getPropertySources().addFirst(source("profile override", clusterPrefix + "maxsize", "05"));
-
-		final ConfigPropertyDiagnostic diagnostic = diagnostic(load(environment), clusterPrefix + "maxsize");
-
-		assertThat(diagnostic.getDisplayValue()).isEqualTo("5");
-		assertThat(diagnostic.getSourceName()).isEqualTo("profile override");
 	}
 
 	@Test
