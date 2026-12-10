@@ -44,8 +44,10 @@ class ImportedEmptyBodyTest {
 
 	@ParameterizedTest
 	@EnumSource(BodyShape.class)
-	void copyingSerializationAndOrdinaryExportRetainEmptyAlternatives(final BodyShape shape) throws Exception {
+	void defaultsCopySerializationAndOrdinaryExportRetainEmptyAlternatives(final BodyShape shape) throws Exception {
 		final Email imported = MAIL.converter().fromEml(message(shape)).toEmail();
+		assertDefaultsFillOnlyAbsentAlternatives(imported, shape);
+
 		final Email copied = MAIL.emailBuilder().copying(imported).buildEmail();
 		final Email restored = roundTrip(copied);
 
@@ -58,10 +60,7 @@ class ImportedEmptyBodyTest {
 		assertBodies(MAIL.converter().fromEml(MAIL.converter().fromEmail(restored).toEmlBytes()).toEmail(), shape);
 	}
 
-	@ParameterizedTest
-	@EnumSource(BodyShape.class)
-	void ordinaryDefaultsFillOnlyAbsentAlternatives(final BodyShape shape) throws Exception {
-		final Email imported = MAIL.converter().fromEml(message(shape)).toEmail();
+	private static void assertDefaultsFillOnlyAbsentAlternatives(final Email imported, final BodyShape shape) throws Exception {
 		final Email defaults = MAIL.emailBuilder().startingBlank()
 				.withPlainText("Default plain").withHTMLText("<p>Default HTML</p>").buildEmail();
 		try (Mailer mailer = MAIL.mailerBuilder().withSMTPServer("smtp.example.org", 25).withEmailDefaults(defaults).buildMailer()) {
