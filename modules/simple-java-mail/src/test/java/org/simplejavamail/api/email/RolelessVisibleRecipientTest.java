@@ -61,25 +61,16 @@ class RolelessVisibleRecipientTest {
     }
 
     @Test
-    void copyingAndRepeatedCompletionKeepEveryVisibleOccurrence() throws Exception {
-        final Recipient alice = mail.recipientBuilder().withName("Alice").withAddress("alice@example.org")
+    void copyGovernanceAndMimeKeepEveryVisibleRecipientOccurrence() throws Exception {
+        final Recipient aliceWithNotification = mail.recipientBuilder().withName("Alice").withAddress("alice@example.org")
                 .withDeliveryStatusNotificationNotifyOptions(FAILURE).build();
-        final Recipient expectedAlice = withRole(alice, TO);
-        final Email draft = message().withRecipients(alice, alice).to("bob@example.org").cc("audit@example.org").buildEmail();
-        final Email copy = mail.emailBuilder().copying(draft).buildEmail();
+        final Recipient expectedAlice = withRole(aliceWithNotification, TO);
+        final Email draftWithNotification = message()
+                .withRecipients(aliceWithNotification, aliceWithNotification)
+                .to("bob@example.org").cc("audit@example.org").buildEmail();
+        final Email copy = mail.emailBuilder().copying(draftWithNotification).buildEmail();
 
         assertThat(copy.getToRecipients()).containsExactly(expectedAlice, expectedAlice, mail.recipientBuilder().to("bob@example.org"));
-        try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true).buildMailer()) {
-            final Email completed = mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(copy);
-            final Email repeated = mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(completed);
-            assertThat(completed.getRecipients()).containsExactlyElementsOf(copy.getRecipients());
-            assertThat(repeated.getRecipients()).containsExactlyElementsOf(copy.getRecipients());
-        }
-        assertThat(alice.getType()).isNull();
-    }
-
-    @Test
-    void ordinaryMimeRetainsRolelessRecipientsAlongsideTypedRecipients() throws Exception {
         final Recipient alice = mail.recipientBuilder().withName("Alice").withAddress("alice@example.org").build();
         final Email draft = message().withRecipients(alice, alice).to("bob@example.org")
                 .cc("audit@example.org").bcc("archive@example.org").buildEmail();
@@ -91,10 +82,15 @@ class RolelessVisibleRecipientTest {
         assertThat(mime.getRecipients(CC)).extracting(Address::toString).containsExactly("audit@example.org");
         assertThat(mime.getRecipients(BCC)).extracting(Address::toString).containsExactly("archive@example.org");
         try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true).buildMailer()) {
+            final Email completed = mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(copy);
+            final Email repeated = mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(completed);
+            assertThat(completed.getRecipients()).containsExactlyElementsOf(copy.getRecipients());
+            assertThat(repeated.getRecipients()).containsExactlyElementsOf(copy.getRecipients());
             assertThat(mailer.rehearse(draft).getEffectiveEmail().getToRecipients()).extracting(Recipient::getAddress)
                     .containsExactly("alice@example.org", "alice@example.org", "bob@example.org");
         }
         assertThat(alice.getType()).isNull();
+        assertThat(aliceWithNotification.getType()).isNull();
     }
 
     @Test
