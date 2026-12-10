@@ -28,13 +28,18 @@ class MailSendObserverClearingTest {
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
     @Test
-    void clearingResultsPreservesProgressAndItsApplicationExecutor() throws Exception {
+    void clearingEitherObserverPreservesTheOtherAndItsApplicationExecutor() throws Exception {
+        final MailerRegularBuilder<?> builder = builder();
+        assertClearingResults(builder);
+        assertClearingProgress(builder);
+    }
+
+    private void assertClearingResults(final MailerRegularBuilder<?> builder) throws Exception {
         final List<Runnable> abandonedResults = new ArrayList<>();
         final AtomicInteger resultCalls = new AtomicInteger();
         final BlockingQueue<Runnable> progressTasks = new LinkedBlockingQueue<>();
         final List<MailSendProgress> progress = new ArrayList<>();
-        final MailerRegularBuilder<?> builder = builder()
-                .withSendHandlers(MailSendHandlers.builder().withResultObserver(ignored -> resultCalls.incrementAndGet(), abandonedResults::add).withProgressObserver(progress::add, progressTasks::add).build());
+        builder.withSendHandlers(MailSendHandlers.builder().withResultObserver(ignored -> resultCalls.incrementAndGet(), abandonedResults::add).withProgressObserver(progress::add, progressTasks::add).build());
 
         assertThat(builder.withSendHandlers(builder.getSendHandlers().toBuilder().clearResultObserver().build())).isSameAs(builder);
         builder.withSendHandlers(builder.getSendHandlers().toBuilder().clearResultObserver().build());
@@ -49,14 +54,12 @@ class MailSendObserverClearingTest {
         }
     }
 
-    @Test
-    void clearingProgressPreservesResultsAndTheirApplicationExecutor() throws Exception {
+    private void assertClearingProgress(final MailerRegularBuilder<?> builder) throws Exception {
         final List<Runnable> resultTasks = new ArrayList<>();
         final List<MailSendOutcome> outcomes = new ArrayList<>();
         final BlockingQueue<Runnable> abandonedProgress = new LinkedBlockingQueue<>();
         final AtomicInteger progressCalls = new AtomicInteger();
-        final MailerRegularBuilder<?> builder = builder()
-                .withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add, resultTasks::add).withProgressObserver(ignored -> progressCalls.incrementAndGet(), abandonedProgress::add).build());
+        builder.withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add, resultTasks::add).withProgressObserver(ignored -> progressCalls.incrementAndGet(), abandonedProgress::add).build());
 
         assertThat(builder.withSendHandlers(builder.getSendHandlers().toBuilder().clearProgressObserver().build())).isSameAs(builder);
         builder.withSendHandlers(builder.getSendHandlers().toBuilder().clearProgressObserver().build());
