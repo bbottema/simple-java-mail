@@ -30,6 +30,7 @@ import java.io.OutputStream;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.Date;
 import java.util.List;
 import java.util.LinkedHashSet;
@@ -168,6 +169,9 @@ class LayeredEmailConfigurationContractTest {
         }
     }
 
+    private static final List<ScalarCase> FIELD_MAPPING_CASES = List.of(
+            ScalarCase.DEFAULT, ScalarCase.SUBMITTED, ScalarCase.OVERRIDE, ScalarCase.FIELD_OVERRIDE_SUPPRESSED);
+
     enum ScalarCase {
         DEFAULT(1,0,0,0), SUBMITTED(1,2,0,0), OVERRIDE(1,1,2,0), FIELD_OVERRIDE_SUPPRESSED(1,1,2,8),
         ABSENT(0,0,0,0), GLOBAL_DEFAULT_SUPPRESSED(1,0,0,1), FIELD_DEFAULT_SUPPRESSED(1,0,0,4),
@@ -201,7 +205,7 @@ class LayeredEmailConfigurationContractTest {
         // Four mapping cases per field are sufficient once source authority and eligibility are covered as rules.
         for (Scalar field : Scalar.values()) {
             field.verifyCategoryBinding();
-            for (ScalarCase scenario : new ScalarCase[] {ScalarCase.DEFAULT, ScalarCase.SUBMITTED, ScalarCase.OVERRIDE, ScalarCase.FIELD_OVERRIDE_SUPPRESSED}) {
+            for (ScalarCase scenario : FIELD_MAPPING_CASES) {
                 verifyScalar(field, scenario);
             }
         }
@@ -211,7 +215,9 @@ class LayeredEmailConfigurationContractTest {
     void scalarEligibilityRulesAreCoveredOnceThroughARepresentativePublicField() throws Exception {
         assertValueBuilderCategory(EMAIL_TEMPLATE_OPTIONS, EmailTemplateOptions.Builder.class);
         assertApiCategory(EMAIL_TEMPLATE_OPTIONS, EmailPopulatingBuilder.class, "withTemplateOptions", "useConfiguredTemplateOptions");
-        for (ScalarCase scenario : ScalarCase.values()) { verifyScalar(Scalar.PLAIN, scenario); }
+        final EnumSet<ScalarCase> additionalRules = EnumSet.allOf(ScalarCase.class);
+        additionalRules.removeAll(FIELD_MAPPING_CASES);
+        for (ScalarCase scenario : additionalRules) { verifyScalar(Scalar.PLAIN, scenario); }
     }
 
     private void verifyScalar(final Scalar field, final ScalarCase scenario) throws Exception {
