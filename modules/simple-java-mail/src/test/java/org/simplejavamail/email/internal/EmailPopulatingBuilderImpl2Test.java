@@ -99,6 +99,9 @@ public class EmailPopulatingBuilderImpl2Test {
 		value.put(DEFAULT_BCC_NAME, "test BCC name");
 		value.put(DEFAULT_SUBJECT, "test subject");
 		value.put(DEFAULT_CONTENT_TRANSFER_ENCODING, BASE_64);
+		value.put(DEFAULT_PLAIN_TEXT_CONTENT_TRANSFER_ENCODING, BIT7);
+		value.put(DEFAULT_HTML_TEXT_CONTENT_TRANSFER_ENCODING, QUOTED_PRINTABLE);
+		value.put(DEFAULT_CALENDAR_TEXT_CONTENT_TRANSFER_ENCODING, BIT7);
 		value.put(DEFAULT_DELIVERY_STATUS_NOTIFICATION_NOTIFY, "FAILURE,DELAY");
 		value.put(DEFAULT_DELIVERY_STATUS_NOTIFICATION_RETURN_OPTION, "HEADERS_ONLY");
 		value.put(SMIME_SIGNING_KEYSTORE, "src/test/resources/pkcs12/smime_keystore.pkcs12");
@@ -126,9 +129,17 @@ public class EmailPopulatingBuilderImpl2Test {
 				.hasSmimeEncryptionConfig(null)
 				.hasDkimConfig(null);
 
-		final Email completed = builder.buildEmailCompletedWithDefaultsAndOverrides();
+		final Email completed = builder
+				.withPlainText("plain")
+				.withHTMLText("<b>html</b>")
+				.withContentEncodingConfig(ContentEncodingConfig.builder().withHTMLTextContentTransferEncoding(BINARY).build())
+				.buildEmailCompletedWithDefaultsAndOverrides();
 		assertThat(completed.getDeliveryStatusNotification())
 				.isEqualTo(org.simplejavamail.api.email.config.DeliveryStatusNotification.of(HEADERS_ONLY, FAILURE, DELAY));
+		assertThat(completed.getContentTransferEncoding()).isEqualTo(BASE_64);
+		assertThat(completed.getPlainTextContentTransferEncoding()).isEqualTo(BIT7);
+		assertThat(completed.getHTMLTextContentTransferEncoding()).isEqualTo(BINARY);
+		assertThat(completed.getCalendarTextContentTransferEncoding()).isEqualTo(BIT7);
 		EmailAssert.assertThat(completed)
 				.hasFromRecipient(new Recipient("Test From", "test_from@domain.com", null, null))
 				.hasReplyToRecipients(new Recipient("Test Replyto", "test_replyto@domain.com", null, null))
@@ -200,26 +211,6 @@ public class EmailPopulatingBuilderImpl2Test {
 		final Email email = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.config(values)).emailBuilder().startingBlank()
 				.buildEmailCompletedWithDefaultsAndOverrides();
 		assertThat(email.getDkimConfig().getExcludedHeadersFromDkimDefaultSigningList()).containsExactly("fRoM");
-	}
-
-	@Test
-	public void testConstructorApplyingPreconfiguredBodyPartContentTransferEncodingDefaults() throws Exception {
-		Map<Property, Object> value = new HashedMap<>();
-		value.put(DEFAULT_CONTENT_TRANSFER_ENCODING, BASE_64);
-		value.put(DEFAULT_PLAIN_TEXT_CONTENT_TRANSFER_ENCODING, BIT7);
-		value.put(DEFAULT_HTML_TEXT_CONTENT_TRANSFER_ENCODING, QUOTED_PRINTABLE);
-		value.put(DEFAULT_CALENDAR_TEXT_CONTENT_TRANSFER_ENCODING, BIT7);
-
-		final Email email = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.config(value)).emailBuilder().startingBlank()
-				.withPlainText("plain")
-				.withHTMLText("<b>html</b>")
-				.withContentEncodingConfig(ContentEncodingConfig.builder().withHTMLTextContentTransferEncoding(BINARY).build())
-				.buildEmailCompletedWithDefaultsAndOverrides();
-
-		assertThat(email.getContentTransferEncoding()).isEqualTo(BASE_64);
-		assertThat(email.getPlainTextContentTransferEncoding()).isEqualTo(BIT7);
-		assertThat(email.getHTMLTextContentTransferEncoding()).isEqualTo(BINARY);
-		assertThat(email.getCalendarTextContentTransferEncoding()).isEqualTo(BIT7);
 	}
 
 	@Test
