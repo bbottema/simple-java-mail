@@ -12,6 +12,7 @@ import org.simplejavamail.api.mailer.config.ConnectionConflictPolicy;
 import org.simplejavamail.api.mailer.config.TlsConfig;
 import org.simplejavamail.api.mailer.config.TransportStrategy;
 import org.simplejavamail.config.ConfigLoader;
+import org.simplejavamail.config.SimpleJavaMailConfig;
 import org.simplejavamail.internal.configresolution.ConfigurationContractModel;
 
 import java.time.Duration;
@@ -128,8 +129,9 @@ class ConnectionResolutionMatrixTest {
         ConfigurationAdoptionCatalogue.assertApiCategory(ConfigurationAdoptionCatalogue.Owner.MAILER_CONNECTION,
                 MailerGenericBuilder.class, "withConnectionConfig", "useConfiguredConnectionConfig", "withConnectionConflictPolicy");
         // Rules are sampled by category once; this small mapping sweep ensures every adopted field reaches those rules.
+        final Map<Map<String, Object>, SimpleJavaMailConfig> snapshots = new LinkedHashMap<>();
         for (Scenario scenario : Scenario.values()) {
-            verify(setting, scenario.strategy, scenario.supplied, scenario.policy, scenario.lock, scenario.choices, scenario.ordinal());
+            verify(setting, scenario.strategy, scenario.supplied, scenario.policy, scenario.lock, scenario.choices, scenario.ordinal(), snapshots);
         }
         // These source bindings are proved above, including the configured-value conflict scenarios.
         if (EnumSet.of(Setting.CONNECT, Setting.WRITE, Setting.LOCAL_ADDRESS, Setting.LOCAL_PORT,
@@ -139,7 +141,8 @@ class ConnectionResolutionMatrixTest {
     }
 
     private static void verify(final Setting setting, final TransportStrategy strategy, final boolean supplied,
-            final ConnectionConflictPolicy policy, final int lock, final int[] choices, final int scenario) {
+            final ConnectionConflictPolicy policy, final int lock, final int[] choices, final int scenario,
+            final Map<Map<String, Object>, SimpleJavaMailConfig> snapshots) {
         // Order: configured typed, configured raw, supplied Session, local raw, local typed.
         final int[] declarations = choices.clone();
         if (lock == 1) { declarations[0] = 1; }
@@ -172,7 +175,9 @@ class ConnectionResolutionMatrixTest {
         baseline.setProperty("mail.transport.protocol", strategy == TransportStrategy.SMTP ? "smtp" : "smtps");
         if (choices[2] != 0) { baseline.setProperty(key, setting.value(choices[2])); }
         final Session session = supplied ? Session.getInstance(baseline) : null;
-        final var factory = SimpleJavaMail.withConfig(ConfigLoader.builder().withMap(configuration).load());
+        final SimpleJavaMailConfig snapshot = snapshots.computeIfAbsent(configuration,
+                values -> ConfigLoader.builder().withMap(values).load());
+        final var factory = SimpleJavaMail.withConfig(snapshot);
         final MailerGenericBuilder<?> builder = (supplied ? factory.mailerBuilder(session)
                 : factory.mailerBuilder().withTransportStrategy(strategy)).withConnectionConflictPolicy(policy).withTransportModeLoggingOnly(true);
         if (choices[3] != 0) { builder.withProperty(key, setting.value(choices[3])); }
