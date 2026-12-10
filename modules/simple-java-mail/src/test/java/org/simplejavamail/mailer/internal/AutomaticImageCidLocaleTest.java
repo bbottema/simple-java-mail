@@ -49,17 +49,10 @@ class AutomaticImageCidLocaleTest {
     Path images;
 
     @ParameterizedTest
-    @ValueSource(strings = {"en-US", "tr-TR", "az-AZ"})
+    @ValueSource(strings = {"en-US", "az-AZ"})
     void automaticImageIdentityIsAsciiAndMatchesTheHtmlRegardlessOfLocale(final String languageTag) throws Exception {
         try (LocaleScope ignored = new LocaleScope(languageTag)) {
-            final Email email = automaticallyEmbeddedEmail();
-            assertThat(email.getEmbeddedImages()).hasSize(1);
-            assertThat(email.getEmbeddedImages().get(0).getName()).isEqualTo(EXPECTED_CID).matches("[a-z]{10}");
-            assertThat(email.getHTMLText()).isEqualTo("<img src='cid:" + EXPECTED_CID + "'>");
-            assertThat(email.getEmbeddedImages().get(0).readAllBytes()).containsExactly(IMAGE);
-            final MimeMessage mime = mail.converter().fromEmail(email).toMimeMessage();
-            final MimeMultipart parts = (MimeMultipart) mime.getContent();
-            assertThat(parts.getBodyPart(1).getHeader("Content-ID")).containsExactly("<" + EXPECTED_CID + ">");
+            assertGeneratedImageIdentity(automaticallyEmbeddedEmail());
         }
     }
 
@@ -67,6 +60,7 @@ class AutomaticImageCidLocaleTest {
     void automaticTurkishLocaleImagesSubmitWithoutSmtpUtf8OrEightBitMime() throws Exception {
         try (LocaleScope ignored = new LocaleScope("tr-TR")) {
             final Email email = automaticallyEmbeddedEmail();
+            assertGeneratedImageIdentity(email);
             final AtomicReference<String> received = new AtomicReference<>();
             try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, UTF_8, peer -> {
                 peer.greet("250 localhost");
@@ -110,6 +104,16 @@ class AutomaticImageCidLocaleTest {
             assertThat(email.getEmbeddedImages().get(0).getName()).isEqualTo(id);
             assertThat(email.getHTMLText()).isEqualTo("<img src='cid:" + id + "'>");
         }
+    }
+
+    private void assertGeneratedImageIdentity(final Email email) throws Exception {
+        assertThat(email.getEmbeddedImages()).hasSize(1);
+        assertThat(email.getEmbeddedImages().get(0).getName()).isEqualTo(EXPECTED_CID).matches("[a-z]{10}");
+        assertThat(email.getHTMLText()).isEqualTo("<img src='cid:" + EXPECTED_CID + "'>");
+        assertThat(email.getEmbeddedImages().get(0).readAllBytes()).containsExactly(IMAGE);
+        final MimeMessage mime = mail.converter().fromEmail(email).toMimeMessage();
+        final MimeMultipart parts = (MimeMultipart) mime.getContent();
+        assertThat(parts.getBodyPart(1).getHeader("Content-ID")).containsExactly("<" + EXPECTED_CID + ">");
     }
 
     private Email automaticallyEmbeddedEmail() throws Exception {
