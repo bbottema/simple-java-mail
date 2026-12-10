@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -163,8 +164,11 @@ class MailSendControlTest {
                 entered.countDown();
                 await(release);
             });
-            watcher.execute(control::requestCancellation);
+            final AtomicInteger retiredCalls = new AtomicInteger();
+            final MailSendControl.Registration retired = control.onStop(retiredCalls::incrementAndGet);
+            final Future<?> cancelling = watcher.submit(control::requestCancellation);
             assertThat(entered.await(2, SECONDS)).isTrue();
+            retired.close();
             final FutureTask<Void> closing = new FutureTask<>(registration::close, null);
             final Thread closingThread = new Thread(closing, "registration-closing-test");
             closingThread.start();
@@ -173,6 +177,8 @@ class MailSendControlTest {
                 assertThat(closing).isNotDone();
                 release.countDown();
                 closing.get(2, SECONDS);
+                cancelling.get(2, SECONDS);
+                assertThat(retiredCalls).hasValue(0);
             } finally {
                 release.countDown();
                 closingThread.join(SECONDS.toMillis(2));
@@ -180,36 +186,6 @@ class MailSendControlTest {
             }
         } finally {
             release.countDown();
-            watcher.shutdownNow();
-            assertThat(watcher.awaitTermination(2, SECONDS)).isTrue();
-        }
-    }
-
-    @Test
-    void retiringAStopActionAfterCancellationTakesItsSnapshotPreventsInvocation() throws Exception {
-        final ScheduledExecutorService watcher = Executors.newSingleThreadScheduledExecutor();
-        final CountDownLatch firstEntered = new CountDownLatch(1);
-        final CountDownLatch releaseFirst = new CountDownLatch(1);
-        final AtomicInteger retiredCalls = new AtomicInteger();
-        try (MailSendControl control = new MailSendControl(null, watcher)) {
-            control.onStop(() -> { firstEntered.countDown(); await(releaseFirst); });
-            final MailSendControl.Registration retired = control.onStop(retiredCalls::incrementAndGet);
-            final FutureTask<Void> cancelling = new FutureTask<>(() -> { control.requestCancellation(); return null; });
-            final Thread thread = new Thread(cancelling, "stop-snapshot-test");
-            thread.start();
-            try {
-                assertThat(firstEntered.await(2, SECONDS)).isTrue();
-                retired.close();
-                releaseFirst.countDown();
-                cancelling.get(2, SECONDS);
-                assertThat(retiredCalls).hasValue(0);
-            } finally {
-                releaseFirst.countDown();
-                thread.join(SECONDS.toMillis(2));
-                assertThat(thread.isAlive()).isFalse();
-            }
-        } finally {
-            releaseFirst.countDown();
             watcher.shutdownNow();
             assertThat(watcher.awaitTermination(2, SECONDS)).isTrue();
         }
