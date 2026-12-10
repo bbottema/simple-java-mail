@@ -28,10 +28,12 @@ class MailSendProgressScopeTest {
         try (MailSendProgressDispatcher dispatcher = new MailSendProgressDispatcher(events::add, null)) {
             final MailSendProgressRecorder recorder = new MailSendProgressRecorder(dispatcher, UUID.randomUUID(), null, System::nanoTime);
             final MailSendProgressScope old = recorder.openScope(true);
+            old.stageChanged(WAITING_FOR_GREETING);
+            assertThat(take(events).getStage()).isEqualTo(WAITING_FOR_GREETING);
             final CountDownLatch reporting = new CountDownLatch(1);
             final FutureTask<Void> lateCallback = new FutureTask<>(() -> {
                 reporting.countDown();
-                old.stageChanged(AUTHENTICATING);
+                old.stageChanged(NEGOTIATING_TLS);
                 old.close();
                 return null;
             });
@@ -41,35 +43,22 @@ class MailSendProgressScopeTest {
                 assertThat(reporting.await(5, SECONDS)).isTrue();
                 // The callback cannot record until this monitor is released; meanwhile ownership advances.
                 current = recorder.openScope(true);
-                current.stageChanged(WAITING_FOR_GREETING);
+                current.stageChanged(AUTHENTICATING);
             }
             lateCallback.get(5, SECONDS);
-            assertThat(take(events).getStage()).isEqualTo(WAITING_FOR_GREETING);
+            old.contentTransferStarted(2L);
+            assertThat(take(events).getStage()).isEqualTo(AUTHENTICATING);
             assertThat(events).isEmpty();
             current.close();
             assertThat(take(events).getStage()).isEqualTo(ACQUIRING_CONNECTION);
-        }
-    }
 
-    @Test
-    void retiredSetupCannotOverwriteReplacementOrOrchestration() throws Exception {
-        final BlockingQueue<MailSendProgress> events = new LinkedBlockingQueue<>();
-        try (MailSendProgressDispatcher dispatcher = new MailSendProgressDispatcher(events::add, null)) {
-            final MailSendProgressRecorder recorder = new MailSendProgressRecorder(dispatcher, UUID.randomUUID(), null, new AtomicLong()::get);
-            final MailSendProgressScope old = recorder.openScope(true);
-            old.stageChanged(WAITING_FOR_GREETING);
-            assertThat(take(events).getStage()).isEqualTo(WAITING_FOR_GREETING);
-            final MailSendProgressScope current = recorder.openScope(true);
-            current.stageChanged(AUTHENTICATING);
+            final MailSendProgressScope orchestrated = recorder.openScope(true);
+            orchestrated.stageChanged(AUTHENTICATING);
             assertThat(take(events).getStage()).isEqualTo(AUTHENTICATING);
-            old.close();
-            old.stageChanged(NEGOTIATING_TLS);
-            old.contentTransferStarted(2L);
-            assertThat(events).isEmpty();
             recorder.stage(PREPARING_MIME);
             assertThat(take(events).getStage()).isEqualTo(PREPARING_MIME);
-            current.stageChanged(WAITING_FOR_GREETING);
-            current.close();
+            orchestrated.stageChanged(WAITING_FOR_GREETING);
+            orchestrated.close();
             assertThat(events).isEmpty();
         }
     }
