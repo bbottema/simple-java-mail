@@ -55,27 +55,6 @@ class BatchTransportExecutorTest {
 	}
 
 	@Test
-	void reusesConnectionAndExposesActuallySelectedSession() throws Exception {
-		TestSession testSession = testSession();
-		BatchTransportExecutor<String> executor = executorBuilder().build();
-		try {
-			executor.registerSession("transactional", testSession.session);
-
-			Transport first = executor.execute("transactional", (session, transport) -> {
-				assertThat(session).isSameAs(testSession.session);
-				return transport;
-			});
-			Transport second = executor.execute("transactional", (session, transport) -> transport);
-
-			assertThat(second).isSameAs(first);
-			assertThat(testSession.allocatedTransports).containsExactly(first);
-			verify(first).connect();
-		} finally {
-			executor.close();
-		}
-	}
-
-	@Test
 	void selectsAcrossClusterAndSupportsExactSessionClaims() throws Exception {
 		TestSession sessionA = testSession();
 		TestSession sessionB = testSession();
@@ -108,9 +87,15 @@ class BatchTransportExecutorTest {
 				throw callbackFailure;
 			})).isSameAs(callbackFailure);
 
-			Transport replacement = executor.execute("cluster", (session, transport) -> transport);
+			Transport replacement = executor.execute("cluster", (session, transport) -> {
+				assertThat(session).isSameAs(testSession.session);
+				return transport;
+			});
+			Transport reused = executor.execute("cluster", (session, transport) -> transport);
+			assertThat(reused).isSameAs(replacement);
 			assertThat(testSession.allocatedTransports).hasSize(2);
 			assertThat(replacement).isSameAs(testSession.allocatedTransports.get(1));
+			verify(replacement).connect();
 		} finally {
 			executor.close();
 		}
