@@ -24,6 +24,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -42,7 +43,8 @@ class CliEnvelopeIdTest {
         when(lease.mailer()).thenReturn(mailer);
         final MailerProvider provider = (profile, factory) -> lease;
         try (CliExecutionEnvironment environment = new CliExecutionEnvironment(ConfigLoader.builder().load(), provider)) {
-            final List<String> arguments = arguments(exact);
+            final List<String> base = arguments(exact);
+            final List<String> arguments = new ArrayList<>(base);
             arguments.add(exact ? "--email:fixingExactEnvelopeId" : "--email:fixingEnvelopeId");
             arguments.add("order +42=");
             arguments.add(exact ? "--email:withEnvelopeDsnNotifyOptions" : "--email:withDeliveryStatusNotificationNotifyOptions");
@@ -58,6 +60,15 @@ class CliEnvelopeIdTest {
             assertThat(email.getValue().getDeliveryStatusNotification().getNotifyOptions()).containsExactly(NotifyOption.FAILURE, NotifyOption.DELAY);
             assertThat(email.getValue().getDeliveryStatusNotification().getReturnOption()).isEqualTo(ReturnOption.HEADERS_ONLY);
             verify(lease).close();
+
+            final List<String> tlsArguments = new ArrayList<>(base);
+            tlsArguments.add(exact ? "--email:withExactTlsRequiredForOnwardDelivery" : "--email:withTlsRequiredForOnwardDelivery");
+            final CliExecutionResult tlsResult = execute(environment, tlsArguments);
+            assertThat(tlsResult.exitCode()).as(tlsResult.stderr()).isZero();
+            final ArgumentCaptor<Email> tlsEmail = ArgumentCaptor.forClass(Email.class);
+            verify(sync, times(2)).sendMail(tlsEmail.capture());
+            assertThat(tlsEmail.getValue().isTlsRequiredForOnwardDelivery()).isTrue();
+            verify(lease, times(2)).close();
         }
     }
 
