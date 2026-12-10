@@ -22,10 +22,12 @@ import static org.simplejavamail.config.ConfigLoader.Property.SMTP_PORT;
 class LockedConfigLoaderTest {
 
 	@Test
-	void locksWinAcrossNamespacesWhileSourcesKeepTheirOwnPrecedence() {
+	void lockedSourcePrecedenceAndSnapshotDetachmentRemainIndependent() {
+		final Map<String, Object> values = new HashMap<>(Map.of(
+				ConfigurationLocks.lockedName(SMTP_HOST.key()), "relay.example.org",
+				ConfigurationLocks.lockedName(SMTP_PORT.key()), "0587"));
 		final SimpleJavaMailConfig config = ConfigLoader.builder()
-				.withMap("central", Map.of(ConfigurationLocks.lockedName(SMTP_HOST.key()), "relay.example.org",
-						ConfigurationLocks.lockedName(SMTP_PORT.key()), "0587"))
+				.withMap("central", values)
 				.withMap("application", Map.of(SMTP_HOST.key(), "elsewhere.example.org", SMTP_PORT.key(), "invalid-shadowed-value",
 						ConfigurationLocks.lockedName(SMTP_PORT.key()), "2525"))
 				.load();
@@ -35,15 +37,9 @@ class LockedConfigLoaderTest {
 		assertThat(config.getDiagnostics().toString()).contains("simplejavamail.locked.smtp.port = 2525 (source: application)");
 		locksOf(config).verify(SMTP_PORT, 2525);
 		assertThatThrownBy(() -> locksOf(config).verify(SMTP_PORT, 587)).hasMessageContaining("locked.smtp.port");
-	}
 
-	@Test
-	void snapshotsRetainLocksAndDetachSources() {
-		final Map<String, Object> values = new HashMap<>();
-		values.put(ConfigurationLocks.lockedName(SMTP_HOST.key()), "relay.example.org");
-		final SimpleJavaMailConfig first = ConfigLoader.builder().withMap(values).load();
 		values.put(ConfigurationLocks.lockedName(SMTP_HOST.key()), "changed.example.org");
-		final SimpleJavaMailConfig copy = ConfigLoader.builder().withConfig(first)
+		final SimpleJavaMailConfig copy = ConfigLoader.builder().withConfig(config)
 				.withMap(Map.of(SMTP_HOST.key(), "ignored.example.org", ConfigurationLocks.lockedName(SMTP_HOST.key()), " ")).load();
 		assertThat(copy.get(ConfigKeys.SMTP_HOST)).isEqualTo("relay.example.org");
 		assertThat(locksOf(copy).contains(SMTP_HOST)).isTrue();
