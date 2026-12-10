@@ -49,12 +49,17 @@ class AbsentFieldRecoveryTest {
 
         final Email email = staticImport ? EmailConverter.mimeMessageToEmail(source) : MAIL.converter().fromMimeMessage(source).toEmail();
 
+        assertUnavailableAddressWithoutCapturedText(email, field, failure, captureFails);
+    }
+
+    private static void assertUnavailableAddressWithoutCapturedText(final Email email, final String field,
+            final MessagingException failure, final boolean captureFails) {
+        assertThat(inspection(email, field).getAvailability()).isEqualTo(ValueAvailability.UNAVAILABLE);
         assertThat(email.getSubject()).isEqualTo("Readable mail");
         assertThat(email.getPlainText()).isEqualTo("Readable body");
         assertThat(email.getFromRecipient()).isNull();
         assertThat(email.getReplyToRecipients()).isEmpty();
         assertThat(email.getRecipients()).isEmpty();
-        assertThat(inspection(email, field).getAvailability()).isEqualTo(ValueAvailability.UNAVAILABLE);
         assertThat(email.getProblems()).anySatisfy(problem -> {
             assertThat(problem.getCode()).isEqualTo(EmailProblem.Code.CONTENT_READ_FAILED);
             assertThat(problem.getOperation()).isEqualTo(EmailProblem.Operation.IMPORT);
@@ -78,14 +83,7 @@ class AbsentFieldRecoveryTest {
         final MimeMessage source = addressInput(field + ": Supplied <reader@example.org>\r\n" + CONTENT, field, true, failure);
         final Email email = MAIL.converter().fromMimeMessage(source).toEmail();
 
-        assertThat(addresses(email, field)).isEmpty();
-        assertThat(inspection(email, field).getAvailability()).isEqualTo(ValueAvailability.UNAVAILABLE);
-        assertThat(email.getPlainText()).isEqualTo("Readable body");
-        assertThat(email.getProblems()).anySatisfy(problem -> {
-            assertThat(problem.getLocation()).isEqualTo(field);
-            assertThat(problem.getMessage()).contains(failure.getMessage());
-            assertThat(problem.getSources()).isEmpty();
-        });
+        assertUnavailableAddressWithoutCapturedText(email, field, failure, true);
     }
 
     @ParameterizedTest
@@ -282,7 +280,8 @@ class AbsentFieldRecoveryTest {
         final Stream<Arguments> fluentCases = Stream.of("From", "Reply-To", "To", "Cc", "Bcc")
                 .flatMap(field -> Stream.of(false, true).flatMap(captureFails -> Stream.of(false, true)
                         // Recipient getter failures share one MessagingException catch; From/Reply-To have subtype fallback.
-                        .filter(grammarFailure -> !grammarFailure || field.equals("From") || field.equals("Reply-To"))
+                        .filter(grammarFailure -> grammarFailure ? field.equals("From") || field.equals("Reply-To")
+                                : !captureFails)
                         .map(grammarFailure -> Arguments.of(field, captureFails, false, grammarFailure))));
         return Stream.concat(fluentCases, Stream.of(
                 Arguments.of("From", false, true, false),
