@@ -94,19 +94,13 @@ class SimpleJavaMailStarterAutoConfigurationTest {
 	}
 
 	@Test
-	void commandLinePropertyCanCorrectALowerPriorityStartTlsOverride() {
+	void commandLineTimeoutReachesFactoryMailerAndDiagnostics() {
 		try (ConfigurableApplicationContext context = applicationBuilder().properties(
 				"simplejavamail.transportstrategy=SMTP_TLS", "simplejavamail.extraproperties.mail.smtp.starttls.required=false")
-				.run("--simplejavamail.extraproperties.mail.smtp.starttls.required=true")) {
+				.run("--simplejavamail.extraproperties.mail.smtp.starttls.required=true", "--simplejavamail.defaults.mailsend.timeout=PT12.5S")) {
 			assertThat(context.getBean(Mailer.class).getSession().getProperty("mail.smtp.starttls.required")).isEqualTo("true");
 			assertThat(context.getBean(SimpleJavaMailConfig.class).getDiagnostics().toString())
 					.contains("simplejavamail.extraproperties.mail.smtp.starttls.required = true (source: commandLineArgs)");
-		}
-	}
-
-	@Test
-	void commandLineTimeoutReachesFactoryMailerAndDiagnostics() {
-		try (ConfigurableApplicationContext context = applicationBuilder().run("--simplejavamail.defaults.mailsend.timeout=PT12.5S")) {
 			assertThat(context.getBean(SimpleJavaMail.class).mailerBuilder().getMailSendTimeout()).isEqualTo(Duration.ofMillis(12500));
 			assertThat(context.getBean(Mailer.class).getOperationalConfig().getMailSendTimeout()).isEqualTo(Duration.ofMillis(12500));
 			assertThat(context.getBean(SimpleJavaMailConfig.class).getDiagnostics().toString())
