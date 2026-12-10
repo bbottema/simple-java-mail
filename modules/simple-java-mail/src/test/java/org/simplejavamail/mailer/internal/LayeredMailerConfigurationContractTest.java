@@ -32,10 +32,12 @@ import org.simplejavamail.internal.telemetry.MailSendTelemetryBridge;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -329,17 +331,25 @@ class LayeredMailerConfigurationContractTest {
 
     @Test
     void factorySourcePrecedenceIsSettledBeforeTheConsumerSelectsItsJavaChoice() throws Exception {
-        for (Member member : new Member[] {Member.POOL_MAX, Member.SEND_DEADLINE, Member.DEBUG_ENABLED}) {
+        final List<Member> members = List.of(Member.POOL_MAX, Member.SEND_DEADLINE, Member.DEBUG_ENABLED);
+        final Map<String, Object> base = new LinkedHashMap<>();
+        final Map<String, Object> deployment = new LinkedHashMap<>();
+        for (Member member : members) {
             final String name = "simplejavamail." + member.property;
-            final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder()
-                    .withMap("base", Map.of(name, member.configured(member.value(1))))
-                    .withMap("deployment", Map.of(name, member.configured(member.value(2)))).load());
-            final MailerRegularBuilder<?> builder = mail.mailerBuilder().withSMTPServerHost("relay.example.test");
-            bindBorrowedDiagnostics(builder);
-            try (Mailer result = builder.buildMailer()) { assertThat(member.get(result.getOperationalConfig())).as(member.name()).isEqualTo(member.value(2)); }
-            record("rule", "mailer.source.precedence");
-            record("property", name);
+            base.put(name, member.configured(member.value(1)));
+            deployment.put(name, member.configured(member.value(2)));
         }
+        final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder()
+                .withMap("base", base).withMap("deployment", deployment).load());
+        final MailerRegularBuilder<?> builder = mail.mailerBuilder().withSMTPServerHost("relay.example.test");
+        bindBorrowedDiagnostics(builder);
+        try (Mailer result = builder.buildMailer()) {
+            for (Member member : members) {
+                assertThat(member.get(result.getOperationalConfig())).as(member.name()).isEqualTo(member.value(2));
+                record("property", "simplejavamail." + member.property);
+            }
+        }
+        record("rule", "mailer.source.precedence");
     }
 
     enum PoolHistory {
