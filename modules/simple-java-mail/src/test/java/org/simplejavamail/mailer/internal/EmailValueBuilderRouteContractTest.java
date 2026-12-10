@@ -19,10 +19,15 @@ import org.simplejavamail.api.email.config.SmimeSigningConfig;
 import org.simplejavamail.api.email.config.SmtpDeliveryOptions;
 import org.simplejavamail.api.mailer.config.Pkcs12Config;
 
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.IOException;
 import java.lang.reflect.Method;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -56,10 +61,10 @@ class EmailValueBuilderRouteContractTest {
         else if (owner == DeliveryStatusNotification.DeliveryStatusNotificationBuilder.class) { notification(method); }
         else if (owner == EmailTemplateOptions.Builder.class) { templateOptions(method); }
         else if (owner == ImageResolutionConfig.Builder.class) { images(method); }
-        else if (owner == DkimConfig.DkimConfigBuilder.class) { dkim(method, new EmailContractTestSupport(directory)); }
-        else if (owner == Pkcs12Config.Pkcs12ConfigBuilder.class) { pkcs12(method, new EmailContractTestSupport(directory)); }
-        else if (owner == SmimeEncryptionConfig.SmimeEncryptionConfigBuilder.class) { smimeEncryption(method, new EmailContractTestSupport(directory)); }
-        else if (owner == SmimeSigningConfig.SmimeSigningConfigBuilder.class) { smimeSigning(method, new EmailContractTestSupport(directory)); }
+        else if (owner == DkimConfig.DkimConfigBuilder.class) { dkim(method, directory); }
+        else if (owner == Pkcs12Config.Pkcs12ConfigBuilder.class) { pkcs12(method, directory); }
+        else if (owner == SmimeEncryptionConfig.SmimeEncryptionConfigBuilder.class) { smimeEncryption(method, directory); }
+        else if (owner == SmimeSigningConfig.SmimeSigningConfigBuilder.class) { smimeSigning(method, directory); }
         else if (owner == OpenPgpSigningConfig.OpenPgpSigningConfigBuilder.class) { pgpSigning(method); }
         else if (owner == OpenPgpEncryptionConfig.OpenPgpEncryptionConfigBuilder.class) { pgpEncryption(method); }
         else if (owner == OpenPgpReceiveConfig.OpenPgpReceiveConfigBuilder.class) { pgpReceive(method); }
@@ -149,16 +154,17 @@ class EmailValueBuilderRouteContractTest {
         record("field", "email.image." + Character.toLowerCase(member.charAt(0)) + member.substring(1));
     }
 
-    private static void dkim(final Method method, final EmailContractTestSupport fixture) throws Exception {
+    private static void dkim(final Method method, final Path directory) throws Exception {
         final DkimConfig.DkimConfigBuilder builder = DkimConfig.builder().dkimPrivateKeyData(new byte[] {1}).dkimSelector("old")
                 .dkimSigningDomain("old.example").useLengthParam(false).excludedHeadersFromDkimDefaultSigningList("Old")
                 .headerCanonicalization(DkimConfig.Canonicalization.SIMPLE).bodyCanonicalization(DkimConfig.Canonicalization.SIMPLE)
                 .signingAlgorithm("old");
         final String name = method.getName();
+        final Path keyFile = name.equals("dkimPrivateKeyPath") ? materialFile(method, directory.resolve("key.bin"), KEY_BYTES) : null;
         final EmailContractTestSupport.BorrowedInput stream = new EmailContractTestSupport.BorrowedInput(KEY_BYTES);
         final Object[] args;
         if (name.startsWith("clear")) { args = new Object[0]; }
-        else if (name.equals("dkimPrivateKeyPath")) { args = new Object[] {pathArgument(method, fixture.keyFile)}; }
+        else if (name.equals("dkimPrivateKeyPath")) { args = new Object[] {pathArgument(method, keyFile)}; }
         else if (name.equals("dkimPrivateKeyData")) { args = new Object[] {method.getParameterTypes()[0] == byte[].class ? KEY_BYTES
                 : method.getParameterTypes()[0] == String.class ? new String(KEY_BYTES, java.nio.charset.StandardCharsets.UTF_8) : stream}; }
         else if (name.endsWith("Canonicalization")) { args = new Object[] {DkimConfig.Canonicalization.RELAXED}; }
@@ -173,56 +179,66 @@ class EmailValueBuilderRouteContractTest {
             final Object expected = name.startsWith("clear") ? null : args[0] instanceof String[] ? Set.of("X-New") : args[0];
             assertThat(value(result, "get" + member)).isEqualTo(expected);
         }
-        materialOwnership(method, fixture.keyFile, stream, name.equals("dkimPrivateKeyPath"));
+        materialOwnership(method, keyFile, stream, name.equals("dkimPrivateKeyPath"));
         record("field", "material.dkim");
     }
 
-    private static void pkcs12(final Method method, final EmailContractTestSupport fixture) throws Exception {
+    private static void pkcs12(final Method method, final Path directory) throws Exception {
         final Pkcs12Config.Pkcs12ConfigBuilder builder = Pkcs12Config.builder().pkcs12Store(new byte[] {1})
                 .storePassword("old").keyAlias("old").keyPassword("old");
         final String name = method.getName();
+        final Path keyFile = name.equals("pkcs12Store") ? materialFile(method, directory.resolve("key.bin"), KEY_BYTES) : null;
         final EmailContractTestSupport.BorrowedInput stream = new EmailContractTestSupport.BorrowedInput(KEY_BYTES);
-        final Object arg = name.equals("pkcs12Store") ? materialArgument(method, fixture.keyFile, KEY_BYTES, stream)
+        final Object arg = name.equals("pkcs12Store") ? materialArgument(method, keyFile, KEY_BYTES, stream)
                 : method.getParameterTypes()[0] == char[].class ? "new".toCharArray() : "new";
         assertThat(invoke(builder, method, arg)).isSameAs(builder);
         final Pkcs12Config result = builder.build();
         if (name.equals("pkcs12Store")) { assertThat(result.getPkcs12StoreData()).containsExactly(KEY_BYTES); }
         else if (name.equals("keyAlias")) { assertThat(result.getKeyAlias()).isEqualTo("new"); }
         else { assertThat(name.equals("keyPassword") ? result.getKeyPassword() : result.getStorePassword()).containsExactly('n', 'e', 'w'); }
-        materialOwnership(method, fixture.keyFile, stream, name.equals("pkcs12Store"));
+        materialOwnership(method, keyFile, stream, name.equals("pkcs12Store"));
         record("field", "material.pkcs12");
     }
 
-    private static void smimeEncryption(final Method method, final EmailContractTestSupport fixture) throws Exception {
-        final SmimeEncryptionConfig.SmimeEncryptionConfigBuilder builder = SmimeEncryptionConfig.builder().x509Certificate(fixture.certificate)
+    private static void smimeEncryption(final Method method, final Path directory) throws Exception {
+        final byte[] certificateBytes = EmailContractTestSupport.resourceBytes("/pkcs12/smime_test_user.pem.standard.crt");
+        final X509Certificate certificate = (X509Certificate) CertificateFactory.getInstance("X.509")
+                .generateCertificate(new ByteArrayInputStream(certificateBytes));
+        final SmimeEncryptionConfig.SmimeEncryptionConfigBuilder builder = SmimeEncryptionConfig.builder().x509Certificate(certificate)
                 .keyEncapsulationAlgorithm("old").cipherAlgorithm("old");
         final String name = method.getName();
-        final EmailContractTestSupport.BorrowedInput stream = new EmailContractTestSupport.BorrowedInput(Files.readAllBytes(fixture.certificateFile));
+        final Path certificateFile = name.equals("x509Certificate")
+                ? materialFile(method, directory.resolve("certificate.pem"), certificateBytes) : null;
+        final EmailContractTestSupport.BorrowedInput stream = new EmailContractTestSupport.BorrowedInput(certificateBytes);
         final Object[] args = name.startsWith("clear") ? new Object[0] : new Object[] {name.equals("x509Certificate")
-                ? method.getParameterTypes()[0] == java.security.cert.X509Certificate.class ? fixture.certificate
-                        : materialArgument(method, fixture.certificateFile, null, stream) : "new"};
+                ? method.getParameterTypes()[0] == java.security.cert.X509Certificate.class ? certificate
+                        : materialArgument(method, certificateFile, null, stream) : "new"};
         assertThat(invoke(builder, method, args)).isSameAs(builder);
         final SmimeEncryptionConfig result = builder.build();
-        if (name.equals("x509Certificate")) { assertThat(result.getX509Certificate().getEncoded()).containsExactly(fixture.certificate.getEncoded()); }
+        if (name.equals("x509Certificate")) { assertThat(result.getX509Certificate().getEncoded()).containsExactly(certificate.getEncoded()); }
         else { assertThat(name.contains("Cipher") || name.equals("cipherAlgorithm") ? result.getCipherAlgorithm() : result.getKeyEncapsulationAlgorithm())
                 .isEqualTo(name.startsWith("clear") ? null : "new"); }
-        materialOwnership(method, fixture.certificateFile, stream, name.equals("x509Certificate"));
+        materialOwnership(method, certificateFile, stream, name.equals("x509Certificate"));
         record("field", "material.x509");
     }
 
-    private static void smimeSigning(final Method method, final EmailContractTestSupport fixture) throws Exception {
-        final SmimeSigningConfig.SmimeSigningConfigBuilder builder = SmimeSigningConfig.builder().pkcs12Config(fixture.store).signatureAlgorithm("old");
+    private static void smimeSigning(final Method method, final Path directory) throws Exception {
+        final Pkcs12Config store = Pkcs12Config.builder()
+                .pkcs12Store(EmailContractTestSupport.resourceBytes("/pkcs12/smime_keystore.pkcs12"))
+                .storePassword("store-password").keyAlias("alias").keyPassword("key-password").build();
+        final SmimeSigningConfig.SmimeSigningConfigBuilder builder = SmimeSigningConfig.builder().pkcs12Config(store).signatureAlgorithm("old");
         final String name = method.getName();
+        final Path keyFile = name.equals("pkcs12Config") ? materialFile(method, directory.resolve("key.bin"), KEY_BYTES) : null;
         final EmailContractTestSupport.BorrowedInput stream = new EmailContractTestSupport.BorrowedInput(KEY_BYTES);
         final Object[] args = name.startsWith("clear") ? new Object[0] : name.equals("signatureAlgorithm") ? new Object[] {"new"}
-                : method.getParameterTypes()[0] == Pkcs12Config.class ? new Object[] {fixture.store}
-                : new Object[] {materialArgument(method, fixture.keyFile, KEY_BYTES, stream), "store", "alias", "key"};
+                : method.getParameterTypes()[0] == Pkcs12Config.class ? new Object[] {store}
+                : new Object[] {materialArgument(method, keyFile, KEY_BYTES, stream), "store", "alias", "key"};
         assertThat(invoke(builder, method, args)).isSameAs(builder);
         final SmimeSigningConfig result = builder.build();
         if (name.equals("pkcs12Config")) { assertThat(result.getPkcs12Config().getPkcs12StoreData())
-                .containsExactly(method.getParameterTypes()[0] == Pkcs12Config.class ? fixture.store.getPkcs12StoreData() : KEY_BYTES); }
+                .containsExactly(method.getParameterTypes()[0] == Pkcs12Config.class ? store.getPkcs12StoreData() : KEY_BYTES); }
         else { assertThat(result.getSignatureAlgorithm()).isEqualTo(name.startsWith("clear") ? null : "new"); }
-        materialOwnership(method, fixture.keyFile, stream, name.equals("pkcs12Config"));
+        materialOwnership(method, keyFile, stream, name.equals("pkcs12Config"));
         record("field", "material.pkcs12");
     }
 
@@ -301,6 +317,11 @@ class EmailValueBuilderRouteContractTest {
         else if (name.contains("EnvelopeId")) { assertThat(result.getDeliveryStatusNotification().getEnvelopeId()).isEqualTo(name.startsWith("clear") ? null : "new"); }
         else if (name.contains("ReturnOption")) { assertThat(result.getDeliveryStatusNotification().getReturnOption()).isEqualTo(name.startsWith("clear") ? null : HEADERS_ONLY); }
         else { assertThat(result.getDeliveryStatusNotification().getNotifyOptions()).isEqualTo(name.startsWith("clear") ? Set.of() : Set.of(SUCCESS)); }
+    }
+
+    private static Path materialFile(final Method method, final Path path, final byte[] bytes) throws IOException {
+        final Class<?> type = method.getParameterTypes()[0];
+        return type == Path.class || type == File.class || type == String.class ? Files.write(path, bytes) : null;
     }
 
     private static Object pathArgument(final Method method, final Path path) {
