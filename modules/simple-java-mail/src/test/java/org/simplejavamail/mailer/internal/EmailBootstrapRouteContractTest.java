@@ -5,6 +5,7 @@ import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.converter.ConfiguredEmailConverter;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
@@ -31,8 +32,10 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import static jakarta.mail.Message.RecipientType.TO;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.simplejavamail.mailer.internal.EmailContractTestSupport.ADDRESS;
+import static org.simplejavamail.mailer.internal.EmailContractTestSupport.NAME;
 import static testutil.configcontracts.ConfigurationContractCoverage.invoke;
 import static testutil.configcontracts.ConfigurationContractCoverage.record;
 
@@ -71,41 +74,41 @@ class EmailBootstrapRouteContractTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("extraRoutes")
     void everyBootstrapAdapterPreservesItsInputContract(final Method method, @TempDir final Path directory) throws Exception {
-        final EmailContractTestSupport fixture = new EmailContractTestSupport(directory);
-        if (method.getDeclaringClass() == EmailStartingBuilder.class) { starting(method, fixture, directory); }
-        else if (method.getDeclaringClass() == ExactEmailBuilder.class) { exact(method, fixture); }
-        else { converterInput(method, fixture, directory); }
+        final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
+        if (method.getDeclaringClass() == EmailStartingBuilder.class) { starting(method, mail, directory); }
+        else if (method.getDeclaringClass() == ExactEmailBuilder.class) { exact(method, mail); }
+        else { converterInput(method, mail, directory); }
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("templateRoutes")
-    void mailerTemplateSelectionHasAnObservedCompletionResult(final Method method, @TempDir final Path directory) throws Exception {
-        final EmailContractTestSupport fixture = new EmailContractTestSupport(directory);
+    void mailerTemplateSelectionHasAnObservedCompletionResult(final Method method) throws Exception {
+        final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
         final MailerRegularBuilderImpl builder = new MailerRegularBuilderImpl(ConfigLoader.builder()
                 .withMap(java.util.Map.of("simplejavamail.defaults.subject", "configured")).load()).withTransportModeLoggingOnly(true);
         final String name = method.getName();
         final boolean override = name.contains("Overrides");
-        final Email old = fixture.mail.emailBuilder().startingBlank().withSubject("old").buildEmail();
+        final Email old = mail.emailBuilder().startingBlank().withSubject("old").buildEmail();
         if (override) { builder.withEmailOverrides(old); } else { builder.withEmailDefaults(old); }
-        final Email chosen = fixture.mail.emailBuilder().startingBlank().withSubject("chosen").buildEmail();
+        final Email chosen = mail.emailBuilder().startingBlank().withSubject("chosen").buildEmail();
         assertThat(invoke(builder, method, method.getParameterCount() == 0 ? new Object[0] : new Object[] {chosen})).isSameAs(builder);
         final String expected = name.startsWith("withEmail") ? "chosen" : name.equals("withoutEmailDefaults") ? null : "configured";
         try (Mailer mailer = builder.buildMailer()) {
-            assertThat(mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(fixture.mail.emailBuilder().startingBlank().buildEmail()).getSubject())
+            assertThat(mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(mail.emailBuilder().startingBlank().buildEmail()).getSubject())
                     .isEqualTo(expected);
         }
         record("rule", "email.template-selection");
     }
 
-    private static void starting(final Method method, final EmailContractTestSupport fixture, final Path directory) throws Exception {
+    private static void starting(final Method method, final SimpleJavaMail mail, final Path directory) throws Exception {
         final String name = method.getName();
-        final EmailPopulatingBuilder sourceBuilder = fixture.mail.emailBuilder().startingBlank().from("sender@example.org").to("reader@example.org")
+        final EmailPopulatingBuilder sourceBuilder = mail.emailBuilder().startingBlank().from("sender@example.org").to("reader@example.org")
                 .withSubject("Source").withPlainText("Body").withHTMLText("<p>Body</p>").fixingMessageId("<source@example.org>").fixingSentDate(Instant.ofEpochSecond(1));
         final Properties properties = new Properties();
         properties.setProperty("mail.host", "localhost");
         final Session session = Session.getInstance(properties);
-        final Email source = fixture.mail.converter().fromEml(fixture.mail.converter().fromEmail(sourceBuilder.buildEmail()).withSession(session).toEmlBytes()).toEmail();
-        final MimeMessage mime = fixture.mail.converter().fromEmail(source).withSession(session).toMimeMessage();
+        final Email source = mail.converter().fromEml(mail.converter().fromEmail(sourceBuilder.buildEmail()).withSession(session).toEmlBytes()).toEmail();
+        final MimeMessage mime = mail.converter().fromEmail(source).withSession(session).toMimeMessage();
         final EmailContractTestSupport.BorrowedInput stream = new EmailContractTestSupport.BorrowedInput(EML);
         final Path path = Files.write(directory.resolve("source.eml"), EML);
         final Object[] args = new Object[method.getParameterCount()];
@@ -117,11 +120,11 @@ class EmailBootstrapRouteContractTest {
                     ? ReplyOptions.builder().withQuotingTemplate("<section>%s</section>").withUnencryptedContentAllowed(true).build()
                     : type == ForwardOptions.class ? ForwardOptions.allowUnencryptedContent() : "<section>%s</section>";
         }
-        final Object selected = invoke(fixture.mail.emailBuilder(), method, args);
+        final Object selected = invoke(mail.emailBuilder(), method, args);
         if (selected instanceof ExactEmailBuilder) {
             if (method.getParameterTypes()[0] == byte[].class) { Arrays.fill((byte[]) args[0], (byte) 'X'); }
             final Email result = ((ExactEmailBuilder) selected).withEnvelopeRecipients(ADDRESS).buildEmail();
-            assertThat(fixture.mail.converter().fromEmail(result).toEmlBytes()).containsExactly(EML);
+            assertThat(mail.converter().fromEmail(result).toEmlBytes()).containsExactly(EML);
             assertThat(stream.closed).isFalse();
             record("rule", "email.exact-boundary");
         } else {
@@ -151,13 +154,13 @@ class EmailBootstrapRouteContractTest {
         }
     }
 
-    private static void exact(final Method method, final EmailContractTestSupport fixture) {
-        final ExactEmailBuilder builder = fixture.mail.emailBuilder().startingFromExactEml(EML).withEnvelopeRecipients("old@example.org")
+    private static void exact(final Method method, final SimpleJavaMail mail) {
+        final ExactEmailBuilder builder = mail.emailBuilder().startingFromExactEml(EML).withEnvelopeRecipients("old@example.org")
                 .withEnvelopeSender("old@example.org").withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withTlsRequiredForOnwardDelivery().build());
         final String name = method.getName();
         final Object[] args = method.getParameterCount() == 0 ? new Object[0] : new Object[] {name.equals("withEnvelopeSender") ? ADDRESS
                 : name.equals("withSmtpDeliveryOptions") ? SmtpDeliveryOptions.builder().withSendingToAcceptedRecipients(true).build()
-                : method.getParameterTypes()[0] == Recipient[].class ? new Recipient[] {fixture.recipient}
+                : method.getParameterTypes()[0] == Recipient[].class ? new Recipient[] {new Recipient(NAME, ADDRESS, TO, null)}
                 : method.getParameterTypes()[0] == String[].class ? new String[] {ADDRESS} : List.of(ADDRESS)};
         assertThat(invoke(builder, method, args)).isSameAs(builder);
         if (name.contains("EnvelopeRecipients")) {
@@ -172,11 +175,11 @@ class EmailBootstrapRouteContractTest {
             assertThat(builder.getSmtpDeliveryOptions().isTlsRequiredForOnwardDelivery()).isFalse();
             assertThat(builder.getSmtpDeliveryOptions().getSendingToAcceptedRecipients()).isEqualTo(name.startsWith("useConfigured") ? null : true);
         }
-        assertThat(fixture.mail.converter().fromEmail(builder.buildEmail()).toEmlBytes()).containsExactly(EML);
+        assertThat(mail.converter().fromEmail(builder.buildEmail()).toEmlBytes()).containsExactly(EML);
         record("rule", "email.exact-boundary");
     }
 
-    private static void converterInput(final Method method, final EmailContractTestSupport fixture, final Path directory) throws Exception {
+    private static void converterInput(final Method method, final SimpleJavaMail mail, final Path directory) throws Exception {
         final String name = method.getName();
         final boolean outlook = name.equals("fromOutlookMsg");
         final byte[] bytes = outlook ? EmailContractTestSupport.resourceBytes("/test-messages/simple email with TO and CC.msg") : EML.clone();
@@ -184,12 +187,12 @@ class EmailBootstrapRouteContractTest {
         final EmailContractTestSupport.BorrowedInput stream = new EmailContractTestSupport.BorrowedInput(bytes);
         final MimeMessage mime = new MimeMessage(Session.getInstance(new Properties()), new java.io.ByteArrayInputStream(EML));
         final Class<?> parameter = method.getParameterTypes()[0];
-        final Object source = parameter == Email.class ? fixture.mail.emailBuilder().startingBlank().from("sender@example.org")
+        final Object source = parameter == Email.class ? mail.emailBuilder().startingBlank().from("sender@example.org")
                 .to("reader@example.org").withSubject("Source").withPlainText("Body").buildEmail()
                 : parameter == MimeMessage.class ? mime : parameter == InputStream.class ? stream
                 : parameter == Path.class ? path : parameter == java.io.File.class ? path.toFile()
                 : parameter == byte[].class ? bytes : outlook ? path.toString() : new String(bytes, StandardCharsets.UTF_8);
-        final Object selected = invoke(fixture.mail.converter(), method, source);
+        final Object selected = invoke(mail.converter(), method, source);
         assertThat(stream.available()).isEqualTo(bytes.length);
         if (parameter == byte[].class) { Arrays.fill(bytes, (byte) 'X'); }
         final String subject;
