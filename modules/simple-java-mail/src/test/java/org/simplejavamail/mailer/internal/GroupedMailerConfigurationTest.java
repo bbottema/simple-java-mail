@@ -26,11 +26,13 @@ import static org.mockito.Mockito.verify;
 
 class GroupedMailerConfigurationTest {
     @Test
-    void replacingDebugGroupRestoresCapturedFieldsRatherThanKeepingEarlierChoices() throws Exception {
+    void replacingDebugAndTelemetryGroupsRestoresTheirCapturedFields() throws Exception {
+        final MailSendTelemetry integration = new MailSendTelemetry() { };
         final PrintStream printer = new PrintStream(new ByteArrayOutputStream());
         final MailerRegularBuilder<?> builder = factory(Map.of("simplejavamail.javaxmail.debug", true,
-                "simplejavamail.javaxmail.debug.out", "STDERR")).mailerBuilder()
-                .withDebugConfig(SessionDebugConfig.builder().withEnabled(false).withPrinter(printer).build());
+                "simplejavamail.javaxmail.debug.out", "STDERR", "simplejavamail.telemetry.smtp.endpointattributes", true)).mailerBuilder()
+                .withDebugConfig(SessionDebugConfig.builder().withEnabled(false).withPrinter(printer).build())
+                .withTelemetryConfig(MailSendTelemetryConfig.builder().withIntegration(integration).withSmtpEndpointAttributes(false).build());
         try (Mailer original = builder.buildMailer();
              Mailer replacement = builder.withDebugConfig(SessionDebugConfig.builder().withOutput(SessionDebugOutput.STDOUT).build()).buildMailer()) {
             assertThat(original.getSession().getDebug()).isFalse();
@@ -38,10 +40,18 @@ class GroupedMailerConfigurationTest {
             assertThat(builder.getDebugConfig().getEnabled()).isNull();
             assertThat(replacement.getOperationalConfig().getDebugConfig().getEnabled()).isTrue();
             assertThat(replacement.getSession().getDebugOut()).isSameAs(System.out);
+            assertThat(original.getOperationalConfig().getTelemetryConfig().getEnabled()).isFalse();
+            assertThat(original.getOperationalConfig().getTelemetryConfig().getIntegration()).isSameAs(integration);
+            assertThat(original.getOperationalConfig().getTelemetryConfig().getSmtpEndpointAttributes()).isFalse();
+            assertThat(replacement.getOperationalConfig().getTelemetryConfig().getIntegration()).isSameAs(integration);
+            assertThat(replacement.getOperationalConfig().getTelemetryConfig().getSmtpEndpointAttributes()).isFalse();
         }
         assertThat(builder.useConfiguredDebugConfig().getDebugConfig().getOutput()).isNull();
-        try (Mailer inherited = builder.buildMailer()) {
-            assertThat(inherited.getSession().getDebugOut()).isSameAs(System.err);
+        try (Mailer replaced = builder.withTelemetryConfig(MailSendTelemetryConfig.builder().build()).buildMailer()) {
+            assertThat(replaced.getSession().getDebugOut()).isSameAs(System.err);
+            assertThat(replaced.getOperationalConfig().getTelemetryConfig().getIntegration()).isNull();
+            assertThat(replaced.getOperationalConfig().getTelemetryConfig().getSmtpEndpointAttributes()).isTrue();
+            assertThat(builder.getTelemetryConfig().getSmtpEndpointAttributes()).isNull();
         }
     }
 
@@ -65,22 +75,6 @@ class GroupedMailerConfigurationTest {
         try (Mailer ignored = factory(Map.of()).mailerBuilder(session).buildMailer()) {
             verify(session, never()).setDebug(anyBoolean());
             verify(session, never()).setDebugOut(any(PrintStream.class));
-        }
-    }
-
-    @Test
-    void anIntegrationDoesNotEnableTelemetryAndReplacingItRestoresCapturedPermission() throws Exception {
-        final MailSendTelemetry integration = new MailSendTelemetry() { };
-        final MailerRegularBuilder<?> builder = factory(Map.of("simplejavamail.telemetry.smtp.endpointattributes", true)).mailerBuilder()
-                .withTelemetryConfig(MailSendTelemetryConfig.builder().withIntegration(integration).withSmtpEndpointAttributes(false).build());
-        try (Mailer original = builder.buildMailer();
-             Mailer replaced = builder.withTelemetryConfig(MailSendTelemetryConfig.builder().build()).buildMailer()) {
-            assertThat(original.getOperationalConfig().getTelemetryConfig().getEnabled()).isFalse();
-            assertThat(original.getOperationalConfig().getTelemetryConfig().getIntegration()).isSameAs(integration);
-            assertThat(original.getOperationalConfig().getTelemetryConfig().getSmtpEndpointAttributes()).isFalse();
-            assertThat(replaced.getOperationalConfig().getTelemetryConfig().getIntegration()).isNull();
-            assertThat(replaced.getOperationalConfig().getTelemetryConfig().getSmtpEndpointAttributes()).isTrue();
-            assertThat(builder.getTelemetryConfig().getSmtpEndpointAttributes()).isNull();
         }
     }
 
