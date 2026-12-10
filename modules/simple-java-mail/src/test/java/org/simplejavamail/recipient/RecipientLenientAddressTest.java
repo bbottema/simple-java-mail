@@ -37,7 +37,7 @@ class RecipientLenientAddressTest {
     }
 
     @Test
-    void explicitNameWinsInEitherSetterOrderAndNullRestoresEmbeddedName() {
+    void nameChoicesRemainConsistentAcrossAddressChanges() throws Exception {
         final IRecipientBuilder nameFirst = mail.recipientBuilder().withName("Chosen")
                 .withAddress("Alice <alice@example.org>");
         final IRecipientBuilder addressFirst = mail.recipientBuilder().withAddress("Alice <alice@example.org>")
@@ -46,33 +46,20 @@ class RecipientLenientAddressTest {
         assertThat(nameFirst.build().getName()).isEqualTo("Chosen");
         assertThat(addressFirst.build().getName()).isEqualTo("Chosen");
         assertThat(nameFirst.withName(null).build().getName()).isEqualTo("Alice");
-        assertThat(addressFirst.withName(null).build().getName()).isEqualTo("Alice");
-    }
+        final Recipient alice = addressFirst.withName(null).build();
+        assertThat(alice.getName()).isEqualTo("Alice");
 
-    @Test
-    void replacingAddressReplacesItsInferredNameWithoutChangingBuiltRecipients() {
-        final IRecipientBuilder builder = mail.recipientBuilder().withAddress("Alice <alice@example.org>");
-        final Recipient alice = builder.build();
-        assertThat(builder.withAddress("Bob <bob@example.org>").build().getName()).isEqualTo("Bob");
-        assertThat(builder.withAddress("plain@example.org").build().getName()).isNull();
+        assertThat(nameFirst.withAddressAndNameOrDefault(new InternetAddress("plain@example.org"), null).build().getName()).isNull();
+        nameFirst.withAddress("Bob <bob@example.org>");
+        assertThat(nameFirst.withAddressAndFixedNameOrProvided(new InternetAddress("plain@example.org"), null).build().getName()).isNull();
+
+        assertThat(addressFirst.withAddressOnlyFrom("Bob <bob@example.org>").build().getName()).isEqualTo("Alice");
+        assertThat(addressFirst.withAddressOnlyFrom(new InternetAddress("Carol <carol@example.org>")).build().getName()).isEqualTo("Alice");
+        assertThat(addressFirst.getAddress()).isEqualTo("carol@example.org");
+        assertThat(addressFirst.withAddress("Bob <bob@example.org>").build().getName()).isEqualTo("Bob");
+        assertThat(addressFirst.withAddress("plain@example.org").build().getName()).isNull();
         assertThat(alice.getName()).isEqualTo("Alice");
         assertThat(alice.getAddress()).isEqualTo("alice@example.org");
-    }
-
-    @Test
-    void addressOnlyHelpersRetainThePreviouslyInferredName() throws Exception {
-        final IRecipientBuilder builder = mail.recipientBuilder().withAddress("Alice <alice@example.org>");
-        assertThat(builder.withAddressOnlyFrom("Bob <bob@example.org>").build().getName()).isEqualTo("Alice");
-        assertThat(builder.withAddressOnlyFrom(new InternetAddress("Carol <carol@example.org>")).build().getName()).isEqualTo("Alice");
-        assertThat(builder.getAddress()).isEqualTo("carol@example.org");
-    }
-
-    @Test
-    void namedHelpersReplacePreviousInferredNamesEvenWhenTheNewNameIsAbsent() throws Exception {
-        final IRecipientBuilder builder = mail.recipientBuilder().withAddress("Alice <alice@example.org>");
-        assertThat(builder.withAddressAndNameOrDefault(new InternetAddress("plain@example.org"), null).build().getName()).isNull();
-        builder.withAddress("Bob <bob@example.org>");
-        assertThat(builder.withAddressAndFixedNameOrProvided(new InternetAddress("plain@example.org"), null).build().getName()).isNull();
     }
 
     @Test
