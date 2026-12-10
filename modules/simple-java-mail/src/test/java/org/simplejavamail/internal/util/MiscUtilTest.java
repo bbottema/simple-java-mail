@@ -192,13 +192,6 @@ public class MiscUtilTest {
 	}
 
 	@Test
-	public void testExtractEmailAddresses_MultipleAddressesMixedCommasAndSemicolons() {
-		String[] singleAddressList = MiscUtil.extractEmailAddresses("a1@b.com,a2@b.com;a3@b.com;a4@b.com,a5@b.com");
-		assertThat(singleAddressList).hasSize(5);
-		assertThat(singleAddressList).contains("a1@b.com", "a2@b.com", "a3@b.com", "a4@b.com", "a5@b.com");
-	}
-	
-	@Test
 	public void testExtractEmailAddresses_MultipleAddressesTralingSpaces() {
 		String[] singleAddressList = MiscUtil.extractEmailAddresses("a1@b.com, a2@b.com ;a3@b.com;a4@b.com , a5@b.com,a6@b.com");
 		assertThat(singleAddressList).hasSize(6);
