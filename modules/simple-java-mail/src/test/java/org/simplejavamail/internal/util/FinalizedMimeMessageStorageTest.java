@@ -54,14 +54,20 @@ class FinalizedMimeMessageStorageTest {
     }
 
     @Test
-    void protectedMessageIsRepeatableWithoutTemporaryStorageOrCleanupContract() throws Exception {
+    void largeMessageFinalizationAndOrdinaryParsingAvoidTemporaryStorage() throws Exception {
+        final MimeMessage original = message(repeat('x', 2 * 1024 * 1024));
         final Set<Path> before = temporaryMimeFiles();
         final FinalizedMimeMessage finalized = FinalizedMimeMessage.finalizeMessage(
-                message(repeat('x', 2 * 1024 * 1024)), FinalizedMimeMessage.ProtectionState.CONTENT_PROTECTED);
+                original, FinalizedMimeMessage.ProtectionState.CONTENT_PROTECTED);
 
         assertThat((Object) finalized).isNotInstanceOf(AutoCloseable.class);
-        assertThat(bytes(finalized)).containsExactly(bytes(finalized));
-        assertThat(finalized.getSerializedSize()).isEqualTo(bytes(finalized).length);
+        final byte[] serialized = bytes(finalized);
+        assertThat(bytes(finalized)).containsExactly(serialized);
+        assertThat(finalized.getSerializedSize()).isEqualTo(serialized.length);
+        assertThat(temporaryMimeFiles()).isEqualTo(before);
+
+        final Email parsed = EmailConverter.emlToEmail(new ByteArrayInputStream(bytes(original)));
+        assertThat(parsed.getPlainText()).contains("xxxx");
         assertThat(temporaryMimeFiles()).isEqualTo(before);
     }
 
@@ -94,17 +100,6 @@ class FinalizedMimeMessageStorageTest {
         exactMessage.writeTo(output, new String[] {"Bcc", "Content-Length"});
 
         assertThat(output.toByteArray()).containsExactly(exactEml);
-    }
-
-    @Test
-    void ordinaryEmlParsingDoesNotCreateTemporaryStorage() throws Exception {
-        final byte[] eml = bytes(message(repeat('x', 2 * 1024 * 1024)));
-        final Set<Path> before = temporaryMimeFiles();
-
-        final Email parsed = EmailConverter.emlToEmail(new ByteArrayInputStream(eml));
-
-        assertThat(parsed.getPlainText()).contains("xxxx");
-        assertThat(temporaryMimeFiles()).isEqualTo(before);
     }
 
     @Test
