@@ -107,8 +107,9 @@ class DetachedSignedParentAttachmentTest {
 
     @ParameterizedTest
     @EnumSource(value = Route.class, names = {"FLUENT_MIME_LAZY", "FLUENT_EML_EAGER", "STATIC_EML"})
-    void noKeyRetainsTheProtectedChildWithoutChangingTheSignedParent(final Route route) throws Exception {
+    void absentAndWrongKeysRetainTheirOwnOutcomesForTheSameProtectedChild(final Route route) throws Exception {
         final Fixture fixture = fixture(false);
+        final byte[] protectedInputForWrongKey = fixture.signed.clone();
         final Email imported = read(fixture.signed, route, null);
         assertParent(imported, fixture.signed);
         assertThat(imported.getAttachments()).singleElement().satisfies(resource -> {
@@ -118,17 +119,12 @@ class DetachedSignedParentAttachmentTest {
         assertThat(imported.getInspection().getAttachment(0).getEncryptionStatus()).isEqualTo(EncryptionStatus.ENCRYPTED);
         assertThat(imported.getInspection().getAttachment(0).getDecryptions()).anySatisfy(attempt ->
                 assertThat(attempt.getStatus()).isEqualTo(DecryptionStatus.UNAVAILABLE));
-    }
 
-    @ParameterizedTest
-    @EnumSource(value = Route.class, names = {"FLUENT_MIME_LAZY", "FLUENT_EML_EAGER", "STATIC_EML"})
-    void explicitlyWrongPasswordsRemainFailures(final Route route) throws Exception {
-        final Fixture fixture = fixture(false);
         final Pkcs12Config keys = loadPkcs12KeyStore();
         final Pkcs12Config wrongPassword = Pkcs12Config.builder().pkcs12Store(keys.getPkcs12StoreData())
                 .storePassword("wrong password").keyAlias(keys.getKeyAlias()).keyPassword(keys.getKeyPassword()).build();
 
-        assertThatThrownBy(() -> read(fixture.signed, route, wrongPassword)).isInstanceOf(SmimeException.class);
+        assertThatThrownBy(() -> read(protectedInputForWrongKey, route, wrongPassword)).isInstanceOf(SmimeException.class);
     }
 
     @ParameterizedTest
