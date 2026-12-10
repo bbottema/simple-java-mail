@@ -213,21 +213,24 @@ class ReceivedProtectionBoundaryTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"Disposition-Notification-To", "Return-Receipt-To"})
-    void explicitPublicReceiptReplacementReleasesOnlyTheReplacedDestination(final String header) throws Exception {
+    void publicReplacementAndClearingReleaseOnlyTheirOwnReceiptDestination(final String header) throws Exception {
         final Email original = encrypting(receivedHeader(header + ": " + PRIVATE_RECEIPT + "\r\n"));
-        final Email source = withReceipt(MAIL.emailBuilder().copying(original), header, PUBLIC_RECEIPT).buildEmail();
-        final String wire = text(MAIL.converter().fromEmail(forward(source)).toEmlBytes());
+
+        final Email replaced = withReceipt(MAIL.emailBuilder().copying(original), header, PUBLIC_RECEIPT).buildEmail();
+        final String wire = text(MAIL.converter().fromEmail(forward(replaced)).toEmlBytes());
         assertTrue(wire.contains(PUBLIC_RECEIPT));
         assertFalse(wire.contains(PRIVATE_RECEIPT));
-    }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"Disposition-Notification-To", "Return-Receipt-To"})
-    void clearingTheTypedReceiptRemovesThePrivateDestination(final String header) throws Exception {
-        final Email original = encrypting(receivedHeader(header + ": " + PRIVATE_RECEIPT + "\r\n"));
-        final Email source = clearReceipt(MAIL.emailBuilder().copying(original), header).buildEmail();
-        assertTrue(receiptDestinations(source, header).isEmpty());
-        assertFalse(text(MAIL.converter().fromEmail(forward(source)).toEmlBytes()).contains(PRIVATE_RECEIPT));
+        final Email cleared = clearReceipt(MAIL.emailBuilder().copying(original), header).buildEmail();
+        assertTrue(receiptDestinations(cleared, header).isEmpty());
+        assertFalse(text(MAIL.converter().fromEmail(forward(cleared)).toEmlBytes()).contains(PRIVATE_RECEIPT));
+
+        final Email overrides = withReceipt(MAIL.emailBuilder().startingBlank(), header, PUBLIC_RECEIPT).buildEmail();
+        final Email governed = new EmailGovernanceImpl(null, null, overrides, null).produceEmailApplyingDefaultsAndOverrides(original);
+        assertEquals(PUBLIC_RECEIPT, receiptDestinations(governed, header).get(0).getAddress());
+        assertFalse(text(MAIL.converter().fromEmail(forward(governed)).toEmlBytes()).contains(PRIVATE_RECEIPT));
+
+        assertEquals(PRIVATE_RECEIPT, receiptDestinations(original, header).get(0).getAddress());
     }
 
     @ParameterizedTest
@@ -237,16 +240,6 @@ class ReceivedProtectionBoundaryTest {
                 .withHeader(header, PUBLIC_RECEIPT).buildEmail();
         assertEquals(2, receiptDestinations(source, header).size());
         assertConfidentialForwardRefused(source);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"Disposition-Notification-To", "Return-Receipt-To"})
-    void governanceUsesThePublicReceiptOverrideInsteadOfPrivateHeaderHistory(final String header) throws Exception {
-        final Email source = encrypting(receivedHeader(header + ": " + PRIVATE_RECEIPT + "\r\n"));
-        final Email overrides = withReceipt(MAIL.emailBuilder().startingBlank(), header, PUBLIC_RECEIPT).buildEmail();
-        final Email governed = new EmailGovernanceImpl(null, null, overrides, null).produceEmailApplyingDefaultsAndOverrides(source);
-        assertEquals(PUBLIC_RECEIPT, receiptDestinations(governed, header).get(0).getAddress());
-        assertFalse(text(MAIL.converter().fromEmail(forward(governed)).toEmlBytes()).contains(PRIVATE_RECEIPT));
     }
 
     @ParameterizedTest
