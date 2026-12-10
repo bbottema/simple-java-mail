@@ -72,13 +72,21 @@ class JavadocCacheSerializationTest {
 	}
 
 	@Test
-	void roundTripsAnEmptyCacheAsAMutableLookupMap() {
-		Map<String, MethodJavadoc> restored = JavadocCacheSerialization.deserialize(
-				JavadocCacheSerialization.serialize(Collections.emptyMap()));
+	void emptyCacheRoundTripAndInvalidVariantsRemainDistinct() {
+		final byte[] encoded = JavadocCacheSerialization.serialize(Collections.emptyMap());
+		Map<String, MethodJavadoc> restored = JavadocCacheSerialization.deserialize(encoded.clone());
 		assertThat(restored).isEmpty();
 		restored.put("new lookup", new MethodJavadoc("method", Collections.emptyList(), text("Loaded later"),
 				Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), Comment.createEmpty(), Collections.emptyList()));
 		assertThat(restored).hasSize(1);
+
+		byte[] unknownFormat = encoded.clone();
+		unknownFormat[0] ^= 1;
+		assertThatThrownBy(() -> JavadocCacheSerialization.deserialize(unknownFormat)).isInstanceOf(KryoException.class);
+		assertThatThrownBy(() -> JavadocCacheSerialization.deserialize(Arrays.copyOf(encoded, encoded.length - 1)))
+				.isInstanceOf(KryoException.class);
+		assertThatThrownBy(() -> JavadocCacheSerialization.deserialize(Arrays.copyOf(encoded, encoded.length + 1)))
+				.isInstanceOf(KryoException.class);
 	}
 
 	@Test
@@ -90,18 +98,6 @@ class JavadocCacheSerializationTest {
 		assertThat(restored.isEmpty()).isTrue();
 		assertThat(restored.getName()).isEqualTo("withSubject");
 		assertThat(restored.getParamTypes()).containsExactly("java.lang.String");
-	}
-
-	@Test
-	void rejectsUnknownTruncatedAndTrailingData() {
-		byte[] encoded = JavadocCacheSerialization.serialize(Collections.emptyMap());
-		byte[] unknownFormat = encoded.clone();
-		unknownFormat[0] ^= 1;
-		assertThatThrownBy(() -> JavadocCacheSerialization.deserialize(unknownFormat)).isInstanceOf(KryoException.class);
-		assertThatThrownBy(() -> JavadocCacheSerialization.deserialize(Arrays.copyOf(encoded, encoded.length - 1)))
-				.isInstanceOf(KryoException.class);
-		assertThatThrownBy(() -> JavadocCacheSerialization.deserialize(Arrays.copyOf(encoded, encoded.length + 1)))
-				.isInstanceOf(KryoException.class);
 	}
 
 	@Test
