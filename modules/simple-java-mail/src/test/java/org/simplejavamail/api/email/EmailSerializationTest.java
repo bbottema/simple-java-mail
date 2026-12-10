@@ -22,6 +22,7 @@ import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.email.internal.InternalEmailPopulatingBuilder;
 import org.simplejavamail.mailer.MailerHelper;
 import testutil.ConfigLoaderTestHelper;
+import testutil.EmailHelper;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -138,11 +139,16 @@ class EmailSerializationTest {
 		final byte[] alreadyBase64Encoded = Base64.getEncoder().encode("pre-encoded data".getBytes(UTF_8));
 
 		final InternalEmailPopulatingBuilder builder = (InternalEmailPopulatingBuilder) SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().forwarding(messageToForward)
-				.from("sender@example.org")
-				.withRecipients(new Recipient(null, "recipient@example.org", RecipientType.TO, null))
+				.from("lollypop", "sender@example.org")
+				.withReplyTo("lollypop-reply", "reply@example.org")
+				.withBounceTo("lollypop-bounce", "bounce@example.org")
+				.withRecipients(EmailHelper.parsedRecipients("C.Cane", true, RecipientType.TO, "recipient@example.org"))
 				.withPlainText("Main message")
 				.withHTMLText("<p>Main message</p><img src=\"cid:logo-cid\">")
 				.withHeader("X-Round-Trip", "preserved")
+				.withDispositionNotificationTo("receipt@example.org")
+				.withReturnReceiptTo("Complex Email", "receipt@example.org")
+				.withHeader("dummyHeader", "dummyHeaderValue")
 				.withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withTlsRequiredForOnwardDelivery().withSendingToAcceptedRecipients(false).build())
 				.withAttachment(AttachmentResource.builder().withName("report.txt").withData("attachment data".getBytes(UTF_8), "text/plain").withDescription("report").withContentTransferEncoding(BIT7).build())
 				.withAttachment(AttachmentResource.builder().withName("encoded.txt").withData(alreadyBase64Encoded, "text/plain").withDescription("already encoded").withPreEncodedContentTransferEncoding(BASE_64).build())
@@ -156,6 +162,12 @@ class EmailSerializationTest {
 
 		assertThat(restored.getFromRecipient()).isEqualTo(original.getFromRecipient());
 		assertThat(restored.getRecipients()).containsExactlyElementsOf(original.getRecipients());
+		assertThat(restored.getReplyToRecipients()).containsExactly(new Recipient("lollypop-reply", "reply@example.org", null, null));
+		assertThat(restored.getBounceToRecipient()).isEqualTo(new Recipient("lollypop-bounce", "bounce@example.org", null, null));
+		assertThat(restored.getUseDispositionNotificationTo()).isTrue();
+		assertThat(restored.getDispositionNotificationToRecipients()).containsExactly(new Recipient(null, "receipt@example.org", null, null));
+		assertThat(restored.getUseReturnReceiptTo()).isTrue();
+		assertThat(restored.getReturnReceiptToRecipients()).containsExactly(new Recipient("Complex Email", "receipt@example.org", null, null));
 		assertThat(restored.getSubject()).isEqualTo("Fwd: Forwarded subject");
 		assertThat(restored.getPlainText()).isEqualTo("Main message");
 		assertThat(restored.getHTMLText()).isEqualTo("<p>Main message</p><img src=\"cid:logo-cid\">");

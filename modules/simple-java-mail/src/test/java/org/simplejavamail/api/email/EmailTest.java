@@ -13,10 +13,7 @@ import org.simplejavamail.internal.util.NamedDataSource;
 import testutil.ConfigLoaderTestHelper;
 import testutil.EmailHelper;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.ObjectOutputStream;
-import java.io.OutputStream;
 import java.util.Collection;
 import java.util.Date;
 import java.util.GregorianCalendar;
@@ -44,28 +41,6 @@ public class EmailTest {
 
 	@BeforeEach
 	public void clearDefaults() {
-	}
-
-	@Test
-	public void testSerialization() throws IOException {
-		Email e = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank()
-				.from("lollypop", "lol.pop@somemail.com")
-				.withReplyTo("lollypop-reply", "lol.pop.reply@somemail.com")
-				.withBounceTo("lollypop-bounce", "lol.pop.bounce@somemail.com")
-				.withRecipients(EmailHelper.parsedRecipients("C.Cane", true, TO, "candycane@candyshop.org"))
-				.withPlainText("We should meet up!")
-				.withHTMLText("<b>We should meet up!</b><img src='cid:thumbsup'>")
-				.withSubject("hey")
-				.withDispositionNotificationTo("simple@address.com")
-				.withReturnReceiptTo("Complex Email", "simple@address.com")
-				.withHeader("dummyHeader", "dummyHeaderValue")
-				.buildEmail();
-
-		OutputStream fileOut = new ByteArrayOutputStream();
-		ObjectOutputStream out = new ObjectOutputStream(fileOut);
-		out.writeObject(e);
-		out.close();
-		fileOut.close();
 	}
 
 	@Test
