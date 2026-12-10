@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import org.simplejavamail.api.internal.authenticatedsockssupport.common.AuthenticatedSocksSocketProvider;
 import org.simplejavamail.api.mailer.config.ProxyConfig;
 import org.simplejavamail.internal.authenticatedsockssupport.AuthenticatedSocksHelper;
@@ -85,6 +86,8 @@ class SocksSocketProviderTest {
     @Test
     @SuppressWarnings("removal")
     void capabilityCreationWrappingAndUnconnectedMetadataNeverAskTheResolver() throws Exception {
+        // Log4j resolves the local hostname on first use, outside the socket behavior under test.
+        LoggerFactory.getLogger(SocksSocketProviderTest.class);
         final SecurityManager previous = System.getSecurityManager();
         try {
             System.setSecurityManager(new SecurityManager() {
