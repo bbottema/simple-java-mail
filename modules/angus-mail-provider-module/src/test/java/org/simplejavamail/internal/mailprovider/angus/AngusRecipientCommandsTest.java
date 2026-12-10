@@ -49,12 +49,15 @@ class AngusRecipientCommandsTest {
 
     @Test
     void notifyOverridePreservesOtherParametersAndWorksWithoutSharedDefault() throws Exception {
-        final AngusRecipientCommands commands = prepareRecipientCommands(new String[]{"a@example.test"},
-                List.of(new DeliveryRecipient("a@example.test", List.of(NEVER))));
-        assertThat(commands.applyToRecipientCommand("RCPT TO:<a@example.test> XBEFORE=kept nOtIfY=SUCCESS XAFTER=kept", 0))
-                .isEqualTo("RCPT TO:<a@example.test> XBEFORE=kept XAFTER=kept NOTIFY=NEVER ORCPT=rfc822;a@example.test");
-        assertThat(commands.applyToRecipientCommand("RCPT TO:<a@example.test>", 0))
-                .isEqualTo("RCPT TO:<a@example.test> NOTIFY=NEVER ORCPT=rfc822;a@example.test");
+        final String mailbox = "\"a b+=\"@example.test";
+        final AngusRecipientCommands commands = prepareRecipientCommands(new String[]{mailbox},
+                List.of(new DeliveryRecipient(mailbox, List.of(NEVER))));
+        final String recipientCommand = "RCPT TO:<" + mailbox + ">";
+        final String encodedRecipient = "ORCPT=rfc822;\"a+20b+2B+3D\"@example.test";
+        assertThat(commands.applyToRecipientCommand(recipientCommand + " XBEFORE=kept nOtIfY=SUCCESS XAFTER=kept", 0))
+                .isEqualTo(recipientCommand + " XBEFORE=kept XAFTER=kept NOTIFY=NEVER " + encodedRecipient);
+        assertThat(commands.applyToRecipientCommand(recipientCommand, 0))
+                .isEqualTo(recipientCommand + " NOTIFY=NEVER " + encodedRecipient);
     }
 
     @Test
@@ -86,12 +89,6 @@ class AngusRecipientCommandsTest {
         assertThatThrownBy(() -> commands.applyToRecipientCommand("RCPT TO:<a@example.test>", 1))
                 .isInstanceOf(MessagingException.class)
                 .hasMessageContaining("more SMTP recipient commands than expected");
-    }
-
-    @Test
-    void asciiXtextEscapesSpecialCharacters() {
-        assertThat(originalRecipientParameter("\"a b+=\"@example.test", false)).isEqualTo("ORCPT=rfc822;\"a+20b+2B+3D\"@example.test");
-        assertThat(originalRecipientParameter("normal@example.test", false)).isEqualTo("ORCPT=rfc822;normal@example.test");
     }
 
     @Test
