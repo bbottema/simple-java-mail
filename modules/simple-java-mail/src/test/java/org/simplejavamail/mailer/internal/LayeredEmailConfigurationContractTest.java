@@ -169,6 +169,8 @@ class LayeredEmailConfigurationContractTest {
         }
     }
 
+    private static final List<Scalar> ENCODING_FIELDS = List.of(
+            Scalar.ENCODING, Scalar.PLAIN_ENCODING, Scalar.HTML_ENCODING, Scalar.CALENDAR_ENCODING);
     private static final List<ScalarCase> FIELD_MAPPING_CASES = List.of(
             ScalarCase.DEFAULT, ScalarCase.SUBMITTED, ScalarCase.OVERRIDE, ScalarCase.FIELD_OVERRIDE_SUPPRESSED);
 
@@ -205,10 +207,13 @@ class LayeredEmailConfigurationContractTest {
         // Four mapping cases per field are sufficient once source authority and eligibility are covered as rules.
         for (Scalar field : Scalar.values()) {
             field.verifyCategoryBinding();
-            for (ScalarCase scenario : FIELD_MAPPING_CASES) {
+            final List<ScalarCase> scenarios = ENCODING_FIELDS.contains(field)
+                    ? List.of(ScalarCase.FIELD_OVERRIDE_SUPPRESSED) : FIELD_MAPPING_CASES;
+            for (ScalarCase scenario : scenarios) {
                 verifyScalar(field, scenario);
             }
         }
+        verifyEncodingSelection();
     }
 
     @Test
@@ -218,6 +223,48 @@ class LayeredEmailConfigurationContractTest {
         final EnumSet<ScalarCase> additionalRules = EnumSet.allOf(ScalarCase.class);
         additionalRules.removeAll(FIELD_MAPPING_CASES);
         for (ScalarCase scenario : additionalRules) { verifyScalar(Scalar.PLAIN, scenario); }
+    }
+
+    private void verifyEncodingSelection() throws Exception {
+        final ContentTransferEncoding[] defaults = {ContentTransferEncoding.BIT7, ContentTransferEncoding.BASE_64,
+                ContentTransferEncoding.QUOTED_PRINTABLE, ContentTransferEncoding.BIT8};
+        final ContentTransferEncoding[] selected = {ContentTransferEncoding.BASE_64, ContentTransferEncoding.BIT8,
+                ContentTransferEncoding.BINARY, ContentTransferEncoding.BIT7};
+        final Email defaultTemplate = encodingTemplate(defaults);
+        final Email empty = mail.emailBuilder().startingBlank().buildEmail();
+        try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true)
+                .withEmailDefaults(defaultTemplate).withEmailOverrides(empty).buildMailer()) {
+            verifyEncodings(mailer, empty, new ContentTransferEncoding[ENCODING_FIELDS.size()], defaults, ScalarCase.DEFAULT);
+            verifyEncodings(mailer, encodingTemplate(selected), selected, selected, ScalarCase.SUBMITTED);
+        }
+        try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true)
+                .withEmailDefaults(defaultTemplate).withEmailOverrides(encodingTemplate(selected)).buildMailer()) {
+            verifyEncodings(mailer, encodingTemplate(defaults), defaults, selected, ScalarCase.OVERRIDE);
+        }
+        for (Scalar field : ENCODING_FIELDS) { record("field", "email." + field.property.name()); }
+        record("rule", "email.scalar-precedence");
+        record("rule", "email.repeated-completion");
+    }
+
+    private Email encodingTemplate(final ContentTransferEncoding[] encodings) {
+        return mail.emailBuilder().startingBlank().withContentEncodingConfig(ContentEncodingConfig.builder()
+                .withContentTransferEncoding(encodings[0]).withPlainTextContentTransferEncoding(encodings[1])
+                .withHTMLTextContentTransferEncoding(encodings[2]).withCalendarTextContentTransferEncoding(encodings[3])
+                .build()).buildEmail();
+    }
+
+    private void verifyEncodings(final Mailer mailer, final Email raw, final ContentTransferEncoding[] submitted,
+            final ContentTransferEncoding[] expected, final ScalarCase scenario) {
+        final Email completed = mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(raw);
+        final Email repeated = mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(completed);
+        final Email copied = mail.emailBuilder().copying(completed).buildEmail();
+        for (int index = 0; index < ENCODING_FIELDS.size(); index++) {
+            final Scalar field = ENCODING_FIELDS.get(index);
+            assertThat(field.get(completed)).as("%s %s", field, scenario).isEqualTo(expected[index]);
+            assertThat(field.get(repeated)).as("%s %s after reapplying templates", field, scenario).isEqualTo(expected[index]);
+            assertThat(field.get(copied)).as("%s %s after copying", field, scenario).isEqualTo(expected[index]);
+            assertThat(field.get(raw)).as("Submitted %s stays unchanged", field).isEqualTo(submitted[index]);
+        }
     }
 
     private void verifyScalar(final Scalar field, final ScalarCase scenario) throws Exception {
