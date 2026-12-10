@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MailerConfigurationSnapshotTest {
 
     @Test
-    void automaticRenderingRedactsSensitiveExtraPropertiesWithoutChangingExplicitAccess() throws Exception {
+    void propertyRenderingRedactsSensitiveValuesWithoutChangingExplicitAccess() throws Exception {
         final Properties properties = new Properties();
         properties.setProperty("mail.smtp.password", "smtp-secret-value");
         properties.setProperty("mail.smtp.auth.oauth2.access-token", "oauth-secret-value");
@@ -27,31 +27,22 @@ class MailerConfigurationSnapshotTest {
         final MailerRegularBuilder<?> builder = builder().withProperties(properties);
 
         assertThat(builder.toString()).doesNotContain("smtp-secret-value", "oauth-secret-value", "api-secret-value", "private-secret-value");
-        try (Mailer mailer = builder.buildMailer()) {
-            final OperationalConfig config = mailer.getOperationalConfig();
-            assertThat(config.toString()).contains("mail.smtp.password", "<redacted>", "public-client.example.org")
-                    .doesNotContain("smtp-secret-value", "oauth-secret-value", "api-secret-value", "private-secret-value");
-            assertThat(mailer.toString()).contains("mail.smtp.password", "<redacted>", "public-client.example.org")
-                    .doesNotContain("smtp-secret-value", "oauth-secret-value", "api-secret-value", "private-secret-value");
-            assertThat(config.getProperties().getProperty("mail.smtp.password")).isEqualTo("smtp-secret-value");
-            assertThat(mailer.getSession().getProperty("mail.smtp.password")).isEqualTo("smtp-secret-value");
-        }
-    }
-
-    @Test
-    void sensitiveProviderObjectsAreNotRenderedBeforeRedaction() throws Exception {
         final Object secret = new Object() {
             @Override
             public String toString() {
                 throw new AssertionError("Sensitive objects must not be rendered");
             }
         };
-        final Properties properties = new Properties();
         properties.put("vendor.credentials", secret);
-        try (Mailer mailer = builder().withProperties(properties).buildMailer()) {
-            assertThat(mailer.getOperationalConfig().toString()).contains("vendor.credentials", "<redacted>");
-            assertThat(mailer.toString()).contains("vendor.credentials", "<redacted>");
-            assertThat(mailer.getOperationalConfig().getProperties().get("vendor.credentials")).isSameAs(secret);
+        try (Mailer mailer = builder.withProperties(properties).buildMailer()) {
+            final OperationalConfig config = mailer.getOperationalConfig();
+            assertThat(config.toString()).contains("mail.smtp.password", "vendor.credentials", "<redacted>", "public-client.example.org")
+                    .doesNotContain("smtp-secret-value", "oauth-secret-value", "api-secret-value", "private-secret-value");
+            assertThat(mailer.toString()).contains("mail.smtp.password", "vendor.credentials", "<redacted>", "public-client.example.org")
+                    .doesNotContain("smtp-secret-value", "oauth-secret-value", "api-secret-value", "private-secret-value");
+            assertThat(config.getProperties().getProperty("mail.smtp.password")).isEqualTo("smtp-secret-value");
+            assertThat(config.getProperties().get("vendor.credentials")).isSameAs(secret);
+            assertThat(mailer.getSession().getProperty("mail.smtp.password")).isEqualTo("smtp-secret-value");
         }
     }
 
