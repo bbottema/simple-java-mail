@@ -92,7 +92,7 @@ import static org.simplejavamail.config.ConfigLoader.Property.OPPORTUNISTIC_TLS;
 
 @SuppressWarnings("unused")
 public class MailerTest {
-	private SimpleJavaMailConfig config;
+	private static final SimpleJavaMailConfig CONFIGURED_DEFAULTS = configuredDefaults();
 	private SimpleJavaMail simpleJavaMail;
 
 	private static final String RESOURCES_PKCS = determineResourceFolder("simple-java-mail") + "/test/resources/pkcs12";
@@ -100,8 +100,12 @@ public class MailerTest {
 
 	@BeforeEach
 	public void configureMailerDefaults() {
+		simpleJavaMail = SimpleJavaMail.withConfig(CONFIGURED_DEFAULTS);
+	}
+
+	private static SimpleJavaMailConfig configuredDefaults() {
 		// This fixture exercises deliberate replacement of a complete imported connection baseline.
-		String s = "simplejavamail.javaxmail.debug=true\n"
+		final String properties = "simplejavamail.javaxmail.debug=true\n"
 				+ "simplejavamail.connection.conflictpolicy=ALLOW_EXPLICIT_OVERRIDES\n"
 				+ "simplejavamail.transportstrategy=SMTP_TLS\n"
 				+ "simplejavamail.smtp.host=smtp.default.com\n"
@@ -117,10 +121,9 @@ public class MailerTest {
 				+ "simplejavamail.extraproperties.extra-properties-property1=value1\n"
 				+ "simplejavamail.extraproperties.extra-properties-property2=value2";
 
-		config = ConfigLoader.builder()
-				.withInputStream(new ByteArrayInputStream(s.getBytes(StandardCharsets.UTF_8)))
+		return ConfigLoader.builder()
+				.withInputStream(new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8)))
 				.load();
-		simpleJavaMail = SimpleJavaMail.withConfig(config);
 	}
 	
 	@Test
@@ -404,7 +407,7 @@ public class MailerTest {
 		properties.setProperty(OPPORTUNISTIC_TLS.key(), "false");
 		properties.setProperty("simplejavamail.extraproperties.extra-properties-property2", "override");
 		final SimpleJavaMailConfig configured = ConfigLoader.builder()
-				.withConfig(config)
+				.withConfig(CONFIGURED_DEFAULTS)
 				.withProperties("test overrides", properties)
 				.load();
 
