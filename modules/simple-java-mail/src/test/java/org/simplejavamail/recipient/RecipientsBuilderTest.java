@@ -19,17 +19,22 @@ import static org.mockito.Mockito.mock;
 public class RecipientsBuilderTest {
 
     @Test
-    public void buildRecipients_collectsParsedRecipientsWithDefaultAndFixedNames() {
-        Collection<Recipient> recipients = new RecipientsBuilderImpl()
-                .withRecipientsWithDefaultName("Default", TO, "Alice <alice@example.com>", "bob@example.com")
+    public void buildRecipientsKeepsAnImmutableOrderedListOfFixedAndDefaultNames() {
+        final RecipientsBuilderImpl builder = new RecipientsBuilderImpl();
+        builder.withRecipientsWithDefaultName("Default", TO, "Alice <alice@example.com>", "bob@example.com")
                 .withRecipientsWithFixedName("Fixed", CC, "Carol <carol@example.com>", "dave@example.com")
-                .buildRecipients();
+                .withRecipient("first@example.com", TO);
+        final Collection<Recipient> recipients = builder.buildRecipients();
+        builder.withRecipient("later@example.com", TO);
 
         assertThat(recipients).containsExactly(
                 new Recipient("Alice", "alice@example.com", TO, null),
                 new Recipient("Default", "bob@example.com", TO, null),
                 new Recipient("Fixed", "carol@example.com", CC, null),
-                new Recipient("Fixed", "dave@example.com", CC, null));
+                new Recipient("Fixed", "dave@example.com", CC, null),
+                new Recipient(null, "first@example.com", TO, null));
+        assertThatThrownBy(() -> recipients.add(new Recipient(null, "third@example.com", TO, null)))
+                .isInstanceOf(UnsupportedOperationException.class);
     }
 
     @Test
@@ -44,83 +49,26 @@ public class RecipientsBuilderTest {
     }
 
     @Test
-    public void buildRecipients_appliesDefaultSmimeCertificateAsGroupDefault() {
-        X509Certificate groupCertificate = mock(X509Certificate.class);
-        X509Certificate recipientCertificate = mock(X509Certificate.class);
+    public void buildRecipientsAppliesTheSelectedCertificatePolicy() {
+        final X509Certificate defaultCertificate = mock(X509Certificate.class);
+        final X509Certificate fixedCertificate = mock(X509Certificate.class);
+        final X509Certificate recipientCertificate = mock(X509Certificate.class);
+        final Recipient alice = new Recipient("Alice", "alice@example.com", TO, recipientCertificate);
+        final Recipient bobWithDefaultCertificate = new Recipient("Bob", "bob@example.com", TO, defaultCertificate);
+        final RecipientsBuilderImpl builder = new RecipientsBuilderImpl();
+        builder.withDefaultSmimeCertificate(defaultCertificate)
+                .withRecipient(alice)
+                .withRecipient("Bob", "bob@example.com", TO);
 
-        Collection<Recipient> recipients = new RecipientsBuilderImpl()
-                .withDefaultSmimeCertificate(groupCertificate)
-                .withRecipient(new Recipient("Alice", "alice@example.com", TO, recipientCertificate))
-                .withRecipient("Bob", "bob@example.com", TO)
-                .buildRecipients();
+        assertThat(builder.buildRecipients()).containsExactly(alice, bobWithDefaultCertificate);
+        assertThat(builder.withFixedSmimeCertificate(fixedCertificate).buildRecipients()).containsExactly(
+                new Recipient("Alice", "alice@example.com", TO, fixedCertificate),
+                new Recipient("Bob", "bob@example.com", TO, fixedCertificate));
 
-        assertThat(recipients).containsExactly(
-                new Recipient("Alice", "alice@example.com", TO, recipientCertificate),
-                new Recipient("Bob", "bob@example.com", TO, groupCertificate));
-    }
-
-    @Test
-    public void buildRecipients_appliesFixedSmimeCertificateAsGroupOverride() {
-        X509Certificate groupCertificate = mock(X509Certificate.class);
-        X509Certificate recipientCertificate = mock(X509Certificate.class);
-
-        Collection<Recipient> recipients = new RecipientsBuilderImpl()
-                .withFixedSmimeCertificate(groupCertificate)
-                .withRecipient(new Recipient("Alice", "alice@example.com", TO, recipientCertificate))
-                .withRecipient("Bob", "bob@example.com", TO)
-                .buildRecipients();
-
-        assertThat(recipients).containsExactly(
-                new Recipient("Alice", "alice@example.com", TO, groupCertificate),
-                new Recipient("Bob", "bob@example.com", TO, groupCertificate));
-    }
-
-    @Test
-    public void buildRecipients_clearsSmimeCertificatesAsGroupPolicy() {
-        X509Certificate groupCertificate = mock(X509Certificate.class);
-        X509Certificate recipientCertificate = mock(X509Certificate.class);
-
-        Collection<Recipient> recipients = new RecipientsBuilderImpl()
-                .withDefaultSmimeCertificate(groupCertificate)
-                .clearingSmimeCertificates()
-                .withRecipient(new Recipient("Alice", "alice@example.com", TO, recipientCertificate))
-                .withRecipient("Bob", "bob@example.com", TO)
-                .buildRecipients();
-
-        assertThat(recipients).containsExactly(
+        builder.withFixedSmimeCertificate(fixedCertificate).withDefaultSmimeCertificate(defaultCertificate);
+        assertThat(builder.buildRecipients()).containsExactly(alice, bobWithDefaultCertificate);
+        assertThat(builder.clearingSmimeCertificates().buildRecipients()).containsExactly(
                 new Recipient("Alice", "alice@example.com", TO, null),
                 new Recipient("Bob", "bob@example.com", TO, null));
-    }
-
-    @Test
-    public void buildRecipients_usesLastGroupSmimeCertificatePolicy() {
-        X509Certificate defaultCertificate = mock(X509Certificate.class);
-        X509Certificate fixedCertificate = mock(X509Certificate.class);
-        X509Certificate recipientCertificate = mock(X509Certificate.class);
-
-        Collection<Recipient> recipients = new RecipientsBuilderImpl()
-                .withFixedSmimeCertificate(fixedCertificate)
-                .withDefaultSmimeCertificate(defaultCertificate)
-                .withRecipient(new Recipient("Alice", "alice@example.com", TO, recipientCertificate))
-                .withRecipient("Bob", "bob@example.com", TO)
-                .buildRecipients();
-
-        assertThat(recipients).containsExactly(
-                new Recipient("Alice", "alice@example.com", TO, recipientCertificate),
-                new Recipient("Bob", "bob@example.com", TO, defaultCertificate));
-    }
-
-    @Test
-    public void buildRecipients_returnsDefensiveUnmodifiableCopy() {
-        RecipientsBuilderImpl builder = new RecipientsBuilderImpl();
-        Collection<Recipient> firstBuild = builder
-                .withRecipient("first@example.com", TO)
-                .buildRecipients();
-
-        builder.withRecipient("second@example.com", TO);
-
-        assertThat(firstBuild).containsExactly(new Recipient(null, "first@example.com", TO, null));
-        assertThatThrownBy(() -> firstBuild.add(new Recipient(null, "third@example.com", TO, null)))
-                .isInstanceOf(UnsupportedOperationException.class);
     }
 }
