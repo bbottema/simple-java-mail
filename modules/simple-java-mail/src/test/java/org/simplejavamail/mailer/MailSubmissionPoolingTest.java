@@ -208,77 +208,61 @@ class MailSubmissionPoolingTest {
 	}
 
 	@Test
-	void asyncPoolMapsRejectedFailureAndRecoversOnAReplacementTransport() throws Exception {
+	void asyncPoolReplacesTransportAfterRejectionAndUnknownFinalReply() throws Exception {
 		final PooledTransportState state = new PooledTransportState();
 		final Session session = session(state);
 		final SendFailedException rejectedProviderFailure = new SendFailedException("all recipients rejected", null, null,
 				internetAddresses("valid-unsent@example.com"), internetAddresses("invalid@example.com"));
+		final SMTPSendFailedException finalReplyFailure = new SMTPSendFailedException(
+				".", -1, "[EOF]", null, null,
+				internetAddresses("ambiguous@example.com"), internetAddresses("invalid@example.com"));
 		state.plan("rejected", Attempt.failure(rejectedProviderFailure, 550, "550 all recipients rejected"));
-		state.plan("after rejection", Attempt.success(250, "250 queued after rejection"));
+		state.plan("unknown final reply", Attempt.failure(finalReplyFailure, -1, "[EOF]"));
+		state.plan("after unknown final reply", Attempt.success(250, "250 queued after unknown"));
 
 		final MailSubmissionException rejectedFailure;
+		final MailSubmissionException unknownFailure;
 		final MailSubmissionReceipt recoveryReceipt;
 		try (Mailer mailer = pooledMailer(session, UUID.randomUUID(), 1, 2)) {
 			rejectedFailure = submissionFailure(mailer.async().sendMail(
 					email("rejected", "valid-unsent@example.com", "invalid@example.com")).getCompletion());
-			recoveryReceipt = mailer.async().sendMail(email("after rejection", "recovery@example.com")).getCompletion()
-					.get(5, TimeUnit.SECONDS);
+			unknownFailure = submissionFailure(mailer.async().sendMail(
+					email("unknown final reply", "ambiguous@example.com", "invalid@example.com")).getCompletion());
+			recoveryReceipt = mailer.async().sendMail(email("after unknown final reply", "recovery@example.com"))
+					.getCompletion().get(5, TimeUnit.SECONDS);
 		}
 
 		assertThat(rejectedFailure.getCause()).isSameAs(rejectedProviderFailure);
 		assertThat(rejectedFailure.getStatus()).isEqualTo(MailSubmissionStatus.REJECTED);
-		assertThat(rejectedFailure.getSubmissionReceipt().orElseThrow().hasServerAcceptanceInformation()).isTrue();
-		assertThat(rejectedFailure.getSubmissionReceipt().orElseThrow().isAcceptedForAtLeastOneRecipient()).isFalse();
-		assertThat(rejectedFailure.getSubmissionReceipt().orElseThrow().getAcceptedRecipients()).isEmpty();
-		assertThat(rejectedFailure.getSubmissionReceipt().orElseThrow().getValidUnsentRecipients())
-				.containsExactly("valid-unsent@example.com");
-		assertThat(rejectedFailure.getSubmissionReceipt().orElseThrow().getInvalidRecipients()).containsExactly("invalid@example.com");
-		assertThat(rejectedFailure.getSubmissionReceipt().orElseThrow().getSmtpResponse()).get()
-				.extracting(response -> response.getResponse()).isEqualTo("550 all recipients rejected");
-
-		assertThat(state.transportId("after rejection")).isNotEqualTo(state.transportId("rejected"));
-		assertThat(recoveryReceipt.getStatus()).isEqualTo(MailSubmissionStatus.ACCEPTED);
-		assertThat(recoveryReceipt.getAcceptedRecipients()).containsExactly("recovery@example.com");
-		assertThat(recoveryReceipt.getValidUnsentRecipients()).isEmpty();
-		assertThat(recoveryReceipt.getInvalidRecipients()).isEmpty();
-		assertThat(state.connectCount.get()).isGreaterThanOrEqualTo(2);
-		assertThat(state.connectedTransportIds).contains(
-				state.transportId("rejected"), state.transportId("after rejection"));
-	}
-
-	@Test
-	void asyncPoolInvalidatesUnknownFinalReplyWithoutLeakingRecipientFacts() throws Exception {
-		final PooledTransportState state = new PooledTransportState();
-		final Session session = session(state);
-		final SMTPSendFailedException finalReplyFailure = new SMTPSendFailedException(
-				".", -1, "[EOF]", null, null,
-				internetAddresses("ambiguous@example.com"), internetAddresses("invalid@example.com"));
-		state.plan("unknown final reply", Attempt.failure(finalReplyFailure, -1, "[EOF]"));
-		state.plan("after unknown final reply", Attempt.success(250, "250 queued after unknown"));
-
-		final MailSubmissionException unknownFailure;
-		final MailSubmissionReceipt recoveryReceipt;
-		try (Mailer mailer = pooledMailer(session, UUID.randomUUID(), 1, 2)) {
-			unknownFailure = submissionFailure(mailer.async().sendMail(
-					email("unknown final reply", "ambiguous@example.com", "invalid@example.com")).getCompletion());
-			recoveryReceipt = mailer.async().sendMail(
-					email("after unknown final reply", "recovery@example.com")).getCompletion().get(5, TimeUnit.SECONDS);
-		}
+		final MailSubmissionReceipt rejectedReceipt = rejectedFailure.getSubmissionReceipt().orElseThrow();
+		assertThat(rejectedReceipt.hasServerAcceptanceInformation()).isTrue();
+		assertThat(rejectedReceipt.isAcceptedForAtLeastOneRecipient()).isFalse();
+		assertThat(rejectedReceipt.getAcceptedRecipients()).isEmpty();
+		assertThat(rejectedReceipt.getValidUnsentRecipients()).containsExactly("valid-unsent@example.com");
+		assertThat(rejectedReceipt.getInvalidRecipients()).containsExactly("invalid@example.com");
+		assertThat(rejectedReceipt.getSmtpResponse()).get().extracting(response -> response.getResponse())
+				.isEqualTo("550 all recipients rejected");
 
 		assertThat(unknownFailure.getCause()).isSameAs(finalReplyFailure);
 		assertThat(unknownFailure.getStatus()).isEqualTo(MailSubmissionStatus.UNKNOWN);
-		assertThat(unknownFailure.getSubmissionReceipt().orElseThrow().getSmtpResponse()).isEmpty();
-		assertThat(unknownFailure.getSubmissionReceipt().orElseThrow().getAcceptedRecipients()).isEmpty();
-		assertThat(unknownFailure.getSubmissionReceipt().orElseThrow().getValidUnsentRecipients()).isEmpty();
-		assertThat(unknownFailure.getSubmissionReceipt().orElseThrow().getInvalidRecipients()).containsExactly("invalid@example.com");
+		final MailSubmissionReceipt unknownReceipt = unknownFailure.getSubmissionReceipt().orElseThrow();
+		assertThat(unknownReceipt.getSmtpResponse()).isEmpty();
+		assertThat(unknownReceipt.getAcceptedRecipients()).isEmpty();
+		assertThat(unknownReceipt.getValidUnsentRecipients()).isEmpty();
+		assertThat(unknownReceipt.getInvalidRecipients()).containsExactly("invalid@example.com");
 
+		assertThat(state.transportId("unknown final reply")).isNotEqualTo(state.transportId("rejected"));
 		assertThat(state.transportId("after unknown final reply")).isNotEqualTo(state.transportId("unknown final reply"));
+		assertThat(state.transportId("after unknown final reply")).isNotEqualTo(state.transportId("rejected"));
+		assertThat(state.connectCount.get()).isGreaterThanOrEqualTo(3);
+		assertThat(state.connectedTransportIds).contains(state.transportId("rejected"),
+				state.transportId("unknown final reply"), state.transportId("after unknown final reply"));
 		assertThat(recoveryReceipt.getStatus()).isEqualTo(MailSubmissionStatus.ACCEPTED);
 		assertThat(recoveryReceipt.getAcceptedRecipients()).containsExactly("recovery@example.com");
 		assertThat(recoveryReceipt.getValidUnsentRecipients()).isEmpty();
 		assertThat(recoveryReceipt.getInvalidRecipients()).isEmpty();
-		assertThat(recoveryReceipt.getSmtpResponse()).get()
-				.extracting(response -> response.getResponse()).isEqualTo("250 queued after unknown");
+		assertThat(recoveryReceipt.getSmtpResponse()).get().extracting(response -> response.getResponse())
+				.isEqualTo("250 queued after unknown");
 	}
 
 	@Test
