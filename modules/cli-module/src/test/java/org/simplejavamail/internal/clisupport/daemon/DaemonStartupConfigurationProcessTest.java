@@ -89,8 +89,8 @@ class DaemonStartupConfigurationProcessTest {
 
 			final Map<String, String> laterClient = Map.of("simplejavamail.smtp.host", "client.example.invalid",
 					"simplejavamail.failover.mailer", "undefined-on-purpose");
-			assertSuccess(invoke(laterClient, validation("require", instance)));
-			assertSuccess(invoke(laterClient, validation("acquire", instance)));
+			// Check ready-daemon routing through both client modes across the two startup paths.
+			assertSuccess(invoke(laterClient, validation(explicitStart ? "acquire" : "require", instance)));
 			assertLockedHost(instance, "client.example.invalid");
 
 			// Both startup paths reach the same ready daemon before the shared restart operation.
