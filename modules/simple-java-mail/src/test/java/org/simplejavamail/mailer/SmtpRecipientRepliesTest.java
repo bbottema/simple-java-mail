@@ -332,18 +332,6 @@ class SmtpRecipientRepliesTest {
 	}
 
 	@Test
-	void lostFinalReplyStillMeansUncertainAcceptanceWhenPerEmailContinuationWasRequested() throws Exception {
-		try (RecipientSmtpServer server = new RecipientSmtpServer(); Mailer mailer = builder(server).buildMailer()) {
-			final MailSubmissionReceipt receipt = failure(mailer, emailWithChoice(true, "finaleof", "temporary", "permanent")).getSubmissionReceipt().orElseThrow();
-			assertThat(receipt.getStatus()).isEqualTo(MailSubmissionStatus.UNKNOWN);
-			assertThat(receipt.getRetryDisposition()).isEqualTo(MailRetryDisposition.DUPLICATE_RISK);
-			assertThat(receipt.getAcceptedRecipients()).isEmpty();
-			assertThat(receipt.getValidUnsentRecipients()).containsExactly("temporary@example.org");
-			assertThat(receipt.getInvalidRecipients()).containsExactly("permanent@example.org");
-		}
-	}
-
-	@Test
 	void recipientChoicePreservesRealSmimeOnTheWire() throws Exception {
 		final byte[] signedBytes = readSignedFixture("/pkcs12/test messages/S_MIME test message signed.eml");
 		try (RecipientSmtpServer server = new RecipientSmtpServer()) {
@@ -480,10 +468,12 @@ class SmtpRecipientRepliesTest {
 
 	@Test
 	void lostFinalReplyRetainsKnownTemporaryAndPermanentRcptRejections() throws Exception {
-		try (RecipientSmtpServer server = new RecipientSmtpServer(); Mailer mailer = builder(server)
-				.withProperty("mail.smtp.sendpartial", true).buildMailer()) {
-			final MailSubmissionReceipt receipt = failure(mailer, email("finaleof", "temporary", "permanent", "quota")).getSubmissionReceipt().orElseThrow();
+		try (RecipientSmtpServer server = new RecipientSmtpServer(); Mailer mailer = builder(server).buildMailer()) {
+			final Email email = emailWithChoice(true, "finaleof", "temporary", "permanent", "quota");
+			final MailSubmissionReceipt receipt = failure(mailer, email).getSubmissionReceipt().orElseThrow();
 			assertThat(receipt.getStatus()).isEqualTo(MailSubmissionStatus.UNKNOWN);
+			assertThat(receipt.getRetryDisposition()).isEqualTo(MailRetryDisposition.DUPLICATE_RISK);
+			assertThat(server.dataCommands).hasValue(1);
 			assertThat(receipt.getAcceptedRecipients()).isEmpty();
 			assertThat(receipt.getValidUnsentRecipients()).containsExactly("temporary@example.org", "quota@example.org");
 			assertThat(receipt.getInvalidRecipients()).containsExactly("permanent@example.org");
