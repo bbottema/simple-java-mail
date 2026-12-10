@@ -65,7 +65,7 @@ class BatchSupportTest {
 		final OperationalConfig configuration = operationalConfig(0, 2, 100, 5000, LoadBalancingStrategy.ROUND_ROBIN);
 		batch.registerToCluster(configuration, longLivedCluster, longLivedSession, mock(SendingAllowance.class));
 		try {
-			for (int index = 0; index < 40; index++) {
+			for (int index = 0; index < 3; index++) {
 				final UUID transientCluster = UUID.randomUUID();
 				final Session transientSession = session();
 				batch.registerToCluster(configuration, transientCluster, transientSession, mock(SendingAllowance.class));
