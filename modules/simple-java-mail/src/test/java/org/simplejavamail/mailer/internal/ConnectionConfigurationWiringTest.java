@@ -13,6 +13,7 @@ import org.simplejavamail.api.mailer.config.SocksProxyConfig;
 import org.simplejavamail.api.mailer.config.TlsConfig;
 import org.simplejavamail.api.mailer.config.TransportStrategy;
 import org.simplejavamail.config.ConfigLoader;
+import org.simplejavamail.config.SimpleJavaMailConfig;
 import testutil.configcontracts.ConfigurationContractCoverage;
 
 import javax.net.ssl.SSLSocketFactory;
@@ -112,7 +113,8 @@ class ConnectionConfigurationWiringTest {
 
     private static void tlsValue(final Method method) throws Exception {
         final SSLSocketFactory seedFactory = mock(SSLSocketFactory.class);
-        final SSLSocketFactory chosenFactory = mock(SSLSocketFactory.class);
+        final SSLSocketFactory chosenFactory = Arrays.asList(method.getParameterTypes()).contains(SSLSocketFactory.class)
+                ? mock(SSLSocketFactory.class) : null;
         final TlsConfig.Builder draft = TlsConfig.builder().trustingSSLHosts("seed").trustingAllHosts(true)
                 .verifyingServerIdentity(true).withOpportunisticTLS(true).withCustomSSLFactoryClass("seed-class").withCustomSSLFactoryInstance(seedFactory);
         final String name = method.getName();
@@ -142,6 +144,12 @@ class ConnectionConfigurationWiringTest {
         fields(lowerFirst(field));
     }
 
+    private static final class ConnectionFixture {
+        private static final SimpleJavaMailConfig CONFIG = ConfigLoader.builder().withMap(Map.of("simplejavamail.defaults.readtimeoutmillis", 2000,
+                "simplejavamail.proxy.host", "127.0.0.2", "simplejavamail.proxy.port", 1088,
+                "simplejavamail.defaults.trustedhosts", "127.0.0.2", "simplejavamail.connection.conflictpolicy", "ALLOW_EXPLICIT_OVERRIDES")).load();
+    }
+
     private static void mailerChoice(final Method method) {
         final String name = method.getName();
         if (name.equals("usingSession")) {
@@ -152,10 +160,7 @@ class ConnectionConfigurationWiringTest {
             assertThat(builder.captureConnectionInputs(session).getTargetSession()).isSameAs(session);
             fields("session"); return;
         }
-        final var config = ConfigLoader.builder().withMap(Map.of("simplejavamail.defaults.readtimeoutmillis", 2000,
-                "simplejavamail.proxy.host", "127.0.0.2", "simplejavamail.proxy.port", 1088,
-                "simplejavamail.defaults.trustedhosts", "127.0.0.2", "simplejavamail.connection.conflictpolicy", "ALLOW_EXPLICIT_OVERRIDES")).load();
-        final MailerRegularBuilderImpl builder = new MailerRegularBuilderImpl(config).withSMTPServer("seed", 99, "seed-user", "seed-password")
+        final MailerRegularBuilderImpl builder = new MailerRegularBuilderImpl(ConnectionFixture.CONFIG).withSMTPServer("seed", 99, "seed-user", "seed-password")
                 .withConnectionConflictPolicy(ConnectionConflictPolicy.ALLOW_EXPLICIT_OVERRIDES);
         if (name.startsWith("withSMTPServer") || name.startsWith("clearSMTPServer") || name.equals("withTransportStrategy")) {
             final Object[] args = arguments(method, null);
