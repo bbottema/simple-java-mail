@@ -211,24 +211,16 @@ class RepeatableEmailCompletionTest {
     }
 
     @Test
-    void serializedOwnedByteContentCanStillBeRecognizedWithoutReadingSources() throws Exception {
-        final Email supplied = blank().withAttachment("file", new byte[] {1, 2}, "text/plain").buildEmail();
-        final Email restored = roundTrip(supplied);
-
-        final Email completed = governance(supplied, null).produceEmailApplyingDefaultsAndOverrides(restored);
-
-        assertResources(completed.getAttachments(), restored.getAttachments().get(0));
-    }
-
-    @Test
-    void serializedOpaqueSourceDoesNotAcquireIdentityWithItsOriginalSource() throws Exception {
+    void serializationPreservesOnlyLibraryOwnedContentIdentity() throws Exception {
         final AttachmentResource original = resource(new ByteArrayDataSource(new byte[] {1}, "text/plain"));
-        final Email supplied = blank().withAttachments(List.of(original)).buildEmail();
+        final Email supplied = blank().withAttachment("owned.txt", new byte[] {1, 2}, "text/plain")
+                .withAttachments(List.of(original)).buildEmail();
         final Email restored = roundTrip(supplied);
 
         final Email completed = governance(supplied, null).produceEmailApplyingDefaultsAndOverrides(restored);
 
-        assertResources(completed.getAttachments(), restored.getAttachments().get(0), original);
+        assertResources(completed.getAttachments(), restored.getAttachments().get(0),
+                restored.getAttachments().get(1), original);
     }
 
     @Test
