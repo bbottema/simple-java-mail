@@ -75,12 +75,13 @@ class ReplyBodyAlternativesTest {
 
     @Test
     void htmlTextRetainsParagraphsListsLinksAndAltWithoutFetchingOrScriptStyleText() {
-        final String html = "<p>Hello &amp; welcome.</p><p>Visit <a href=\"https://example.org/order?x=1&amp;y=2\">your order</a>."
+        final String html = "<p>Visible quote.</p><p>Hello &amp; welcome.</p><p>Visit <a href=\"https://example.org/order?x=1&amp;y=2\">your order</a>."
                 + "<br>Next line.</p><ul><li>First parcel</li><li>Second parcel <img src=\"https://127.0.0.1:1/unreachable.png\" "
                 + "alt=\"Label &amp; logo\"></li></ul><script>unwantedScript()</script><style>.unwantedStyle { color:red }</style>";
         final Email original = original().withHTMLText(html).buildEmail();
         final Email reply = mail.emailBuilder().replyingTo(original).buildEmail();
 
+        assertThat(reply.getPlainText().lines().findFirst()).contains("> Visible quote.");
         assertThat(reply.getPlainText()).contains("Hello & welcome.", "your order", "https://example.org/order?x=1&y=2", "Label & logo")
                 .doesNotContain("unwantedScript", "unwantedStyle", "unreachable.png", "<p>", "<script>");
         assertThat(reply.getPlainText().lines()).anySatisfy(line -> assertThat(line).contains("First parcel").doesNotContain("Second parcel"))
@@ -100,19 +101,18 @@ class ReplyBodyAlternativesTest {
         reply.prependHTMLText("<p>HTML answer.</p>");
         assertThat(reply.buildEmail().getPlainText()).isEqualTo("Replacement plain.");
         reply.clearPlainText();
-        assertThat(reply.buildEmail().getPlainText()).isNull();
-        assertThat(reply.buildEmail().getHTMLText()).startsWith("<p>HTML answer.</p>");
+        final Email plainCleared = reply.buildEmail();
+        assertThat(plainCleared.getPlainText()).isNull();
+        assertThat(plainCleared.getHTMLText()).startsWith("<p>HTML answer.</p>");
         reply.clearHTMLText().appendPlainText("Only plain now.");
-        assertThat(reply.buildEmail().getHTMLText()).isNull();
-        assertThat(reply.buildEmail().getPlainText()).isEqualTo("Only plain now.");
+        final Email htmlCleared = reply.buildEmail();
+        assertThat(htmlCleared.getHTMLText()).isNull();
+        assertThat(htmlCleared.getPlainText()).isEqualTo("Only plain now.");
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-            "<html><head><title>Internal subject</title><style>.hidden { color:red }</style></head><body><p>Visible quote.</p></body></html>",
-            "<p>Visible quote.</p>"
-    })
-    void fullDocumentsAndFragmentsQuoteOnlyBodyText(final String html) {
+    @Test
+    void fullDocumentsQuoteOnlyBodyText() {
+        final String html = "<html><head><title>Internal subject</title><style>.hidden { color:red }</style></head><body><p>Visible quote.</p></body></html>";
         final Email original = original().withHTMLText(html).buildEmail();
         final Email reply = mail.emailBuilder().replyingTo(original).buildEmail();
         assertThat(reply.getPlainText()).isEqualTo("> Visible quote.");
