@@ -27,24 +27,22 @@ class OwnedSocksLockScopeTest {
     private static final String RAW_PORT_LOCK = "simplejavamail.locked.extraproperties.mail.smtp.socks.port";
 
     @Test
-    void aLiteralRawLockRetainsItsTextWhileExplicitOverrideSelectsTheTypedRoute() throws Exception {
+    void literalProxyLockRequiresItsExactSpellingAndRespectsConflictPolicy() throws Exception {
         final SimpleJavaMail factory = factory(Map.of(RAW_HOST_LOCK, "::1", RAW_PORT_LOCK, "1081"));
-        try (Mailer mailer = factory.mailerBuilder().withSMTPServer("relay.example.test", 25)
-                .withConnectionConflictPolicy(ConnectionConflictPolicy.ALLOW_EXPLICIT_OVERRIDES)
-                .withProxyConfig(ipv6()).buildMailer()) {
+        final var builder = factory.mailerBuilder().withSMTPServer("relay.example.test", 25).withProxyConfig(ipv6());
+        assertThatThrownBy(() -> builder.buildMailer().close()).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("mail.smtp.socks.host");
+        try (Mailer mailer = builder.withConnectionConflictPolicy(ConnectionConflictPolicy.ALLOW_EXPLICIT_OVERRIDES)
+                .buildMailer()) {
             assertThat(mailer.getSession().getProperty("mail.smtp.socks.host")).isEqualTo("::1");
             assertThat(mailer.getSession().getProperty("mail.smtp.socks.port")).isEqualTo("1081");
             assertThat(mailer.getProxyConfig().getRemoteProxyHost()).isEqualTo("::1");
             assertThat(selectedProxy(mailer)).isEqualTo(new InetSocketAddress(InetAddress.getByName("::1"), 1081));
         }
-    }
 
-    @Test
-    void strictResolutionStillRejectsTheDifferentRawAndTypedDeclarations() {
-        final SimpleJavaMail factory = factory(Map.of(RAW_HOST_LOCK, "::1", RAW_PORT_LOCK, "1081"));
-        assertThatThrownBy(() -> factory.mailerBuilder().withSMTPServer("relay.example.test", 25)
-                .withProxyConfig(ipv6()).buildMailer()).isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("mail.smtp.socks.host");
+        final SocksProxyConfig alternateSpelling = SocksProxyConfig.builder().withHost("[::1]").withPort(1081).build();
+        assertThatThrownBy(() -> builder.withProxyConfig(alternateSpelling).buildMailer().close())
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("mail.smtp.socks.host");
     }
 
     @ParameterizedTest
@@ -57,15 +55,6 @@ class OwnedSocksLockScopeTest {
             assertThat(mailer.getProxyConfig().getRemoteProxyHost()).isEqualTo("::1");
             assertThat(selectedProxy(mailer)).isEqualTo(new InetSocketAddress(InetAddress.getByName("::1"), 1081));
         }
-    }
-
-    @Test
-    void equivalentIpv6AddressSpellingDoesNotAuthorizeChangingLiteralLockedText() {
-        final SimpleJavaMail factory = factory(Map.of(RAW_HOST_LOCK, "::1", RAW_PORT_LOCK, "1081"));
-        assertThatThrownBy(() -> factory.mailerBuilder().withSMTPServer("relay.example.test", 25)
-                .withConnectionConflictPolicy(ConnectionConflictPolicy.ALLOW_EXPLICIT_OVERRIDES)
-                .withProxyConfig(SocksProxyConfig.builder().withHost("[::1]").withPort(1081).build()).buildMailer())
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("mail.smtp.socks.host");
     }
 
     private static InetSocketAddress selectedProxy(final Mailer mailer) throws Exception {
