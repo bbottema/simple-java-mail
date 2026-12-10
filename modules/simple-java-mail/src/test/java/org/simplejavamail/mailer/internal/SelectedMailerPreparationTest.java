@@ -86,28 +86,6 @@ class SelectedMailerPreparationTest {
     }
 
     @Test
-	void invokingThePrimaryUsesTheSelectedFailoverMailersTemplatesWithoutPrimaryTemplateContamination() throws Exception {
-		final UUID clusterKey = UUID.randomUUID();
-		final List<Message> messagesSentByPrimary = new CopyOnWriteArrayList<>();
-		final List<Message> messagesSentByFailoverMailer = new CopyOnWriteArrayList<>();
-		try (Mailer primaryMailer = builder(clusterKey, messagesSentByPrimary).withEmailOverrides(template("primary")).buildMailer();
-				 Mailer failoverMailer = builder(clusterKey, messagesSentByFailoverMailer).withEmailOverrides(template("failover")).buildMailer()) {
-            final Email original = mail.emailBuilder().startingBlank().withRecipients(SimpleJavaMail.fromDefaults().recipientBuilder().withName(null).withAddress("customer@example.org").withType(RecipientType.TO).build())
-                    .withPlainText("Original content").buildEmail();
-			primaryMailer.sync().sendMail(original);
-			primaryMailer.sync().sendMail(original);
-			assertThat(messagesSentByPrimary).hasSize(1);
-			assertThat(messagesSentByFailoverMailer).hasSize(1);
-			assertTemplate(messagesSentByPrimary.get(0), "primary");
-			assertTemplate(messagesSentByFailoverMailer.get(0), "failover");
-            assertThat(original.getFromRecipient()).isNull();
-            assertThat(original.getHeaders()).containsEntry("To", List.of("customer@example.org"))
-                    .doesNotContainKeys("From", "Bcc", "X-Relay");
-            assertThat(original.getRecipients()).hasSize(1);
-        }
-    }
-
-    @Test
     @Timeout(30)
     void concurrentUseOfOneOriginalEmailDoesNotMixSelectedTemplates() throws Exception {
 		final UUID clusterKey = UUID.randomUUID();
@@ -137,6 +115,7 @@ class SelectedMailerPreparationTest {
             // Initialize both physical connections and MIME support before testing simultaneous ownership, not startup throughput.
 			primaryMailer.sync().sendMail(original);
 			primaryMailer.sync().sendMail(original);
+            assertSeparateTemplates(original, messagesSentByPrimary, messagesSentByFailoverMailer);
 			messagesSentByPrimary.clear();
 			messagesSentByFailoverMailer.clear();
             concurrentPhase.set(true);
@@ -148,14 +127,7 @@ class SelectedMailerPreparationTest {
                 release.countDown();
             }
             CompletableFuture.allOf(first, second).get(5, SECONDS);
-			assertThat(messagesSentByPrimary).hasSize(1);
-			assertThat(messagesSentByFailoverMailer).hasSize(1);
-			assertTemplate(messagesSentByPrimary.get(0), "primary");
-			assertTemplate(messagesSentByFailoverMailer.get(0), "failover");
-            assertThat(original.getFromRecipient()).isNull();
-            assertThat(original.getHeaders()).containsEntry("To", List.of("customer@example.org"))
-                    .doesNotContainKeys("From", "Bcc", "X-Relay");
-            assertThat(original.getRecipients()).hasSize(1);
+            assertSeparateTemplates(original, messagesSentByPrimary, messagesSentByFailoverMailer);
         } finally {
             release.countDown();
         }
@@ -202,6 +174,18 @@ class SelectedMailerPreparationTest {
             release.countDown();
             executor.shutdownNow();
         }
+    }
+
+    private static void assertSeparateTemplates(final Email original, final List<Message> messagesSentByPrimary,
+            final List<Message> messagesSentByFailoverMailer) throws MessagingException {
+        assertThat(messagesSentByPrimary).hasSize(1);
+        assertThat(messagesSentByFailoverMailer).hasSize(1);
+        assertTemplate(messagesSentByPrimary.get(0), "primary");
+        assertTemplate(messagesSentByFailoverMailer.get(0), "failover");
+            assertThat(original.getFromRecipient()).isNull();
+            assertThat(original.getHeaders()).containsEntry("To", List.of("customer@example.org"))
+                    .doesNotContainKeys("From", "Bcc", "X-Relay");
+            assertThat(original.getRecipients()).hasSize(1);
     }
 
     private Email template(final String owner) {
