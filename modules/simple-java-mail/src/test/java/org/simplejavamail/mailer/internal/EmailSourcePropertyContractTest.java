@@ -1,5 +1,7 @@
 package org.simplejavamail.mailer.internal;
 
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -16,6 +18,7 @@ import org.simplejavamail.config.ConfigLoader.Property;
 import java.net.URL;
 import java.nio.file.Path;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,7 +30,19 @@ import static org.simplejavamail.mailer.internal.EmailContractTestSupport.KEY_BY
 import static org.simplejavamail.mailer.internal.EmailContractTestSupport.captured;
 import static testutil.configcontracts.ConfigurationContractCoverage.record;
 
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class EmailSourcePropertyContractTest {
+    private EmailContractTestSupport fixture;
+    private Map<String, Object> commonSource;
+    private Email commonResult;
+
+    @BeforeAll
+    void prepareFixtures(@TempDir final Path directory) throws Exception {
+        fixture = new EmailContractTestSupport(directory);
+        commonSource = Collections.unmodifiableMap(sourceProperties(null));
+        commonResult = configuredBuilder(commonSource).buildEmailCompletedWithDefaultsAndOverrides();
+    }
+
     static Stream<Property> properties() {
         return ConfigurationAdoptionCatalogue.PROPERTIES.entrySet().stream().filter(entry -> entry.getValue().name().startsWith("EMAIL"))
                 .map(Map.Entry::getKey);
@@ -35,28 +50,40 @@ class EmailSourcePropertyContractTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("properties")
-    void configuredSourcePropertyReachesItsEmailConsumer(final Property property, @TempDir final Path directory) throws Exception {
-        final EmailContractTestSupport fixture = new EmailContractTestSupport(directory);
+    void configuredSourcePropertyReachesItsEmailConsumer(final Property property) throws Exception {
+        final String image = imageMember(property);
+        final Map<String, Object> source = sourceProperties(property);
+        if (image != null) {
+            final EmailPopulatingBuilder builder = configuredBuilder(source);
+            builder.buildEmailCompletedWithDefaultsAndOverrides();
+            final Object expected = sourceValue(property, property, fixture);
+            if (image.equals("embeddedImageBaseUrl")) { assertThat(((URL) captured(builder, image)).toExternalForm()).isEqualTo(expected); }
+            else { assertThat(captured(builder, image)).isEqualTo(expected); }
+            record("field", "email.image." + image);
+        } else {
+            final Email result = source.equals(commonSource)
+                    ? commonResult : configuredBuilder(source).buildEmailCompletedWithDefaultsAndOverrides();
+            if (property.name().endsWith("_NAME") || property.name().endsWith("_ADDRESS")) {
+                final Recipient recipient = recipient(property, result);
+                assertThat(property.name().endsWith("_NAME") ? recipient.getName() : recipient.getAddress())
+                        .isEqualTo(sourceValue(property, property, fixture));
+            } else { assertMessageProperty(property, result, fixture); }
+        }
+        record("property", property.key());
+    }
+
+    private Map<String, Object> sourceProperties(final Property property) {
         final Map<String, Object> source = new LinkedHashMap<>();
         properties().forEach(candidate -> source.put(candidate.key(), sourceValue(candidate, property, fixture)));
         if (property == Property.EMBEDDEDIMAGES_DYNAMICRESOLUTION_BASE_URL) {
             source.put(Property.EMBEDDEDIMAGES_DYNAMICRESOLUTION_ENABLE_URL.key(), true);
         }
+        return source;
+    }
+
+    private static EmailPopulatingBuilder configuredBuilder(final Map<String, Object> source) {
         final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().withMap(source).load());
-        final EmailPopulatingBuilder builder = mail.emailBuilder().startingBlank();
-        final Email result = builder.buildEmailCompletedWithDefaultsAndOverrides();
-        final String image = imageMember(property);
-        if (image != null) {
-            final Object expected = sourceValue(property, property, fixture);
-            if (image.equals("embeddedImageBaseUrl")) { assertThat(((URL) captured(builder, image)).toExternalForm()).isEqualTo(expected); }
-            else { assertThat(captured(builder, image)).isEqualTo(expected); }
-            record("field", "email.image." + image);
-        } else if (property.name().endsWith("_NAME") || property.name().endsWith("_ADDRESS")) {
-            final Recipient recipient = recipient(property, result);
-            assertThat(property.name().endsWith("_NAME") ? recipient.getName() : recipient.getAddress())
-                    .isEqualTo(sourceValue(property, property, fixture));
-        } else { assertMessageProperty(property, result, fixture); }
-        record("property", property.key());
+        return mail.emailBuilder().startingBlank();
     }
 
     private static Object sourceValue(final Property property, final Property active, final EmailContractTestSupport fixture) {
