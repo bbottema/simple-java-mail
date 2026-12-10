@@ -34,29 +34,14 @@ class GroupedEmailConfigurationTest {
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
     @Test
-    void replacementDropsEarlierGroupChoicesAndRetainsIndependentGroups() {
-        final EmailPopulatingBuilder builder = mail.emailBuilder().startingBlank()
-                .withContentEncodingConfig(ContentEncodingConfig.builder()
-                        .withContentTransferEncoding(ContentTransferEncoding.BASE_64).build())
-                .withSmtpDeliveryOptions(SmtpDeliveryOptions.builder()
-                        .withTlsRequiredForOnwardDelivery().withSendingToAcceptedRecipients(true).build())
-                .withContentEncodingConfig(ContentEncodingConfig.builder()
-                        .withPlainTextContentTransferEncoding(ContentTransferEncoding.QUOTED_PRINTABLE).build())
-                .withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withSendingToAcceptedRecipients(false).build());
-        final Email email = builder.buildEmail();
-        assertThat(email.getContentTransferEncoding()).isNull();
-        assertThat(email.getPlainTextContentTransferEncoding()).isEqualTo(ContentTransferEncoding.QUOTED_PRINTABLE);
-        assertThat(email.isTlsRequiredForOnwardDelivery()).isFalse();
-        assertThat(email.getSendingToAcceptedRecipients()).isFalse();
-        assertThat(builder.getContentEncodingConfig().getContentTransferEncoding()).isNull();
-    }
-
-    @Test
-    void incompleteSmtpEditsAreValidatedBeforeReplacingTheEmailsExistingChoices() {
+    void groupReplacementDropsEarlierChoicesAfterValidatedSmtpEdits() {
         final SmtpDeliveryOptions originalOptions = SmtpDeliveryOptions.builder().fixingEnvelopeId("original")
                 .withDeliveryStatusNotificationNotifyOptions(FAILURE).withTlsRequiredForOnwardDelivery()
                 .withSendingToAcceptedRecipients(false).build();
-        final EmailPopulatingBuilder builder = mail.emailBuilder().startingBlank().withSmtpDeliveryOptions(originalOptions);
+        final EmailPopulatingBuilder builder = mail.emailBuilder().startingBlank()
+                .withContentEncodingConfig(ContentEncodingConfig.builder()
+                        .withContentTransferEncoding(ContentTransferEncoding.BASE_64).build())
+                .withSmtpDeliveryOptions(originalOptions);
         final Email original = builder.buildEmail();
         final SmtpDeliveryOptions.Builder edited = originalOptions.toBuilder().fixingEnvelopeId("")
                 .withDeliveryStatusNotificationNotifyOptions(NEVER, FAILURE);
@@ -71,6 +56,18 @@ class GroupedEmailConfigurationTest {
         assertThat(corrected.isTlsRequiredForOnwardDelivery()).isTrue();
         assertThat(corrected.getSendingToAcceptedRecipients()).isFalse();
         assertThat(original.getDeliveryStatusNotification().getEnvelopeId()).isEqualTo("original");
+
+        builder.withSmtpDeliveryOptions(SmtpDeliveryOptions.builder()
+                        .withTlsRequiredForOnwardDelivery().withSendingToAcceptedRecipients(true).build())
+                .withContentEncodingConfig(ContentEncodingConfig.builder()
+                        .withPlainTextContentTransferEncoding(ContentTransferEncoding.QUOTED_PRINTABLE).build())
+                .withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withSendingToAcceptedRecipients(false).build());
+        final Email email = builder.buildEmail();
+        assertThat(email.getContentTransferEncoding()).isNull();
+        assertThat(email.getPlainTextContentTransferEncoding()).isEqualTo(ContentTransferEncoding.QUOTED_PRINTABLE);
+        assertThat(email.isTlsRequiredForOnwardDelivery()).isFalse();
+        assertThat(email.getSendingToAcceptedRecipients()).isFalse();
+        assertThat(builder.getContentEncodingConfig().getContentTransferEncoding()).isNull();
     }
 
     @Test
