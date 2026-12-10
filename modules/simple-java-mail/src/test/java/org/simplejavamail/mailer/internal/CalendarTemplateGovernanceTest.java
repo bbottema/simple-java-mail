@@ -10,6 +10,7 @@ import org.simplejavamail.api.email.EmailPopulatingBuilder;
 import org.simplejavamail.api.email.EmailProperty;
 import org.simplejavamail.api.email.config.ContentEncodingConfig;
 import org.simplejavamail.api.email.config.EmailTemplateOptions;
+import org.simplejavamail.api.mailer.MailRehearsal;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.config.EmailGovernance;
 import org.simplejavamail.config.ConfigLoader;
@@ -247,8 +248,9 @@ class CalendarTemplateGovernanceTest {
         final Email exact = mail.emailBuilder().startingFromExactEml(bytes).withEnvelopeRecipients("recipient@example.org").buildEmail();
         try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true)
                 .withEmailDefaults(calendar(REQUEST, calendarText(REQUEST))).withEmailOverrides(calendar(CANCEL, calendarText(CANCEL))).buildMailer()) {
-            assertThat(mailer.rehearse(exact).getEmlBytes()).containsExactly(bytes);
-            assertNoCalendar(mailer.rehearse(exact).getEffectiveEmail());
+            final MailRehearsal rehearsal = mailer.rehearse(exact);
+            assertThat(rehearsal.getEmlBytes()).containsExactly(bytes);
+            assertNoCalendar(rehearsal.getEffectiveEmail());
             assertCalendar(mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(exact), CANCEL, calendarText(CANCEL));
             assertNoCalendar(exact);
         }
