@@ -19,7 +19,8 @@ class EnvelopeCopyGovernanceTest {
 	private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
 	@Test
-	void applyingTraversedLocksCopiesTheExistingEnvelopeOnlyOnce() {
+	void unrelatedLockRetainsRecipientOccurrencesAndExactMessageBytes() {
+		final EmailGovernanceImpl governance = governanceWithUnrelatedLock();
 		final Recipient first = mail.recipientBuilder().to("First test inbox", "first@example.org");
 		final Recipient second = mail.recipientBuilder().cc("Second test inbox", "second@example.org");
 		final Email original = mail.emailBuilder().startingBlank()
@@ -30,33 +31,30 @@ class EnvelopeCopyGovernanceTest {
 				.withPlainText("body")
 				.buildEmail();
 
-		final Email prepared = governanceWithUnrelatedLock().applyLocksToPreparedEmail(original);
+		final Email prepared = governance.applyLocksToPreparedEmail(original);
 
 		assertThat(prepared.getOverrideReceivers()).containsExactly(first, second, first);
 		assertThat(original.getOverrideReceivers()).containsExactly(first, second, first);
 		assertThat(prepared.getRecipients()).containsExactlyElementsOf(original.getRecipients());
 		assertThat(prepared.getSubject()).isEqualTo(original.getSubject());
 		assertThat(InternalEmail.requireInternalEmail(prepared).isExactEml()).isFalse();
-	}
 
-	@Test
-	void applyingExactEmailLocksPreservesEnvelopeOccurrencesAndAuthoritativeBytes() {
 		final byte[] bytes = ("From: sender@example.org\r\nTo: visible@example.org\r\nCc: copied@example.org\r\n"
 				+ "Subject: Original\r\nX-Folded: first\r\n second\r\n\r\nbody\r\n").getBytes(US_ASCII);
-		final Email original = mail.emailBuilder().startingFromExactEml(bytes)
+		final Email originalExact = mail.emailBuilder().startingFromExactEml(bytes)
 				.withEnvelopeRecipients("first@example.org", "second@example.org", "first@example.org")
 				.buildEmail();
 
-		final Email prepared = governanceWithUnrelatedLock().prepareExactEmail(original);
+		final Email preparedExact = governance.prepareExactEmail(originalExact);
 
-		assertThat(prepared.getOverrideReceivers()).extracting(Recipient::getAddress)
+		assertThat(preparedExact.getOverrideReceivers()).extracting(Recipient::getAddress)
 				.containsExactly("first@example.org", "second@example.org", "first@example.org");
-		assertThat(original.getOverrideReceivers()).extracting(Recipient::getAddress)
+		assertThat(originalExact.getOverrideReceivers()).extracting(Recipient::getAddress)
 				.containsExactly("first@example.org", "second@example.org", "first@example.org");
-		assertThat(prepared.getRecipients()).containsExactlyElementsOf(original.getRecipients());
-		assertThat(InternalEmail.requireInternalEmail(prepared).isExactEml()).isTrue();
-		assertThat(EmailConverter.emailToEMLByteArray(prepared)).containsExactly(bytes);
-		assertThat(EmailConverter.emailToEMLByteArray(original)).containsExactly(bytes);
+		assertThat(preparedExact.getRecipients()).containsExactlyElementsOf(originalExact.getRecipients());
+		assertThat(InternalEmail.requireInternalEmail(preparedExact).isExactEml()).isTrue();
+		assertThat(EmailConverter.emailToEMLByteArray(preparedExact)).containsExactly(bytes);
+		assertThat(EmailConverter.emailToEMLByteArray(originalExact)).containsExactly(bytes);
 	}
 
 	private static EmailGovernanceImpl governanceWithUnrelatedLock() {
