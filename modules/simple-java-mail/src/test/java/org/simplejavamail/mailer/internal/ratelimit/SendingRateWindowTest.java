@@ -19,6 +19,10 @@ class SendingRateWindowTest {
 		assertThat(window.remainingWaitNanos(4, 120, true)).isZero();
 		assertThat(window.remainingWaitNanos(5, 120, true)).isEqualTo(10);
 		assertThat(window.remainingWaitNanos(10, 130, true)).isZero();
+
+		// With the earlier charges expired, pacing still leaves the rolling ceiling in force.
+		window.charge(6, 130);
+		assertThat(window.remainingWaitNanos(6, 190, false)).isEqualTo(40);
 	}
 
 	@Test
@@ -30,13 +34,6 @@ class SendingRateWindowTest {
 		assertThat(window.remainingWaitNanos(1, 6_000_000_000L, false)).isZero();
 		window.charge(1, 600_000_000_000L);
 		assertThat(window.remainingWaitNanos(1, 600_000_000_000L, false)).isEqualTo(600_000_000L);
-	}
-
-	@Test
-	void spreadingDoesNotReplaceTheRollingCeiling() {
-		final SendingRateWindow window = window(10, 100);
-		window.charge(6, 0);
-		assertThat(window.remainingWaitNanos(6, 60, false)).isEqualTo(40);
 	}
 
 	@Test
