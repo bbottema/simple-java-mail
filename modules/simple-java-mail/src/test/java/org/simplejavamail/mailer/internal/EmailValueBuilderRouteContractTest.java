@@ -51,16 +51,15 @@ class EmailValueBuilderRouteContractTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("routes")
     void everyValueInputRouteStoresItsIntendedChoice(final Method method, @TempDir final Path directory) throws Exception {
-        final EmailContractTestSupport fixture = new EmailContractTestSupport(directory);
         final Class<?> owner = method.getDeclaringClass();
         if (owner == ContentEncodingConfig.Builder.class) { encoding(method); }
         else if (owner == DeliveryStatusNotification.DeliveryStatusNotificationBuilder.class) { notification(method); }
         else if (owner == EmailTemplateOptions.Builder.class) { templateOptions(method); }
         else if (owner == ImageResolutionConfig.Builder.class) { images(method); }
-        else if (owner == DkimConfig.DkimConfigBuilder.class) { dkim(method, fixture); }
-        else if (owner == Pkcs12Config.Pkcs12ConfigBuilder.class) { pkcs12(method, fixture); }
-        else if (owner == SmimeEncryptionConfig.SmimeEncryptionConfigBuilder.class) { smimeEncryption(method, fixture); }
-        else if (owner == SmimeSigningConfig.SmimeSigningConfigBuilder.class) { smimeSigning(method, fixture); }
+        else if (owner == DkimConfig.DkimConfigBuilder.class) { dkim(method, new EmailContractTestSupport(directory)); }
+        else if (owner == Pkcs12Config.Pkcs12ConfigBuilder.class) { pkcs12(method, new EmailContractTestSupport(directory)); }
+        else if (owner == SmimeEncryptionConfig.SmimeEncryptionConfigBuilder.class) { smimeEncryption(method, new EmailContractTestSupport(directory)); }
+        else if (owner == SmimeSigningConfig.SmimeSigningConfigBuilder.class) { smimeSigning(method, new EmailContractTestSupport(directory)); }
         else if (owner == OpenPgpSigningConfig.OpenPgpSigningConfigBuilder.class) { pgpSigning(method); }
         else if (owner == OpenPgpEncryptionConfig.OpenPgpEncryptionConfigBuilder.class) { pgpEncryption(method); }
         else if (owner == OpenPgpReceiveConfig.OpenPgpReceiveConfigBuilder.class) { pgpReceive(method); }
