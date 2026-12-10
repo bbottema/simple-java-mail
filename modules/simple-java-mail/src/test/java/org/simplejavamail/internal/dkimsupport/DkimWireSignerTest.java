@@ -28,16 +28,6 @@ class DkimWireSignerTest {
     private static final Pattern BODY_HASH = Pattern.compile("(?:^|;)\\s*bh=([^;\\s]+)");
 
     @Test
-    void signingWithRsaAndEd25519DoesNotChangeTheJvmProviderList() throws Exception {
-        final Provider[] providersBeforeSigning = Security.getProviders();
-
-        sign(rawMessage("body\r\n"), rsaKey(), "SHA256_WITH_RSA");
-        sign(rawMessage("body\r\n"), ed25519Key(), "SHA256_WITH_ED25519");
-
-        assertThat(Security.getProviders()).containsExactly(providersBeforeSigning);
-    }
-
-    @Test
     void preservesDkimWireRulesForRepeatedHeadersFoldingAndEmptyBodies() throws Exception {
         final MimeMessage signed = sign(rawMessage(""), rsaKey(), "SHA256_WITH_RSA");
         final String dkimHeader = unfoldedDkimHeader(signed);
@@ -63,15 +53,19 @@ class DkimWireSignerTest {
 
     @Test
     void ed25519SignatureVerifiesAgainstTheEmittedBytes() throws Exception {
+        final Provider[] providersBeforeSigning = Security.getProviders();
         final KeyPair key = ed25519Key();
         final FinalizedMimeMessage signed = (FinalizedMimeMessage) sign(rawMessage("body\r\n"), key, "SHA256_WITH_ED25519");
+        assertThat(Security.getProviders()).containsExactly(providersBeforeSigning);
         SignatureAssertions.assertValidSignature(signed.getSerializedBytes(), key.getPublic());
     }
 
     @Test
     void rsaSignatureVerifiesAndChangedContentIsRejected() throws Exception {
+        final Provider[] providersBeforeSigning = Security.getProviders();
         final KeyPair key = rsaKey();
         final FinalizedMimeMessage signed = (FinalizedMimeMessage) sign(rawMessage("body\r\n"), key, "SHA256_WITH_RSA");
+        assertThat(Security.getProviders()).containsExactly(providersBeforeSigning);
         SignatureAssertions.assertValidSignature(signed.getSerializedBytes(), key.getPublic());
         final byte[] tampered = signed.getSerializedBytes();
         tampered[tampered.length - 3] ^= 1;
