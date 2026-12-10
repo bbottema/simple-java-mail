@@ -1,32 +1,32 @@
 # The world-class SMTP framework
 
-**Research v2 · 8 December 2026**
+**Comparison research · 10 December 2026**
 
 **Simple Java Mail 10.0.0 across eight language ecosystems**
 
 A relay accepts one invoice recipient and refuses another. The client finishes uploading the invoice, then loses the connection before its final DATA reply arrives. What can each client tell the person deciding whether to send it again?
 
-Simple Java Mail brings recipient evidence, explicit uncertainty and retry advice into one submission receipt. MailKit offers stronger binary transport support, Nodemailer gives a queue worker a direct capacity signal, and the PHP and Ruby framework stacks can hand the job to a persistent queue.
+SJM, Symfony Mailer and Rails Action Mailer each cover all three ready-made integration tasks. SJM’s worker can send a signed invoice with a separate delivery envelope and give the job runner the recipient results. MailKit leads on binary transfer, and Nodemailer gives a queue worker a direct capacity signal.
 
-[Submission receipt](https://github.com/bbottema/simple-java-mail/blob/f3aa13691fa3d869de7328a05027fc1635506477/modules/core-module/src/main/java/org/simplejavamail/api/mailer/MailSubmissionReceipt.java) · [MailKit binary transfer](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Smtp/SmtpClient.cs) · [Nodemailer pool](https://nodemailer.com/smtp/pooled#event-idle) · [Symfony Messenger](https://symfony.com/doc/8.2/mailer.html#sending-messages-async) · [Rails Active Job](https://github.com/rails/solid_queue/tree/v1.7.2)
+[SJM Integration Toolbox](https://www.simplejavamail.org/integration-toolbox.html) · [Submission receipt](https://github.com/bbottema/simple-java-mail/blob/f3aa13691fa3d869de7328a05027fc1635506477/modules/core-module/src/main/java/org/simplejavamail/api/mailer/MailSubmissionReceipt.java) · [Symfony Messenger](https://symfony.com/doc/8.2/mailer.html#sending-messages-async) · [Rails Active Job](https://github.com/rails/solid_queue/tree/v1.7.2) · [MailKit binary transfer](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Smtp/SmtpClient.cs) · [Nodemailer pool](https://nodemailer.com/smtp/pooled#event-idle)
 
-**Release assumption.** The SJM 10.0.0 release profile includes opt-in, negotiated envelope PIPELINING through Angus. This is the release assumption for this edition. On 8 December 2026 the upstream pull request was still open. The PIPELINING analysis on page 4 identifies the tested implementation and explains the protocol score.
+**Release assumption.** The SJM 10.0.0 profile assumes the Integration Toolbox ships with the release. It also includes opt-in, negotiated envelope PIPELINING through Angus. On 8 December 2026 the upstream pull request was still open. Page 4 identifies the tested implementation and explains the protocol score.
 
-[Angus implementation](https://github.com/eclipse-ee4j/angus-mail/pull/220) · [SJM integration issue](https://github.com/bbottema/simple-java-mail/issues/699)
+[Queue hand-off (#988)](https://github.com/bbottema/simple-java-mail/issues/988) · [Angus implementation](https://github.com/eclipse-ee4j/angus-mail/pull/220) · [PIPELINING integration](https://github.com/bbottema/simple-java-mail/issues/699)
 
-This edition is the current baseline for assessing SJM growth opportunities and maintaining the website comparison. Nine scored stacks, eighteen practical checks per stack, and two additional clients retained from the first study. The evidence covers application-side message construction and SMTP submission. Versions and sources were reviewed on 8 December 2026.
+The comparison covers nine scored stacks, 18 tasks per stack and two additional clients from the August study. Peer versions and sources were reviewed on 8 December 2026. SJM’s queue hand-off was assessed on 10 December.
 
 ## Reading the comparison
 
-**Unit of comparison.** Each point answers one task for a named release. Project-maintained companions count when their component and role are identified. The Ruby entry includes Rails Action Mailer and Active Job. The Python entry is the standard library. The chart keeps SJM fixed and changes one peer at a time.
+**Unit of comparison.** We chose three tasks per area and give them equal weight. Each point answers one task for the identified stack, including its named project-maintained companions. The Ruby entry includes Rails Action Mailer and Active Job. The Python entry is the standard library.
 
 **Three evidence states.** Provided (P) earns one point. Handled elsewhere (E) identifies a task supplied by application code, another transport or an external service. Unverified (?) preserves an open question. Each spoke therefore counts documented capabilities out of three. An open check can move a curve when new evidence arrives.
 
-**Scope of the result.** The six axes carry different consequences for different jobs. A persistent queue can matter more than binary transfer for an invoice workflow. A relay acceptance receipt describes the submission hop. A later bounce or mailbox observation supplies separate delivery evidence.
+**Scope of the result.** Equal scores can leave different work for a team. For integrations we count a test sender, framework wiring and durable queue hand-off. For a signed invoice, also check who supplies the original bytes and delivery envelope and what the worker returns after a refusal. A later delivery report concerns a separate event.
 
-| Stack | Version | SMTP | Messages | Workload | Recovery | Diagnostics | Integration |
+| Stack | Version | SMTP | Messages | Workload | Recovery | Diagnostics | Integrations |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Simple Java Mail (Java) | 10.0.0 | 2 | 3 | 2 | 3 | 3 | 2 |
+| Simple Java Mail (Java) | 10.0.0 | 2 | 3 | 2 | 3 | 3 | 3 |
 | MailKit + MimeKit (C# / .NET) | 5.0.0 | 3 | 3 | 1 | 1 (1 open) | 3 | 1 |
 | Nodemailer (JavaScript / Node.js) | 10.6.4 | 2 | 2 | 3 | 1 (1 open) | 2 (1 open) | 1 |
 | Symfony Mailer (PHP) | 8.2.0 | 1 | 3 | 2 | 1 | 2 (1 open) | 3 |
@@ -46,8 +46,8 @@ SJM is the first curve in each chart. All charts use the same clockwise axes and
 
 ```mermaid
 radar-beta
-  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integration"]
-  curve sjm["SJM 10.0.0"]{2,3,2,3,3,2}
+  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"]
+  curve sjm["SJM 10.0.0"]{2,3,2,3,3,3}
   curve peer["MailKit + MimeKit (C# / .NET)"]{3,3,1,1,3,1}
   min 0
   max 3
@@ -59,8 +59,8 @@ radar-beta
 
 ```mermaid
 radar-beta
-  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integration"]
-  curve sjm["SJM 10.0.0"]{2,3,2,3,3,2}
+  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"]
+  curve sjm["SJM 10.0.0"]{2,3,2,3,3,3}
   curve peer["Nodemailer (JavaScript / Node.js)"]{2,2,3,1,2,1}
   min 0
   max 3
@@ -72,8 +72,8 @@ radar-beta
 
 ```mermaid
 radar-beta
-  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integration"]
-  curve sjm["SJM 10.0.0"]{2,3,2,3,3,2}
+  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"]
+  curve sjm["SJM 10.0.0"]{2,3,2,3,3,3}
   curve peer["Symfony Mailer (PHP)"]{1,3,2,1,2,3}
   min 0
   max 3
@@ -85,8 +85,8 @@ radar-beta
 
 ```mermaid
 radar-beta
-  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integration"]
-  curve sjm["SJM 10.0.0"]{2,3,2,3,3,2}
+  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"]
+  curve sjm["SJM 10.0.0"]{2,3,2,3,3,3}
   curve peer["PHPMailer (PHP)"]{2,2,1,2,2,1}
   min 0
   max 3
@@ -98,8 +98,8 @@ radar-beta
 
 ```mermaid
 radar-beta
-  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integration"]
-  curve sjm["SJM 10.0.0"]{2,3,2,3,3,2}
+  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"]
+  curve sjm["SJM 10.0.0"]{2,3,2,3,3,3}
   curve peer["email + smtplib (Python)"]{2,1,1,1,2,1}
   min 0
   max 3
@@ -111,8 +111,8 @@ radar-beta
 
 ```mermaid
 radar-beta
-  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integration"]
-  curve sjm["SJM 10.0.0"]{2,3,2,3,3,2}
+  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"]
+  curve sjm["SJM 10.0.0"]{2,3,2,3,3,3}
   curve peer["Mail + Rails Action Mailer (Ruby)"]{2,1,1,0,2,3}
   min 0
   max 3
@@ -124,8 +124,8 @@ radar-beta
 
 ```mermaid
 radar-beta
-  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integration"]
-  curve sjm["SJM 10.0.0"]{2,3,2,3,3,2}
+  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"]
+  curve sjm["SJM 10.0.0"]{2,3,2,3,3,3}
   curve peer["Lettre (Rust)"]{1,2,1,1,2,1}
   min 0
   max 3
@@ -137,8 +137,8 @@ radar-beta
 
 ```mermaid
 radar-beta
-  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integration"]
-  curve sjm["SJM 10.0.0"]{2,3,2,3,3,2}
+  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"]
+  curve sjm["SJM 10.0.0"]{2,3,2,3,3,3}
   curve peer["go-mail (Go)"]{2,2,1,0,2,1}
   min 0
   max 3
@@ -192,9 +192,9 @@ After the final DATA terminator has gone out, an EOF can leave the queue state a
 
 ### A web process exits before SMTP starts
 
-SJM’s asynchronous Mailer handles live process work. A durable outbox records the job before submission and a worker resumes it after restart. Symfony Mailer can send a job through Messenger with a persistent transport. Rails Action Mailer can enqueue it through Active Job with a database backend such as Solid Queue. Those integrations preserve queued work. An acknowledged database job and an SMTP transaction still have independent commit points.
+A producer saved a signed invoice and two delivery addresses in a JDBC-backed Spring queue, then exited. A separate worker sent the saved job. Both paths preserved the signed bytes. The stock Spring handler sent the invoice to the buyer named in its headers. The SJM endpoint used the separate envelope to include the archive mailbox and returned a receipt. Symfony routes mail through Messenger. Rails queues the mailer action with Active Job. Each stack earns the hand-off point when configured with persistent storage.
 
-[SJM outbox](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/strategic-patterns/transaction-outbox.md) · [Symfony Messenger](https://symfony.com/doc/8.2/mailer.html#sending-messages-async) · [Rails durable handoff](https://github.com/rails/solid_queue/tree/v1.7.2)
+[Signed-invoice comparison](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/plans/988-integration-toolbox.md#signed-invoice-comparison) · [SJM worker and Spring endpoint](https://www.simplejavamail.org/integration-toolbox.html#section-spring-messaging) · [Symfony Messenger](https://symfony.com/doc/8.2/mailer.html#sending-messages-async) · [Rails and Solid Queue](https://github.com/rails/solid_queue/tree/v1.7.2)
 
 ## What the five additional profiles change
 
@@ -220,13 +220,13 @@ Mail 2.9.1 handles the Ruby message. Rails Action Mailer 8.1.4.1 adds deliver_la
 
 ## How the 10.0.0 assessment changed
 
-The first edition proposed release gates. This edition follows the implemented application-facing contracts and the stated provider assumption.
+The August study proposed release gates. The 10.0.0 assessment follows the application-facing contracts and the stated provider assumption.
 
 ### What changed since the August study
 
-The August 2026 study asked for explicit receipt and retry boundaries, workload limits, telemetry and stronger extension handling. The 10.0.0 branch now supplies typed outcomes, managed execution, connection-only failover, opt-in bounded retry for safely refused submissions and live progress on supported provider paths. The current report models the additional negotiated envelope feature for release.
+The August study asked for clearer retry decisions, workload limits, telemetry and stronger extension handling. SJM added typed outcomes, managed execution, connection failover, bounded retries and live progress. The Integration Toolbox now carries those submission results back to an application that queues mail. With #988 included, ready-made integrations moves from two checks to three. Pool-capacity notification and binary-body transfer remain open opportunities for SJM.
 
-[Original August research](../archive/simple-java-mail-world-class-smtp-research-v1.pdf) · [Competitive progress record](../archive/simple-java-mail-world-class-smtp-progress-report-v1.md) · [Submission retry tests](https://github.com/bbottema/simple-java-mail/blob/f3aa13691fa3d869de7328a05027fc1635506477/modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/retry/MailSendRetrySmtpContractTest.java)
+[Original August research](https://github.com/bbottema/simple-java-mail/blob/4409b6d80ac64946870818cdd64d83ebe441a26d/docs/research/simple-java-mail-world-class-smtp-research.pdf) · [Competitive progress record](https://github.com/bbottema/simple-java-mail/blob/744853c6ba5efaf12c2fd2fa0e3197f43d918414/docs/archive/simple-java-mail-world-class-smtp-progress-report-v1.md) · [Submission retry tests](https://github.com/bbottema/simple-java-mail/blob/f3aa13691fa3d869de7328a05027fc1635506477/modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/retry/MailSendRetrySmtpContractTest.java) · [Integration Toolbox](https://www.simplejavamail.org/integration-toolbox.html)
 
 ### Message integrity and operations
 
@@ -286,13 +286,13 @@ The chart records features available through the selected components. A configur
 | Inspect an SMTP protocol trace | Provided | Enable the session debug output when investigating a protocol exchange. | [Jakarta Mail / Angus](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/debugging.hbs#L281) |
 | Observe upload byte counts while a send is running | Provided | The live send handle exposes uploaded MIME bytes when the managed provider observes the transfer. | [SJM + managed Angus](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/analyzing-send-results.hbs#L678) |
 
-### Application integration · 2/3
+### Ready-made integrations · 3/3
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
 | Substitute the sender or transport in a test | Provided | Supply a `CustomMailer` to handle the send at the application boundary. | [SJM custom Mailer](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/configuration.hbs#L1647) |
 | Use a mail service wired by a first-party framework integration | Provided | Bind application properties and inject the configured Mailer into a Spring bean. | [SJM Spring Boot starter](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/spring.hbs#L185) |
-| Hand a send to a durable queue through a first-party integration | Handled elsewhere | Persist the job and let a dispatcher call SJM after restart. The runnable outbox pattern shows the handoff. | [Application outbox](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/strategic-patterns/transaction-outbox.md) |
+| Hand a send to a durable queue through a first-party integration | Provided | Save the job in your queue. After restart, the worker sends the claimed job and returns the SMTP receipt. Your application controls storage and redelivery. | [SJM Integration Toolbox](https://www.simplejavamail.org/integration-toolbox.html#section-hand-off-mail) · [Spring reply and error paths](https://www.simplejavamail.org/integration-toolbox.html#section-spring-messaging) · [Runnable outbox](https://www.simplejavamail.org/patterns/transaction-outbox.html#follow-one-job) |
 
 ## MailKit + MimeKit (C# / .NET) · 5.0.0
 
@@ -340,7 +340,7 @@ The chart records features available through the selected components. A configur
 | Inspect an SMTP protocol trace | Provided | Pass a `ProtocolLogger` to the SMTP client to capture an exchange. | [MailKit](https://mimekit.net/docs/html/T_MailKit_ProtocolLogger.htm) |
 | Observe upload byte counts while a send is running | Provided | Supply `ITransferProgress` on the send request for byte counts during upload. | [MailKit](https://mimekit.net/docs/html/T_MailKit_ITransferProgress.htm) |
 
-### Application integration · 1/3
+### Ready-made integrations · 1/3
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
@@ -394,7 +394,7 @@ The chart records features available through the selected components. A configur
 | Inspect an SMTP protocol trace | Provided | Transport logging and the `debug` option expose the SMTP conversation. | [Nodemailer SMTP](https://nodemailer.com/smtp#debug-options) |
 | Observe upload byte counts while a send is running | Unverified | The SMTP result includes `messageSize` and `messageTime` after sending. A public live SMTP upload counter is unverified. | [Nodemailer SMTP](https://nodemailer.com/#response-object) |
 
-### Application integration · 1/3
+### Ready-made integrations · 1/3
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
@@ -448,7 +448,7 @@ The chart records features available through the selected components. A configur
 | Inspect an SMTP protocol trace | Provided | Inspect `getDebug()` on a sent message or transport exception for the SMTP exchange. | [Symfony Mailer](https://symfony.com/doc/8.2/mailer.html#debugging-emails) |
 | Observe upload byte counts while a send is running | Unverified | Message events cover preparation, success and failure. A live SMTP byte-progress event is unverified. | [Symfony Mailer events](https://symfony.com/doc/8.2/mailer.html#mailer-events) |
 
-### Application integration · 3/3
+### Ready-made integrations · 3/3
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
@@ -502,7 +502,7 @@ The chart records features available through the selected components. A configur
 | Inspect an SMTP protocol trace | Provided | Set `SMTPDebug` to `SMTP::DEBUG_SERVER` for client commands and server replies. `Debugoutput` selects the destination. | [PHPMailer SMTP debugger](https://github.com/PHPMailer/PHPMailer/blob/v7.5.0/src/PHPMailer.php#L423-L461) |
 | Observe upload byte counts while a send is running | Unverified | DATA writes the message to the connection line by line. A public callback reporting live upload byte counts is unverified. | [PHPMailer SMTP](https://github.com/PHPMailer/PHPMailer/blob/v7.5.0/src/SMTP.php#L841-L918) |
 
-### Application integration · 1/3
+### Ready-made integrations · 1/3
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
@@ -556,7 +556,7 @@ The chart records features available through the selected components. A configur
 | Inspect an SMTP protocol trace | Provided | `set_debuglevel(1)` prints the SMTP exchange. Level 2 includes timestamps. | [smtplib](https://docs.python.org/3.15/library/smtplib.html#smtplib.SMTP.set_debuglevel) |
 | Observe upload byte counts while a send is running | Handled elsewhere | The send audit event fires before `socket.sendall()`. A live count of bytes written needs instrumentation around the upload. | [smtplib upload path](https://github.com/python/cpython/blob/v3.15.3/Lib/smtplib.py#L355-L373) |
 
-### Application integration · 1/3
+### Ready-made integrations · 1/3
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
@@ -610,7 +610,7 @@ The chart records features available through the selected components. A configur
 | Inspect an SMTP protocol trace | Provided | Set debug_output before starting the session to trace the SMTP conversation. The trace can include credentials and message content. | [net-smtp debug output](https://github.com/ruby/net-smtp/blob/v0.5.2/lib/net/smtp.rb#L432-L450) |
 | Observe upload byte counts while a send is running | Unverified | The stream API lets callers supply the content. A live upload byte counter for an ordinary Action Mailer send is unverified. | [net-smtp DATA writer](https://github.com/ruby/net-smtp/blob/v0.5.2/lib/net/smtp.rb#L932-L979) |
 
-### Application integration · 3/3
+### Ready-made integrations · 3/3
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
@@ -664,7 +664,7 @@ The chart records features available through the selected components. A configur
 | Inspect an SMTP protocol trace | Provided | Enable `tracing` and a debug subscriber to inspect writes to the SMTP connection and the relay’s response lines. | [Lettre tracing feature](https://github.com/lettre/lettre/blob/v0.11.25/src/transport/smtp/client/connection.rs#L341-L412) |
 | Observe upload byte counts while a send is running | Handled elsewhere | The SMTP send takes the formatted bytes and returns after the relay replies. Byte-by-byte upload reporting requires application instrumentation. | [Lettre SMTP send path](https://github.com/lettre/lettre/blob/v0.11.25/src/transport/smtp/client/connection.rs#L318-L339) |
 
-### Application integration · 1/3
+### Ready-made integrations · 1/3
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
@@ -718,7 +718,7 @@ The chart records features available through the selected components. A configur
 | Inspect an SMTP protocol trace | Provided | `WithDebugLog` enables an SMTP trace. `WithLogger` selects its destination, and authentication data is redacted by default. | [go-mail debug logger](https://pkg.go.dev/github.com/wneessen/go-mail@v0.8.2#WithDebugLog) |
 | Observe upload byte counts while a send is running | Unverified | `Msg.WriteTo` returns the serialized byte count. A built-in callback reporting SMTP upload bytes while the send runs is unverified. | [go-mail DATA writer](https://github.com/wneessen/go-mail/blob/v0.8.2/client.go#L1785-L1808) |
 
-### Application integration · 1/3
+### Ready-made integrations · 1/3
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
@@ -760,6 +760,6 @@ Pin the client, MIME and transport components. Use a disposable loopback relay w
 
 ### Following the evidence
 
-The scorecard and the eight peer radars have the same ordering as the capability sheets. Every task has a component and a source link. SJM documentation citations link to the corresponding versioned website source. The release site’s interactive companion is simplejavamail.org/smtp-libraries-across-languages.html. The dated progress record preserves development chronology and historical measurements.
+The scorecard and eight peer radars follow the order of the capability sheets. Each task names the component that supplies it and links to the evidence. The historical links open the original August survey and the progress companion through its December update. Each points to the exact Git revision used here.
 
-[Original study](../archive/simple-java-mail-world-class-smtp-research-v1.pdf) · [Progress record](../archive/simple-java-mail-world-class-smtp-progress-report-v1.md)
+[Interactive comparison](https://www.simplejavamail.org/smtp-libraries-across-languages.html) · [Original study](https://github.com/bbottema/simple-java-mail/blob/4409b6d80ac64946870818cdd64d83ebe441a26d/docs/research/simple-java-mail-world-class-smtp-research.pdf) · [Progress record](https://github.com/bbottema/simple-java-mail/blob/744853c6ba5efaf12c2fd2fa0e3197f43d918414/docs/archive/simple-java-mail-world-class-smtp-progress-report-v1.md)
