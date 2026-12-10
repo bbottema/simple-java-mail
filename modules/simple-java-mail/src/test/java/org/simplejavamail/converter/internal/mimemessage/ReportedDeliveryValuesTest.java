@@ -39,21 +39,16 @@ class ReportedDeliveryValuesTest {
 	}
 
 	@Test
-	void derivedViewsDoNotTurnValueEqualityIntoProviderObjectIdentity() {
-		final var first = DeliveryDiagnosticImpl.builder().type("smtp").text("550 5.1.1 No mailbox").build();
-		final var second = DeliveryDiagnosticImpl.builder().type("smtp").text("550 5.1.1 No mailbox").build();
-		assertThat(first).isEqualTo(second).hasSameHashCodeAs(second);
-		assertThat(first.getSmtpResponse()).isNotSameAs(second.getSmtpResponse());
-		assertThat(first.getSmtpResponse()).isSameAs(first.getSmtpResponse());
-		final var recipient = ReportedRecipientImpl.builder().type("rfc822").address("Reader@Example.test").build();
-		assertThat(recipient).isEqualTo(ReportedRecipientImpl.builder().type("rfc822").address("Reader@Example.test").build());
-	}
-
-	@Test
-	void smtpViewsPreserveIntermediateRepliesWithoutCallingThemAcceptance() {
+	void derivedIntermediateRepliesRetainTheirMeaningWithoutChangingDiagnosticEquality() {
 		final var diagnostic = DeliveryDiagnosticImpl.builder().type("smtp").text("354 Send content").build();
+		final var second = DeliveryDiagnosticImpl.builder().type("smtp").text("354 Send content").build();
 		assertThat(diagnostic.getSmtpResponse().getReturnCode()).isEqualTo(354);
 		assertThat(diagnostic.getSmtpResponse().isPositiveCompletionReply()).isFalse();
+		assertThat(diagnostic).isEqualTo(second).hasSameHashCodeAs(second);
+		assertThat(diagnostic.getSmtpResponse()).isNotSameAs(second.getSmtpResponse());
+		assertThat(diagnostic.getSmtpResponse()).isSameAs(diagnostic.getSmtpResponse());
+		final var recipient = ReportedRecipientImpl.builder().type("rfc822").address("Reader@Example.test").build();
+		assertThat(recipient).isEqualTo(ReportedRecipientImpl.builder().type("rfc822").address("Reader@Example.test").build());
 	}
 
 	@Test
