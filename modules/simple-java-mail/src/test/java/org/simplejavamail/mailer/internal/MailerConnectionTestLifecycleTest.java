@@ -33,20 +33,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class MailerConnectionTestLifecycleTest {
 
     @Test
-    void synchronousTestAfterCloseDoesNotInvokeCustomConnectionWork() throws Exception {
-        final CountingCustomMailer delivery = new CountingCustomMailer();
-        try (Mailer mailer = mail().mailerBuilder().withCustomMailer(delivery).buildMailer()) {
-            mailer.close();
-
-            assertThatThrownBy(mailer.sync()::testConnection)
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("shutting down")
-                    .hasMessageContaining("new Mailer");
-            assertThat(delivery.connectionTests.get()).isZero();
-        }
-    }
-
-    @Test
     void asynchronousTestAfterCloseDoesNotInvokeConnectionWorkOnAnApplicationExecutor() throws Exception {
         final CountingCustomMailer delivery = new CountingCustomMailer();
         final ExecutorService applicationExecutor = Executors.newSingleThreadExecutor();
@@ -81,6 +67,12 @@ class MailerConnectionTestLifecycleTest {
             }
             send.get(5, SECONDS);
             closing.get(5, SECONDS);
+
+            assertThatThrownBy(mailer.sync()::testConnection)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("shutting down")
+                    .hasMessageContaining("new Mailer");
+            assertThat(delivery.connectionTests.get()).isZero();
         } finally {
             delivery.finishSend.countDown();
         }
