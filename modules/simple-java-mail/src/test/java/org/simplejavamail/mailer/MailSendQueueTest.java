@@ -13,6 +13,7 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
+import org.simplejavamail.api.email.EmailPopulatingBuilder;
 import org.simplejavamail.api.mailer.AsyncQueueRejectionReason;
 import org.simplejavamail.api.mailer.AsyncQueueSnapshot;
 import org.simplejavamail.api.mailer.CustomMailer;
@@ -133,8 +134,9 @@ class MailSendQueueTest {
             final List<CompletableFuture<MailSubmissionReceipt>> sends = new ArrayList<>();
             sends.add(mailer.async().sendMail(email("first")).getCompletion());
             transport.awaitStarted();
+            final EmailPopulatingBuilder queued = emailBuilder();
             for (int index = 0; index < 25; index++) {
-                sends.add(mailer.async().sendMail(email("queued-" + index)).getCompletion());
+                sends.add(mailer.async().sendMail(queued.withSubject("queued-" + index).buildEmail()).getCompletion());
             }
             assertThat(snapshot(mailer).getConfiguration().getCapacity()).isEqualTo(-1);
             assertThat(snapshot(mailer).getQueuedCount()).isEqualTo(25);
@@ -354,9 +356,13 @@ class MailSendQueueTest {
     }
 
     private static Email email(final String subject) {
+        return emailBuilder().withSubject(subject).buildEmail();
+    }
+
+    private static EmailPopulatingBuilder emailBuilder() {
         return SimpleJavaMail.withConfig(ConfigLoader.builder().load()).emailBuilder().startingBlank()
                 .from("sender@example.org").withRecipients(EmailHelper.parsedRecipients(null, false, TO, "receiver@example.org"))
-                .withSubject(subject).withPlainText("Queue test").buildEmail();
+                .withPlainText("Queue test");
     }
 
     private static AsyncQueueSnapshot snapshot(final Mailer mailer) {
