@@ -131,7 +131,7 @@ class SmimeFinalizedContentEncodingTest {
                 .withHeader("cOnTeNt-LaNgUaGe", "nl")
                 .withHeader("X-Outer", "message metadata")).buildEmail();
 
-        final MimeBodyPart content = protectedContent(email, Protection.SIGNED);
+        final MimeBodyPart content = protectedContent(MAIL.converter().fromEmail(email).toMimeMessage(), Protection.SIGNED);
 
         assertThat(content.getEncoding()).isEqualTo("quoted-printable");
         assertThat(content.getContent()).isEqualTo(PLAIN_TEXT);
@@ -196,7 +196,8 @@ class SmimeFinalizedContentEncodingTest {
         final Email email = protection.apply(newEmailBuilder().withPlainText(PLAIN_TEXT)
                 .withAttachment("unavailable.bin", attachment)).buildEmail();
 
-        final EmailConversionResult<MimeMessage> converted = MAIL.converter().fromEmail(email).toMimeMessageResult();
+        final EmailConversionResult<MimeMessage> converted = MAIL.converter().fromEmail(email)
+                .withSession(localSession()).toMimeMessageResult();
 
         assertThat(converted.hasValue()).isTrue();
         assertThat(converted.getFailure()).isNull();
@@ -219,13 +220,20 @@ class SmimeFinalizedContentEncodingTest {
         assertThat(opened).hasValue(1);
     }
 
+    private static Session localSession() {
+        final Properties properties = new Properties();
+        // Keep generated Message-IDs independent of the workstation hostname lookup.
+        properties.setProperty("mail.host", "localhost");
+        return Session.getInstance(properties);
+    }
+
     private static EmailPopulatingBuilder newEmailBuilder() {
         return MAIL.emailBuilder().startingBlank().from("sender@example.org").to("reader@example.org")
                 .withSubject("Finalized S/MIME content");
     }
 
     private static MimeBodyPart protectedContent(final Email email, final Protection protection) throws Exception {
-        return protectedContent(MAIL.converter().fromEmail(email).toMimeMessage(), protection);
+        return protectedContent(MAIL.converter().fromEmail(email).withSession(localSession()).toMimeMessage(), protection);
     }
 
     private static MimeBodyPart protectedContent(final MimeMessage message, final Protection protection) throws Exception {
