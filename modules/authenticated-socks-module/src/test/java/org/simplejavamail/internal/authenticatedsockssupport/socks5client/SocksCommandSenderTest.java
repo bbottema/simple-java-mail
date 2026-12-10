@@ -22,21 +22,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class SocksCommandSenderTest {
 
 	@Test
-	public void sendsPortAfterEncodedDomainBytes() throws Exception {
+	public void encodesTheDomainRequestAndReadsTheDifferentDomainReply() throws Exception {
 		final ByteArrayOutputStream request = new ByteArrayOutputStream();
 		final byte[] host = "例.com".getBytes(UTF_8);
 
-		SocksCommandSender.send(socket(request, successfulIpv4Reply()), "例.com", 443);
-
-		final ByteArrayOutputStream expectedRequest = new ByteArrayOutputStream();
-		expectedRequest.write(new byte[] { 5, 1, 0, 3, (byte) host.length });
-		expectedRequest.write(host);
-		expectedRequest.write(new byte[] { 1, (byte) 187 });
-		assertArrayEquals(expectedRequest.toByteArray(), request.toByteArray());
-	}
-
-	@Test
-	public void readsDomainReplyAfterLengthByte() throws Exception {
 		final CapturingAppender appender = new CapturingAppender();
 		final org.apache.logging.log4j.core.Logger logger =
 				(org.apache.logging.log4j.core.Logger) LogManager.getLogger(SocksCommandSender.class);
@@ -46,9 +35,15 @@ public class SocksCommandSenderTest {
 		logger.setLevel(Level.DEBUG);
 
 		try {
-			SocksCommandSender.send(socket(new ByteArrayOutputStream(), successfulDomainReply("example.com", 443)), "target", 25);
+			SocksCommandSender.send(socket(request, successfulDomainReply("example.com", 587)), "例.com", 443);
 
-			assertTrue(appender.messages.contains("Server replied:Address as host:example.com, port:443"));
+			final ByteArrayOutputStream expectedRequest = new ByteArrayOutputStream();
+			expectedRequest.write(new byte[] { 5, 1, 0, 3, (byte) host.length });
+			expectedRequest.write(host);
+			expectedRequest.write(new byte[] { 1, (byte) 187 });
+			assertArrayEquals(expectedRequest.toByteArray(), request.toByteArray());
+
+			assertTrue(appender.messages.contains("Server replied:Address as host:example.com, port:587"));
 		} finally {
 			logger.setLevel(previousLevel);
 			logger.removeAppender(appender);
@@ -68,10 +63,6 @@ public class SocksCommandSenderTest {
 				return request;
 			}
 		};
-	}
-
-	private static byte[] successfulIpv4Reply() {
-		return new byte[] { 5, 0, 0, 1, 0, 0, 0, 0, 0, 0 };
 	}
 
 	private static byte[] successfulDomainReply(final String host, final int port) throws Exception {
