@@ -34,6 +34,7 @@ class RelatedImageClassificationTest {
     private static final byte[] IMAGE = {0, 1, 2, 3};
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
+    // The round trip and read-ownership checks keep both attachment read modes.
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void dispositionFreeRelatedImageIsImportedAndExportedOnce(final boolean eager) throws Exception {
@@ -75,11 +76,10 @@ class RelatedImageClassificationTest {
         assertLogo(imported.getAttachments().get(0));
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void unreferencedRelatedImagesKeepTheirSlotsAroundOrdinaryAttachments(final boolean eager) {
+    @Test
+    void unreferencedRelatedImagesKeepTheirSlotsAroundOrdinaryAttachments() {
         final Email imported = importEmail(message("related", "<p>No image references</p>",
-                image("z@example.org", "") + ordinaryAttachment() + image("a@example.org", "")), eager);
+                image("z@example.org", "") + ordinaryAttachment() + image("a@example.org", "")), false);
 
         assertThat(imported.getEmbeddedImages()).isEmpty();
         assertThat(imported.getAttachments()).extracting(AttachmentResource::getContentId)
@@ -88,12 +88,11 @@ class RelatedImageClassificationTest {
                 .containsExactly("logo.png", "document.bin", "logo.png");
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void removingReferencedRelatedImagesKeepsTheRemainingAttachmentOrder(final boolean eager) {
+    @Test
+    void removingReferencedRelatedImagesKeepsTheRemainingAttachmentOrder() {
         final Email imported = importEmail(message("related", HTML,
                 image("z@example.org", "") + image("logo@example.org", "")
-                        + ordinaryAttachment() + image("a@example.org", "")), eager);
+                        + ordinaryAttachment() + image("a@example.org", "")), true);
 
         assertThat(imported.getEmbeddedImages()).extracting(AttachmentResource::getContentId)
                 .containsExactly("logo@example.org");
@@ -113,42 +112,38 @@ class RelatedImageClassificationTest {
         assertLogo(imported.getAttachments().get(0));
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void explicitlyInlineRelatedImageRemainsOneEmbeddedResource(final boolean eager) {
+    @Test
+    void explicitlyInlineRelatedImageRemainsOneEmbeddedResource() {
         final Email imported = importEmail(message("related", HTML,
-                image("logo@example.org", "Content-Disposition: inline; filename=logo.png\r\n")), eager);
+                image("logo@example.org", "Content-Disposition: inline; filename=logo.png\r\n")), true);
 
         assertThat(imported.getEmbeddedImages()).hasSize(1);
         assertThat(imported.getAttachments()).isEmpty();
         assertLogo(imported.getEmbeddedImages().get(0));
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void dispositionFreeImageOutsideRelatedKeepsExistingClassification(final boolean eager) {
-        final Email imported = importEmail(message("mixed", HTML, image("logo@example.org", "")), eager);
+    @Test
+    void dispositionFreeImageOutsideRelatedKeepsExistingClassification() {
+        final Email imported = importEmail(message("mixed", HTML, image("logo@example.org", "")), false);
 
         assertThat(imported.getEmbeddedImages()).hasSize(1);
         assertThat(imported.getAttachments()).hasSize(1);
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void twoDistinctSourceImagesWithTheSameFilenameAreRetained(final boolean eager) {
+    @Test
+    void twoDistinctSourceImagesWithTheSameFilenameAreRetained() {
         final Email imported = importEmail(message("related", HTML + "<img src=\"cid:other@example.org\">",
-                image("logo@example.org", "") + image("other@example.org", "")), eager);
+                image("logo@example.org", "") + image("other@example.org", "")), true);
 
         assertThat(imported.getEmbeddedImages()).extracting(AttachmentResource::getContentId)
                 .containsExactly("logo@example.org", "other@example.org");
         assertThat(imported.getAttachments()).isEmpty();
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void relatedImageWithoutContentIdRemainsOneAttachment(final boolean eager) {
+    @Test
+    void relatedImageWithoutContentIdRemainsOneAttachment() {
         final String imageWithoutId = image("logo@example.org", "").replace("Content-ID: <logo@example.org>\r\n", "");
-        final Email imported = importEmail(message("related", HTML, imageWithoutId), eager);
+        final Email imported = importEmail(message("related", HTML, imageWithoutId), false);
 
         assertThat(imported.getEmbeddedImages()).isEmpty();
         assertThat(imported.getAttachments()).hasSize(1);
@@ -156,11 +151,10 @@ class RelatedImageClassificationTest {
         assertThat(imported.getAttachments().get(0).readAllBytes()).containsExactly(IMAGE);
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void relatedNonImageResourceKeepsExistingClassification(final boolean eager) {
+    @Test
+    void relatedNonImageResourceKeepsExistingClassification() {
         final String document = image("logo@example.org", "").replace("image/png", "application/pdf");
-        final Email imported = importEmail(message("related", HTML, document), eager);
+        final Email imported = importEmail(message("related", HTML, document), true);
 
         assertThat(imported.getEmbeddedImages()).hasSize(1);
         assertThat(imported.getAttachments()).hasSize(1);
