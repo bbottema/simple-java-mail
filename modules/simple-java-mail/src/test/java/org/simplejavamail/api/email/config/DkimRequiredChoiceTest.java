@@ -8,73 +8,53 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 public class DkimRequiredChoiceTest {
 
     @Test
-    public void nullDomainReplacementKeepsEarlierChoicesAndSnapshot() {
+    public void nullIdentityReplacementsKeepConfiguredChoicesAndSnapshots() {
         final DkimConfig.DkimConfigBuilder builder = configuredBuilder();
         final DkimConfig earlier = builder.build();
 
         assertThatThrownBy(() -> builder.dkimSigningDomain(null))
                 .isInstanceOf(NullPointerException.class).hasMessage("dkimSigningDomain");
-
-        assertThat(builder.getDkimSigningDomain()).isEqualTo("example.org");
-        assertThat(builder.getDkimSelector()).isEqualTo("mail");
-        assertThat(builder.getDkimPrivateKeyData()).containsExactly(1, 2, 3);
-        assertThat(builder.build()).isEqualTo(earlier);
-        builder.dkimSigningDomain("replacement.example.org");
-        assertThat(earlier.getDkimSigningDomain()).isEqualTo("example.org");
-    }
-
-    @Test
-    public void nullSelectorReplacementKeepsEarlierChoicesAndSnapshot() {
-        final DkimConfig.DkimConfigBuilder builder = configuredBuilder();
-        final DkimConfig earlier = builder.build();
+        assertOriginalIdentity(builder, earlier);
 
         assertThatThrownBy(() -> builder.dkimSelector(null))
                 .isInstanceOf(NullPointerException.class).hasMessage("dkimSelector");
+        assertOriginalIdentity(builder, earlier);
 
-        assertThat(builder.getDkimSigningDomain()).isEqualTo("example.org");
-        assertThat(builder.getDkimSelector()).isEqualTo("mail");
-        assertThat(builder.getDkimPrivateKeyData()).containsExactly(1, 2, 3);
-        assertThat(builder.build()).isEqualTo(earlier);
+        builder.dkimSigningDomain("replacement.example.org");
+        assertThat(earlier.getDkimSigningDomain()).isEqualTo("example.org");
         builder.dkimSelector("replacement");
         assertThat(earlier.getDkimSelector()).isEqualTo("mail");
     }
 
+    private static void assertOriginalIdentity(final DkimConfig.DkimConfigBuilder builder, final DkimConfig earlier) {
+        assertThat(builder.getDkimSigningDomain()).isEqualTo("example.org");
+        assertThat(builder.getDkimSelector()).isEqualTo("mail");
+        assertThat(builder.getDkimPrivateKeyData()).containsExactly(1, 2, 3);
+        assertThat(builder.build()).isEqualTo(earlier);
+    }
+
     @Test
-    public void nullDomainLeavesUnfinishedBuilderUnchanged() {
+    public void nullIdentityChoicesLeaveTheUnfinishedBuilderAndKeyOnlyBuildUnchanged() {
         final DkimConfig.DkimConfigBuilder builder = DkimConfig.builder();
 
         assertThatThrownBy(() -> builder.dkimSigningDomain(null))
                 .isInstanceOf(NullPointerException.class).hasMessage("dkimSigningDomain");
-
-        assertThat(builder.getDkimSigningDomain()).isNull();
-        assertThat(builder.getDkimSelector()).isNull();
-        assertThat(builder.getDkimPrivateKeyData()).isNull();
-    }
-
-    @Test
-    public void nullSelectorLeavesUnfinishedBuilderUnchanged() {
-        final DkimConfig.DkimConfigBuilder builder = DkimConfig.builder();
+        assertUnfinished(builder);
 
         assertThatThrownBy(() -> builder.dkimSelector(null))
                 .isInstanceOf(NullPointerException.class).hasMessage("dkimSelector");
-
-        assertThat(builder.getDkimSigningDomain()).isNull();
-        assertThat(builder.getDkimSelector()).isNull();
-        assertThat(builder.getDkimPrivateKeyData()).isNull();
-    }
-
-    @Test
-    public void omittedIdentityChoicesRetainTheirExistingConstructionBoundary() {
-        final DkimConfig.DkimConfigBuilder builder = DkimConfig.builder();
-        assertThat(builder.getDkimSigningDomain()).isNull();
-        assertThat(builder.getDkimSelector()).isNull();
-        assertThat(builder.getDkimPrivateKeyData()).isNull();
+        assertUnfinished(builder);
 
         final DkimConfig config = builder.dkimPrivateKeyData(new byte[] {1}).build();
-
         assertThat(config.getDkimSigningDomain()).isNull();
         assertThat(config.getDkimSelector()).isNull();
         assertThat(config.getDkimPrivateKeyData()).containsExactly(1);
+    }
+
+    private static void assertUnfinished(final DkimConfig.DkimConfigBuilder builder) {
+        assertThat(builder.getDkimSigningDomain()).isNull();
+        assertThat(builder.getDkimSelector()).isNull();
+        assertThat(builder.getDkimPrivateKeyData()).isNull();
     }
 
     @Test
