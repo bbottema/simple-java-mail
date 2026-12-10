@@ -11,6 +11,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.converter.EmailConversionResult;
 import org.simplejavamail.api.email.Email;
+import org.simplejavamail.api.email.EmailProblem;
+import org.simplejavamail.api.email.EmailSourceHeader;
 import org.simplejavamail.api.email.SignatureVerification;
 import org.simplejavamail.api.email.config.SmimeSigningConfig;
 import org.simplejavamail.api.mailer.Mailer;
@@ -136,13 +138,30 @@ class HeaderDecodingRecoveryTest {
         assertThat(email.getProblems()).isEmpty();
 	}
 
-    @ParameterizedTest
-    @ValueSource(strings = {"Subject", "Disposition-Notification-To", "Return-Receipt-To", "Return-Path", "message-id"})
-    void sourceHeadersRemainInspectableWhenTheirCharsetIsUnavailable(final String name) {
-        Email email = MAIL.converter().fromEml(multipart(name + ": " + UNDECODABLE + "\r\n")).toEmail();
-        assertThat(email.getSourceData().getHeaders().stream().filter(header -> header.getName().equalsIgnoreCase(name))
-                .map(org.simplejavamail.api.email.EmailSourceHeader::getRawValue)).contains(UNDECODABLE);
+    @Test
+    void sourceHeadersRemainInspectableWhenTheirCharsetIsUnavailable() {
+        final String subject = "=?X-NO-SUCH-CHARSET?Q?subject?=";
+        final String notification = "=?X-NO-SUCH-CHARSET?Q?notification?=";
+        final String returnReceipt = "=?X-NO-SUCH-CHARSET?Q?receipt?=";
+        final String returnPath = "=?X-NO-SUCH-CHARSET?Q?return-path?=";
+        final String messageId = "=?X-NO-SUCH-CHARSET?Q?message-id?=";
+        final Email email = MAIL.converter().fromEml(multipart("Subject: " + subject + "\r\n"
+                + "Disposition-Notification-To: " + notification + "\r\n"
+                + "Return-Receipt-To: " + returnReceipt + "\r\n"
+                + "Return-Path: " + returnPath + "\r\n"
+                + "message-id: " + messageId + "\r\n")).toEmail();
+
+        assertRawSourceHeader(email, "Subject", subject);
+        assertRawSourceHeader(email, "Disposition-Notification-To", notification);
+        assertRawSourceHeader(email, "Return-Receipt-To", returnReceipt);
+        assertRawSourceHeader(email, "Return-Path", returnPath);
+        assertRawSourceHeader(email, "message-id", messageId);
         assertThat(email.getPlainText()).isEqualTo("Readable body");
+    }
+
+    private static void assertRawSourceHeader(final Email email, final String name, final String value) {
+        assertThat(email.getSourceData().getHeaders()).filteredOn(header -> header.getName().equalsIgnoreCase(name))
+                .extracting(EmailSourceHeader::getRawValue).as("%s raw value", name).contains(value);
     }
 
 	@ParameterizedTest
@@ -168,18 +187,31 @@ class HeaderDecodingRecoveryTest {
         assertThat(email.getPlainText()).isEqualTo(attachment ? "Readable body" : null);
 	}
 
-	@ParameterizedTest
-	@ValueSource(strings = {"=?UTF-8?X?hello?=", UNDECODABLE + " =?UTF-8?X?hello?=", "=?UTF-8?X?hello?= " + UNDECODABLE})
-	void unsupportedEncodedWordTransferEncodingRemainsInspectable(final String value) {
-        final Email email = MAIL.converter().fromEml(multipart("X-Legacy: " + value + "\r\n")).toEmail();
-        assertThat(email.getHeaders().get("X-Legacy")).containsExactly(value);
+    @Test
+    void unsupportedEncodedWordTransferEncodingRemainsInspectable() {
+        final String unsupportedTransfer = "=?UTF-8?X?hello?=";
+        final String charsetThenTransfer = UNDECODABLE + " =?UTF-8?X?later?=";
+        final String transferThenCharset = "=?UTF-8?X?earlier?= " + UNDECODABLE;
+        final Email email = MAIL.converter().fromEml(multipart("X-Legacy: " + unsupportedTransfer + "\r\n"
+                + "X-Charset-First: " + charsetThenTransfer + "\r\n"
+                + "X-Transfer-First: " + transferThenCharset + "\r\n")).toEmail();
+
         assertThat(email.getPlainText()).isEqualTo("Readable body");
-        assertThat(email.getProblems()).singleElement().satisfies(problem -> {
-            assertThat(problem.getCode()).isEqualTo(org.simplejavamail.api.email.EmailProblem.Code.VALUE_NOT_DECODED);
-            assertThat(problem.getSourceValue()).isEqualTo(value);
-            assertThat(problem.getSources()).isNotEmpty();
-        });
-	}
+        assertThat(email.getProblems()).hasSize(3);
+        assertUndecodableHeader(email, "X-Legacy", unsupportedTransfer);
+        assertUndecodableHeader(email, "X-Charset-First", charsetThenTransfer);
+        assertUndecodableHeader(email, "X-Transfer-First", transferThenCharset);
+    }
+
+    private static void assertUndecodableHeader(final Email email, final String name, final String value) {
+        assertThat(email.getHeaders().get(name)).as("%s retained value", name).containsExactly(value);
+        assertThat(email.getProblems()).filteredOn(problem -> value.equals(problem.getSourceValue())).singleElement()
+                .satisfies(problem -> {
+                    assertThat(problem.getCode()).isEqualTo(EmailProblem.Code.VALUE_NOT_DECODED);
+                    assertThat(problem.getSourceValue()).isEqualTo(value);
+                    assertThat(problem.getSources()).isNotEmpty();
+                });
+    }
 
 	@Test
 	void unrelatedRuntimeFailuresFromTheSourceAreNotRecoveredAsHeaderDecoding() throws Exception {
