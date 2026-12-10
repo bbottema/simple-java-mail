@@ -8,8 +8,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BatchTransportPoolConfigurationTest {
 
 	@Test
-	void rendersTheConfiguredValuesWithoutStaticDefaults() {
-		final BatchTransportPoolConfiguration configuration = BatchTransportPoolConfiguration.builder()
+	void rendersOmittedAndExplicitOptionsFromTheSameBuilder() {
+		final BatchTransportPoolConfiguration.Builder builder = BatchTransportPoolConfiguration.builder();
+		final BatchTransportPoolConfiguration defaults = builder.build();
+
+		assertThat(defaults.toString()).contains("expireAfterCreation=null");
+
+		final BatchTransportPoolConfiguration configuration = builder
 				.withCorePoolSize(1)
 				.withMaxPoolSize(3)
 				.withClaimTimeout(Duration.ofMillis(4000))
@@ -22,10 +27,4 @@ class BatchTransportPoolConfigurationTest {
 				+ "claimTimeout=PT4S, expireAfter=PT2S, expireAfterCreation=PT15S, loadBalancingStrategy=RANDOM_ACCESS)");
 	}
 
-	@Test
-	void rendersAnUnconfiguredCreationExpiryAsNull() {
-		final BatchTransportPoolConfiguration configuration = BatchTransportPoolConfiguration.builder().build();
-
-		assertThat(configuration.toString()).contains("expireAfterCreation=null");
-	}
 }
