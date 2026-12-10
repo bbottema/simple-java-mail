@@ -52,7 +52,7 @@ class SocksSocketProviderTest {
     }
 
     @Test
-    void capturesFactsOnceAndWrapsFreshUnconnectedPhysicalSocketsWithoutResolvingOrOpeningThem() throws Exception {
+    void capturedProxyFactsAndOrdinarySocketOptionsShareOnePhysicalConnection() throws Exception {
         final MutableConfig config = new MutableConfig("127.0.0.1", 1080);
         final AuthenticatedSocksSocketProvider provider = new AuthenticatedSocksHelper().createSocketProvider(config);
         config.host = "changed.invalid";
@@ -70,7 +70,31 @@ class SocksSocketProviderTest {
             assertNull(first.getInetAddress());
             assertNull(first.getRemoteSocketAddress());
             assertEquals("SocksSocket[unconnected]", first.toString());
+            first.setSoTimeout(1300);
+            first.setTcpNoDelay(true);
+            first.setKeepAlive(true);
+            first.setReuseAddress(true);
+            first.setSoLinger(true, 4);
+            first.setOOBInline(true);
+            first.setTrafficClass(16);
+            first.setReceiveBufferSize(8192);
+            first.setSendBufferSize(16384);
+            assertEquals(firstRaw.getTcpNoDelay(), first.getTcpNoDelay());
+            assertEquals(firstRaw.getKeepAlive(), first.getKeepAlive());
+            assertEquals(firstRaw.getReuseAddress(), first.getReuseAddress());
+            assertEquals(firstRaw.getSoLinger(), first.getSoLinger());
+            assertEquals(firstRaw.getOOBInline(), first.getOOBInline());
+            assertEquals(firstRaw.getTrafficClass(), first.getTrafficClass());
+            assertEquals(firstRaw.getReceiveBufferSize(), first.getReceiveBufferSize());
+            assertEquals(firstRaw.getSendBufferSize(), first.getSendBufferSize());
             first.connect(InetSocketAddress.createUnresolved("smtp.remote-only.invalid", 587), 2000);
+            assertEquals(1300, firstRaw.getSoTimeout());
+            first.shutdownInput();
+            first.shutdownOutput();
+            assertTrue(first.isInputShutdown());
+            assertTrue(first.isOutputShutdown());
+            assertTrue(firstRaw.inputShutdown);
+            assertTrue(firstRaw.outputShutdown);
             assertEquals("127.0.0.1", firstRaw.endpoint.getHostString());
             assertEquals(1080, firstRaw.endpoint.getPort());
             assertArrayEquals(authentication("proxy-user", "proxy-secret"),
@@ -170,38 +194,6 @@ class SocksSocketProviderTest {
         } finally {
             worker.shutdownNow();
             assertTrue(worker.awaitTermination(5, TimeUnit.SECONDS));
-        }
-    }
-
-    @Test
-    void usesThePhysicalSocketForOrdinaryOptionsBindingAndShutdown() throws Exception {
-        final ScriptedSocket physical = new ScriptedSocket(SUCCESS);
-        try (Socket socket = provider(new MutableConfig("127.0.0.1", 1080)).wrap(physical)) {
-            socket.setSoTimeout(1300);
-            socket.setTcpNoDelay(true);
-            socket.setKeepAlive(true);
-            socket.setReuseAddress(true);
-            socket.setSoLinger(true, 4);
-            socket.setOOBInline(true);
-            socket.setTrafficClass(16);
-            socket.setReceiveBufferSize(8192);
-            socket.setSendBufferSize(16384);
-            assertEquals(physical.getTcpNoDelay(), socket.getTcpNoDelay());
-            assertEquals(physical.getKeepAlive(), socket.getKeepAlive());
-            assertEquals(physical.getReuseAddress(), socket.getReuseAddress());
-            assertEquals(physical.getSoLinger(), socket.getSoLinger());
-            assertEquals(physical.getOOBInline(), socket.getOOBInline());
-            assertEquals(physical.getTrafficClass(), socket.getTrafficClass());
-            assertEquals(physical.getReceiveBufferSize(), socket.getReceiveBufferSize());
-            assertEquals(physical.getSendBufferSize(), socket.getSendBufferSize());
-            socket.connect(InetSocketAddress.createUnresolved("smtp.remote-only.invalid", 587), 2000);
-            assertEquals(1300, physical.getSoTimeout());
-            socket.shutdownInput();
-            socket.shutdownOutput();
-            assertTrue(socket.isInputShutdown());
-            assertTrue(socket.isOutputShutdown());
-            assertTrue(physical.inputShutdown);
-            assertTrue(physical.outputShutdown);
         }
     }
 
