@@ -210,15 +210,6 @@ public class MailerSmtpIntegrationTest {
 	}
 
 	@Test
-	public void createMailSession_OutlookMessageTest()
-			throws IOException, MessagingException, ExecutionException, InterruptedException {
-		val builder = readOutlookMessage("test-messages/HTML mail with replyto and attachment and embedded image.msg");
-		assertThat(builder.getHeaders()).containsEntry("Sender", singletonList("Benny Bottema <b.bottema@gmail.com>"));
-		ReceivedEmail received = assertSendingEmail(builder, false, false, false, true, false);
-		verifyReceivedOutlookEmail(received.email);
-	}
-
-	@Test
 	public void createMailSession_OutlookMessageSmimeSignTest()
 			throws IOException, MessagingException, ExecutionException, InterruptedException {
 		EmailPopulatingBuilder builder = readOutlookMessage("test-messages/HTML mail with replyto and attachment and embedded image.msg")
@@ -670,11 +661,13 @@ public class MailerSmtpIntegrationTest {
 
 	@Test
 	public void replyAllAndSingleReplyKeepTheirRecipientsAndThread()
-			throws MessagingException, ExecutionException, InterruptedException {
-		// send initial mail
-		mailer.sync().sendMail(readOutlookMessage("test-messages/HTML mail with replyto and attachment and embedded image.msg").buildEmail());
-		MimeMessageAndEnvelope receivedMimeMessage = smtpServerExtension.getOnlyMessage();
-		EmailPopulatingBuilder receivedEmailPopulatingBuilder = mimeMessageToEmailBuilder(receivedMimeMessage.getMimeMessage());
+			throws IOException, MessagingException, ExecutionException, InterruptedException {
+		val builder = readOutlookMessage("test-messages/HTML mail with replyto and attachment and embedded image.msg");
+		assertThat(builder.getHeaders()).containsEntry("Sender", singletonList("Benny Bottema <b.bottema@gmail.com>"));
+		ReceivedEmail received = assertSendingEmail(builder, false, false, false, true, false);
+		verifyReceivedOutlookEmail(received.email);
+
+		EmailPopulatingBuilder receivedEmailPopulatingBuilder = mimeMessageToEmailBuilder(received.wireMessage);
 
 		final Email receivedOriginal = assertSendingEmail(receivedEmailPopulatingBuilder, false, false, false, true, false).email;
 
