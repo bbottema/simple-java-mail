@@ -102,15 +102,18 @@ class EmailBootstrapRouteContractTest {
 
     private static void starting(final Method method, final SimpleJavaMail mail, final Path directory) throws Exception {
         final String name = method.getName();
+        final List<Class<?>> parameterTypes = Arrays.asList(method.getParameterTypes());
         final EmailPopulatingBuilder sourceBuilder = mail.emailBuilder().startingBlank().from("sender@example.org").to("reader@example.org")
                 .withSubject("Source").withPlainText("Body").withHTMLText("<p>Body</p>").fixingMessageId("<source@example.org>").fixingSentDate(Instant.ofEpochSecond(1));
         final Properties properties = new Properties();
         properties.setProperty("mail.host", "localhost");
         final Session session = Session.getInstance(properties);
         final Email source = mail.converter().fromEml(mail.converter().fromEmail(sourceBuilder.buildEmail()).withSession(session).toEmlBytes()).toEmail();
-        final MimeMessage mime = mail.converter().fromEmail(source).withSession(session).toMimeMessage();
-        final EmailContractTestSupport.BorrowedInput stream = new EmailContractTestSupport.BorrowedInput(EML);
-        final Path path = Files.write(directory.resolve("source.eml"), EML);
+        final MimeMessage mime = parameterTypes.contains(MimeMessage.class)
+                ? mail.converter().fromEmail(source).withSession(session).toMimeMessage() : null;
+        final EmailContractTestSupport.BorrowedInput stream = parameterTypes.contains(InputStream.class)
+                ? new EmailContractTestSupport.BorrowedInput(EML) : null;
+        final Path path = parameterTypes.contains(Path.class) ? Files.write(directory.resolve("source.eml"), EML) : null;
         final Object[] args = new Object[method.getParameterCount()];
         for (int i = 0; i < args.length; i++) {
             final Class<?> type = method.getParameterTypes()[i];
@@ -125,7 +128,9 @@ class EmailBootstrapRouteContractTest {
             if (method.getParameterTypes()[0] == byte[].class) { Arrays.fill((byte[]) args[0], (byte) 'X'); }
             final Email result = ((ExactEmailBuilder) selected).withEnvelopeRecipients(ADDRESS).buildEmail();
             assertThat(mail.converter().fromEmail(result).toEmlBytes()).containsExactly(EML);
-            assertThat(stream.closed).isFalse();
+            if (stream != null) {
+                assertThat(stream.closed).isFalse();
+            }
             record("rule", "email.exact-boundary");
         } else {
             final Email result = ((EmailPopulatingBuilder) selected).buildEmail();
@@ -145,7 +150,7 @@ class EmailBootstrapRouteContractTest {
                 assertThat(result.getSubject()).contains("Source").isNotEqualTo("Source");
                 assertThat(result.getPlainText()).contains("Body");
                 assertThat(result.getRecipients()).extracting(Recipient::getAddress).contains("sender@example.org");
-                if (Arrays.asList(method.getParameterTypes()).contains(String.class) || Arrays.asList(method.getParameterTypes()).contains(ReplyOptions.class)) {
+                if (parameterTypes.contains(String.class) || parameterTypes.contains(ReplyOptions.class)) {
                     assertThat(result.getHTMLText()).contains("<section>", "Body");
                 }
             }
@@ -183,25 +188,32 @@ class EmailBootstrapRouteContractTest {
         final String name = method.getName();
         final boolean outlook = name.equals("fromOutlookMsg");
         final byte[] bytes = outlook ? EmailContractTestSupport.resourceBytes("/test-messages/simple email with TO and CC.msg") : EML.clone();
-        final Path path = Files.write(directory.resolve(outlook ? "source.msg" : "source.eml"), bytes);
-        final EmailContractTestSupport.BorrowedInput stream = new EmailContractTestSupport.BorrowedInput(bytes);
-        final MimeMessage mime = new MimeMessage(Session.getInstance(new Properties()), new java.io.ByteArrayInputStream(EML));
         final Class<?> parameter = method.getParameterTypes()[0];
+        final boolean fileInput = parameter == Path.class || parameter == java.io.File.class || outlook && parameter == String.class;
+        final Path path = fileInput ? Files.write(directory.resolve(outlook ? "source.msg" : "source.eml"), bytes) : null;
+        final EmailContractTestSupport.BorrowedInput stream = parameter == InputStream.class
+                ? new EmailContractTestSupport.BorrowedInput(bytes) : null;
+        final MimeMessage mime = parameter == MimeMessage.class
+                ? new MimeMessage(Session.getInstance(new Properties()), new java.io.ByteArrayInputStream(EML)) : null;
         final Object source = parameter == Email.class ? mail.emailBuilder().startingBlank().from("sender@example.org")
                 .to("reader@example.org").withSubject("Source").withPlainText("Body").buildEmail()
                 : parameter == MimeMessage.class ? mime : parameter == InputStream.class ? stream
                 : parameter == Path.class ? path : parameter == java.io.File.class ? path.toFile()
                 : parameter == byte[].class ? bytes : outlook ? path.toString() : new String(bytes, StandardCharsets.UTF_8);
         final Object selected = invoke(mail.converter(), method, source);
-        assertThat(stream.available()).isEqualTo(bytes.length);
+        if (stream != null) {
+            assertThat(stream.available()).isEqualTo(bytes.length);
+        }
         if (parameter == byte[].class) { Arrays.fill(bytes, (byte) 'X'); }
         final String subject;
         if (selected instanceof ConfiguredEmailConverter.EmailConversion) { subject = ((ConfiguredEmailConverter.EmailConversion) selected).toMimeMessage().getSubject(); }
         else if (selected instanceof ConfiguredEmailConverter.OutlookConversion) { subject = ((ConfiguredEmailConverter.OutlookConversion) selected).toEmail().getSubject(); }
         else { subject = ((ConfiguredEmailConverter.IncomingConversion<?>) selected).toEmail().getSubject(); }
         assertThat(subject).isEqualTo(outlook ? "Test E-Mail" : "Source");
-        assertThat(stream.closed).isFalse();
-        if (parameter == Path.class || parameter == java.io.File.class || outlook && parameter == String.class) { Files.delete(path); }
+        if (stream != null) {
+            assertThat(stream.closed).isFalse();
+        }
+        if (fileInput) { Files.delete(path); }
         record("rule", "converter.input-ownership");
     }
 }
