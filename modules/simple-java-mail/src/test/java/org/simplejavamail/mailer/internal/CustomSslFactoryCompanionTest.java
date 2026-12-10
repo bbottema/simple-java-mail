@@ -18,9 +18,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class CustomSslFactoryCompanionTest {
 
     @Test
-    void instanceInspectionPreservesIdentityAndIndependentClearingRetainsTheClassChoice() throws Exception {
+    void clearingEitherFactoryChoiceLeavesTheOtherAndExistingMailersIntact() throws Exception {
         final SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
         final MailerRegularBuilder<?> builder = updateMailer(builder(), fixture -> fixture.withTlsConfig(fixture.getTlsConfig().toBuilder().withCustomSSLFactoryClass("javax.net.ssl.SSLSocketFactory").withCustomSSLFactoryInstance(factory).build()));
+        final TlsConfig suppliedFactories = builder.getTlsConfig();
         assertThat(builder.getTlsConfig().getCustomSSLFactoryInstance()).isSameAs(factory);
         try (Mailer original = builder.buildMailer()) {
             assertThat(original.getServerConfig().getCustomSSLFactoryInstance()).isSameAs(factory);
@@ -34,12 +35,8 @@ class CustomSslFactoryCompanionTest {
             }
             assertThat(original.getServerConfig().getCustomSSLFactoryInstance()).isSameAs(factory);
         }
-    }
 
-    @Test
-    void clearingTheClassLeavesTheInstanceInPlace() throws Exception {
-        final SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
-        final MailerRegularBuilder<?> builder = updateMailer(builder(), fixture -> fixture.withTlsConfig(fixture.getTlsConfig().toBuilder().withCustomSSLFactoryClass("javax.net.ssl.SSLSocketFactory").withCustomSSLFactoryInstance(factory).build()));
+        builder.withTlsConfig(suppliedFactories);
         assertThat(builder.withTlsConfig(builder.getTlsConfig().toBuilder().clearCustomSSLFactoryClass().build())).isSameAs(builder);
         assertThat(builder.withTlsConfig(builder.getTlsConfig().toBuilder().clearCustomSSLFactoryClass().build())).isSameAs(builder);
         assertThat(builder.getTlsConfig().getCustomSSLFactoryClass()).isNull();
