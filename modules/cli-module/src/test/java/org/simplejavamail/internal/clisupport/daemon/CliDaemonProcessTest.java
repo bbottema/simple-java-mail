@@ -356,7 +356,7 @@ class CliDaemonProcessTest {
 	}
 
 	@Test
-	void daemonSelectorSpellingsRemainLiteralInOneShotAndDaemonMessages() throws Exception {
+	void selectorAndRetiredOptionSpellingsRemainLiteralInOneShotAndDaemonMessages() throws Exception {
 		final Wiser smtp = Wiser.accepter((sender, recipient) -> true).server(SMTPServer.port(0).hostName("localhost"));
 		smtp.start();
 		Invocation start = null;
@@ -371,20 +371,16 @@ class CliDaemonProcessTest {
 					values.add(0, "--daemon=off disables persistence");
 				}
 				for (String value : values) {
-					final Invocation result = invoke(true, "send", mode, "--daemon-instance=selector-values",
-							"--email:startingBlank", "--email:from", "sender@example.test", "--email:to", "receiver@example.test",
-							"--email:withSubject", value, "--email:withPlainText", value,
-							"--email:withHeader", "X-Example", value, "--email:withHeader", "X-Example", "retained",
-							"--mailer:withSMTPServer", "127.0.0.1", Integer.toString(smtp.getServer().getPortAllocated()),
-							"--mailer:withProperty", "mail.host", "localhost",
-							"--mailer:withSmtpClientHostname", "localhost",
-							"--mailer:withConnectionPoolCoreSize", "0");
-					assertThat(result.exitCode).as(result.output).isZero();
-					assertThat(smtp.getMessages()).hasSize(++received);
-					final var message = smtp.getMessages().get(received - 1).getMimeMessage();
-					assertThat(message.getSubject()).isEqualTo(value);
-					assertThat(message.getContent().toString().stripTrailing()).isEqualTo(value);
-					assertThat(message.getHeader("X-Example")).containsExactly(value, "retained");
+					assertLiteralDelivery(smtp, mode, value, ++received);
+				}
+			}
+
+			// The help-shaped spelling still runs in both modes. The bare and assigned forms each run once.
+			for (String mode : List.of("--daemon=off", "--daemon=require")) {
+				final List<String> values = "--daemon=off".equals(mode)
+						? List.of("--mailer:async", "--mailer:async--help") : List.of("--mailer:async=false", "--mailer:async--help");
+				for (String value : values) {
+					assertLiteralDelivery(smtp, mode, value, ++received);
 				}
 			}
 		} finally {
@@ -396,44 +392,21 @@ class CliDaemonProcessTest {
 		}
 	}
 
-	@Test
-	void retiredOptionSpellingsRemainLiteralInOneShotAndDaemonMessages() throws Exception {
-		final Wiser smtp = Wiser.accepter((sender, recipient) -> true).server(SMTPServer.port(0).hostName("localhost"));
-		smtp.start();
-		Invocation start = null;
-		try {
-			start = invoke(true, "daemon", "start", "--daemon-instance=retired-values");
-			assertThat(start.exitCode).as(start.output).isZero();
-			int received = 0;
-			// Message-ID generation needs no machine-host reverse lookup in these payload checks.
-			// Exercise the help-shaped value in both modes and deliver the bare and assigned forms once.
-			for (String mode : List.of("--daemon=off", "--daemon=require")) {
-				final List<String> values = "--daemon=off".equals(mode)
-						? List.of("--mailer:async", "--mailer:async--help") : List.of("--mailer:async=false", "--mailer:async--help");
-				for (String value : values) {
-					final Invocation result = invoke(true, "send", mode, "--daemon-instance=retired-values",
-							"--email:startingBlank", "--email:from", "sender@example.test", "--email:to", "receiver@example.test",
-							"--email:withSubject", value, "--email:withPlainText", value,
-							"--email:withHeader", "X-Example", value, "--email:withHeader", "X-Example", "retained",
-							"--mailer:withSMTPServer", "127.0.0.1", Integer.toString(smtp.getServer().getPortAllocated()),
-							"--mailer:withProperty", "mail.host", "localhost",
-							"--mailer:withSmtpClientHostname", "localhost",
-							"--mailer:withConnectionPoolCoreSize", "0");
-					assertThat(result.exitCode).as(result.output).isZero();
-					assertThat(smtp.getMessages()).hasSize(++received);
-					final var message = smtp.getMessages().get(received - 1).getMimeMessage();
-					assertThat(message.getSubject()).isEqualTo(value);
-					assertThat(message.getContent().toString().stripTrailing()).isEqualTo(value);
-					assertThat(message.getHeader("X-Example")).containsExactly(value, "retained");
-				}
-			}
-		} finally {
-			if (start != null && start.exitCode == CliExitCode.SUCCESS.code()) {
-				final Invocation stop = invoke(true, "daemon", "stop", "--daemon-instance=retired-values");
-				assertThat(stop.exitCode).as(stop.output).isZero();
-			}
-			smtp.stop();
-		}
+	private void assertLiteralDelivery(final Wiser smtp, final String mode, final String value, final int received) throws Exception {
+		final Invocation result = invoke(true, "send", mode, "--daemon-instance=selector-values",
+				"--email:startingBlank", "--email:from", "sender@example.test", "--email:to", "receiver@example.test",
+				"--email:withSubject", value, "--email:withPlainText", value,
+				"--email:withHeader", "X-Example", value, "--email:withHeader", "X-Example", "retained",
+				"--mailer:withSMTPServer", "127.0.0.1", Integer.toString(smtp.getServer().getPortAllocated()),
+				"--mailer:withProperty", "mail.host", "localhost",
+				"--mailer:withSmtpClientHostname", "localhost",
+				"--mailer:withConnectionPoolCoreSize", "0");
+		assertThat(result.exitCode).as(result.output).isZero();
+		assertThat(smtp.getMessages()).hasSize(received);
+		final var message = smtp.getMessages().get(received - 1).getMimeMessage();
+		assertThat(message.getSubject()).isEqualTo(value);
+		assertThat(message.getContent().toString().stripTrailing()).isEqualTo(value);
+		assertThat(message.getHeader("X-Example")).containsExactly(value, "retained");
 	}
 
 	@Test
