@@ -98,8 +98,27 @@ class DynamicImageResolutionAtomicityTest {
     }
 
     @Test
-    void repeatedLocationsShareOneGeneratedImageAndRepeatedSuccessfulBuildsKeepItsCid() throws Exception {
+    void fileResolutionKeepsCidReuseAndOptionalMissingLocationsDistinct() throws Exception {
         Files.write(images.resolve("logo.png"), new byte[] {1, 2, 3});
+
+        assertOptionalResolutionKeepsMissingLocations();
+        assertRepeatedLocationsUseTheSameLiveFile();
+    }
+
+    private void assertOptionalResolutionKeepsMissingLocations() throws Exception {
+        final EmailPopulatingBuilder draft = mail.emailBuilder().startingBlank()
+                .withImageResolutionConfig(resolution(Source.FILE, false))
+                .withHTMLText(image("logo.png") + image("missing-image-858.png"));
+
+        final Email first = draft.buildEmail();
+        assertThat(first.getEmbeddedImages()).hasSize(1);
+        assertThat(first.getHTMLText()).isEqualTo(image("cid:" + first.getEmbeddedImages().get(0).getName())
+                + image("missing-image-858.png"));
+        assertThat(draft.buildEmail().getEmbeddedImages()).containsExactlyElementsOf(first.getEmbeddedImages());
+        assertThat(draft.getHTMLText()).isEqualTo(first.getHTMLText());
+    }
+
+    private void assertRepeatedLocationsUseTheSameLiveFile() throws Exception {
         final EmailPopulatingBuilder draft = mail.emailBuilder().startingBlank()
                 .withImageResolutionConfig(resolution(Source.FILE, true))
                 .withHTMLText(image("logo.png") + image("logo.png"));
@@ -113,21 +132,6 @@ class DynamicImageResolutionAtomicityTest {
         assertThat(second.getHTMLText()).isEqualTo(first.getHTMLText());
         Files.write(images.resolve("logo.png"), new byte[] {7, 8, 9});
         assertThat(first.getEmbeddedImages().get(0).readAllBytes()).containsExactly((byte) 7, (byte) 8, (byte) 9);
-    }
-
-    @Test
-    void optionalResolutionStillKeepsResolvedImagesAndUnresolvedLocations() throws Exception {
-        Files.write(images.resolve("logo.png"), new byte[] {1, 2, 3});
-        final EmailPopulatingBuilder draft = mail.emailBuilder().startingBlank()
-                .withImageResolutionConfig(resolution(Source.FILE, false))
-                .withHTMLText(image("logo.png") + image("missing-image-858.png"));
-
-        final Email first = draft.buildEmail();
-        assertThat(first.getEmbeddedImages()).hasSize(1);
-        assertThat(first.getHTMLText()).isEqualTo(image("cid:" + first.getEmbeddedImages().get(0).getName())
-                + image("missing-image-858.png"));
-        assertThat(draft.buildEmail().getEmbeddedImages()).containsExactlyElementsOf(first.getEmbeddedImages());
-        assertThat(draft.getHTMLText()).isEqualTo(first.getHTMLText());
     }
 
     @Test
