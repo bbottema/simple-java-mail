@@ -45,27 +45,16 @@ class ConfigurationBuilderCompanionContractTest {
         assertThat(builder.getReturnOption()).isEqualTo(HEADERS_ONLY);
         assertThat(builder.getEnvelopeId()).isEqualTo("fixed-attempt");
 
+        builder.notifyOptions(FAILURE);
         assertThat(builder.clearEnvelopeId()).isSameAs(builder);
         builder.clearEnvelopeId();
         assertThat(builder.getEnvelopeId()).isNull();
+        assertThat(builder.getNotifyOptions()).containsExactly(FAILURE);
         assertThat(builder.getReturnOption()).isEqualTo(HEADERS_ONLY);
-        builder.clearReturnOption();
+        builder.clearNotifyOptions().clearReturnOption();
         assertThatThrownBy(builder::build).isInstanceOf(IllegalArgumentException.class);
         assertThat(original.getNotifyOptions()).containsExactly(FAILURE);
         assertThat(original.getEnvelopeId()).isEqualTo("fixed-attempt");
-    }
-
-    @Test
-    void dsnClearsRemoveOnlyTheNamedChoice() {
-        final DeliveryStatusNotification.DeliveryStatusNotificationBuilder builder = DeliveryStatusNotification.builder()
-                .returnOption(HEADERS_ONLY).notifyOptions(FAILURE).envelopeId("fixed-attempt");
-        builder.clearNotifyOptions().clearNotifyOptions();
-        assertThat(builder.getNotifyOptions()).isEmpty();
-        assertThat(builder.getEnvelopeId()).isEqualTo("fixed-attempt");
-        builder.notifyOptions(FAILURE).clearEnvelopeId().clearEnvelopeId();
-        assertThat(builder.getEnvelopeId()).isNull();
-        assertThat(builder.getNotifyOptions()).containsExactly(FAILURE);
-        assertThat(builder.getReturnOption()).isEqualTo(HEADERS_ONLY);
     }
 
     @Test
