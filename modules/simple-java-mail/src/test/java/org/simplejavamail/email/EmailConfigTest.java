@@ -39,15 +39,6 @@ public class EmailConfigTest {
 	}
 
 	@Test
-	public void emailConstructor_WithoutConfig() {
-		Email email = SimpleJavaMail.withConfig(ConfigLoader.builder().load()).emailBuilder().startingBlank().buildEmail();
-		assertThat(email.getFromRecipient()).isNull();
-		assertThat(email.getReplyToRecipients()).isEmpty();
-		assertThat(email.getBounceToRecipient()).isNull();
-		assertThat(email.getRecipients()).isEmpty();
-	}
-
-	@Test
 	public void emailConstructor_WithConfig() {
 		Email email = configuredMail.emailBuilder().startingBlank().buildEmailCompletedWithDefaultsAndOverrides();
 		assertThat(email.getFromRecipient()).isEqualToComparingFieldByField(new Recipient("From Default", "from@default.com", null, null));

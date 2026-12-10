@@ -46,6 +46,10 @@ public class EmailTest {
 	@Test
 	public void blankEmailRetainsItsStringAndEqualityContracts() {
 		final Email emptyEmail = b().buildEmail();
+		assertThat(emptyEmail.getFromRecipient()).isNull();
+		assertThat(emptyEmail.getReplyToRecipients()).isEmpty();
+		assertThat(emptyEmail.getBounceToRecipient()).isNull();
+		assertThat(emptyEmail.getRecipients()).isEmpty();
 		assertThat(emptyEmail).isNotEqualTo(null);
 		assertThat(emptyEmail).isNotEqualTo(22);
 		assertThat(emptyEmail).isEqualTo(emptyEmail);
