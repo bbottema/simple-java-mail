@@ -82,7 +82,9 @@ class SmtpConnectionProbeTest {
         try (Peer server = new Peer(false, peer -> {
             peer.greet("250-localhost\r\n250-size 100\r\n250-SIZE 200\r\n250-\r\n250-X-UNKNOWN one two\r\n250 DSN");
             peer.quit();
-        }); Mailer mailer = factory().mailerBuilder(atEndpoint(session(false), server)).buildMailer()) {
+        }); Mailer mailer = factory().mailerBuilder(atEndpoint(session(false), server))
+                .withTransportModeLoggingOnly(true).buildMailer()) {
+            assertThat(mailer.getOperationalConfig().isTransportModeLoggingOnly()).isTrue();
             final SmtpConnectionReport report = mailer.sync().probeConnection();
             assertThat(report.isSuccessful()).isTrue();
             assertThat(report.getBeforeTls().orElseThrow().getExtensions().get("SIZE")).containsExactly("100", "200");
@@ -127,14 +129,6 @@ class SmtpConnectionProbeTest {
                 assertThat(report.getEffectiveCapabilities()).isEmpty();
                 assertThat(report.getWarnings()).singleElement().asString().contains("64 KiB");
             }
-        }
-    }
-
-    @Test
-    void explicitProbeStillConnectsInLoggingOnlyMode() throws Exception {
-        try (Peer server = new Peer(false, peer -> { peer.greet(PLAIN); peer.quit(); });
-             Mailer mailer = factory().mailerBuilder(atEndpoint(session(false), server)).withTransportModeLoggingOnly(true).buildMailer()) {
-            assertThat(mailer.sync().probeConnection().isSuccessful()).isTrue();
         }
     }
 
