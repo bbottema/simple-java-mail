@@ -68,7 +68,7 @@ class FactorySmimeRoutingTest {
     }
 
     @Test
-    void borrowedCrossFactoryFailoverUsesTheSelectedDestinationCache() throws Exception {
+    void borrowedAndNamedFailoverUseTheirOwnFactoryCachePolicies() throws Exception {
         final SimpleJavaMail primary = factory(0);
         final SimpleJavaMail backup = factory(1);
         final Pkcs12Config keys = loadPkcs12KeyStore();
@@ -80,10 +80,7 @@ class FactorySmimeRoutingTest {
             assertThat(module(primary)).isNull();
             assertThat(entries(backup)).containsOnlyKeys(keys);
         }
-    }
 
-    @Test
-    void namedPrivateDestinationsShareTheCreatingFactoryPolicy() throws Exception {
         final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().withMap(Map.of(
                 ConfigKeys.SMIME_KEY_CACHE_CAPACITY.key(), 0,
                 ConfigKeys.SMTP_HOST.key(), "localhost", ConfigKeys.SMTP_PORT.key(), unusedPort(),
@@ -91,8 +88,8 @@ class FactorySmimeRoutingTest {
                 "simplejavamail.mailers.backup.smtp.host", "localhost",
                 "simplejavamail.mailers.backup.smtp.port", secondServer.getPort())).load());
         try (Mailer mailer = mail.mailerBuilder().buildMailer()) {
-            mailer.sync().sendMail(message(mail, loadPkcs12KeyStore()));
-            assertThat(secondServer.getMessages()).hasSize(1);
+            mailer.sync().sendMail(message(mail, keys));
+            assertThat(secondServer.getMessages()).hasSize(2);
             assertThat(module(mail)).isNotNull();
             assertThat(entries(mail)).isEmpty();
             final Object named = field(mailer, "failoverMailer");
