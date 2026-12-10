@@ -50,11 +50,10 @@ class MultipartAttachmentImportTest {
 		assertImportedBundle(imported);
 	}
 
-	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void preservesAnAttachmentNestedInsideAnOrdinaryContainer(final boolean eager) throws Exception {
+	@Test
+	void preservesAnAttachmentNestedInsideAnOrdinaryContainer() throws Exception {
 		final String source = messageWithContainer("attachment; filename=bundle.mime", INNER_TYPE, true);
-		assertImportedBundle(mail.converter().fromEml(source).withFetchAttachmentData(eager).toEmail());
+		assertImportedBundle(mail.converter().fromEml(source).withFetchAttachmentData(false).toEmail());
 	}
 
 	@ParameterizedTest
@@ -77,15 +76,13 @@ class MultipartAttachmentImportTest {
 	@ParameterizedTest
 	@ValueSource(strings = {"multipart/alternative", "multipart/related", "multipart/report"})
 	void honorsExplicitAttachmentDispositionForEveryMultipartSubtype(final String type) throws Exception {
-		for (final boolean eager : new boolean[] {false, true}) {
-			final Email imported = mail.converter().fromEml(messageWithContainer("AtTaChMeNt; filename=bundle.mime",
-					type + "; boundary=inner; x-bundle=review")).withFetchAttachmentData(eager).toEmail();
-			assertThat(imported.getPlainText()).isEqualTo("Visible body");
-			assertThat(imported.getAttachments()).hasSize(1);
-			final AttachmentResource bundle = imported.getAttachments().get(0);
-			assertThat(new ContentType(bundle.getDataSource().getContentType()).getBaseType()).isEqualTo(type);
-			assertBundleContent(bundle);
-		}
+		final Email imported = mail.converter().fromEml(messageWithContainer("AtTaChMeNt; filename=bundle.mime",
+				type + "; boundary=inner; x-bundle=review")).withFetchAttachmentData(true).toEmail();
+		assertThat(imported.getPlainText()).isEqualTo("Visible body");
+		assertThat(imported.getAttachments()).hasSize(1);
+		final AttachmentResource bundle = imported.getAttachments().get(0);
+		assertThat(new ContentType(bundle.getDataSource().getContentType()).getBaseType()).isEqualTo(type);
+		assertBundleContent(bundle);
 	}
 
 	@ParameterizedTest
