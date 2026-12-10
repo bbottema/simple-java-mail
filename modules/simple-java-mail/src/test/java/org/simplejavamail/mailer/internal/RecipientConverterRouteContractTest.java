@@ -4,6 +4,8 @@ import jakarta.mail.Message.RecipientType;
 import jakarta.mail.Session;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -41,7 +43,15 @@ import static org.simplejavamail.mailer.internal.EmailContractTestSupport.captur
 import static testutil.configcontracts.ConfigurationContractCoverage.invoke;
 import static testutil.configcontracts.ConfigurationContractCoverage.record;
 
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class RecipientConverterRouteContractTest {
+    private EmailContractTestSupport fixture;
+
+    @BeforeAll
+    void prepareFixture(@TempDir final Path directory) throws Exception {
+        fixture = new EmailContractTestSupport(directory);
+    }
+
     static Stream<Method> routes() {
         final Set<ConfigurationAdoptionCatalogue.Owner> legacyOwners = EnumSet.allOf(ConfigurationAdoptionCatalogue.Owner.class);
         legacyOwners.remove(ConfigurationAdoptionCatalogue.Owner.CONVERTER_IMPORT_LIMITS);
@@ -53,8 +63,7 @@ class RecipientConverterRouteContractTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("routes")
-    void eachRoutePreservesItsDeclaredValueAndOwnership(final Method method, @TempDir final Path directory) throws Exception {
-        final EmailContractTestSupport fixture = new EmailContractTestSupport(directory);
+    void eachRoutePreservesItsDeclaredValueAndOwnership(final Method method) throws Exception {
         if (method.getDeclaringClass() == IRecipientBuilder.class) { recipient(method, fixture); }
         else if (method.getDeclaringClass() == IRecipientsBuilder.class) { group(method, fixture); }
         else { converter(method, fixture); }

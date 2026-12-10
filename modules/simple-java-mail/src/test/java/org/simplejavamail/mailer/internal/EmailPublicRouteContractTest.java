@@ -3,6 +3,8 @@ package org.simplejavamail.mailer.internal;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -38,13 +40,20 @@ import static org.simplejavamail.mailer.internal.EmailContractTestSupport.value;
 import static testutil.configcontracts.ConfigurationContractCoverage.invoke;
 import static testutil.configcontracts.ConfigurationContractCoverage.record;
 
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class EmailPublicRouteContractTest {
+    private EmailContractTestSupport fixture;
+
+    @BeforeAll
+    void prepareFixture(@TempDir final Path directory) throws Exception {
+        fixture = new EmailContractTestSupport(directory);
+    }
+
     static Stream<Method> routes() { return EmailContractTestSupport.routes(EmailPopulatingBuilder.class); }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("routes")
-    void everyMessageChoiceOverloadChangesItsIntendedField(final Method method, @TempDir final Path directory) throws Exception {
-        final EmailContractTestSupport fixture = new EmailContractTestSupport(directory);
+    void everyMessageChoiceOverloadChangesItsIntendedField(final Method method) throws Exception {
         final String name = method.getName();
         if (name.contains("PlainText") || name.contains("HTMLText")) { body(method, fixture); }
         else if (name.equals("withSubject") || name.equals("clearSubject")) { scalar(method, fixture, "getSubject", "email.SUBJECT", "old", TEXT); }
