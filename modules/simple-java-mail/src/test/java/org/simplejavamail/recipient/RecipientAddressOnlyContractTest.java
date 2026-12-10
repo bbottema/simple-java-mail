@@ -138,25 +138,6 @@ class RecipientAddressOnlyContractTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = {"(comment only)", " \t "})
-	void recoveredInvalidAddressesAreRejectedBeforeTheSendingCallback(final String source) throws Exception {
-		final Recipient recipient = mail.recipientBuilder().withType(TO).withAddressOnlyFrom(source).build();
-		final Email email = mail.emailBuilder().startingBlank()
-				.from("sender@example.org")
-				.withRecipients(recipient)
-				.withPlainText("No content should reach the sending callback")
-				.buildEmail();
-		final CustomMailer customMailer = mock(CustomMailer.class);
-
-		try (Mailer mailer = mail.mailerBuilder().withSMTPServer("unreachable.example.invalid", 25).withCustomMailer(customMailer).buildMailer()) {
-			assertThatThrownBy(() -> mailer.sync().sendMail(email))
-					.isInstanceOf(MailInvalidAddressException.class)
-					.hasMessage("Invalid TO address: " + source);
-		}
-		verifyNoInteractions(customMailer);
-	}
-
-	@ParameterizedTest
-	@ValueSource(strings = {"(comment only)", " \t "})
 	void emailAddressHelpersRetainSourcesWithoutAMailbox(final String source) {
 		final Email email = validEmailBuilder()
 				.from("Sender", source)
@@ -182,9 +163,19 @@ class RecipientAddressOnlyContractTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = {"(comment only)", " \t "})
-	void recoveredEmailAddressFieldsStillFailValidationBeforeSubmission(final String source) throws Exception {
+	void recoveredAddressesAreRejectedBeforeTheSendingCallback(final String source) throws Exception {
+		final Recipient recipient = mail.recipientBuilder().withType(TO).withAddressOnlyFrom(source).build();
+		final Email recipientEmail = mail.emailBuilder().startingBlank()
+				.from("sender@example.org")
+				.withRecipients(recipient)
+				.withPlainText("No content should reach the sending callback")
+				.buildEmail();
 		final CustomMailer customMailer = mock(CustomMailer.class);
 		try (Mailer mailer = mail.mailerBuilder().withSMTPServer("unreachable.example.invalid", 25).withCustomMailer(customMailer).buildMailer()) {
+			assertThatThrownBy(() -> mailer.sync().sendMail(recipientEmail))
+					.isInstanceOf(MailInvalidAddressException.class)
+					.hasMessage("Invalid TO address: " + source);
+
 			for (final Email email : asList(
 					validEmailBuilder().from("Sender", source).buildEmail(),
 					validEmailBuilder().withReplyTo("Reply", source).buildEmail(),
