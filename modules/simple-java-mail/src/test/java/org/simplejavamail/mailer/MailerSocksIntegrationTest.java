@@ -13,7 +13,6 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
-import org.simplejavamail.api.email.EmailPopulatingBuilder;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.config.ConnectionConfig;
 import org.simplejavamail.api.mailer.config.TransportStrategy;
@@ -22,7 +21,7 @@ import org.simplejavamail.internal.util.MailTransportLifecycleResolver;
 import org.subethamail.smtp.server.SMTPServer;
 import org.subethamail.wiser.Wiser;
 import testutil.ConfigLoaderTestHelper;
-import testutil.EmailHelper;
+import testutil.TestMessages;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -50,6 +49,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 public class MailerSocksIntegrationTest {
 	private static final char[] TLS_KEYSTORE_PASSWORD = "changeit".toCharArray();
 
+	private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 	private final SyncSocksServer socksServer = new SyncSocksServer();
 	private final AtomicInteger acceptedProxyConnections = new AtomicInteger();
 	private RunningSocksServer proxyServer;
@@ -81,7 +81,8 @@ public class MailerSocksIntegrationTest {
 				.withConnectionConfig(ConnectionConfig.builder().withSmtpClientHostname("localhost").build())
 				.withProxyConfig(SocksProxyConfig.builder().withHost("localhost").withPort(proxyServer.getPort()).build())
 				.buildMailer()) {
-			assertSendingEmail(mailer, EmailHelper.createDummyEmailBuilder(true, true, false, false, false, false), false);
+			assertThat(mailer.getProxyConfig().requiresAuthentication()).isFalse();
+			deliverStatusUpdate(mailer, smtpServer);
 		}
 	}
 
@@ -91,7 +92,9 @@ public class MailerSocksIntegrationTest {
 		try (MockedStatic<ModuleLoader> moduleLoader = Mockito.mockStatic(ModuleLoader.class, Mockito.CALLS_REAL_METHODS)) {
 			moduleLoader.when(ModuleLoader::batchModuleAvailable).thenReturn(false);
 			try (Mailer mailer = newAuthenticatedMailer()) {
-				assertSendingEmail(mailer, EmailHelper.createDummyEmailBuilder(true, true, false, false, false, false), false);
+				assertThat(mailer.getProxyConfig().requiresAuthentication()).isTrue();
+				deliverStatusUpdate(mailer, smtpServer);
+				assertAuthenticatedSessionRoute(mailer.getSession());
 				assertThat(Integer.parseInt(mailer.getSession().getProperty("mail.smtp.socks.port"))).isPositive();
 			}
 		}
@@ -113,8 +116,10 @@ public class MailerSocksIntegrationTest {
 	public void testDirectAuthenticatedProxyWithConnectionPool() throws Exception {
 		startPlainSmtpServer();
 		try (Mailer mailer = newAuthenticatedMailer()) {
-			assertSendingEmail(mailer, EmailHelper.createDummyEmailBuilder(true, true, false, false, false, false), false);
-			assertSendingEmail(mailer, EmailHelper.createDummyEmailBuilder(true, true, false, false, false, false), false);
+			deliverStatusUpdate(mailer, smtpServer);
+			assertAuthenticatedSessionRoute(mailer.getSession());
+			deliverStatusUpdate(mailer, smtpServer);
+			assertAuthenticatedSessionRoute(mailer.getSession());
 
 			assertThat(Integer.parseInt(mailer.getSession().getProperty("mail.smtp.socks.port"))).isPositive();
 		}
@@ -124,8 +129,8 @@ public class MailerSocksIntegrationTest {
 	public void testDirectAuthenticatedProxyWithSimpleBatch() throws Exception {
 		startPlainSmtpServer();
 		try (Mailer mailer = newAuthenticatedMailer()) {
-			final Email first = EmailHelper.createDummyEmailBuilder(true, true, false, false, false, false).buildEmail();
-			final Email second = EmailHelper.createDummyEmailBuilder(true, true, false, false, false, false).buildEmail();
+			final Email first = TestMessages.releaseStatusUpdate(mail).buildEmail();
+			final Email second = TestMessages.releaseStatusUpdate(mail).buildEmail();
 
 			mailer.sync().sendMailsInSimpleBatch(Arrays.asList(first, second));
 
@@ -234,15 +239,13 @@ public class MailerSocksIntegrationTest {
 							.withProxyConfig(SocksProxyConfig.builder().withHost("localhost").withPort(proxyServer.getPort()).build())
 							.withTlsConfig(TlsConfig.builder().trustingAllHosts(true).verifyingServerIdentity(false).build())
 							.buildMailer()) {
-				assertSendingEmail(mailer, EmailHelper.createDummyEmailBuilder(true, true, false, false, false, false), false, smtpsServer);
+				assertThat(mailer.getProxyConfig().requiresAuthentication()).isEqualTo(authenticatingProxy);
+				deliverStatusUpdate(mailer, smtpsServer);
+				if (authenticatingProxy) assertAuthenticatedSessionRoute(mailer.getSession());
 			}
 		} finally {
 			smtpsServer.stop();
 		}
-	}
-
-	private void assertSendingEmail(final Mailer mailer, final EmailPopulatingBuilder originalEmailPopulatingBuilder, boolean async) throws Exception {
-		assertSendingEmail(mailer, originalEmailPopulatingBuilder, async, smtpServer);
 	}
 
 	private void startPlainSmtpServer() {
@@ -267,19 +270,12 @@ public class MailerSocksIntegrationTest {
 		}
 	}
 
-	private void assertSendingEmail(final Mailer mailer, final EmailPopulatingBuilder originalEmailPopulatingBuilder, boolean async, final Wiser smtpServer)
-			throws Exception {
-		Email originalEmail = originalEmailPopulatingBuilder.buildEmail();
-
-		if (!async) {
-			mailer.sync().sendMail(originalEmail);
-		} else {
-			mailer.async().sendMail(originalEmail).getCompletion().get(20, TimeUnit.SECONDS);
-		}
+	private void deliverStatusUpdate(final Mailer mailer, final Wiser server) throws Exception {
+		final Email notice = TestMessages.releaseStatusUpdate(mail).buildEmail();
+		mailer.sync().sendMail(notice);
 		assertThat(acceptedProxyConnections).hasValueGreaterThan(0);
-		if (mailer.getProxyConfig().requiresAuthentication()) { assertAuthenticatedSessionRoute(mailer.getSession()); }
-		assertThat(smtpServer.getMessages()).hasSize(1);
-		assertThat(smtpServer.getMessages().remove(0).getMimeMessage().getMessageID()).isEqualTo(originalEmail.getId());
+		assertThat(server.getMessages()).hasSize(1);
+		assertThat(server.getMessages().remove(0).getMimeMessage().getMessageID()).isNotBlank().isEqualTo(notice.getId());
 	}
 
 	private void assertAuthenticatedSessionRoute(final Session session) {

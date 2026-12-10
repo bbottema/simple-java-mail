@@ -23,6 +23,7 @@ import org.simplejavamail.api.outlook.OutlookEmailConversionResult;
 import org.simplejavamail.api.SimpleJavaMail;
 import testutil.ConfigLoaderTestHelper;
 import testutil.EmailHelper;
+import testutil.TestMessages;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -35,7 +36,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.GregorianCalendar;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
@@ -47,7 +47,6 @@ import static jakarta.mail.Message.RecipientType.BCC;
 import static jakarta.mail.Message.RecipientType.CC;
 import static jakarta.mail.Message.RecipientType.TO;
 import static java.lang.String.format;
-import static java.nio.charset.Charset.defaultCharset;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Collections.singletonList;
 import static java.util.Calendar.JUNE;
@@ -365,49 +364,50 @@ public class EmailConverterTest {
 	@Test
 	public void testContentTransferEncodingQuotedPrintable() {
 
-		final Email email = EmailHelper.createDummyEmailBuilder(true, true, false, false, false, false).buildEmail();
+		final Email email = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank()
+				.withPlainText("Release approved.").withHTMLText("<p class='release'>Release approved.</p>").buildEmail();
 		final String eml = normalizeNewlines(EmailConverter.emailToEML(email));
 		final String emlRoundtrip = normalizeNewlines(EmailConverter.emailToEML(EmailConverter.emlToEmail(eml)));
 
 		assertThat(eml).contains("Content-Transfer-Encoding: quoted-printable\n"
 				+ "\n"
-				+ "We should meet up!");
+				+ "Release approved.");
 		assertThat(eml).contains("Content-Transfer-Encoding: quoted-printable\n"
 				+ "\n"
-				+ "<b>We should meet up!</b><img src=3D'cid:thumbsup'>");
+				+ "<p class=3D'release'>Release approved.</p>");
 
 		assertThat(emlRoundtrip).contains("Content-Transfer-Encoding: quoted-printable\n"
 				+ "\n"
-				+ "We should meet up!");
+				+ "Release approved.");
 		assertThat(emlRoundtrip).contains("Content-Transfer-Encoding: quoted-printable\n"
 				+ "\n"
-				+ "<b>We should meet up!</b><img src=3D'cid:thumbsup'>");
+				+ "<p class=3D'release'>Release approved.</p>");
 	}
 
 	@Test
 	public void testContentTransferEncodingBase64() {
 
-		final Email email = EmailHelper.createDummyEmailBuilder(true, true, false, false, false, false)
+		final Email email = TestMessages.meetingCancellation(SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()))
 				.withContentEncodingConfig(ContentEncodingConfig.builder().withContentTransferEncoding(ContentTransferEncoding.BASE_64).build()).buildEmail();
 		final String originalEml = EmailConverter.emailToEML(email);
 		final String eml = normalizeNewlines(originalEml);
 		final String emlRoundtrip = normalizeNewlines(EmailConverter.emailToEML(EmailConverter.emlToEmail(originalEml)));
 
 		assertThat(eml).contains("Content-Transfer-Encoding: base64\n\n"
-				+ asBase64("We should meet up!"));
+				+ asBase64(TestMessages.CANCELLATION_TEXT));
 		assertThat(eml).contains("Content-Transfer-Encoding: base64\n\n"
-				+ asBase64("<b>We should meet up!</b><img src='cid:thumbsup'><img src='cid:fixedNameWithoutFileExtensionForNamedEmbeddedImage'>"));
+				+ asBase64(TestMessages.CANCELLATION_HTML));
 
 		assertThat(emlRoundtrip).contains("Content-Transfer-Encoding: base64\n\n"
-				+ asBase64("We should meet up!"));
+				+ asBase64(TestMessages.CANCELLATION_TEXT));
 		assertThat(emlRoundtrip).contains("Content-Transfer-Encoding: base64\n\n"
-				+ asBase64("<b>We should meet up!</b><img src='cid:thumbsup'><img src='cid:fixedNameWithoutFileExtensionForNamedEmbeddedImage'>"));
+				+ asBase64(TestMessages.CANCELLATION_HTML));
 
-		assertThat(eml).contains("Content-ID: <" + contentIDExtractor(eml, "dresscode.txt") + ">");
-		assertThat(eml).contains("Content-ID: <" + contentIDExtractor(eml, "location.txt") + ">");
-		assertThat(eml).contains("Content-ID: <thumbsup>");
-		assertThat(eml).contains("Content-ID: <" + contentIDExtractor(eml, "fixedNameWithoutFileExtensionForNamedAttachment.txt") + ">");
-		assertThat(eml).contains("Content-ID: <fixedNameWithoutFileExtensionForNamedEmbeddedImage>");
+		assertThat(eml).contains("Content-ID: <" + contentIDExtractor(eml, "agenda.txt") + ">");
+		assertThat(eml).contains("Content-ID: <" + contentIDExtractor(eml, "venue.txt") + ">");
+		assertThat(eml).contains("Content-ID: <organizer>");
+		assertThat(eml).contains("Content-ID: <" + contentIDExtractor(eml, "agenda-copy.txt") + ">");
+		assertThat(eml).contains("Content-ID: <host>");
 	}
 
 	@Test
@@ -673,79 +673,79 @@ public class EmailConverterTest {
 	@Test
 	public void testContentDescriptionAndContentTransferEncoding() throws IOException {
 
-		String dummyAttachment1 = "Cupcake ipsum dolor sit amet donut. Apple pie caramels oat cake fruitcake sesame snaps. Bear claw cotton candy toffee danish sweet roll.";
-		String dummyAttachment2 = "I love pie I love donut sugar plum. I love halvah topping bonbon fruitcake brownie chocolate. Sweet tootsie roll wafer caramels sesame snaps.";
-		String dummyAttachment3 = "Danish chocolate pudding cake bonbon powder bonbon. I love cookie jelly beans cake oat cake. I love I love sweet roll sweet pudding topping icing.";
+		String instructions = "Please review the amended release schedule and return your comments before the end of the planning meeting.";
+		String decision = "The review board approved the proposed dates.";
+		String minutes = "Danish chocolate pudding cake bonbon powder bonbon. I love cookie jelly beans cake oat cake. I love I love sweet roll sweet pudding topping icing.";
 
-		final Email email = EmailHelper.createDummyEmailBuilder(true, true, false, false, false, false)
-				.clearAttachments()
-				.withAttachment(AttachmentResource.builder().withName("dummy text1.txt").withData(dummyAttachment1.getBytes(defaultCharset()), "text/plain").withDescription("This is dummy text1").withContentTransferEncoding(BIT7).build())
-				.withAttachment(AttachmentResource.builder().withName("dummy text2.txt").withDataSource(new ByteArrayDataSource(dummyAttachment2, "text/plain")).withDescription("This is dummy text2").withContentTransferEncoding(BIT7).build())
-				.withAttachments(asList(AttachmentResource.builder().withName("dummy text3.txt").withDataSource(new ByteArrayDataSource(dummyAttachment3, "text/plain")).withDescription("This is dummy text3").withContentTransferEncoding(BIT7).build()))
-				.withAttachment(AttachmentResource.builder().withName("dummy text4.txt").withDataSource(new ByteArrayDataSource("this should not have a Content-Description header", "text/plain")).withContentTransferEncoding(BIT7).build())
+		final Email email = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank()
+				.withSubject("Review documents").withPlainText("The documents are attached.")
+				.withAttachment(AttachmentResource.builder().withName("review instructions.txt").withData(instructions.getBytes(UTF_8), "text/plain").withDescription("Review instructions").withContentTransferEncoding(BIT7).build())
+				.withAttachment(AttachmentResource.builder().withName("board decision.txt").withDataSource(new ByteArrayDataSource(decision, "text/plain")).withDescription("Board decision").withContentTransferEncoding(BIT7).build())
+				.withAttachments(asList(AttachmentResource.builder().withName("meeting minutes.txt").withDataSource(new ByteArrayDataSource(minutes, "text/plain")).withDescription("Meeting minutes").withContentTransferEncoding(BIT7).build()))
+				.withAttachment(AttachmentResource.builder().withName("cover sheet.txt").withDataSource(new ByteArrayDataSource("Document index", "text/plain")).withContentTransferEncoding(BIT7).build())
 				.buildEmail();
 
 		final String originalEml = EmailConverter.emailToEML(email);
 		final String eml = normalizeNewlines(originalEml);
 		final String emlRoundtrip = normalizeNewlines(EmailConverter.emailToEML(EmailConverter.emlToEmail(originalEml)));
 
-		assertThat(eml).contains("Content-Type: text/plain; name=\"dummy text1.txt\"\n"
+		assertThat(eml).contains("Content-Type: text/plain; name=\"review instructions.txt\"\n"
 				+ "Content-Transfer-Encoding: 7bit\n"
-				+ "Content-Disposition: attachment; filename=\"dummy text1.txt\"\n"
-				+ "Content-ID: <" + contentIDExtractor(eml, "dummy text1.txt") + ">\n"
-				+ "Content-Description: This is dummy text1\n"
+				+ "Content-Disposition: attachment; filename=\"review instructions.txt\"\n"
+				+ "Content-ID: <" + contentIDExtractor(eml, "review instructions.txt") + ">\n"
+				+ "Content-Description: Review instructions\n"
 				+ "\n"
-				+ "Cupcake ipsum dolor sit amet donut. Apple pie caramels oat cake fruitcake sesame snaps. Bear claw cotton candy toffee danish sweet roll.");
-		assertThat(eml).contains("Content-Type: text/plain; name=\"dummy text2.txt\"\n"
+				+ "Please review the amended release schedule and return your comments before the end of the planning meeting.");
+		assertThat(eml).contains("Content-Type: text/plain; name=\"board decision.txt\"\n"
 				+ "Content-Transfer-Encoding: 7bit\n"
-				+ "Content-Disposition: attachment; filename=\"dummy text2.txt\"\n"
-				+ "Content-ID: <" + contentIDExtractor(eml, "dummy text2.txt") + ">\n"
-				+ "Content-Description: This is dummy text2\n"
+				+ "Content-Disposition: attachment; filename=\"board decision.txt\"\n"
+				+ "Content-ID: <" + contentIDExtractor(eml, "board decision.txt") + ">\n"
+				+ "Content-Description: Board decision\n"
 				+ "\n"
-				+ "I love pie I love donut sugar plum. I love halvah topping bonbon fruitcake brownie chocolate. Sweet tootsie roll wafer caramels sesame snaps.");
-		assertThat(eml).contains("Content-Type: text/plain; name=\"dummy text3.txt\"\n"
+				+ "The review board approved the proposed dates.");
+		assertThat(eml).contains("Content-Type: text/plain; name=\"meeting minutes.txt\"\n"
 				+ "Content-Transfer-Encoding: 7bit\n"
-				+ "Content-Disposition: attachment; filename=\"dummy text3.txt\"\n"
-				+ "Content-ID: <" + contentIDExtractor(eml, "dummy text3.txt") + ">\n"
-				+ "Content-Description: This is dummy text3\n"
+				+ "Content-Disposition: attachment; filename=\"meeting minutes.txt\"\n"
+				+ "Content-ID: <" + contentIDExtractor(eml, "meeting minutes.txt") + ">\n"
+				+ "Content-Description: Meeting minutes\n"
 				+ "\n"
 				+ "Danish chocolate pudding cake bonbon powder bonbon. I love cookie jelly beans cake oat cake. I love I love sweet roll sweet pudding topping icing.");
-		assertThat(eml).contains("Content-Type: text/plain; name=\"dummy text4.txt\"\n"
+		assertThat(eml).contains("Content-Type: text/plain; name=\"cover sheet.txt\"\n"
 				+ "Content-Transfer-Encoding: 7bit\n"
-				+ "Content-Disposition: attachment; filename=\"dummy text4.txt\"\n"
-				+ "Content-ID: <" + contentIDExtractor(eml, "dummy text4.txt") + ">\n"
+				+ "Content-Disposition: attachment; filename=\"cover sheet.txt\"\n"
+				+ "Content-ID: <" + contentIDExtractor(eml, "cover sheet.txt") + ">\n"
 				+ "\n"
-				+ "this should not have a Content-Description header");
+				+ "Document index");
 
 		// same assertions on the EML after converting to MimeMessage and back
 
-		assertThat(emlRoundtrip).contains("Content-Type: text/plain; name=\"dummy text1.txt\"\n"
+		assertThat(emlRoundtrip).contains("Content-Type: text/plain; name=\"review instructions.txt\"\n"
 				+ "Content-Transfer-Encoding: 7bit\n"
-				+ "Content-Disposition: attachment; filename=\"dummy text1.txt\"\n"
-				+ "Content-ID: <" + contentIDExtractor(emlRoundtrip, "dummy text1.txt") + ">\n"
-				+ "Content-Description: This is dummy text1\n"
+				+ "Content-Disposition: attachment; filename=\"review instructions.txt\"\n"
+				+ "Content-ID: <" + contentIDExtractor(emlRoundtrip, "review instructions.txt") + ">\n"
+				+ "Content-Description: Review instructions\n"
 				+ "\n"
-				+ "Cupcake ipsum dolor sit amet donut. Apple pie caramels oat cake fruitcake sesame snaps. Bear claw cotton candy toffee danish sweet roll.");
-		assertThat(emlRoundtrip).contains("Content-Type: text/plain; name=\"dummy text2.txt\"\n"
+				+ "Please review the amended release schedule and return your comments before the end of the planning meeting.");
+		assertThat(emlRoundtrip).contains("Content-Type: text/plain; name=\"board decision.txt\"\n"
 				+ "Content-Transfer-Encoding: 7bit\n"
-				+ "Content-Disposition: attachment; filename=\"dummy text2.txt\"\n"
-				+ "Content-ID: <" + contentIDExtractor(emlRoundtrip, "dummy text2.txt") + ">\n"
-				+ "Content-Description: This is dummy text2\n"
+				+ "Content-Disposition: attachment; filename=\"board decision.txt\"\n"
+				+ "Content-ID: <" + contentIDExtractor(emlRoundtrip, "board decision.txt") + ">\n"
+				+ "Content-Description: Board decision\n"
 				+ "\n"
-				+ "I love pie I love donut sugar plum. I love halvah topping bonbon fruitcake brownie chocolate. Sweet tootsie roll wafer caramels sesame snaps.");
-		assertThat(emlRoundtrip).contains("Content-Type: text/plain; name=\"dummy text3.txt\"\n"
+				+ "The review board approved the proposed dates.");
+		assertThat(emlRoundtrip).contains("Content-Type: text/plain; name=\"meeting minutes.txt\"\n"
 				+ "Content-Transfer-Encoding: 7bit\n"
-				+ "Content-Disposition: attachment; filename=\"dummy text3.txt\"\n"
-				+ "Content-ID: <" + contentIDExtractor(emlRoundtrip, "dummy text3.txt") + ">\n"
-				+ "Content-Description: This is dummy text3\n"
+				+ "Content-Disposition: attachment; filename=\"meeting minutes.txt\"\n"
+				+ "Content-ID: <" + contentIDExtractor(emlRoundtrip, "meeting minutes.txt") + ">\n"
+				+ "Content-Description: Meeting minutes\n"
 				+ "\n"
 				+ "Danish chocolate pudding cake bonbon powder bonbon. I love cookie jelly beans cake oat cake. I love I love sweet roll sweet pudding topping icing.");
-		assertThat(emlRoundtrip).contains("Content-Type: text/plain; name=\"dummy text4.txt\"\n"
+		assertThat(emlRoundtrip).contains("Content-Type: text/plain; name=\"cover sheet.txt\"\n"
 				+ "Content-Transfer-Encoding: 7bit\n"
-				+ "Content-Disposition: attachment; filename=\"dummy text4.txt\"\n"
-				+ "Content-ID: <" + contentIDExtractor(emlRoundtrip, "dummy text4.txt") + ">\n"
+				+ "Content-Disposition: attachment; filename=\"cover sheet.txt\"\n"
+				+ "Content-ID: <" + contentIDExtractor(emlRoundtrip, "cover sheet.txt") + ">\n"
 				+ "\n"
-				+ "this should not have a Content-Description header");
+				+ "Document index");
 	}
 
 	private static String contentIDExtractor(String eml, String filename) {

@@ -2,6 +2,8 @@ package org.simplejavamail.api.email;
 
 import org.simplejavamail.api.email.config.DkimConfig;
 import org.simplejavamail.api.email.config.ContentEncodingConfig;
+import jakarta.mail.internet.MimeMessage;
+import jakarta.mail.internet.MimeMultipart;
 import jakarta.mail.util.ByteArrayDataSource;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,6 +14,7 @@ import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.internal.util.NamedDataSource;
 import testutil.ConfigLoaderTestHelper;
 import testutil.EmailHelper;
+import testutil.TestMessages;
 
 import java.io.IOException;
 import java.util.Collection;
@@ -226,13 +229,6 @@ public class EmailTest {
 				b().withPreEncodedAttachment("attachment.txt", "encoded".getBytes(defaultCharset()), "text/plain", BASE_64).buildEmail(), true);
 		assertEmailEqual(b().withPreEncodedAttachment("attachment.txt", "encoded".getBytes(defaultCharset()), "text/plain", BASE_64).buildEmail(),
 				b().withPreEncodedAttachment("attachment.txt", "encoded".getBytes(defaultCharset()), "text/plain", BIT7).buildEmail(), false);
-		// forWardEmail
-		final Email email = EmailHelper.createDummyEmailBuilder(true, false, true, true, false, false).buildEmail();
-		final Email emailOther = EmailHelper.createDummyEmailBuilder(false, true, false, false, false, false).buildEmail();
-		assertEmailEqual(f(email).buildEmail(), f(email).buildEmail(), true);
-		assertEmailEqual(f(email).buildEmail(), b().buildEmail(), false);
-		assertEmailEqual(f(email).buildEmail(), f(emailOther).buildEmail(), false);
-		assertEmailEqual(f(emailOther).buildEmail(), f(emailOther).buildEmail(), true);
 		// recipients various combinations
 		assertEmailEqual(b().withRecipients(EmailHelper.parsedRecipients(null, false, CC, "a@b.c;1@2.3")).buildEmail(), b().withRecipients(EmailHelper.parsedRecipients(null, false, CC, "a@b.c;1@2.3")).buildEmail(), true);
 		assertEmailEqual(b().withRecipients(EmailHelper.parsedRecipients(null, false, CC, "a@b.c;1@2.3")).buildEmail(), b().withRecipients(EmailHelper.parsedRecipients(null, false, CC, "a@b.c")).withRecipients(EmailHelper.parsedRecipients(null, false, CC, "1@2.3")).buildEmail(), true);
@@ -329,9 +325,28 @@ public class EmailTest {
 		return SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank();
 	}
 
-	@NotNull
-	private EmailPopulatingBuilder f(Email email) {
-		return SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().forwarding(email);
+	@Test
+	void forwardsOfScansRetainTheirContentsAndDistinguishTheOriginalSubject() throws Exception {
+		final EmailStartingBuilder messages = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder();
+		final EmailPopulatingBuilder scan = messages.startingBlank().from("scanner@example.org").to("records@example.org")
+				.fixingMessageId("<scan-42@example.org>")
+				.withAttachment("scan.txt", "Delivery note".getBytes(UTF_8), "text/plain")
+				.withEmbeddedImage("preview", TestMessages.meetingBadge(), "image/png");
+		final Email untitled = scan.buildEmail();
+		final Email titled = scan.withSubject("Delivery note").buildEmail();
+		final Email untitledForward = messages.forwarding(untitled).buildEmail();
+		final Email titledForward = messages.forwarding(titled).buildEmail();
+
+		assertEmailEqual(titledForward, messages.forwarding(titled).buildEmail(), true);
+		assertEmailEqual(titledForward, messages.startingBlank().buildEmail(), false);
+		assertEmailEqual(titledForward, untitledForward, false);
+		assertEmailEqual(untitledForward, messages.forwarding(untitled).buildEmail(), true);
+		final MimeMessage enclosed = untitledForward.getEmailToForward();
+		assertThat(enclosed.isMimeType("multipart/mixed")).isTrue();
+		final MimeMultipart parts = (MimeMultipart) enclosed.getContent();
+		assertThat(parts.getCount()).isEqualTo(2);
+		assertThat(parts.getBodyPart(0).isMimeType("multipart/related")).isTrue();
+		assertThat(parts.getBodyPart(1).getFileName()).isEqualTo("scan.txt");
 	}
 
 	@NotNull

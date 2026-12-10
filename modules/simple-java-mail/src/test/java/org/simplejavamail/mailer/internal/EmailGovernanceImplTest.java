@@ -13,7 +13,6 @@ import org.simplejavamail.api.email.Recipient;
 import org.simplejavamail.api.email.config.DeliveryStatusNotification;
 import org.simplejavamail.api.SimpleJavaMail;
 import testutil.ConfigLoaderTestHelper;
-import testutil.EmailHelper;
 
 import java.util.List;
 import java.util.Map;
@@ -98,27 +97,21 @@ public class EmailGovernanceImplTest {
 
     @Test
     public void produceEmailApplyingDefaultsAndOverrides_DispositionNotificationTo() {
+        final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
-        val defaults = EmailHelper.createDummyEmailBuilder(true, false, true, true, false, true)
-                .clearDispositionNotificationTo()
-                .clearReplyTo()
+        val defaults = mail.emailBuilder().startingBlank()
                 .withDispositionNotificationTo("disposition.notificationTo@domain.com")
                 .buildEmail();
-        val overrides1 = EmailHelper.createDummyEmailBuilder(true, false, true, true, false, true)
-                .clearDispositionNotificationTo()
-                .clearReplyTo()
+        val overrides1 = mail.emailBuilder().startingBlank()
                 .withDispositionNotificationTo("disposition.notificationTo.override@domain.com")
                 .buildEmail();
-        val overrides2 = EmailHelper.createDummyEmailBuilder(true, false, true, true, false, true)
-                .clearDispositionNotificationTo()
-                .clearReplyTo()
+        val overrides2 = mail.emailBuilder().startingBlank()
                 .withReplyTo("replyto@domain.com")
                 .withDispositionNotificationTo()
                 .buildEmail();
-        val userEmail = EmailHelper.createDummyEmailBuilder(true, false, true, true, false, true)
-                .clearDispositionNotificationTo()
-                .clearReplyTo()
+        val userEmail = mail.emailBuilder().startingBlank()
                 .from("from@domain.com")
+                .withReturnReceiptTo("independent-receipt@example.org")
                 .withDispositionNotificationTo()
                 .buildEmail();
 
@@ -132,10 +125,12 @@ public class EmailGovernanceImplTest {
 
         EmailAssert.assertThat(new EmailGovernanceImpl(null, defaults, overrides1, null).produceEmailApplyingDefaultsAndOverrides(userEmail))
                 .hasUseReturnReceiptTo(true)
+                .hasUseDispositionNotificationTo(true)
                 .hasDispositionNotificationTo(new Recipient(null, "disposition.notificationTo.override@domain.com", null, null));
 
         EmailAssert.assertThat(new EmailGovernanceImpl(null, defaults, overrides2, null).produceEmailApplyingDefaultsAndOverrides(userEmail))
                 .hasUseReturnReceiptTo(true)
+                .hasUseDispositionNotificationTo(true)
                 .hasDispositionNotificationTo(new Recipient(null, "disposition.notificationTo@domain.com", null, null));
 
         EmailAssert.assertThat(new EmailGovernanceImpl(null, null, overrides2, null).produceEmailApplyingDefaultsAndOverrides(userEmail))
@@ -145,26 +140,19 @@ public class EmailGovernanceImplTest {
 
     @Test
     public void produceEmailApplyingDefaultsAndOverrides_ReturnReceiptTo() {
+        final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
-        val defaults = EmailHelper.createDummyEmailBuilder(true, false, true, true, false, true)
-                .clearReturnReceiptTo()
-                .clearReplyTo()
+        val defaults = mail.emailBuilder().startingBlank()
                 .withReturnReceiptTo("return.receiptTo@domain.com")
                 .buildEmail();
-        val overrides1 = EmailHelper.createDummyEmailBuilder(true, false, true, true, false, true)
-                .clearReturnReceiptTo()
-                .clearReplyTo()
+        val overrides1 = mail.emailBuilder().startingBlank()
                 .withReturnReceiptTo("return.receiptTo.override@domain.com")
                 .buildEmail();
-        val overrides2 = EmailHelper.createDummyEmailBuilder(true, false, true, true, false, true)
-                .clearReturnReceiptTo()
-                .clearReplyTo()
+        val overrides2 = mail.emailBuilder().startingBlank()
                 .withReplyTo("replyto@domain.com")
                 .withReturnReceiptTo()
                 .buildEmail();
-        val userEmail = EmailHelper.createDummyEmailBuilder(true, false, true, true, false, true)
-                .clearReturnReceiptTo()
-                .clearReplyTo()
+        val userEmail = mail.emailBuilder().startingBlank()
                 .from("from@domain.com")
                 .withReturnReceiptTo()
                 .buildEmail();
@@ -192,19 +180,20 @@ public class EmailGovernanceImplTest {
 
     @Test
     public void produceEmailApplyingDefaultsAndOverrides_DeliveryStatusNotification() {
+        final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
-        val defaults = EmailHelper.createDummyEmailBuilder(true, false, true, true, false, true)
+        val defaults = mail.emailBuilder().startingBlank()
                 .withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withDeliveryStatusNotification(HEADERS_ONLY, FAILURE).build())
                 .buildEmail();
-        val overrides = EmailHelper.createDummyEmailBuilder(true, false, true, true, false, true)
+        val overrides = mail.emailBuilder().startingBlank()
                 .withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withDeliveryStatusNotification(FULL_MESSAGE, DELAY).build())
                 .buildEmail();
-        val userEmail = EmailHelper.createDummyEmailBuilder(true, false, true, true, false, true)
+        val userEmail = mail.emailBuilder().startingBlank()
                 .withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withDeliveryStatusNotification(SUCCESS).build())
                 .buildEmail();
-        val userEmailWithoutDsn = EmailHelper.createDummyEmailBuilder(true, false, true, true, false, true)
+        val userEmailWithoutDsn = mail.emailBuilder().startingBlank()
                 .buildEmail();
-        val userEmailIgnoringDsnDefault = EmailHelper.createDummyEmailBuilder(true, false, true, true, false, true)
+        val userEmailIgnoringDsnDefault = mail.emailBuilder().startingBlank()
                 .withTemplateOptions(EmailTemplateOptions.builder().dontApplyDefaultValueFor(DELIVERY_STATUS_NOTIFICATION).build())
                 .buildEmail();
 
@@ -227,16 +216,17 @@ public class EmailGovernanceImplTest {
 
     @Test
     public void produceEmailApplyingDefaultsAndOverrides_PreEncodedAttachmentResources() throws Exception {
+        final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
-        val defaults = EmailHelper.createDummyEmailBuilder(true, false, true, true, false, true)
+        val defaults = mail.emailBuilder().startingBlank()
                 .withAttachment(AttachmentResource.builder().withName("default-preencoded.txt").withDataSource(new ByteArrayDataSource("ZGVmYXVsdA==", "text/plain")).withDescription("default description").withPreEncodedContentTransferEncoding(BASE_64).withContentId("default-attachment-cid").build())
                 .withEmbeddedImage(AttachmentResource.builder().withName("default-logo").withDataSource(new ByteArrayDataSource("ZGVmYXVsdA==", "image/png")).withPreEncodedContentTransferEncoding(BASE_64).withContentId("default-image-cid").build())
                 .buildEmail();
-        val overrides = EmailHelper.createDummyEmailBuilder(true, false, true, true, false, true)
+        val overrides = mail.emailBuilder().startingBlank()
                 .withAttachment(AttachmentResource.builder().withName("override-preencoded.txt").withDataSource(new ByteArrayDataSource("b3ZlcnJpZGU=", "text/plain")).withDescription("override description").withPreEncodedContentTransferEncoding(QUOTED_PRINTABLE).withContentId("override-attachment-cid").build())
                 .withEmbeddedImage(AttachmentResource.builder().withName("override-logo").withDataSource(new ByteArrayDataSource("b3ZlcnJpZGU=", "image/png")).withPreEncodedContentTransferEncoding(QUOTED_PRINTABLE).withContentId("override-image-cid").build())
                 .buildEmail();
-        val userEmail = EmailHelper.createDummyEmailBuilder(true, false, true, true, false, true)
+        val userEmail = mail.emailBuilder().startingBlank()
                 .withAttachment(AttachmentResource.builder().withName("provided-preencoded.txt").withDataSource(new ByteArrayDataSource("cHJvdmlkZWQ=", "text/plain")).withDescription("provided description").withPreEncodedContentTransferEncoding(BASE_64).withContentId("provided-attachment-cid").build())
                 .withEmbeddedImage(AttachmentResource.builder().withName("provided-logo").withDataSource(new ByteArrayDataSource("cHJvdmlkZWQ=", "image/png")).withPreEncodedContentTransferEncoding(BASE_64).withContentId("provided-image-cid").build())
                 .buildEmail();
@@ -245,14 +235,14 @@ public class EmailGovernanceImplTest {
 
         assertThat(resolved.getAttachments())
                 .extracting(AttachmentResource::getName)
-                .containsSubsequence("override-preencoded.txt", "provided-preencoded.txt", "default-preencoded.txt");
+                .containsExactly("override-preencoded.txt", "provided-preencoded.txt", "default-preencoded.txt");
         assertPreEncodedResource(resolved.getAttachments(), "override-preencoded.txt", QUOTED_PRINTABLE, "override description", "override-attachment-cid");
         assertPreEncodedResource(resolved.getAttachments(), "provided-preencoded.txt", BASE_64, "provided description", "provided-attachment-cid");
         assertPreEncodedResource(resolved.getAttachments(), "default-preencoded.txt", BASE_64, "default description", "default-attachment-cid");
 
         assertThat(resolved.getEmbeddedImages())
                 .extracting(AttachmentResource::getName)
-                .containsSubsequence("override-logo", "provided-logo", "default-logo");
+                .containsExactly("override-logo", "provided-logo", "default-logo");
         assertPreEncodedResource(resolved.getEmbeddedImages(), "override-logo", QUOTED_PRINTABLE, null, "override-image-cid");
         assertPreEncodedResource(resolved.getEmbeddedImages(), "provided-logo", BASE_64, null, "provided-image-cid");
         assertPreEncodedResource(resolved.getEmbeddedImages(), "default-logo", BASE_64, null, "default-image-cid");

@@ -5,13 +5,13 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
+import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
-import org.simplejavamail.api.email.config.DkimConfig;
 import org.simplejavamail.converter.EmailConverter;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
 import org.simplejavamail.internal.util.MiscUtil;
 import testutil.ConfigLoaderTestHelper;
-import testutil.EmailHelper;
+import testutil.TestMessages;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mockStatic;
@@ -27,13 +27,7 @@ public class MimeMessageHelper2Test {
 	@Test
 	public void testSignMessageWithDKIM_ShouldFailSpecificallyBecauseDKIMLibraryIsMissing()
 			throws ClassNotFoundException {
-		final Email email = EmailHelper.createDummyEmailBuilder(true, false, false, true, false, false)
-				.signWithDomainKey(DkimConfig.builder()
-						.dkimPrivateKeyData("dummykey")
-						.dkimSigningDomain("moo.com")
-						.dkimSelector("selector")
-						.build())
-				.buildEmail();
+		final Email email = TestMessages.noticeWithInvalidDkimKey(SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()));
 
 		try (MockedStatic<MiscUtil> miscUtilMockedStatic = mockStatic(MiscUtil.class, Mockito.CALLS_REAL_METHODS)) {
 			miscUtilMockedStatic.when(() -> MiscUtil.classAvailable("org.simplejavamail.internal.dkimsupport.DKIMSigner")).thenReturn(false);

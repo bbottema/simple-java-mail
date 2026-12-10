@@ -1,65 +1,65 @@
 package org.simplejavamail.email.internal;
 
-import jakarta.mail.util.ByteArrayDataSource;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
+import org.simplejavamail.api.email.AttachmentResource;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
+import org.simplejavamail.api.email.Recipient;
+import org.simplejavamail.config.ConfigKeys;
 import org.simplejavamail.config.ConfigLoader;
 import org.simplejavamail.config.ConfigLoader.Property;
 import org.simplejavamail.api.SimpleJavaMail;
 import testutil.ConfigLoaderTestHelper;
-import testutil.EmailHelper;
+import testutil.TestMessages;
 
-import java.io.IOException;
-import java.nio.charset.Charset;
-import java.util.Base64;
 import java.util.Properties;
 
 import static demo.ResourceFolderHelper.determineResourceFolder;
-import static jakarta.mail.Message.RecipientType.TO;
 import static org.assertj.core.api.Assertions.assertThat;
 
 public class EmailPopulatingBuilderUsingDefaultsFromPropertyFileTest {
 	@Test
-	public void propertyFileDraftKeepsStandardAndExplicitOptionalChoices()
-			throws IOException {
-		final String base64StringOfThumbsupImage = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABeElEQVRYw2NgoAAYGxu3GxkZ7TY1NZVloDcAWq4MxH+B+D8Qv3FwcOCgtwM6oJaDMTAUXOhmuYqKCjvQ0pdoDrCnmwNMTEwakC0H4u8GBgYC9Ap6DSD+iewAoIPm0ctyLqBlp9F8/x+YE4zpYT8T0LL16JYD8U26+B7oyz4sloPwenpYno3DchCeROsUbwa05A8eB3wB4kqgIxOAuArIng7EW4H4EhC/B+JXQLwDaI4ryZaDSjeg5mt4LCcFXyIn1fdSyXJQVt1OtMWGhoai0OD8T0W8GohZifE1PxD/o7LlsPLiFNAKRrwOABWptLAcqc6QGDAHQEOAYaAc8BNotsJAOgAUAosG1AFA/AtUoY3YEFhKMAvS2AE7iC1+WaG1H6gY3gzE36hUFJ8mqzbU1dUVBBqQBzTgIDQRkWo5qCZdpaenJ0Zx1aytrc0DDB0foIG1oAYKqC0IZK8D4n1AfA6IzwPxXpCFoGoZVEUDaRGGUTAKRgEeAAA2eGJC+ETCiAAAAABJRU5ErkJggg==";
-		ByteArrayDataSource namedAttachment = new ByteArrayDataSource("Black Tie Optional", "text/plain");
-		namedAttachment.setName("dresscode-ignored-because-of-override.txt");
-		ByteArrayDataSource namedEmbeddedImage = new ByteArrayDataSource(Base64.getDecoder().decode(base64StringOfThumbsupImage), "image/png");
-		namedEmbeddedImage.setName("thumbsupNamed-ignored-because-of-override.png");
+	public void propertyFileDraftKeepsStandardAndExplicitOptionalChoices() {
+		final SimpleJavaMail factory = withFixedPropertyPath(Property.SMIME_ENCRYPTION_CERTIFICATE);
+		assertThat(factory.getConfig().get(ConfigKeys.DEFAULT_SUBJECT)).isEqualTo("Default Subject");
+		final EmailPopulatingBuilder builder = TestMessages.meetingCancellation(factory);
+		final Email draft = builder.buildEmail();
 
-		final EmailPopulatingBuilder builder = withFixedPropertyPath(Property.SMIME_ENCRYPTION_CERTIFICATE)
-				.emailBuilder().startingBlank()
-				.from("lollypop", "lol.pop@somemail.com")
-				.withRecipients(EmailHelper.parsedRecipients("C.Cane", true, TO, "candycane@candyshop.org"))
-				.withPlainText("We should meet up!")
-				.withHTMLText("<b>We should meet up!</b><img src='cid:thumbsup'><img src='cid:fixedNameWithoutFileExtensionForNamedEmbeddedImage'>")
-				.withSubject("hey")
-				.withAttachment("dresscode.txt", namedAttachment)
-				.withAttachment("location.txt", "On the moon!".getBytes(Charset.defaultCharset()), "text/plain")
-				.withEmbeddedImage("thumbsup", Base64.getDecoder().decode(base64StringOfThumbsupImage), "image/png")
-				.withAttachment("fixedNameWithoutFileExtensionForNamedAttachment", namedAttachment)
-				.withEmbeddedImage("fixedNameWithoutFileExtensionForNamedEmbeddedImage", namedEmbeddedImage);
+		assertThat(draft.getSubject()).isEqualTo("Planning cancelled");
+		assertThat(draft.getPlainText()).isEqualTo(TestMessages.CANCELLATION_TEXT);
+		assertThat(draft.getHTMLText()).isEqualTo(TestMessages.CANCELLATION_HTML);
+		assertThat(draft.getFromRecipient().getAddress()).isEqualTo("planning@example.test");
+		assertThat(draft.getRecipients()).extracting(Recipient::getAddress).containsExactly("attendee@example.test");
+		assertThat(draft.getAttachments()).extracting(AttachmentResource::getName).containsExactly("agenda.txt", "venue.txt", "agenda-copy");
+		assertThat(draft.getEmbeddedImages()).extracting(AttachmentResource::getName).containsExactly("organizer", "host");
+		assertThat(draft.getReplyToRecipients()).isEmpty();
+		assertThat(draft.getBounceToRecipient()).isNull();
+		assertThat(draft.getContentTransferEncoding()).isNull();
+		assertThat(draft.getSmimeSigningConfig()).isNull();
+		assertThat(draft.getSmimeEncryptionConfig()).isNull();
+		assertThat(draft.getUseDispositionNotificationTo()).isNull();
+		assertThat(draft.getUseReturnReceiptTo()).isNull();
+		assertThat(draft.getDispositionNotificationToRecipients()).isEmpty();
+		assertThat(draft.getReturnReceiptToRecipients()).isEmpty();
 
-		final Email email = builder.buildEmail();
-		
-		assertThat(EmailHelper.createDummyEmailBuilder(true, true, false, false, false, false).buildEmail()).isEqualTo(email);
-
-		final Email withOptionals = builder
-				.withReplyTo("lollypop-reply", "lol.pop.reply@somemail.com")
-				.withBounceTo("lollypop-bounce", "lol.pop.bounce@somemail.com")
-				.withDispositionNotificationTo("simple@address.com")
-				.withReturnReceiptTo("Complex Email", "simple@address.com")
-				.withHeader("dummyHeader", "dummyHeaderValue")
-				.withHeader("dummyHeader", "dummyHeaderValue")
-				.withHeader("dummyHeader", "dummyHeaderValueSecond")
-				.withHeader("governanceOverrideTest2", "initial value")
-				.withHeader("anotherDummyHeader", "anotherDummyHeaderValue")
-				.buildEmail();
-		
-		assertThat(EmailHelper.createDummyEmailBuilder(true, false, true, false, false, false).buildEmail()).isEqualTo(withOptionals);
+		final Email explicit = builder.withReplyTo("Editor", "editor@example.test")
+				.withBounceTo("Errors", "errors@example.test")
+				.withDispositionNotificationTo("read@example.test")
+				.withReturnReceiptTo("Receipt desk", "receipts@example.test")
+				.withHeader("X-Team", "Release").withHeader("X-Tag", "review")
+				.withHeader("X-Tag", "review").withHeader("X-Tag", "approved").buildEmail();
+		assertThat(explicit.getReplyToRecipients()).containsExactly(new Recipient("Editor", "editor@example.test", null, null));
+		assertThat(explicit.getBounceToRecipient()).isEqualTo(new Recipient("Errors", "errors@example.test", null, null));
+		assertThat(explicit.getUseDispositionNotificationTo()).isTrue();
+		assertThat(explicit.getDispositionNotificationToRecipients()).containsExactly(new Recipient(null, "read@example.test", null, null));
+		assertThat(explicit.getUseReturnReceiptTo()).isTrue();
+		assertThat(explicit.getReturnReceiptToRecipients()).containsExactly(new Recipient("Receipt desk", "receipts@example.test", null, null));
+		assertThat(explicit.getHeaders().get("X-Team")).containsExactly("Release");
+		assertThat(explicit.getHeaders().get("X-Tag")).containsExactly("review", "approved");
+		assertThat(explicit.getAttachments()).containsExactlyElementsOf(draft.getAttachments());
+		assertThat(explicit.getEmbeddedImages()).containsExactlyElementsOf(draft.getEmbeddedImages());
+		assertThat(draft.getHeaders()).doesNotContainKeys("X-Team", "X-Tag");
 	}
 
 	@SuppressWarnings("SameParameterValue")

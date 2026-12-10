@@ -1,5 +1,6 @@
 package org.simplejavamail.mailer;
 
+import org.simplejavamail.api.email.AttachmentResource;
 import org.simplejavamail.api.email.config.SmimeEncryptionConfig;
 import org.simplejavamail.api.email.config.SmimeSigningConfig;
 import org.simplejavamail.api.mailer.config.ConnectionPoolConfig;
@@ -52,9 +53,9 @@ import org.simplejavamail.converter.EmailConverter;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
 import org.simplejavamail.internal.util.FinalizedMimeMessage;
 import org.simplejavamail.internal.util.MailTransportLifecycleResolver;
-import org.simplejavamail.util.TestDataHelper;
 import testutil.ConfigLoaderTestHelper;
 import testutil.EmailHelper;
+import testutil.TestMessages;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -480,9 +481,10 @@ public class MailerTest {
 	@Test
 	public void testDKIMPriming()
 			throws IOException {
-		final EmailPopulatingBuilder emailPopulatingBuilder = EmailHelper
-				.createDummyEmailBuilder(true, false, false, true, false, false)
-				.from("Mr Sender", "mr.sender@supersecret-testing-domain.com");
+		final EmailPopulatingBuilder emailPopulatingBuilder = simpleJavaMail.emailBuilder().startingBlank()
+				.from("Mr Sender", "mr.sender@supersecret-testing-domain.com").to("review@example.org")
+				.withReplyTo("editor@example.org").withSubject("Signed review")
+				.withPlainText("Review ready.").withHTMLText("<p>Review ready.</p>");
 
 		// System.out.println(printBase64Binary(Files.readAllBytes(Paths.get("D:\\keys\\dkim.der")))); // needs jdk 1.7
 		String privateDERkeyBase64 =
@@ -638,8 +640,10 @@ public class MailerTest {
 	@Test
 	public void testDKIMPrimingAndSmimeCombo()
 			throws IOException {
-		final EmailPopulatingBuilder emailPopulatingBuilder = EmailHelper.createDummyEmailBuilder(true, false, false, true, false, false)
-				.from("sender@supersecret-testing-domain.com");
+		final EmailPopulatingBuilder emailPopulatingBuilder = simpleJavaMail.emailBuilder().startingBlank()
+				.from("sender@supersecret-testing-domain.com").to("review@example.org")
+				.withSubject("Protected review").withPlainText("Internal findings.")
+				.withHTMLText("<p>Internal findings.</p>");
 
 		// System.out.println(printBase64Binary(Files.readAllBytes(Paths.get("D:\\keys\\dkim.der")))); // needs jdk 1.7
 		String privateDERkeyBase64 =
@@ -669,25 +673,24 @@ public class MailerTest {
 	@Test
 	public void testParser()
 			throws Exception {
-		final EmailPopulatingBuilder emailPopulatingBuilderNormal = EmailHelper.createDummyEmailBuilder(true, false, false, true, false, false);
-		
-		// let's try producing and then consuming a MimeMessage ->
-		// (bounce recipient is not part of the Mimemessage but the Envelope and is not received back on the MimeMessage
-		emailPopulatingBuilderNormal.clearBounceTo();
-		emailPopulatingBuilderNormal.fixingSentDate(new GregorianCalendar(2011, APRIL, 1, 3, 51).getTime()); // always generated when producing mime message
-		final Email emailNormal = emailPopulatingBuilderNormal.buildEmail();
-		final MimeMessage mimeMessage = EmailConverter.emailToMimeMessage(emailNormal);
-		final Email emailFromMimeMessage = EmailConverter.mimeMessageToEmail(mimeMessage);
-		
-		TestDataHelper.retrofitLostOriginalAttachmentNames(emailFromMimeMessage);
+		final Email submitted = TestMessages.meetingCancellation(simpleJavaMail)
+				.withReplyTo("Coordinator", "coordinator@example.org").withBounceTo("errors@example.org")
+				.fixingSentDate(new GregorianCalendar(2011, APRIL, 1, 3, 51).getTime()).buildEmail();
+		final MimeMessage mime = EmailConverter.emailToMimeMessage(submitted);
+		final Email parsed = EmailConverter.mimeMessageToEmail(mime);
 
-		assertThat(emailFromMimeMessage.getId()).isEqualTo(mimeMessage.getMessageID());
-		assertThat(emailFromMimeMessage.getSubject()).isEqualTo(emailNormal.getSubject());
-		assertThat(emailFromMimeMessage.getPlainText()).isEqualTo(emailNormal.getPlainText());
-		assertThat(emailFromMimeMessage.getHTMLText()).isEqualTo(emailNormal.getHTMLText());
-		assertThat(emailFromMimeMessage.getRecipients()).isEqualTo(emailNormal.getRecipients());
-		assertThat(emailFromMimeMessage.getAttachments()).hasSameSizeAs(emailNormal.getAttachments());
-		assertThat(emailFromMimeMessage.getEmbeddedImages()).hasSameSizeAs(emailNormal.getEmbeddedImages());
+		assertThat(parsed.getId()).isEqualTo(mime.getMessageID());
+		assertThat(parsed.getSentDate()).isEqualTo(submitted.getSentDate());
+		assertThat(parsed.getSubject()).isEqualTo("Planning cancelled");
+		assertThat(parsed.getPlainText()).isEqualTo(TestMessages.CANCELLATION_TEXT);
+		assertThat(parsed.getHTMLText()).isEqualTo(TestMessages.CANCELLATION_HTML);
+		assertThat(parsed.getRecipients()).isEqualTo(submitted.getRecipients());
+		assertThat(parsed.getReplyToRecipients()).isEqualTo(submitted.getReplyToRecipients());
+		assertThat(parsed.getBounceToRecipient()).isNull();
+		assertThat(parsed.getAttachments()).extracting(AttachmentResource::getName)
+				.containsExactly("agenda.txt", "venue.txt", "agenda-copy.txt");
+		assertThat(parsed.getEmbeddedImages()).extracting(AttachmentResource::getName)
+				.containsExactlyInAnyOrder("organizer", "host");
 	}
 
 	@Test
@@ -741,7 +744,7 @@ public class MailerTest {
 
 	@Test
 	public void testSendMailAndGetReceipt_customMailerHasNoSmtpResponse() throws Exception {
-		final Email email = EmailHelper.createDummyEmailBuilder(true, false, false, true, false, false).buildEmail();
+		final Email email = TestMessages.releaseStatusUpdate(simpleJavaMail).buildEmail();
 		final CustomMailer customMailerMock = mock(CustomMailer.class);
 
 		MailSubmissionReceipt receipt;
@@ -761,7 +764,7 @@ public class MailerTest {
 
 	@Test
 	public void testSendMailAndGetReceipt_loggingOnlyHasExplicitlyUnknownAcceptance() throws Exception {
-		final Email email = EmailHelper.createDummyEmailBuilder(true, false, false, true, false, false).buildEmail();
+		final Email email = TestMessages.releaseStatusUpdate(simpleJavaMail).buildEmail();
 
 		final MailSubmissionReceipt receipt;
 		try (Mailer mailer = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder()
@@ -1097,7 +1100,7 @@ public class MailerTest {
 
 	@Test
 	public void testSimpleBatch_sendEmails_usesCustomMailer() {
-		final Email email = EmailHelper.createDummyEmailBuilder(true, false, false, true, false, false).buildEmail();
+		final Email email = TestMessages.releaseStatusUpdate(simpleJavaMail).buildEmail();
 		final CustomMailer customMailerMock = mock(CustomMailer.class);
 
 		getMailerWithCustomMailer(customMailerMock).sync().sendMailsInSimpleBatch(Arrays.asList(email, email));

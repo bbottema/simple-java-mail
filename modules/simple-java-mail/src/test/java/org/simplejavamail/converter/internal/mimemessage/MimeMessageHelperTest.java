@@ -11,18 +11,19 @@ import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.AttachmentResource;
 import org.simplejavamail.api.email.Email;
-import org.simplejavamail.api.email.config.DkimConfig;
 import org.simplejavamail.converter.EmailConverter;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
 import testutil.ConfigLoaderTestHelper;
-import testutil.EmailHelper;
+import testutil.TestMessages;
 
 import java.io.IOException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 @Tag("fresh-parent-jvm") // ModuleLoader's forced-recheck switch is process-global and cannot be reset.
 public class MimeMessageHelperTest {
@@ -90,13 +91,7 @@ public class MimeMessageHelperTest {
 	@Test
 	public void testSignMessageWithDKIM_ShouldFailSpecificallyBecauseItWillTryToSign()
 			throws ClassNotFoundException {
-		final Email email = EmailHelper.createDummyEmailBuilder(true, false, false, true, false, false)
-				.signWithDomainKey(DkimConfig.builder()
-						.dkimPrivateKeyData("dummykey")
-						.dkimSigningDomain("moo.com")
-						.dkimSelector("selector")
-						.build())
-				.buildEmail();
+		final Email email = TestMessages.noticeWithInvalidDkimKey(SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()));
 		
 		assertThatThrownBy(() -> EmailConverter.emailToMimeMessage(email))
 				.isInstanceOf(Class.forName("org.simplejavamail.internal.dkimsupport.DKIMSigningException"))
@@ -106,8 +101,8 @@ public class MimeMessageHelperTest {
 	@Test
 	public void filenameWithSpaceEncoding() throws IOException, MessagingException {
 		final String fileName = "file name.txt";
-		final Email email = EmailHelper.createDummyEmailBuilder(true, true, false, false, false, false)
-				.clearAttachments().withAttachment(fileName, "abc".getBytes(), "text/plain").buildEmail();
+		final Email email = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank()
+				.withPlainText("See the attached file.").withAttachment(fileName, "abc".getBytes(UTF_8), "text/plain").buildEmail();
 		final MimeMessage mimeMessage = EmailConverter.emailToMimeMessage(email);
 		final BodyPart bodyPart = ((MimeMultipart) mimeMessage.getContent()).getBodyPart(1);
 		ContentType ct = new ContentType(bodyPart.getHeader("Content-Type")[0]);

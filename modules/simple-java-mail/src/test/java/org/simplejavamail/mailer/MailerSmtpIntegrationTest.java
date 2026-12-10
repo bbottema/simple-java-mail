@@ -1,79 +1,72 @@
 package org.simplejavamail.mailer;
 
-import jakarta.activation.DataSource;
-import org.simplejavamail.api.email.config.SmimeSigningConfig;
-import org.simplejavamail.api.email.config.EmailTemplateOptions;
-import org.simplejavamail.api.email.config.ContentEncodingConfig;
-import org.simplejavamail.api.email.config.SmtpDeliveryOptions;
-import org.simplejavamail.api.mailer.config.ValidationConfig;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
 import jakarta.mail.internet.ContentType;
 import jakarta.mail.internet.MimeMessage;
-import jakarta.mail.internet.ParameterList;
+import jakarta.mail.internet.MimeMultipart;
 import jakarta.mail.internet.ParseException;
 import lombok.val;
 import org.jetbrains.annotations.NotNull;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.AttachmentResource;
+import org.simplejavamail.api.email.CalendarMethod;
 import org.simplejavamail.api.email.ContentTransferEncoding;
+import org.simplejavamail.api.email.DecryptionStatus;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailAssert;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
+import org.simplejavamail.api.email.EncryptionStatus;
+import org.simplejavamail.api.email.ProtectionCoverage;
 import org.simplejavamail.api.email.Recipient;
 import org.simplejavamail.api.email.SignatureStatus;
 import org.simplejavamail.api.email.SignatureVerification;
-import org.simplejavamail.api.email.EncryptionStatus;
-import org.simplejavamail.api.email.DecryptionStatus;
-import org.simplejavamail.api.email.ProtectionCoverage;
 import org.simplejavamail.api.email.ValueInspection;
+import org.simplejavamail.api.email.config.ContentEncodingConfig;
 import org.simplejavamail.api.email.config.DkimConfig;
 import org.simplejavamail.api.email.config.OpenPgpReceiveConfig;
 import org.simplejavamail.api.email.config.OpenPgpSigningConfig;
 import org.simplejavamail.api.email.config.SmimeEncryptionConfig;
+import org.simplejavamail.api.email.config.SmimeSigningConfig;
+import org.simplejavamail.api.email.config.SmtpDeliveryOptions;
 import org.simplejavamail.api.mailer.CustomMailer;
 import org.simplejavamail.api.mailer.EmailTooBigException;
+import org.simplejavamail.api.mailer.MailSubmissionReceipt;
+import org.simplejavamail.api.mailer.MailSubmissionStatus;
 import org.simplejavamail.api.mailer.Mailer;
+import org.simplejavamail.api.mailer.MailerRegularBuilder;
 import org.simplejavamail.api.mailer.config.OperationalConfig;
+import org.simplejavamail.api.mailer.config.ValidationConfig;
 import org.simplejavamail.converter.EmailConverter;
-import org.simplejavamail.email.internal.InternalEmailPopulatingBuilder;
-import org.simplejavamail.util.TestDataHelper;
 import testutil.ConfigLoaderTestHelper;
-import testutil.EmailHelper;
+import testutil.TestMessages;
 import testutil.testrules.MimeMessageAndEnvelope;
 import testutil.testrules.SmtpServerExtension;
 
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.security.KeyPairGenerator;
-import java.util.Calendar;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collection;
 import java.util.Date;
-import java.util.GregorianCalendar;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 
 import static demo.ResourceFolderHelper.determineResourceFolder;
 import static jakarta.mail.Message.RecipientType.TO;
 import static java.lang.String.format;
-import static java.util.Collections.list;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Collections.singletonList;
-import static java.util.Optional.ofNullable;
-import static java.util.stream.Collectors.toList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.data.MapEntry.entry;
 import static org.simplejavamail.api.email.ContentTransferEncoding.BIT7;
 import static org.simplejavamail.api.email.config.DeliveryStatusNotification.NotifyOption.FAILURE;
@@ -82,13 +75,11 @@ import static org.simplejavamail.converter.EmailConverter.mimeMessageToEmail;
 import static org.simplejavamail.converter.EmailConverter.mimeMessageToEmailBuilder;
 import static org.simplejavamail.internal.util.MiscUtil.normalizeNewlines;
 import static org.simplejavamail.internal.util.Preconditions.checkNonEmptyArgument;
-import static org.simplejavamail.internal.util.Preconditions.verifyNonnullOrEmpty;
 import static org.simplejavamail.util.TestDataHelper.loadPkcs12KeyStore;
-import static testutil.EmailHelper.readOutlookMessage;
+import static testutil.TestMessages.archivedOutlookMeeting;
 import static testutil.testrules.ReceivedMailAssertions.assertEnvelopeMatches;
 
-/** Exercises received MIME against an embedded server; no external mail account or privileged port is needed. */
-@SuppressWarnings("unused")
+/** Verifies the SMTP envelope and received MIME on an embedded Wiser server. */
 @Timeout(45)
 public class MailerSmtpIntegrationTest {
 
@@ -105,68 +96,163 @@ public class MailerSmtpIntegrationTest {
 	static final SmtpServerExtension smtpServerExtension = new SmtpServerExtension(0, USERNAME, PASSWORD);
 
 
-	private Mailer mailer;
+	private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
 
-	// FIXME the builder should be reusable, but it fails this test when resused as a (static) field instance
-	private static EmailPopulatingBuilder EMAIL_DEFAULTS() {
-		return SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank()
-			.withHeader("governanceOverrideTest1", "ignored")
-			.withHeader("governanceDefaultTest1", "defaulted");
-	}
-	private static EmailPopulatingBuilder EMAIL_OVERRIDES() {
-		return SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank()
-				.withHeader("governanceOverrideTest1", "overridden") // overrides header from defaults-mail
-				.withHeader("governanceOverrideTest2", "also overridden"); // overrides header from in-mail
-	}
-
-	@BeforeEach
-	public void setup() {
-		mailer = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder()
+	private MailerRegularBuilder<?> smtpMailer() {
+		return mail.mailerBuilder()
 				.withSMTPServer("localhost", smtpServerExtension.getPort(), USERNAME, PASSWORD)
 				.withProperty("mail.host", "localhost")
-				.withProperty("mail.smtp.localhost", "localhost")
-				.withEmailDefaults(EMAIL_DEFAULTS().buildEmail())
-				.withEmailOverrides(EMAIL_OVERRIDES().buildEmail())
-				.buildMailer();
+				.withProperty("mail.smtp.localhost", "localhost");
 	}
 
-	@AfterEach
-	void closeMailer() throws Exception {
-		if (mailer != null) {
-			mailer.close();
+	private MimeMessageAndEnvelope deliver(final Email email) throws Exception {
+		try (Mailer mailer = smtpMailer().buildMailer()) {
+			return deliver(mailer, email);
+		}
+	}
+
+	private MimeMessageAndEnvelope deliver(final Mailer mailer, final Email email) throws MessagingException {
+		mailer.sync().sendMail(email);
+		return smtpServerExtension.getOnlyMessage();
+	}
+
+	@Test
+	void redirectsTheEnvelopeWhileKeepingTheVisibleRecipient() throws Exception {
+		final Email message = mail.emailBuilder().startingBlank()
+				.from("Scheduler", "scheduler@example.test")
+				.to("Team", "team@example.test")
+				.withOverrideReceivers(mail.recipientBuilder().to("Test inbox", "test-inbox@example.test"))
+				.withBounceTo("Delivery errors", "bounces@example.test")
+				.withSubject("Review moved to 10:00")
+				.withPlainText("Please update your calendar.")
+				.buildEmail();
+
+		final MimeMessageAndEnvelope delivery = deliver(message);
+		assertThat(delivery.getEnvelopeReceiver()).isEqualTo("test-inbox@example.test");
+		assertThat(delivery.getEnvelopeSender()).isEqualTo("bounces@example.test");
+		final Email received = mimeMessageToEmail(delivery.getMimeMessage());
+		EmailAssert.assertThat(received).hasOnlyRecipients(new Recipient("Team", "team@example.test", TO, null))
+				.hasFromRecipient(new Recipient("Scheduler", "scheduler@example.test", null, null));
+		assertThat(received.getOverrideReceivers()).isEmpty();
+		assertThat(received.getBounceToRecipient()).isNull();
+	}
+
+	@Test
+	void asyncDeliveryAssignsAnIdAndDateToAPlainStatusUpdate() throws Exception {
+		final Email message = TestMessages.releaseStatusUpdate(mail).buildEmail();
+		assertThat(message.getId()).isNull();
+		assertThat(message.getSentDate()).isNull();
+		final Instant started = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+		try (Mailer mailer = smtpMailer().buildMailer()) {
+			final MailSubmissionReceipt receipt = mailer.async().sendMail(message).getCompletion().get(20, TimeUnit.SECONDS);
+			final MimeMessageAndEnvelope delivery = smtpServerExtension.getOnlyMessage();
+			assertEnvelopeMatches(delivery, message);
+			final Email received = mimeMessageToEmail(delivery.getMimeMessage());
+			assertThat(receipt.getStatus()).isEqualTo(MailSubmissionStatus.ACCEPTED);
+			assertThat(received.getId()).isNotBlank().isEqualTo(receipt.getEmailId()).isEqualTo(message.getId());
+			assertThat(received.getSentDateAsInstant()).isBetween(started, Instant.now());
+			EmailAssert.assertThat(received).hasSubject("Build 42 passed").hasPlainText("All release checks passed.\r\n")
+					.hasOnlyRecipients(new Recipient("Release team", "releases@example.test", TO, null))
+					.hasReplyToRecipients(new Recipient("Build service", "build@example.test", null, null));
+			assertThat(delivery.getMimeMessage().getHeader("Reply-To")).isNull();
 		}
 	}
 
 	@Test
-	public void createMailSession_TestOverrideReceivers()
-			throws MessagingException, ExecutionException, InterruptedException {
-        EmailPopulatingBuilder dummyEmailBuilder = EmailHelper.createDummyEmailBuilder(true, true, false, true, false, false)
-				.withOverrideReceivers(new Recipient("override", "override@override.com", null, null));
-		assertSendingEmail(dummyEmailBuilder, true, false, false, false, false);
+	void multipartCancellationRetainsItsBodyAlternativesAndNamedResources() throws Exception {
+		final Email cancellation = TestMessages.meetingCancellation(mail)
+				.withReplyTo("Coordinator", "coordinator@example.test").buildEmail();
+
+		final MimeMessageAndEnvelope delivery = deliver(cancellation);
+		assertEnvelopeMatches(delivery, cancellation);
+		final MimeMessage wire = delivery.getMimeMessage();
+		final MimeMultipart mixed = (MimeMultipart) wire.getContent();
+		assertThat(wire.isMimeType("multipart/mixed")).isTrue();
+		assertThat(mixed.getCount()).isEqualTo(4);
+		final MimeMultipart related = (MimeMultipart) mixed.getBodyPart(0).getContent();
+		assertThat(mixed.getBodyPart(0).isMimeType("multipart/related")).isTrue();
+		assertThat(related.getCount()).isEqualTo(3);
+		assertThat(related.getBodyPart(0).isMimeType("multipart/alternative")).isTrue();
+		final MimeMultipart alternatives = (MimeMultipart) related.getBodyPart(0).getContent();
+		assertThat(alternatives.getCount()).isEqualTo(3);
+		assertThat(alternatives.getBodyPart(0).isMimeType("text/plain")).isTrue();
+		assertThat(alternatives.getBodyPart(1).isMimeType("text/html")).isTrue();
+		final ContentType invitation = new ContentType(alternatives.getBodyPart(2).getContentType());
+		assertThat(invitation.getBaseType()).isEqualTo("text/calendar");
+		assertThat(invitation.getParameter("method")).isEqualTo("CANCEL");
+		assertThat(related.getBodyPart(1).getHeader("Content-ID")).containsExactly("<organizer>");
+		assertThat(related.getBodyPart(2).getHeader("Content-ID")).containsExactly("<host>");
+
+		final Email received = mimeMessageToEmail(wire);
+		EmailAssert.assertThat(received).hasSubject("Planning cancelled")
+				.hasPlainText(TestMessages.CANCELLATION_TEXT).hasHTMLText(TestMessages.CANCELLATION_HTML)
+				.hasCalendarMethod(CalendarMethod.CANCEL).hasCalendarText(TestMessages.CANCELLATION_CALENDAR)
+				.hasReplyToRecipients(new Recipient("Coordinator", "coordinator@example.test", null, null));
+		assertThat(received.getAttachments()).extracting(AttachmentResource::getName)
+				.containsExactly("agenda.txt", "venue.txt", "agenda-copy.txt");
+		for (AttachmentResource attachment : received.getAttachments()) {
+			assertAttachmentMetadata(attachment, "text/plain", attachment.getName());
+			assertThat(attachment.getContentTransferEncoding()).isEqualTo(BIT7);
+		}
+		final byte[] agenda = "Budget review\r\nNext release".getBytes(UTF_8);
+		assertThat(received.getAttachments().get(0).readAllBytes()).containsExactly(agenda);
+		assertThat(received.getAttachments().get(1).readAllData(UTF_8)).isEqualTo("Room 2");
+		assertThat(received.getAttachments().get(2).readAllBytes()).containsExactly(agenda);
+		assertThat(received.getEmbeddedImages()).extracting(AttachmentResource::getName)
+				.containsExactlyInAnyOrder("organizer", "host");
+		for (AttachmentResource image : received.getEmbeddedImages()) {
+			assertAttachmentMetadata(image, "image/png", image.getName());
+			assertThat(image.getContentTransferEncoding()).isEqualTo(ContentTransferEncoding.BASE_64);
+			assertThat(image.readAllBytes()).containsExactly(TestMessages.meetingBadge());
+		}
 	}
 
 	@Test
-	public void createMailSession_StandardDummyMailBasicFields_Async()
-			throws MessagingException, ExecutionException, InterruptedException {
-		assertSendingEmail(EmailHelper.createDummyEmailBuilder(true, true, false, true, false, false), true, false, true, false, false);
+	void sendsRepeatedHeadersAndReceiptDestinationsAlongsideMailerTemplates() throws Exception {
+		final Email defaults = mail.emailBuilder().startingBlank()
+				.withHeader("X-Team", "Operations").withHeader("X-Priority-Label", "routine").buildEmail();
+		final Email overrides = mail.emailBuilder().startingBlank()
+				.withHeader("X-Priority-Label", "urgent").withHeader("X-Channel", "on-call").buildEmail();
+		final Email notice = mail.emailBuilder().startingBlank()
+				.from("alerts@example.test").to("operator@example.test").withSubject("Incident assigned")
+				.withPlainText("Please acknowledge incident 42.")
+				.withHeader("X-Incident", "42").withHeader("X-Tag", "database").withHeader("X-Tag", "storage")
+				.withHeader("X-Channel", "requested")
+				.withDispositionNotificationTo("read@example.test")
+				.withReturnReceiptTo("Receipt desk", "receipts@example.test").buildEmail();
+		try (Mailer governed = smtpMailer().withEmailDefaults(defaults).withEmailOverrides(overrides).buildMailer()) {
+			final MimeMessageAndEnvelope delivery = deliver(governed, notice);
+			assertEnvelopeMatches(delivery, notice);
+			final MimeMessage wire = delivery.getMimeMessage();
+			assertThat(wire.getHeader("X-Tag")).containsExactly("database", "storage");
+			assertThat(wire.getHeader("X-Incident")).containsExactly("42");
+			assertThat(wire.getHeader("X-Team")).containsExactly("Operations");
+			assertThat(wire.getHeader("X-Priority-Label")).containsExactly("urgent");
+			assertThat(wire.getHeader("X-Channel")).containsExactly("on-call");
+			final Email received = mimeMessageToEmail(wire);
+			assertThat(received.getHeaders().get("X-Tag")).containsExactly("database", "storage");
+			EmailAssert.assertThat(received).hasUseDispositionNotificationTo(true).hasUseReturnReceiptTo(true)
+					.hasDispositionNotificationTo(new Recipient(null, "read@example.test", null, null))
+					.hasReturnReceiptTo(new Recipient("Receipt desk", "receipts@example.test", null, null));
+		}
 	}
 
 	@Test
-	public void createMailSession_StandardDummyMail_AllFields()
-			throws MessagingException, ExecutionException, InterruptedException {
-		assertSendingEmail(EmailHelper.createDummyEmailBuilder(true, false, false, true, true, true), true, false, false, false, true);
-	}
+	void deliversTheSuppliedMessageIdAndSentDate() throws Exception {
+		final Instant issued = Instant.parse("2025-03-17T09:30:00Z");
+		final Email statement = mail.emailBuilder().startingBlank()
+				.from("billing@example.test").to("customer@example.test")
+				.withSubject("March statement").withPlainText("Your March statement is ready.")
+				.fixingMessageId("<march-statement@example.test>").fixingSentDate(Date.from(issued)).buildEmail();
 
-	@Test
-	public void createMailSession_StandardDummyMail_IncludingCustomHeaders()
-			throws MessagingException, ExecutionException, InterruptedException {
-		assertSendingEmail(EmailHelper.createDummyEmailBuilder(true, false, true, true, false, false), true, false, false, false, false);
-	}
-
-	@Test
-	public void createMailSession_StandardDummyMailWithIdAndSendDate()
-			throws MessagingException, ExecutionException, InterruptedException {
-		assertSendingEmail(EmailHelper.createDummyEmailBuilder("<123@456>", true, false, false, true, true, false, false), true, false, false, true, false);
+		final MimeMessageAndEnvelope delivery = deliver(statement);
+		assertEnvelopeMatches(delivery, statement);
+		final MimeMessage wire = delivery.getMimeMessage();
+		assertThat(wire.getMessageID()).isEqualTo("<march-statement@example.test>");
+		assertThat(wire.getSentDate().toInstant()).isEqualTo(issued);
+		final Email received = mimeMessageToEmail(wire);
+		assertThat(received.getId()).isEqualTo("<march-statement@example.test>");
+		assertThat(received.getSentDateAsInstant()).isEqualTo(issued);
 	}
 
 	@Test
@@ -176,7 +262,6 @@ public class MailerSmtpIntegrationTest {
 		final KeyPairGenerator dkimKeyGenerator = KeyPairGenerator.getInstance("RSA");
 		dkimKeyGenerator.initialize(1024);
 		final byte[] dkimKey = dkimKeyGenerator.generateKeyPair().getPrivate().getEncoded();
-		mailer.getSession().getProperties().setProperty("mail.smtp.allow8bitmime", "true");
 		final Email signed = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank()
 				.from("fixture@supersecret-testing-domain.com")
 				.withRecipients(new Recipient(null, "receiver@example.com", TO, null))
@@ -196,70 +281,86 @@ public class MailerSmtpIntegrationTest {
 						.build())
 				.buildEmail();
 
-		mailer.sync().sendMail(signed);
-		final MimeMessageAndEnvelope capturedMail = smtpServerExtension.getOnlyMessage();
-		final MimeMessage captured = capturedMail.getMimeMessage();
-		final Email verified = EmailConverter.mimeMessageToEmail(captured, null,
-				OpenPgpReceiveConfig.builder().addVerificationKeyRing(publicKey).build());
+		try (Mailer mailer = smtpMailer().buildMailer()) {
+			mailer.getSession().getProperties().setProperty("mail.smtp.allow8bitmime", "true");
+			mailer.sync().sendMail(signed);
+			final MimeMessageAndEnvelope capturedMail = smtpServerExtension.getOnlyMessage();
+			final MimeMessage captured = capturedMail.getMimeMessage();
+			final Email verified = EmailConverter.mimeMessageToEmail(captured, null,
+					OpenPgpReceiveConfig.builder().addVerificationKeyRing(publicKey).build());
 
-		assertThat(capturedMail.getEnvelopeSender()).isEqualTo("bounce@example.com");
-		assertThat(captured.getHeader("DKIM-Signature", null)).isNotBlank();
-		assertThat(verified.getPlainText()).isEqualTo("Héllo over a server advertising 8BITMIME");
-		assertThat(verified.getInspection().getPlainText().getSignatureStatus()).isEqualTo(SignatureStatus.VERIFIED);
-		assertThat(mailer.getSession().getProperty("mail.smtp.allow8bitmime")).isEqualTo("true");
+			assertThat(capturedMail.getEnvelopeSender()).isEqualTo("bounce@example.com");
+			assertThat(captured.getHeader("DKIM-Signature", null)).isNotBlank();
+			assertThat(verified.getPlainText()).isEqualTo("Héllo over a server advertising 8BITMIME");
+			assertThat(verified.getInspection().getPlainText().getSignatureStatus()).isEqualTo(SignatureStatus.VERIFIED);
+			assertThat(mailer.getSession().getProperty("mail.smtp.allow8bitmime")).isEqualTo("true");
+		}
+	}
+
+	private static SmimeSigningConfig outlookSigner() {
+		return SmimeSigningConfig.builder().pkcs12Config(new File(RESOURCES_PKCS + "/smime_keystore.pkcs12"),
+				"letmein", "smime_test_user_alias_rsa", "letmein").signatureAlgorithm(null).build();
 	}
 
 	@Test
-	public void createMailSession_OutlookMessageSmimeSignTest()
-			throws IOException, MessagingException, ExecutionException, InterruptedException {
-		EmailPopulatingBuilder builder = readOutlookMessage("test-messages/HTML mail with replyto and attachment and embedded image.msg")
-				.signWithSmime(SmimeSigningConfig.builder().pkcs12Config(new File(RESOURCES_PKCS + "/smime_keystore.pkcs12"), "letmein", "smime_test_user_alias_rsa", "letmein").signatureAlgorithm(null).build());
-		ReceivedEmail received = assertSendingEmail(builder, false, true, false, true, false);
-		verifyReceivedOutlookEmail(received.email);
-		assertReceivedSmimeProtection(received, true, false, "2.16.840.1.101.3.4.2.1");
+	void deliversAnOutlookMessageWithTheDefaultSmimeSignature() throws Exception {
+		final Email signed = archivedOutlookMeeting().signWithSmime(outlookSigner()).buildEmail();
+		final MimeMessageAndEnvelope delivery = deliver(signed);
+		assertEnvelopeMatches(delivery, signed);
+		final MimeMessage wire = delivery.getMimeMessage();
+		final Email received = mimeMessageToEmail(wire);
+		assertArchivedOutlookContent(signed, received);
+		assertDetachedSignature(wire, "sha-256");
+		assertVerifiedSignature(received, "2.16.840.1.101.3.4.2.1");
+		assertUnencrypted(received);
 	}
 
 	@Test
-	public void createMailSession_OutlookMessageSmimeSignTest_AlternativeSignatureAlgorithm()
-			throws IOException, MessagingException, ExecutionException, InterruptedException {
-		EmailPopulatingBuilder builder = readOutlookMessage("test-messages/HTML mail with replyto and attachment and embedded image.msg")
-				.signWithSmime(SmimeSigningConfig.builder().pkcs12Config(new File(RESOURCES_PKCS + "/smime_keystore.pkcs12"), "letmein", "smime_test_user_alias_dsa", "letmein").signatureAlgorithm("SHA384withDSA").build());
-		ReceivedEmail received = assertSendingEmail(builder, false, true, false, true, false);
-		verifyReceivedOutlookEmail(received.email);
-		assertReceivedSmimeProtection(received, true, false, "2.16.840.1.101.3.4.2.2");
+	void deliversAnOutlookMessageSignedWithSha384AndDsa() throws Exception {
+		final SmimeSigningConfig signer = SmimeSigningConfig.builder()
+				.pkcs12Config(new File(RESOURCES_PKCS + "/smime_keystore.pkcs12"), "letmein", "smime_test_user_alias_dsa", "letmein")
+				.signatureAlgorithm("SHA384withDSA").build();
+		final Email signed = archivedOutlookMeeting().signWithSmime(signer).buildEmail();
+		final MimeMessageAndEnvelope delivery = deliver(signed);
+		assertEnvelopeMatches(delivery, signed);
+		final MimeMessage wire = delivery.getMimeMessage();
+		final Email received = mimeMessageToEmail(wire);
+		assertArchivedOutlookContent(signed, received);
+		assertDetachedSignature(wire, "sha-384");
+		assertVerifiedSignature(received, "2.16.840.1.101.3.4.2.2");
+		assertUnencrypted(received);
 	}
 
 	@Test
-	public void createMailSession_OutlookMessageIgnoresDefaultSmimeSigningTest()
-			throws Exception {
-		// override the default from the @BeforeEach test
-		mailer.close();
-		mailer = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder()
-				.withSMTPServer("localhost", smtpServerExtension.getPort(), USERNAME, PASSWORD)
-				.withEmailDefaults(EMAIL_DEFAULTS()
-						.signWithSmime(SmimeSigningConfig.builder().pkcs12Config(new File(RESOURCES_PKCS + "/smime_keystore.pkcs12"), "letmein", "smime_test_user_alias_rsa", "letmein").signatureAlgorithm(null).build())
-						.buildEmail())
-				.withEmailOverrides(EMAIL_OVERRIDES()
-						.buildEmail())
-				.buildMailer();
-
-		EmailPopulatingBuilder builder = readOutlookMessage("test-messages/HTML mail with replyto and attachment and embedded image.msg");
+	void anImportedOutlookMessageSkipsDefaultSigningAndStillAcceptsHeaderOverrides() throws Exception {
+		final Email defaults = mail.emailBuilder().startingBlank()
+				.signWithSmime(outlookSigner()).withHeader("X-Default-Policy", "sign").buildEmail();
+		final Email overrides = mail.emailBuilder().startingBlank().withHeader("X-Delivery-Policy", "archive").buildEmail();
+		final EmailPopulatingBuilder builder = archivedOutlookMeeting();
+		final Email original = builder.buildEmail();
 		assertThat(builder.getTemplateOptions().isIgnoreDefaults()).isTrue();
-		assertThat(mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(builder.buildEmail()).getSmimeSigningConfig()).isNull();
-		ReceivedEmail received = assertSendingEmail(builder, false, false, false, true, false);
-
-		// Outlook conversion preserves source content and deliberately opts out of mailer defaults.
-		assertThat(builder.getSmimeSigningConfig()).isNull();
-		assertThat(received.email.getSmimeEncryptionConfig()).isNull();
-
-		verifyReceivedOutlookEmail(received.email);
-		assertReceivedSmimeProtection(received, false, false, null);
+		try (Mailer governed = smtpMailer().withEmailDefaults(defaults).withEmailOverrides(overrides).buildMailer()) {
+			assertThat(governed.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(original).getSmimeSigningConfig()).isNull();
+			final MimeMessageAndEnvelope delivery = deliver(governed, original);
+			assertEnvelopeMatches(delivery, original);
+			final MimeMessage wire = delivery.getMimeMessage();
+			assertThat(wire.getHeader("X-Default-Policy")).isNull();
+			assertThat(wire.getHeader("X-Delivery-Policy")).containsExactly("archive");
+			final Email received = mimeMessageToEmail(wire);
+			assertArchivedOutlookContent(original, received);
+			assertUnsigned(received);
+			assertUnencrypted(received);
+			assertThat(builder.getSmimeSigningConfig()).isNull();
+			assertThat(received.getSmimeEncryptionConfig()).isNull();
+		}
 	}
 
 	@Test
 	public void testOutlookMessageWithNestedOutlookMessageAttachmentThatHasItsOwnNestedAttachment() throws IOException {
-		InputStream resourceAsStream = EmailHelper.class.getClassLoader().getResourceAsStream("test-messages/#298 Email with nested msg with own attachment.msg");
-		Email email = EmailConverter.outlookMsgToEmail(checkNonEmptyArgument(resourceAsStream, "resourceAsStream"));
+		final Email email;
+		try (InputStream input = getClass().getResourceAsStream("/test-messages/#298 Email with nested msg with own attachment.msg")) {
+			email = EmailConverter.outlookMsgToEmail(checkNonEmptyArgument(input, "input"));
+		}
 
 		assertThat(email.getAttachments()).hasSize(2);
 		assertThat(email.getAttachments().get(1).getName()).isEqualTo("This msg file is an attachment.eml");
@@ -279,54 +380,80 @@ public class MailerSmtpIntegrationTest {
 	}
 
 	@Test
-	public void createMailSession_OutlookMessageSmimeEncryptTest()
-			throws IOException, MessagingException, ExecutionException, InterruptedException {
-		EmailPopulatingBuilder builder = readOutlookMessage("test-messages/HTML mail with replyto and attachment and embedded image.msg")
-				.encryptWithSmime(SmimeEncryptionConfig.builder()
-						.x509Certificate(new File(RESOURCES_PKCS + "/smime_test_user.pem.standard.crt"))
-						.build());
-		ReceivedEmail received = assertSendingEmail(builder, false, true, false, true, false);
-		verifyReceivedOutlookEmail(received.email);
-		assertReceivedSmimeProtection(received, false, true, null);
+	void deliversAnEncryptedOutlookMessage() throws Exception {
+		final Email message = archivedOutlookMeeting().encryptWithSmime(SmimeEncryptionConfig.builder()
+				.x509Certificate(new File(RESOURCES_PKCS + "/smime_test_user.pem.standard.crt")).build()).buildEmail();
+		final MimeMessageAndEnvelope delivery = deliver(message);
+		assertEnvelopeMatches(delivery, message);
+		final MimeMessage wire = delivery.getMimeMessage();
+		final Email decrypted = mimeMessageToEmailBuilder(wire, loadPkcs12KeyStore()).buildEmail();
+		assertArchivedOutlookContent(message, decrypted);
+		assertEncryptedEnvelope(wire, decrypted);
+		assertUnsigned(decrypted);
 	}
 
 	@Test
-	public void createMailSession_OutlookMessageSmimeEncryptTest_AlternativeAlgorithms()
-			throws IOException, MessagingException, ExecutionException, InterruptedException {
-		EmailPopulatingBuilder builder = readOutlookMessage("test-messages/HTML mail with replyto and attachment and embedded image.msg")
-				.encryptWithSmime(SmimeEncryptionConfig.builder()
-						.x509Certificate(new File(RESOURCES_PKCS + "/smime_test_user.pem.standard.crt"))
-						.keyEncapsulationAlgorithm("RSA_OAEP_SHA384")
-						.cipherAlgorithm("AES256_CBC")
-						.build());
-		ReceivedEmail received = assertSendingEmail(builder, false, true, false, true, false);
-		verifyReceivedOutlookEmail(received.email);
-		assertReceivedSmimeProtection(received, false, true, null);
+	void deliversAnOutlookMessageEncryptedWithOaepAndAes256() throws Exception {
+		final Email message = archivedOutlookMeeting().encryptWithSmime(SmimeEncryptionConfig.builder()
+				.x509Certificate(new File(RESOURCES_PKCS + "/smime_test_user.pem.standard.crt"))
+				.keyEncapsulationAlgorithm("RSA_OAEP_SHA384").cipherAlgorithm("AES256_CBC").build()).buildEmail();
+		final MimeMessageAndEnvelope delivery = deliver(message);
+		assertEnvelopeMatches(delivery, message);
+		final MimeMessage wire = delivery.getMimeMessage();
+		final Email decrypted = mimeMessageToEmailBuilder(wire, loadPkcs12KeyStore()).buildEmail();
+		assertArchivedOutlookContent(message, decrypted);
+		assertEncryptedEnvelope(wire, decrypted);
+		assertUnsigned(decrypted);
 	}
 
 	@Test
-	public void createMailSession_OutlookMessageSmimeSignEncryptTest()
-			throws IOException, MessagingException, ExecutionException, InterruptedException {
-		EmailPopulatingBuilder builder = readOutlookMessage("test-messages/HTML mail with replyto and attachment and embedded image.msg")
-				.signWithSmime(SmimeSigningConfig.builder().pkcs12Config(new File(RESOURCES_PKCS + "/smime_keystore.pkcs12"), "letmein", "smime_test_user_alias_rsa", "letmein").signatureAlgorithm(null).build())
-				.encryptWithSmime(SmimeEncryptionConfig.builder()
-						.x509Certificate(new File(RESOURCES_PKCS + "/smime_test_user.pem.standard.crt"))
-						.build());
-		ReceivedEmail received = assertSendingEmail(builder, false, true, false, true, false);
-		verifyReceivedOutlookEmail(received.email);
-		assertReceivedSmimeProtection(received, true, true, "2.16.840.1.101.3.4.2.1");
+	void aSignedOutlookMessageRetainsItsSignatureInsideTheEncryptedEnvelope() throws Exception {
+		final Email message = archivedOutlookMeeting().signWithSmime(outlookSigner()).encryptWithSmime(SmimeEncryptionConfig.builder()
+				.x509Certificate(new File(RESOURCES_PKCS + "/smime_test_user.pem.standard.crt")).build()).buildEmail();
+		final MimeMessageAndEnvelope delivery = deliver(message);
+		assertEnvelopeMatches(delivery, message);
+		final MimeMessage wire = delivery.getMimeMessage();
+		final Email decrypted = mimeMessageToEmailBuilder(wire, loadPkcs12KeyStore()).buildEmail();
+		assertArchivedOutlookContent(message, decrypted);
+		assertEncryptedEnvelope(wire, decrypted);
+		assertVerifiedSignature(decrypted, "2.16.840.1.101.3.4.2.1");
 	}
 
 	@Test
-	public void testEncryptSendAndReceiveDecrypt()
-			throws MessagingException, ExecutionException, InterruptedException {
-		val builder = EmailHelper.createDummyEmailBuilder(null, true, true, true, false, false, false, false)
+	void decryptsAConfidentialReportAndPreservesItsReadReceiptDestination() throws Exception {
+		final Email report = mail.emailBuilder().startingBlank()
+				.from("Review board", "board@example.test").to("Reviewer", "reviewer@example.test")
+				.withSubject("Confidential review").withPlainText("Open the attached findings.")
+				.withHTMLText("<p>Open the attached findings.</p>")
+				.withAttachment("findings.txt", "Review approved".getBytes(UTF_8), "text/plain")
+				.withDispositionNotificationTo("ack@example.test")
+				.withReturnReceiptTo("Receipt desk", "receipts@example.test")
+				.withHeader("X-Classification", "draft")
 				.encryptWithSmime(SmimeEncryptionConfig.builder()
-						.x509Certificate(new File(RESOURCES_PKCS + "/smime_test_user.pem.standard.crt"))
-						.build());
-
-		ReceivedEmail received = assertSendingEmail(builder, false, true, false, false, false);
-		assertReceivedSmimeProtection(received, false, true, null);
+						.x509Certificate(new File(RESOURCES_PKCS + "/smime_test_user.pem.standard.crt")).build()).buildEmail();
+		final Email defaults = mail.emailBuilder().startingBlank().withHeader("X-Department", "Audit").buildEmail();
+		final Email overrides = mail.emailBuilder().startingBlank().withHeader("X-Classification", "confidential").buildEmail();
+		final MimeMessageAndEnvelope delivery;
+		try (Mailer governed = smtpMailer().withEmailDefaults(defaults).withEmailOverrides(overrides).buildMailer()) {
+			delivery = deliver(governed, report);
+		}
+		assertEnvelopeMatches(delivery, report);
+		final MimeMessage wire = delivery.getMimeMessage();
+		final Email clear = mimeMessageToEmailBuilder(wire, loadPkcs12KeyStore()).buildEmail();
+		assertEncryptedEnvelope(wire, clear);
+		assertUnsigned(clear);
+		EmailAssert.assertThat(clear).hasSubject("Confidential review").hasPlainText("Open the attached findings.")
+				.hasHTMLText("<p>Open the attached findings.</p>")
+				.hasFromRecipient(new Recipient("Review board", "board@example.test", null, null))
+				.hasOnlyRecipients(new Recipient("Reviewer", "reviewer@example.test", TO, null))
+				.hasDispositionNotificationTo(new Recipient(null, "ack@example.test", null, null))
+				.hasReturnReceiptTo(new Recipient("Receipt desk", "receipts@example.test", null, null));
+		assertThat(clear.getHeaders().get("X-Classification")).containsExactly("confidential");
+		assertThat(clear.getHeaders().get("X-Department")).containsExactly("Audit");
+		assertThat(clear.getAttachments()).singleElement().satisfies(file -> {
+			assertThat(file.getName()).isEqualTo("findings.txt");
+			assertThat(file.readAllData(UTF_8)).isEqualTo("Review approved");
+		});
 	}
 
 	/**
@@ -335,14 +462,13 @@ public class MailerSmtpIntegrationTest {
 	 * This exercises the new {@code encryptMessageWithSmimeForRecipients} code path.
 	 */
 	@Test
-	public void createMailSession_SmimePerRecipientCert_encryptsWithRecipientCert()
-			throws MessagingException, ExecutionException, InterruptedException {
+	public void createMailSession_SmimePerRecipientCert_encryptsWithRecipientCert() throws Exception {
 		val recipientCert = SmimeEncryptionConfig.builder()
 				.x509Certificate(new File(RESOURCES_PKCS + "/smime_test_user.pem.standard.crt"))
 				.build().getX509Certificate();
 
 		// Build email with per-recipient cert only — no email-level encrypt config
-		mailer.sync().sendMail(SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank()
+		val received = deliver(mail.emailBuilder().startingBlank()
 				.from("sender@test.com")
 				.withRecipients(new Recipient("Benny", "benny.bottema@aegon.nl", TO, recipientCert))
 				.withPlainText("Hello, this is per-recipient encrypted!")
@@ -350,12 +476,12 @@ public class MailerSmtpIntegrationTest {
 				.withSubject("Per-recipient S/MIME encryption test")
 				.buildEmail());
 
-		val received = smtpServerExtension.getOnlyMessage();
 		// Decrypt using the matching PKCS12 keystore — must succeed, proving the recipient cert was used
 		val decryptedEmail = mimeMessageToEmailBuilder(received.getMimeMessage(), loadPkcs12KeyStore()).buildEmail();
 
 		assertThat(normalizeNewlines(decryptedEmail.getPlainText()).trim()).isEqualTo("Hello, this is per-recipient encrypted!");
-		assertReceivedSmimeProtection(new ReceivedEmail(received.getMimeMessage(), decryptedEmail), false, true, null);
+		assertEncryptedEnvelope(received.getMimeMessage(), decryptedEmail);
+		assertUnsigned(decryptedEmail);
 	}
 
 	/**
@@ -366,8 +492,7 @@ public class MailerSmtpIntegrationTest {
 	 * If the email-level cert had been used instead, decryption would fail (wrong key).
 	 */
 	@Test
-	public void createMailSession_SmimePerRecipientCert_recipientCertTakesPrecedenceOverEmailLevelCert()
-			throws MessagingException, ExecutionException, InterruptedException {
+	public void createMailSession_SmimePerRecipientCert_recipientCertTakesPrecedenceOverEmailLevelCert() throws Exception {
 		// Correct cert — matches the PKCS12 decryption keystore
 		val correctCert = SmimeEncryptionConfig.builder()
 				.x509Certificate(new File(RESOURCES_PKCS + "/smime_test_user.pem.standard.crt"))
@@ -377,7 +502,7 @@ public class MailerSmtpIntegrationTest {
 				.x509Certificate(new File(RESOURCES_PKCS + "/ca.crt"))
 				.build().getX509Certificate();
 
-		mailer.sync().sendMail(SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder().startingBlank()
+		val received = deliver(mail.emailBuilder().startingBlank()
 				.from("sender@test.com")
 				.withRecipients(new Recipient("Benny", "benny.bottema@aegon.nl", TO, correctCert))
 				.encryptWithSmime(SmimeEncryptionConfig.builder().x509Certificate(wrongCert).build()) // email-level: wrong cert
@@ -386,269 +511,104 @@ public class MailerSmtpIntegrationTest {
 				.withSubject("Per-recipient S/MIME precedence test")
 				.buildEmail());
 
-		val received = smtpServerExtension.getOnlyMessage();
 		// If recipient cert (correct) took precedence → decryption succeeds.
 		// If email-level cert (wrong CA cert) had been used instead → decryption would fail.
 		val decryptedEmail = mimeMessageToEmailBuilder(received.getMimeMessage(), loadPkcs12KeyStore()).buildEmail();
 		assertThat(normalizeNewlines(decryptedEmail.getPlainText()).trim()).isEqualTo("Precedence test body");
 	}
 
-	private static void assertReceivedSmimeProtection(final ReceivedEmail received, final boolean signed, final boolean encrypted,
-            final String expectedHashOid) throws MessagingException {
-        final Email email = received.email;
-        if (email.getPlainText() != null) assertSelectedProtection(email.getInspection().getPlainText(), signed, encrypted);
-        if (email.getHTMLText() != null) assertSelectedProtection(email.getInspection().getHTMLText(), signed, encrypted);
-        for (int index = 0; index < email.getAttachments().size(); index++) {
-            assertSelectedProtection(email.getInspection().getAttachment(index), signed, encrypted);
-        }
-        for (int index = 0; index < email.getEmbeddedImages().size(); index++) {
-            assertSelectedProtection(email.getInspection().getEmbeddedImage(index), signed, encrypted);
-        }
-        assertThat(email.getInspection().getSmime().getSignatures()).hasSize(signed ? 1 : 0)
-                .allSatisfy(signature -> {
-                    assertThat(signature.getStatus()).isEqualTo(SignatureVerification.VERIFIED);
-                    assertThat(signature.getSignerName()).contains("Benny Bottema");
-                    assertThat(signature.getSigningKeyFingerprint()).isNotBlank();
-                    assertThat(signature.getHashAlgorithm()).isEqualTo(expectedHashOid);
-                });
-        assertThat(email.getInspection().getSmime().getDecryptions()).hasSize(encrypted ? 1 : 0)
-                .allSatisfy(decryption -> assertThat(decryption.getStatus()).isEqualTo(DecryptionStatus.DECRYPTED));
-        final ContentType wireType = new ContentType(received.wireMessage.getContentType());
-        if (encrypted) {
-            assertThat(wireType.getBaseType()).isEqualToIgnoringCase("application/pkcs7-mime");
-            assertThat(wireType.getParameter("smime-type")).isEqualToIgnoringCase("enveloped-data");
-            assertThat(wireType.getParameter("name")).isEqualTo("smime.p7m");
-        } else if (signed) {
-            assertThat(wireType.getBaseType()).isEqualToIgnoringCase("multipart/signed");
-            assertThat(wireType.getParameter("protocol")).isEqualToIgnoringCase("application/pkcs7-signature");
-            assertThat(wireType.getParameter("micalg")).isEqualToIgnoringCase(expectedHashOid.endsWith(".2") ? "sha-384" : "sha-256");
-        }
-    }
+	private static List<ValueInspection> deliveredContent(final Email email) {
+		final List<ValueInspection> content = new ArrayList<>();
+		if (email.getPlainText() != null) {
+			content.add(email.getInspection().getPlainText());
+		}
+		if (email.getHTMLText() != null) {
+			content.add(email.getInspection().getHTMLText());
+		}
+		for (int index = 0; index < email.getAttachments().size(); index++) {
+			content.add(email.getInspection().getAttachment(index));
+		}
+		for (int index = 0; index < email.getEmbeddedImages().size(); index++) {
+			content.add(email.getInspection().getEmbeddedImage(index));
+		}
+		return content;
+	}
 
-    private static void assertSelectedProtection(final ValueInspection value, final boolean signed, final boolean encrypted) {
-        assertThat(value.getSignatureStatus()).isEqualTo(signed ? SignatureStatus.VERIFIED : SignatureStatus.UNSIGNED);
-        assertThat(value.getEncryptionStatus()).isEqualTo(encrypted ? EncryptionStatus.DECRYPTED : EncryptionStatus.NOT_ENCRYPTED);
-        assertThat(value.getSignatures()).hasSize(signed ? 1 : 0)
-                .allSatisfy(signature -> assertThat(signature.getCoverage()).isEqualTo(ProtectionCoverage.FULL));
-    }
+	private static void assertVerifiedSignature(final Email email, final String hashOid) {
+		assertThat(email.getInspection().getSmime().getSignatures()).singleElement().satisfies(signature -> {
+			assertThat(signature.getStatus()).isEqualTo(SignatureVerification.VERIFIED);
+			assertThat(signature.getSignerName()).contains("Benny Bottema");
+			assertThat(signature.getSigningKeyFingerprint()).isNotBlank();
+			assertThat(signature.getHashAlgorithm()).isEqualTo(hashOid);
+		});
+		assertThat(deliveredContent(email)).isNotEmpty().allSatisfy(part -> {
+			assertThat(part.getSignatureStatus()).isEqualTo(SignatureStatus.VERIFIED);
+			assertThat(part.getSignatures()).singleElement().satisfies(signature ->
+					assertThat(signature.getCoverage()).isEqualTo(ProtectionCoverage.FULL));
+		});
+	}
 
-	private void verifyReceivedOutlookEmail(final Email email) throws IOException {
-		// Google SMTP overrode this, Outlook recognized it as: Benny Bottema <b.bottema@gmail.com>; on behalf of; lollypop <b.bottema@projectnibble.org>
-		EmailAssert.assertThat(email).hasFromRecipient(new Recipient("lollypop", "b.bottema@projectnibble.org", null, null));
-		EmailAssert.assertThat(email).hasSubject("hey");
-		// Outlook overrode this when saving the .email to match the mail account
-		EmailAssert.assertThat(email).hasRecipients(new Recipient("Bottema, Benny", "benny.bottema@aegon.nl", TO, null));
-		EmailAssert.assertThat(email).hasReplyToRecipients(new Recipient("lollypop-replyto", "lo.pop.replyto@somemail.com", null, null));
+	private static void assertUnsigned(final Email email) {
+		assertThat(email.getInspection().getSmime().getSignatures()).isEmpty();
+		assertThat(deliveredContent(email)).isNotEmpty().allSatisfy(part -> {
+			assertThat(part.getSignatureStatus()).isEqualTo(SignatureStatus.UNSIGNED);
+			assertThat(part.getSignatures()).isEmpty();
+		});
+	}
+
+	private static void assertDetachedSignature(final MimeMessage wire, final String digest) throws MessagingException {
+		final ContentType type = new ContentType(wire.getContentType());
+		assertThat(type.getBaseType()).isEqualToIgnoringCase("multipart/signed");
+		assertThat(type.getParameter("protocol")).isEqualToIgnoringCase("application/pkcs7-signature");
+		assertThat(type.getParameter("micalg")).isEqualToIgnoringCase(digest);
+	}
+
+	private static void assertEncryptedEnvelope(final MimeMessage wire, final Email decrypted) throws MessagingException {
+		final ContentType type = new ContentType(wire.getContentType());
+		assertThat(type.getBaseType()).isEqualToIgnoringCase("application/pkcs7-mime");
+		assertThat(type.getParameter("smime-type")).isEqualToIgnoringCase("enveloped-data");
+		assertThat(type.getParameter("name")).isEqualTo("smime.p7m");
+		assertThat(decrypted.getInspection().getSmime().getDecryptions()).singleElement()
+				.satisfies(attempt -> assertThat(attempt.getStatus()).isEqualTo(DecryptionStatus.DECRYPTED));
+		assertThat(deliveredContent(decrypted)).isNotEmpty().allSatisfy(part ->
+				assertThat(part.getEncryptionStatus()).isEqualTo(EncryptionStatus.DECRYPTED));
+	}
+
+	private static void assertUnencrypted(final Email email) {
+		assertThat(email.getInspection().getSmime().getDecryptions()).isEmpty();
+		assertThat(deliveredContent(email)).isNotEmpty().allSatisfy(part ->
+				assertThat(part.getEncryptionStatus()).isEqualTo(EncryptionStatus.NOT_ENCRYPTED));
+	}
+
+	private void assertArchivedOutlookContent(final Email submitted, final Email email) {
+		assertThat(email.getId()).isEqualTo("<1514160588.6.1488712291622@Moonbeast>");
+		assertThat(email.getSentDateAsInstant()).isEqualTo(Instant.parse("2017-03-05T11:11:31Z"));
+		assertThat(email.getBounceToRecipient()).isNull();
+		assertThat(email.getCalendarText()).isNull();
+		assertThat(email.getCalendarMethod()).isNull();
+		assertThat(email.getDispositionNotificationToRecipients()).isEmpty();
+		assertThat(email.getReturnReceiptToRecipients()).isEmpty();
+		assertThat(email.getOverrideReceivers()).isEmpty();
+		EmailAssert.assertThat(email).hasSubject("hey")
+				.hasFromRecipient(new Recipient("lollypop", "b.bottema@projectnibble.org", null, null))
+				.hasOnlyRecipients(new Recipient("Bottema, Benny", "benny.bottema@aegon.nl", TO, null))
+				.hasReplyToRecipients(new Recipient("lollypop-replyto", "lo.pop.replyto@somemail.com", null, null));
 		assertThat(normalizeNewlines(email.getPlainText())).isEqualTo("We should meet up!\n");
-		// Outlook overrode this value too OR converted the original HTML to RTF, from which OutlookMessageParser derived this HTML
 		assertThat(normalizeNewlines(email.getHTMLText())).isEqualTo(
 				"<b>We should meet up!</b><img src=\"cid:thumbsup\">");
-		// the RTF was probably created by Outlook based on the HTML when the message was saved
-
-		assertThat(email.getAttachments()).hasSize(2);
 		assertThat(email.getAttachments()).extracting(AttachmentResource::getName)
-				.contains("dresscode.txt", "location.txt");
-		final AttachmentResource attachment1 = email.getAttachments().stream()
-				.filter(attachment -> "dresscode.txt".equals(attachment.getName()))
-				.findFirst()
-				.get();
-		final AttachmentResource attachment2 = email.getAttachments().stream()
-				.filter(attachment -> "location.txt".equals(attachment.getName()))
-				.findFirst()
-				.get();
-
-		assertThat(email.getEmbeddedImages()).hasSize(1);
-		AttachmentResource embeddedImg = email.getEmbeddedImages().get(0);
-		// Outlook overrode dresscode.txt, presumably because it was more than 8 character long??
-
-		assertAttachmentMetadata(attachment1, "text/plain", "dresscode.txt");
-		assertAttachmentMetadata(attachment2, "text/plain", "location.txt");
-		assertThat(normalizeNewlines(attachment1.readAllData())).isEqualTo("Black Tie Optional");
-		assertThat(normalizeNewlines(attachment2.readAllData())).isEqualTo("On the moon!");
-
-		assertAttachmentMetadata(embeddedImg, "image/png", "thumbsup");
-	}
-
-	private ReceivedEmail assertSendingEmail(final EmailPopulatingBuilder originalEmailPopulatingBuilder, boolean compensateForDresscodeAttachmentNameOverrideErasure, boolean skipChecksDueToSmime,
-			boolean async, final boolean sentDateWasFixed, final boolean dynamicImageEmbeddingWasUsed)
-			throws MessagingException, ExecutionException, InterruptedException {
-		Email originalEmail = originalEmailPopulatingBuilder.buildEmail();
-
-		if (!async) {
-			mailer.sync().sendMail(originalEmail);
-		} else {
-			verifyNonnullOrEmpty(mailer.async().sendMail(originalEmail).getCompletion()).get();
-		}
-		MimeMessageAndEnvelope receivedMimeMessage = smtpServerExtension.getOnlyMessage();
-		assertEnvelopeMatches(receivedMimeMessage, originalEmail);
-
-		Email receivedEmail = mimeMessageToEmailBuilder(receivedMimeMessage.getMimeMessage(), loadPkcs12KeyStore()).buildEmail();
-
-		if (!sentDateWasFixed) {
-			GregorianCalendar receiveWindowStart = new GregorianCalendar();
-			receiveWindowStart.add(Calendar.SECOND, -10);
-			assertThat(receivedEmail.getSentDate()).isBetween(receiveWindowStart.getTime(), new Date());
-		} else {
-			assertThat(receivedEmail.getSentDate()).isEqualTo(originalEmailPopulatingBuilder.getSentDate());
-		}
-
-		// ID will always be generated when sending: if set to a specific value, just assume the generated one
-		if (originalEmailPopulatingBuilder.getId() == null) {
-			originalEmailPopulatingBuilder.fixingMessageId(receivedEmail.getId());
-		}
-
-		// sent-date will always be generated when sending: if not set to a specific value, just assume the generated one
-		if (originalEmailPopulatingBuilder.getSentDate() == null) {
-			originalEmailPopulatingBuilder.fixingSentDate(verifyNonnullOrEmpty(receivedEmail.getSentDate()));
-		}
-
-		// hack: it seems Wiser automatically defaults replyTo address to the From address if left empty
-		if (originalEmailPopulatingBuilder.getReplyToRecipients().isEmpty()) {
-			originalEmailPopulatingBuilder.withReplyTo(originalEmailPopulatingBuilder.getFromRecipient());
-		}
-		// bounce recipient is not part of the Mimemessage, but the Envelope and is configured on the Session and is not received back on the MimeMessage
-		if (originalEmailPopulatingBuilder.getBounceToRecipient() != null) {
-			originalEmailPopulatingBuilder.clearBounceTo();
-		}
-		// Jakarta Mail defaults to 7Bit Content-Transfer-Encoding for text attachments, so we need to match that
-		if (!originalEmailPopulatingBuilder.getAttachments().isEmpty()) {
-			val attachments = fixAttachmentResourcesWith7Bit(originalEmailPopulatingBuilder.getAttachments());
-			originalEmailPopulatingBuilder.clearAttachments().withAttachments(attachments);
-		}
-		// Ordinary MIME rendering adds the selected filename to each resource's retained Content-Type parameters.
-		val embeddedImages = originalEmailPopulatingBuilder.getEmbeddedImages().stream()
-				.map(image -> withExpectedWireContentType(image, false)).collect(toList());
-		originalEmailPopulatingBuilder.clearEmbeddedImages().withEmbeddedImages(embeddedImages);
-
-		if (compensateForDresscodeAttachmentNameOverrideErasure) {
-			TestDataHelper.retrofitLostOriginalAttachmentNames(receivedEmail);
-		}
-
-		if (originalEmail.isIgnoreDefaults()) {
-			assertThat(receivedEmail.getHeaders()).doesNotContainKey("governanceDefaultTest1");
-		} else {
-			assertThat(receivedEmail.getHeaders()).containsEntry("governanceDefaultTest1", singletonList("defaulted"));
-			originalEmailPopulatingBuilder.withHeader("governanceDefaultTest1", "defaulted", true);
-		}
-		assertThat(receivedEmail.getHeaders()).containsEntry("governanceOverrideTest1", singletonList("overridden"));
-		assertThat(receivedEmail.getHeaders()).containsEntry("governanceOverrideTest2", singletonList("also overridden"));
-
-		originalEmailPopulatingBuilder
-				.withHeader("governanceOverrideTest1", "overridden", true)
-				.withHeader("governanceOverrideTest2", "also overridden", true);
-
-		// envelope-level receivers would have been lost in the received Message, so we need to compensate for that
-		originalEmailPopulatingBuilder.clearOverrideReceivers();
-
-		if (!skipChecksDueToSmime) { // reading a signed mail is different from building a new one
-			// An unspecified output encoding is a caller choice; imported inline encoding is an observed wire fact (ADR 0036).
-			// Keep every other resource fact, decoded payload and duplicate occurrence in the round-trip comparison.
-			final List<AttachmentResource> expectedImages = expectedInlineResourcesAfterWireEncoding(
-					originalEmailPopulatingBuilder.getEmbeddedImages(), receivedEmail.getEmbeddedImages());
-			originalEmailPopulatingBuilder.clearEmbeddedImages().withEmbeddedImages(expectedImages);
-			// Imported Sender remains readable and needs an explicit choice to appear on the outgoing wire.
-			final InternalEmailPopulatingBuilder expectedBuilder = (InternalEmailPopulatingBuilder) originalEmailPopulatingBuilder;
-			final Map<String, Collection<String>> expectedHeaders = expectedBuilder.getHeaders();
-			if (!expectedBuilder.getExplicitHeaderNames().contains("sender") && expectedHeaders.keySet().removeIf("Sender"::equalsIgnoreCase)) {
-				assertThat(receivedMimeMessage.getMimeMessage().getHeader("Sender")).isNull();
-				expectedBuilder.retainReceivedHeaders(expectedHeaders);
-			}
-			assertThat(receivedEmail).isEqualTo(originalEmailPopulatingBuilder.buildEmail());
-		} else {
-			val originalMail = originalEmailPopulatingBuilder.buildEmail();
-			EmailAssert.assertThat(receivedEmail).hasSubject(originalMail.getSubject());
-			EmailAssert.assertThat(receivedEmail).hasFromRecipient(originalMail.getFromRecipient());
-			EmailAssert.assertThat(receivedEmail).hasOnlyRecipients(originalMail.getRecipients());
-			EmailAssert.assertThat(receivedEmail).hasHTMLText(originalMail.getHTMLText());
-			EmailAssert.assertThat(receivedEmail).hasPlainText(originalMail.getPlainText());
-			EmailAssert.assertThat(receivedEmail).hasCalendarMethod(originalMail.getCalendarMethod());
-			EmailAssert.assertThat(receivedEmail).hasCalendarText(originalMail.getCalendarText());
-			EmailAssert.assertThat(receivedEmail).hasBounceToRecipient(originalMail.getBounceToRecipient());
-			EmailAssert.assertThat(receivedEmail).hasDispositionNotificationTo(originalMail.getDispositionNotificationToRecipients());
-		}
-
-		return new ReceivedEmail(receivedMimeMessage.getMimeMessage(), receivedEmail);
-	}
-
-	private static final class ReceivedEmail {
-		private final MimeMessage wireMessage;
-		private final Email email;
-
-		private ReceivedEmail(final MimeMessage wireMessage, final Email email) {
-			this.wireMessage = wireMessage;
-			this.email = email;
-		}
-	}
-
-	private static List<AttachmentResource> expectedInlineResourcesAfterWireEncoding(final List<AttachmentResource> expected,
-			final List<AttachmentResource> received) {
-		assertThat(received).as("inline resource occurrence count").hasSize(expected.size());
-		// The MIME reader indexes inline resources by Content-ID. Email equality has always matched this list without ordering it.
-		final List<AttachmentResource> unmatched = new ArrayList<>(received);
-		final List<AttachmentResource> normalized = new ArrayList<>();
-		for (final AttachmentResource declared : expected) {
-			// MIME import represents a Content-ID matching the filename as the name-derived choice.
-			final AttachmentResource source = declared.getContentId() != null && declared.getContentId().equals(declared.getName())
-					? declared.toBuilder().clearContentId().build() : declared;
-			int matchingIndex = -1;
-			for (int index = 0; index < unmatched.size(); index++) {
-				final AttachmentResource candidate = unmatched.get(index);
-				final AttachmentResource comparable = source.getContentTransferEncoding() == null
-						? candidate.toBuilder().clearContentTransferEncoding().build() : candidate;
-				if (source.equals(comparable) && Arrays.equals(source.readAllBytes(), candidate.readAllBytes())) {
-					matchingIndex = index;
-					break;
-				}
-			}
-			assertThat(matchingIndex).as("inline resource metadata and decoded payload: %s", source.getName()).isNotNegative();
-			final AttachmentResource matched = unmatched.remove(matchingIndex);
-			if (source.getContentTransferEncoding() != null) {
-				assertThat(matched.getContentTransferEncoding()).as("explicit inline encoding: %s", source.getName())
-						.isEqualTo(source.getContentTransferEncoding());
-			} else {
-				assertThat(matched.getContentTransferEncoding()).as("observed inline encoding: %s", source.getName()).isNotNull();
-			}
-			normalized.add(source.toBuilder().withContentTransferEncoding(matched.getContentTransferEncoding()).build());
-		}
-		assertThat(unmatched).as("unexpected inline resource occurrences").isEmpty();
-		return normalized;
-	}
-
-	@NotNull
-	private List<AttachmentResource> fixAttachmentResourcesWith7Bit(final List<AttachmentResource> originalEmailPopulatingBuilder) {
-		return originalEmailPopulatingBuilder.stream()
-				.map(att -> withExpectedWireContentType(att, true).toBuilder()
-						.withContentTransferEncoding(ofNullable(att.getContentTransferEncoding()).orElse(BIT7)).build())
-				.collect(toList());
-	}
-
-	private static AttachmentResource withExpectedWireContentType(final AttachmentResource resource, final boolean attachment) {
-		final DataSource originalSource = resource.getDataSource();
-		final String sourceName = originalSource.getName();
-		String filename = ofNullable(resource.getName()).orElse(sourceName);
-		assertThat(filename).as("fixture resource filename").isNotEmpty();
-		if (attachment && !filename.contains(".") && sourceName != null && sourceName.contains(".")) {
-			filename += sourceName.substring(sourceName.lastIndexOf('.'));
-		}
-		final ContentType contentType = parseContentType(originalSource.getContentType());
-		ParameterList parameters = contentType.getParameterList();
-		if (parameters == null) {
-			parameters = new ParameterList();
-			contentType.setParameterList(parameters);
-		}
-		for (final String name : list(parameters.getNames())) {
-			if (name.equals("name") || name.startsWith("name*") || name.equals("filename") || name.startsWith("filename*")) {
-				parameters.remove(name);
-			}
-		}
-		parameters.set("name", filename);
-		final String expectedContentType = contentType.toString();
-		return resource.toBuilder().withDataSource(new DataSource() {
-			@Override public InputStream getInputStream() throws IOException { return originalSource.getInputStream(); }
-			@Override public OutputStream getOutputStream() throws IOException { return originalSource.getOutputStream(); }
-			@Override public String getContentType() { return expectedContentType; }
-			@Override public String getName() { return originalSource.getName(); }
-		}).build();
+				.containsExactlyInAnyOrder("dresscode.txt", "location.txt");
+		assertThat(email.getAttachments()).allSatisfy(attachment -> {
+			assertAttachmentMetadata(attachment, "text/plain", attachment.getName());
+			assertThat(attachment.getContentTransferEncoding()).isEqualTo(BIT7);
+		});
+		assertThat(email.getAttachments()).extracting(AttachmentResource::getName, attachment -> normalizeNewlines(attachment.readAllData()))
+				.containsExactlyInAnyOrder(tuple("dresscode.txt", "Black Tie Optional"), tuple("location.txt", "On the moon!"));
+		assertThat(email.getEmbeddedImages()).singleElement().satisfies(image -> {
+			assertAttachmentMetadata(image, "image/png", "thumbsup");
+			assertThat(image.getContentTransferEncoding()).isEqualTo(ContentTransferEncoding.BASE_64);
+			assertThat(image.readAllBytes()).containsExactly(submitted.getEmbeddedImages().get(0).readAllBytes());
+		});
 	}
 
 	private static ContentType parseContentType(final String value) {
@@ -660,78 +620,95 @@ public class MailerSmtpIntegrationTest {
 	}
 
 	@Test
-	public void replyAllAndSingleReplyKeepTheirRecipientsAndThread()
-			throws IOException, MessagingException, ExecutionException, InterruptedException {
-		val builder = readOutlookMessage("test-messages/HTML mail with replyto and attachment and embedded image.msg");
-		assertThat(builder.getHeaders()).containsEntry("Sender", singletonList("Benny Bottema <b.bottema@gmail.com>"));
-		ReceivedEmail received = assertSendingEmail(builder, false, false, false, true, false);
-		verifyReceivedOutlookEmail(received.email);
+	public void replyAllAndSingleReplyKeepTheirRecipientsAndThread() throws Exception {
+		final Email archived = archivedOutlookMeeting().buildEmail();
+		assertThat(archived.getHeaders()).containsEntry("Sender", singletonList("Benny Bottema <b.bottema@gmail.com>"));
+		try (Mailer mailer = smtpMailer().buildMailer()) {
+			final MimeMessageAndEnvelope first = deliver(mailer, archived);
+			assertEnvelopeMatches(first, archived);
+			assertThat(first.getMimeMessage().getHeader("Sender")).isNull();
+			final Email delivered = mimeMessageToEmailBuilder(first.getMimeMessage()).buildEmail();
+			assertArchivedOutlookContent(archived, delivered);
+			archived.getHeaders().forEach((name, values) -> {
+				if (name.regionMatches(true, 0, "X-", 0, 2)) {
+					assertThat(delivered.getHeaders()).containsEntry(name, values);
+				}
+			});
+			final MimeMessageAndEnvelope second = deliver(mailer, delivered);
+			assertEnvelopeMatches(second, delivered);
+			final Email receivedOriginal = mimeMessageToEmail(second.getMimeMessage());
+			assertArchivedOutlookContent(archived, receivedOriginal);
+			final String parentId = receivedOriginal.getId();
 
-		EmailPopulatingBuilder receivedEmailPopulatingBuilder = mimeMessageToEmailBuilder(received.wireMessage);
+			// Reply to every original recipient.
+			Email replyAll = mail.emailBuilder()
+					.replyingToAll(receivedOriginal)
+					.from("coordinator@example.test")
+					.withPlainText("I can attend the meeting.")
+					.buildEmail();
 
-		final Email receivedOriginal = assertSendingEmail(receivedEmailPopulatingBuilder, false, false, false, true, false).email;
+			// test received reply to initial mail
+			mailer.sync().sendMail(replyAll);
+			MimeMessage receivedMimeMessageReply1 = smtpServerExtension.getMessage("lo.pop.replyto@somemail.com");
+			MimeMessage receivedMimeMessageReply2 = smtpServerExtension.getMessage("benny.bottema@aegon.nl");
+			Email receivedReply1 = mimeMessageToEmail(receivedMimeMessageReply1);
+			Email receivedReply2 = mimeMessageToEmail(receivedMimeMessageReply2);
 
-		// Reply to every original recipient.
-		Email replyAll = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder()
-				.replyingToAll(receivedOriginal)
-				.from("dummy@domain.com")
-				.withPlainText("This is the reply")
-				.buildEmail();
+			assertThat(receivedReply1).isEqualTo(receivedReply2);
+			EmailAssert.assertThat(receivedReply1).hasSubject("Re: hey");
+			EmailAssert.assertThat(receivedReply1).hasOnlyRecipients(
+					new Recipient("lollypop-replyto", "lo.pop.replyto@somemail.com", TO, null),
+					new Recipient("Bottema, Benny", "benny.bottema@aegon.nl", TO, null)
+			);
 
-		// test received reply to initial mail
-		mailer.sync().sendMail(replyAll);
-		MimeMessage receivedMimeMessageReply1 = smtpServerExtension.getMessage("lo.pop.replyto@somemail.com");
-		MimeMessage receivedMimeMessageReply2 = smtpServerExtension.getMessage("benny.bottema@aegon.nl");
-		Email receivedReply1 = mimeMessageToEmail(receivedMimeMessageReply1);
-		Email receivedReply2 = mimeMessageToEmail(receivedMimeMessageReply2);
+			assertThat(receivedReply1.getHeaders()).contains(entry("In-Reply-To", singletonList(parentId)));
+			assertThat(receivedReply1.getHeaders()).contains(entry("References", singletonList(parentId)));
+			assertThat(smtpServerExtension.getMessages()).isEmpty();
 
-		assertThat(receivedReply1).isEqualTo(receivedReply2);
-		EmailAssert.assertThat(receivedReply1).hasSubject("Re: hey");
-		EmailAssert.assertThat(receivedReply1).hasOnlyRecipients(
-				new Recipient("lollypop-replyto", "lo.pop.replyto@somemail.com", TO, null),
-				new Recipient("Bottema, Benny", "benny.bottema@aegon.nl", TO, null)
-		);
+			// Start a single-recipient reply from the same delivered message.
+			Email reply = mail.emailBuilder()
+					.replyingTo(receivedOriginal)
+					.from("Coordinator", "coordinator@example.test")
+					.withPlainText("Please reserve a seat.")
+					.buildEmail();
 
-		assertThat(receivedReply1.getHeaders()).contains(entry("In-Reply-To", singletonList(receivedEmailPopulatingBuilder.getId())));
-		assertThat(receivedReply1.getHeaders()).contains(entry("References", singletonList(receivedEmailPopulatingBuilder.getId())));
-		assertThat(smtpServerExtension.getMessages()).isEmpty();
+			// test received reply to initial mail
+			mailer.sync().sendMail(reply);
+			MimeMessage receivedMimeMessageReply = smtpServerExtension.getOnlyMessage("lo.pop.replyto@somemail.com");
+			Email receivedReply = mimeMessageToEmail(receivedMimeMessageReply);
 
-		// Start a single-recipient reply from the same delivered message.
-		Email reply = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder()
-				.replyingTo(receivedOriginal)
-				.from("Moo Shmoo", "dummy@domain.com")
-				.withPlainText("This is the reply")
-				.buildEmail();
+			EmailAssert.assertThat(receivedReply).hasSubject("Re: hey");
+			EmailAssert.assertThat(receivedReply).hasOnlyRecipients(new Recipient("lollypop-replyto", "lo.pop.replyto@somemail.com", TO, null));
+			assertThat(receivedReply.getHeaders()).contains(entry("In-Reply-To", singletonList(parentId)));
+			assertThat(receivedReply.getHeaders()).contains(entry("References", singletonList(parentId)));
 
-		// test received reply to initial mail
-		mailer.sync().sendMail(reply);
-		MimeMessage receivedMimeMessageReply = smtpServerExtension.getOnlyMessage("lo.pop.replyto@somemail.com");
-		Email receivedReply = mimeMessageToEmail(receivedMimeMessageReply);
+			final Email replyForResend = mimeMessageToEmailBuilder(receivedMimeMessageReply).buildEmail();
+			final MimeMessageAndEnvelope resent = deliver(mailer, replyForResend);
+			assertEnvelopeMatches(resent, replyForResend);
+			final Email redeliveredReply = mimeMessageToEmail(resent.getMimeMessage());
+			assertThat(redeliveredReply.getId()).isEqualTo(receivedReply.getId());
+			assertThat(redeliveredReply.getPlainText()).isEqualTo("Please reserve a seat.");
+			assertThat(redeliveredReply.getHTMLText()).isEqualTo(receivedReply.getHTMLText());
+			assertThat(redeliveredReply.getHeaders()).containsEntry("References", singletonList(parentId));
 
-		EmailAssert.assertThat(receivedReply).hasSubject("Re: hey");
-		EmailAssert.assertThat(receivedReply).hasOnlyRecipients(new Recipient("lollypop-replyto", "lo.pop.replyto@somemail.com", TO, null));
-		assertThat(receivedReply.getHeaders()).contains(entry("In-Reply-To", singletonList(receivedEmailPopulatingBuilder.getId())));
-		assertThat(receivedReply.getHeaders()).contains(entry("References", singletonList(receivedEmailPopulatingBuilder.getId())));
+			Email replyToReply = mail.emailBuilder()
+					.replyingTo(redeliveredReply)
+					.from("Facilities", "facilities@example.test")
+					.withPlainText("Your seat is reserved.")
+					.buildEmail();
 
-		EmailPopulatingBuilder receivedEmailReplyPopulatingBuilder = mimeMessageToEmailBuilder(receivedMimeMessageReply);
+			// test received reply to initial mail
+			mailer.sync().sendMail(replyToReply);
+			MimeMessage receivedMimeMessageReplyToReply = smtpServerExtension.getOnlyMessage("coordinator@example.test");
+			Email receivedReplyToReply = mimeMessageToEmail(receivedMimeMessageReplyToReply);
 
-		Email replyToReply = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).emailBuilder()
-				.replyingTo(assertSendingEmail(receivedEmailReplyPopulatingBuilder, false, false, false, false, false).email)
-				.from("Pappa Moo", "dummy@domain.com")
-				.withPlainText("This is the reply to the reply")
-				.buildEmail();
+			EmailAssert.assertThat(receivedReplyToReply).hasSubject("Re: hey");
+			EmailAssert.assertThat(receivedReplyToReply).hasOnlyRecipients(new Recipient("Coordinator", "coordinator@example.test", TO, null));
+			assertThat(receivedReplyToReply.getHeaders()).contains(entry("In-Reply-To", singletonList(redeliveredReply.getId())));
 
-		// test received reply to initial mail
-		mailer.sync().sendMail(replyToReply);
-		MimeMessage receivedMimeMessageReplyToReply = smtpServerExtension.getOnlyMessage("dummy@domain.com");
-		Email receivedReplyToReply = mimeMessageToEmail(receivedMimeMessageReplyToReply);
-
-		EmailAssert.assertThat(receivedReplyToReply).hasSubject("Re: hey");
-		EmailAssert.assertThat(receivedReplyToReply).hasOnlyRecipients(new Recipient("Moo Shmoo", "dummy@domain.com", TO, null));
-		assertThat(receivedReplyToReply.getHeaders()).contains(entry("In-Reply-To", singletonList(receivedEmailReplyPopulatingBuilder.getId())));
-
-		val references = format("%s %s", receivedEmailPopulatingBuilder.getId(), receivedEmailReplyPopulatingBuilder.getId());
-		assertThat(receivedReplyToReply.getHeaders()).contains(entry("References", singletonList(references)));
+			val references = format("%s %s", parentId, redeliveredReply.getId());
+			assertThat(receivedReplyToReply.getHeaders()).contains(entry("References", singletonList(references)));
+		}
 	}
 
 	private void assertAttachmentMetadata(AttachmentResource attachment, String mimeType, String filename) {
@@ -789,12 +766,10 @@ public class MailerSmtpIntegrationTest {
 	}
 
 	@Test
-	public void testNonASCIIAttachementNames() throws MessagingException {
+	public void testNonASCIIAttachementNames() throws Exception {
 		val email = EmailConverter.emlToEmail(new File(RESOURCE_TEST_MESSAGES + "/#293 Email with vers quoted printable.eml"));
 
-		mailer.sync().sendMail(email);
-
-		val receivedEmail = mimeMessageToEmail(smtpServerExtension.getOnlyMessage().getMimeMessage());
+		val receivedEmail = mimeMessageToEmail(deliver(email).getMimeMessage());
 
 		assertThat(receivedEmail.getAttachments()).hasSize(1);
 

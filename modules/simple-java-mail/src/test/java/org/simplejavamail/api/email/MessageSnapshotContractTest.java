@@ -44,6 +44,7 @@ import static org.simplejavamail.api.email.ContentTransferEncoding.BASE_64;
 import static org.simplejavamail.api.email.config.DeliveryStatusNotification.NotifyOption.DELAY;
 import static org.simplejavamail.api.email.config.DeliveryStatusNotification.NotifyOption.FAILURE;
 import static org.simplejavamail.api.email.config.DeliveryStatusNotification.NotifyOption.NEVER;
+import static org.simplejavamail.internal.util.MiscUtil.assignToInstanceField;
 
 class MessageSnapshotContractTest {
 
@@ -164,9 +165,8 @@ class MessageSnapshotContractTest {
 	void deserializationRepairsLegacyRecipientGroupListSharing() throws Exception {
 		final List<Recipient> shared = new ArrayList<>(singletonList(recipient));
 		final Recipients group = new Recipients(shared, null, null);
-		final Field field = Recipients.class.getDeclaredField("recipients");
-		field.setAccessible(true);
-		field.set(group, shared);
+		assignToInstanceField(group, "recipients", shared);
+		assertThat(group.getRecipients()).isSameAs(shared);
 		final Object[] restored = roundTrip(new Object[] {group, shared});
 		((List<?>) restored[1]).clear();
 		assertThat(((Recipients) restored[0]).getRecipients()).containsExactly(recipient);

@@ -1,13 +1,9 @@
 package testutil;
 
 import java.time.Duration;
-import jakarta.mail.util.ByteArrayDataSource;
-import lombok.SneakyThrows;
 import org.assertj.core.util.Lists;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.simplejavamail.api.SimpleJavaMail;
-import org.simplejavamail.api.email.CalendarMethod;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
 import org.simplejavamail.api.email.Recipient;
 import org.simplejavamail.api.mailer.CustomMailer;
@@ -21,27 +17,20 @@ import org.simplejavamail.api.mailer.config.ConnectionPoolClusterConfig;
 import org.simplejavamail.api.mailer.config.LoadBalancingStrategy;
 import org.simplejavamail.api.mailer.config.OAuth2AccessTokenProvider;
 import org.simplejavamail.api.mailer.config.OperationalConfig;
-import org.simplejavamail.email.internal.InternalEmailPopulatingBuilder;
 import org.simplejavamail.recipient.internal.RecipientsBuilderImpl;
 
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
-import java.nio.charset.Charset;
-import java.util.Base64;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Date;
-import java.util.GregorianCalendar;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 
-import static jakarta.mail.Message.RecipientType.TO;
-import static java.util.Calendar.SEPTEMBER;
 import static java.util.Optional.ofNullable;
 import static java.util.UUID.randomUUID;
 import static java.util.concurrent.Executors.newSingleThreadExecutor;
@@ -56,84 +45,12 @@ import static org.simplejavamail.internal.util.Preconditions.checkNonEmptyArgume
 
 public class EmailHelper {
 
-	public static final Date CUSTOM_SENT_DATE = new GregorianCalendar(2011, SEPTEMBER, 15, 12, 5, 43).getTime();
-
 	@NotNull
 	public static Collection<Recipient> parsedRecipients(@Nullable String name, boolean fixedName,
 			@Nullable jakarta.mail.Message.RecipientType recipientType, @NotNull String @NotNull ... oneOrMoreAddressesEach) {
 		return new RecipientsBuilderImpl()
 				.withRecipients(name, fixedName, recipientType, oneOrMoreAddressesEach)
 				.buildRecipients();
-	}
-
-	public static EmailPopulatingBuilder createDummyEmailBuilder(boolean includeSubjectAndBody, boolean skipReplyToAndBounceTo, boolean includeCustomHeaders, boolean useSmimeDetailsImplFromSmimeModule, boolean useDynamicImageEmbedding, final boolean includeCalendarText) {
-		return createDummyEmailBuilder(null, includeSubjectAndBody, skipReplyToAndBounceTo, includeCustomHeaders, useSmimeDetailsImplFromSmimeModule, false, useDynamicImageEmbedding, includeCalendarText);
-	}
-
-	@SneakyThrows
-	public static EmailPopulatingBuilder createDummyEmailBuilder(@Nullable String id, boolean includeSubjectAndBody, boolean skipReplyToAndBounceTo, boolean includeCustomHeaders,
-																 boolean useSmimeDetailsImplFromSmimeModule, final boolean fixSentDate, final boolean useDynamicImageEmbedding, final boolean includeCalendarText) {
-		EmailPopulatingBuilder builder = SimpleJavaMail.fromDefaults().emailBuilder().startingBlank()
-				.fixingMessageId(id)
-				.from("lollypop", "lol.pop@somemail.com")
-				// don't forget to add your own address here ->
-				.withRecipients(parsedRecipients("C.Cane", true, TO, "candycane@candyshop.org"));
-
-		if (!skipReplyToAndBounceTo) {
-			// normally not needed, but for the test it is because the MimeMessage will
-			// have it added automatically as well, so the parsed Email will also have it then
-			builder = builder
-					.withReplyTo("lollypop-reply", "lol.pop.reply@somemail.com")
-					.withBounceTo("lollypop-bounce", "lol.pop.bounce@somemail.com");
-		}
-		if (includeSubjectAndBody) {
-			builder = builder
-					.withSubject("hey")
-					.withPlainText("We should meet up!")
-					.withHTMLText("<b>We should meet up!</b><img src='cid:thumbsup'><img src='cid:fixedNameWithoutFileExtensionForNamedEmbeddedImage'>");
-		}
-		if (useDynamicImageEmbedding) {
-			builder = builder
-					.appendHTMLText("<img src=\"/test-dynamicembedded-image/br2049.jpg\"/>");
-		}
-
-		if (includeCustomHeaders) {
-			builder = builder
-					.withHeader("dummyHeader", "dummyHeaderValue")
-					.withHeader("dummyHeader", "dummyHeaderValueSecond")
-					.withHeader("anotherDummyHeader", "anotherDummyHeaderValue")
-					.withHeader("governanceOverrideTest2", "initial value") // overriden by emailGovernance in MailerLiveTest
-					.withDispositionNotificationTo("simple@address.com")
-					.withReturnReceiptTo("Complex Email", "simple@address.com");
-		}
-
-		if (includeCalendarText) {
-			builder = builder.withCalendarText(CalendarMethod.CANCEL, "Sorry, can't make it");
-		}
-
-		if (fixSentDate) {
-			builder = builder.fixingSentDate(CUSTOM_SENT_DATE);
-		}
-
-		final String base64StringOfThumbsupImage = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABeElEQVRYw2NgoAAYGxu3GxkZ7TY1NZVloDcAWq4MxH+B+D8Qv3FwcOCgtwM6oJaDMTAUXOhmuYqKCjvQ0pdoDrCnmwNMTEwakC0H4u8GBgYC9Ap6DSD+iewAoIPm0ctyLqBlp9F8/x+YE4zpYT8T0LL16JYD8U26+B7oyz4sloPwenpYno3DchCeROsUbwa05A8eB3wB4kqgIxOAuArIng7EW4H4EhC/B+JXQLwDaI4ryZaDSjeg5mt4LCcFXyIn1fdSyXJQVt1OtMWGhoai0OD8T0W8GohZifE1PxD/o7LlsPLiFNAKRrwOABWptLAcqc6QGDAHQEOAYaAc8BNotsJAOgAUAosG1AFA/AtUoY3YEFhKMAvS2AE7iC1+WaG1H6gY3gzE36hUFJ8mqzbU1dUVBBqQBzTgIDQRkWo5qCZdpaenJ0Zx1aytrc0DDB0foIG1oAYKqC0IZK8D4n1AfA6IzwPxXpCFoGoZVEUDaRGGUTAKRgEeAAA2eGJC+ETCiAAAAABJRU5ErkJggg==";
-
-		// add two text files in different ways and a black thumbs up embedded image ->
-		ByteArrayDataSource namedAttachment = new ByteArrayDataSource("Black Tie Optional", "text/plain");
-		namedAttachment.setName("dresscode-ignored-because-of-override.txt");
-		ByteArrayDataSource namedEmbeddedImage = new ByteArrayDataSource(Base64.getDecoder().decode(base64StringOfThumbsupImage), "image/png");
-		namedEmbeddedImage.setName("thumbsupNamed-ignored-because-of-override.png");
-
-		InternalEmailPopulatingBuilder internalBuilder = ((InternalEmailPopulatingBuilder) builder
-				.withAttachment("dresscode.txt", namedAttachment)
-				.withAttachment("location.txt", "On the moon!".getBytes(Charset.defaultCharset()), "text/plain")
-				.withEmbeddedImage("thumbsup", Base64.getDecoder().decode(base64StringOfThumbsupImage), "image/png")
-				// attachment name tests when producing MimeMessage ->
-				.withAttachment("fixedNameWithoutFileExtensionForNamedAttachment", namedAttachment) // this should be overridden by appending file extension
-				.withEmbeddedImage("fixedNameWithoutFileExtensionForNamedEmbeddedImage", namedEmbeddedImage)); // this should not be overridden
-
-		// Composed fixtures have no received source/protection evidence. Their outgoing S/MIME choices are tested separately.
-
-		return internalBuilder;
 	}
 
 	public static EmailPopulatingBuilder readOutlookMessage(final String filePath) {

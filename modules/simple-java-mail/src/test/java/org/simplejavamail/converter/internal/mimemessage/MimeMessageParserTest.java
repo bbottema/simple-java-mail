@@ -21,6 +21,7 @@ import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.internal.util.NamedDataSource;
 import testutil.ConfigLoaderTestHelper;
 import testutil.EmailHelper;
+import testutil.TestMessages;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -40,7 +41,7 @@ public class MimeMessageParserTest {
 	@Test
 	public void testBasicParsing()
 			throws IOException, MessagingException {
-		Email originalEmail = EmailHelper.createDummyEmailBuilder(true, true, false, true, false, false).buildEmail();
+		Email originalEmail = TestMessages.meetingCancellation(SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig())).buildEmail();
 
 		MimeMessage mimeMessage = EmailConverter.emailToMimeMessage(originalEmail);
 		ParsedMimeMessageComponents mimeMessageParts = MimeMessageParser.parseMimeMessage(mimeMessage);
@@ -57,8 +58,8 @@ public class MimeMessageParserTest {
 
 		assertThat(mimeMessageParts.getSentDate()).isNotNull().isEqualTo(mimeMessage.getSentDate());
 
-		assertThat(mimeMessageParts.getCidMap()).containsOnlyKeys("thumbsup", "fixedNameWithoutFileExtensionForNamedEmbeddedImage");
-		assertThat(mimeMessageParts.getAttachmentList()).extracting("name").containsOnly("dresscode.txt", "location.txt", "fixedNameWithoutFileExtensionForNamedAttachment.txt");
+		assertThat(mimeMessageParts.getCidMap()).containsOnlyKeys("organizer", "host");
+		assertThat(mimeMessageParts.getAttachmentList()).extracting("name").containsExactly("agenda.txt", "venue.txt", "agenda-copy.txt");
 	}
 
 	@Test

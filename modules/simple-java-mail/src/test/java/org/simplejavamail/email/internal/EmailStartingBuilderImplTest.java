@@ -15,8 +15,10 @@ import org.simplejavamail.api.email.config.DkimConfig;
 import org.simplejavamail.api.SimpleJavaMail;
 import testutil.ConfigLoaderTestHelper;
 import testutil.EmailHelper;
+import testutil.TestMessages;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.Random;
@@ -38,7 +40,11 @@ public class EmailStartingBuilderImplTest {
 	@SuppressWarnings("deprecation")
 	@Test
 	public void testCopying() {
-		val email1 = EmailHelper.createDummyEmailBuilder("moo", true, false, true, true, true, false, true)
+		val email1 = TestMessages.meetingCancellation(SimpleJavaMail.fromDefaults())
+				.fixingMessageId("copy-source").fixingSentDate(Date.from(Instant.parse("2025-03-17T09:30:00Z")))
+				.withReplyTo("coordinator@example.org").withBounceTo("errors@example.org")
+				.withDispositionNotificationTo("read@example.org").withReturnReceiptTo("Receipts", "receipts@example.org")
+				.withHeader("X-Team", "Planning").withHeader("X-Tag", "review").withHeader("X-Tag", "release")
 				.signWithDomainKey(DkimConfig.builder()
 						.dkimPrivateKeyData("dummykey")
 						.dkimSigningDomain("moo.com")

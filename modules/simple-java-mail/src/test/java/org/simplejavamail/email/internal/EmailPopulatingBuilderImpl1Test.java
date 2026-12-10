@@ -1,6 +1,5 @@
 package org.simplejavamail.email.internal;
 
-import org.simplejavamail.api.email.config.ImageResolutionConfig;
 import jakarta.activation.DataSource;
 import jakarta.mail.Message;
 import jakarta.mail.util.ByteArrayDataSource;
@@ -17,7 +16,7 @@ import org.simplejavamail.api.email.config.SmimeEncryptionConfig;
 import org.simplejavamail.api.email.config.SmimeSigningConfig;
 import org.simplejavamail.api.SimpleJavaMail;
 import testutil.ConfigLoaderTestHelper;
-import testutil.EmailHelper;
+import testutil.TestMessages;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -25,6 +24,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URL;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -39,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.failBecauseExceptionWasNotThrown;
 import static org.mockito.Mockito.mock;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 public class EmailPopulatingBuilderImpl1Test {
 
@@ -762,7 +763,14 @@ public class EmailPopulatingBuilderImpl1Test {
 
 	@Test
 	public void testClearingValues() {
-		EmailPopulatingBuilder emailBuilder = EmailHelper.createDummyEmailBuilder("<id>", true, false, true, true, true, false, false)
+		EmailPopulatingBuilder emailBuilder = builder.fixingMessageId("<review@example.org>")
+				.fixingSentDate(Instant.parse("2025-03-17T09:30:00Z"))
+				.from("editor@example.org").to("reviewer@example.org").withReplyTo("board@example.org")
+				.withBounceTo("errors@example.org").withDispositionNotificationTo("read@example.org")
+				.withReturnReceiptTo("receipts@example.org").withHeader("X-Review", "pending")
+				.withSubject("Draft review").withPlainText("Review pending.").withHTMLText("<img src='cid:review'>")
+				.withAttachment("review.txt", "Review pending.".getBytes(UTF_8), "text/plain")
+				.withEmbeddedImage("review", TestMessages.meetingBadge(), "image/png")
 				.signWithDomainKey(DkimConfig.builder()
 						.dkimPrivateKeyData("dkim_key")
 						.dkimSigningDomain("dkim_domain")
