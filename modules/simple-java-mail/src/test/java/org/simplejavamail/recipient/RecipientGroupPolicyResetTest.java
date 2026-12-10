@@ -27,7 +27,7 @@ class RecipientGroupPolicyResetTest {
     private final Recipient bob = new Recipient("Bob", "bob@example.test", BCC, null, List.of(NEVER));
 
     @Test
-    void certificateResetRestoresOriginalMetadataWithoutRemovingTheNotifyPolicy() {
+    void eachResetRestoresOriginalMetadataAndKeepsTheOtherPolicy() {
         final IRecipientsBuilder group = mail.recipientsBuilder().withRecipients(alice, bob)
                 .withFixedSmimeCertificate(companyCertificate).withFixedDeliveryStatusNotificationNotifyOptions(SUCCESS);
         final Collection<Recipient> fixed = group.buildRecipients();
@@ -37,35 +37,17 @@ class RecipientGroupPolicyResetTest {
                 new Recipient("Bob", "bob@example.test", BCC, null, List.of(SUCCESS)));
         assertThat(fixed).allSatisfy(recipient -> assertThat(recipient.getSmimeCertificate()).isSameAs(companyCertificate));
         assertThat(alice.getDeliveryStatusNotificationNotifyOptions()).containsExactly(FAILURE);
-    }
 
-    @Test
-    void notifyResetRestoresOriginalPreferencesWithoutRemovingTheCertificatePolicy() {
-        final IRecipientsBuilder group = mail.recipientsBuilder().withRecipients(alice, bob)
-                .withDefaultSmimeCertificate(companyCertificate).withFixedDeliveryStatusNotificationNotifyOptions(SUCCESS);
-        final Collection<Recipient> fixed = group.buildRecipients();
+        group.withDefaultSmimeCertificate(companyCertificate);
+        final Collection<Recipient> defaultCertificate = group.buildRecipients();
         assertThat(group.resetDeliveryStatusNotificationNotifyPolicy()).isSameAs(group);
         assertThat(group.buildRecipients()).containsExactly(alice,
                 new Recipient("Bob", "bob@example.test", BCC, companyCertificate, List.of(NEVER)));
-        assertThat(fixed).allSatisfy(recipient -> assertThat(recipient.getDeliveryStatusNotificationNotifyOptions()).containsExactly(SUCCESS));
+        assertThat(defaultCertificate).allSatisfy(recipient -> assertThat(recipient.getDeliveryStatusNotificationNotifyOptions()).containsExactly(SUCCESS));
     }
 
     @Test
-    void resetsAlsoUndoClearAndDefaultPoliciesRatherThanStrippingOriginalMetadata() {
-        final IRecipientsBuilder group = mail.recipientsBuilder().withRecipients(alice, bob);
-        final Collection<Recipient> cleared = group.clearingSmimeCertificates().clearingDeliveryStatusNotificationNotifyOptions().buildRecipients();
-        assertThat(cleared).allSatisfy(recipient -> {
-            assertThat(recipient.getSmimeCertificate()).isNull();
-            assertThat(recipient.getDeliveryStatusNotificationNotifyOptions()).isEmpty();
-        });
-        assertThat(group.resetSmimeCertificatePolicy().resetDeliveryStatusNotificationNotifyPolicy().buildRecipients()).containsExactly(alice, bob);
-        group.withDefaultSmimeCertificate(companyCertificate).withDefaultDeliveryStatusNotificationNotifyOptions(SUCCESS);
-        assertThat(group.resetSmimeCertificatePolicy().resetDeliveryStatusNotificationNotifyPolicy().buildRecipients()).containsExactly(alice, bob);
-        assertThat(cleared).allSatisfy(recipient -> assertThat(recipient.getSmimeCertificate()).isNull());
-    }
-
-    @Test
-    void repeatedResetsLeaveNewAndPreviouslyConfiguredGroupsInTheSamePreservingState() {
+    void repeatedResetsRestoreOriginalMetadataAcrossPolicyStates() {
         final IRecipientsBuilder group = mail.recipientsBuilder().resetSmimeCertificatePolicy()
                 .resetDeliveryStatusNotificationNotifyPolicy().withRecipients(alice, bob);
         assertThat(group.resetSmimeCertificatePolicy().resetDeliveryStatusNotificationNotifyPolicy().buildRecipients()).containsExactly(alice, bob);
@@ -75,5 +57,15 @@ class RecipientGroupPolicyResetTest {
         assertThat(group.buildRecipients()).allSatisfy(recipient ->
                 assertThat(recipient.getDeliveryStatusNotificationNotifyOptions()).containsExactly(SUCCESS));
         assertThat(group.resetDeliveryStatusNotificationNotifyPolicy().buildRecipients()).containsExactly(alice, bob);
+
+        final Collection<Recipient> cleared = group.clearingSmimeCertificates().clearingDeliveryStatusNotificationNotifyOptions().buildRecipients();
+        assertThat(cleared).allSatisfy(recipient -> {
+            assertThat(recipient.getSmimeCertificate()).isNull();
+            assertThat(recipient.getDeliveryStatusNotificationNotifyOptions()).isEmpty();
+        });
+        assertThat(group.resetSmimeCertificatePolicy().resetDeliveryStatusNotificationNotifyPolicy().buildRecipients()).containsExactly(alice, bob);
+        group.withDefaultSmimeCertificate(companyCertificate).withDefaultDeliveryStatusNotificationNotifyOptions(SUCCESS);
+        assertThat(group.resetSmimeCertificatePolicy().resetDeliveryStatusNotificationNotifyPolicy().buildRecipients()).containsExactly(alice, bob);
+        assertThat(cleared).allSatisfy(recipient -> assertThat(recipient.getSmimeCertificate()).isNull());
     }
 }
