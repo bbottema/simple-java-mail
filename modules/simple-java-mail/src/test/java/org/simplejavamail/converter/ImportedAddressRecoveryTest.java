@@ -262,7 +262,10 @@ class ImportedAddressRecoveryTest {
 
     @Test
     void warningsOnlyStillPassesTheRawMalformedAddressToTheConfiguredValidator() throws Exception {
-        final Email imported = MAIL.converter().fromEml(message(FROM, "broken <address")).toEmail();
+        final TrackingInput source = new TrackingInput(message(FROM, "broken <address").getBytes(UTF_8));
+        final Email imported = MAIL.converter().fromEml(source).toEmail();
+        assertThat(imported.getReplyToRecipients()).extracting(Recipient::getAddress).containsExactly("broken <address");
+        assertThat(source.closed).isFalse();
         final List<String> inspected = new ArrayList<>();
         final EmailValidator validator = mock(EmailValidator.class);
         when(validator.isValid(anyString())).thenAnswer(invocation -> {
@@ -286,13 +289,6 @@ class ImportedAddressRecoveryTest {
         assertThat(MAIL.converter().fromEmail(exact).toEmlBytes()).containsExactly(original);
         assertThatThrownBy(() -> MAIL.emailBuilder().startingFromExactEml(original).withEnvelopeRecipients("broken <address"))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("envelopeRecipient");
-    }
-
-    @Test
-    void callerOwnedEmlStreamRemainsOpenAfterAddressRecovery() {
-        final TrackingInput source = new TrackingInput(message(FROM, "broken <address").getBytes(UTF_8));
-        assertThat(MAIL.converter().fromEml(source).toEmail().getReplyToRecipients().get(0).getAddress()).isEqualTo("broken <address");
-        assertThat(source.closed).isFalse();
     }
 
     @Test
