@@ -14,29 +14,26 @@ import static org.simplejavamail.batch.BatchTransportExecutor.OAUTH2_TOKEN_PROVI
 
 class StandaloneOAuth2TokenSourceTest {
     @Test
-    void inheritedFixedTokenBehindAnOpaqueDirectEntryKeepsItsStorageAndVisibility() {
-        final Properties defaults = new Properties();
-        defaults.setProperty(OAUTH2_TOKEN_PROPERTY, "inherited-fixed");
-        final Properties properties = new Properties(defaults);
-        final Object opaque = new Object();
-        properties.put(OAUTH2_TOKEN_PROPERTY, opaque);
-        final Supplier<String> selected = StandaloneOAuth2TokenSource.capture(Session.getInstance(properties));
-
-        assertThat(selected.get()).isEqualTo("inherited-fixed");
-        assertThat(properties.get(OAUTH2_TOKEN_PROPERTY)).isSameAs(opaque);
-        assertThat(defaults.getProperty(OAUTH2_TOKEN_PROPERTY)).isEqualTo("inherited-fixed");
-    }
-
-    @Test
-    void callbackObjectsInDefaultsRemainUnavailableAndUninvoked() {
+    void inheritedCredentialPropertiesUseTheirOwnVisibilityRules() {
         final AtomicInteger calls = new AtomicInteger();
         final Properties defaults = new Properties();
         defaults.put(OAUTH2_TOKEN_PROVIDER_PROPERTY, (Supplier<String>) () -> { calls.incrementAndGet(); return "unused"; });
         final Properties properties = new Properties(defaults);
+        final Session session = Session.getInstance(properties);
 
-        assertThat(StandaloneOAuth2TokenSource.capture(Session.getInstance(properties))).isNull();
+        assertThat(StandaloneOAuth2TokenSource.capture(session)).isNull();
         assertThat(calls).hasValue(0);
         assertThat(properties).isEmpty();
+
+        defaults.remove(OAUTH2_TOKEN_PROVIDER_PROPERTY);
+        defaults.setProperty(OAUTH2_TOKEN_PROPERTY, "inherited-fixed");
+        final Object opaque = new Object();
+        properties.put(OAUTH2_TOKEN_PROPERTY, opaque);
+        final Supplier<String> selected = StandaloneOAuth2TokenSource.capture(session);
+
+        assertThat(selected.get()).isEqualTo("inherited-fixed");
+        assertThat(properties.get(OAUTH2_TOKEN_PROPERTY)).isSameAs(opaque);
+        assertThat(defaults.getProperty(OAUTH2_TOKEN_PROPERTY)).isEqualTo("inherited-fixed");
     }
 
     @Test
