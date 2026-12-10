@@ -1,6 +1,8 @@
 package org.simplejavamail.mailer.internal;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -21,6 +23,7 @@ import testutil.ConfigLoaderTestHelper;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.cert.X509Certificate;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -36,10 +39,21 @@ import static testutil.configcontracts.ConfigurationContractCoverage.invoke;
 import static testutil.configcontracts.ConfigurationContractCoverage.record;
 
 /** Actual received content/output witnesses for application requirements and operation-local consent. No global property owns these choices. */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ReceivedProtectionConfigurationContractTest {
     private static final String PGP = "0123456789ABCDEF0123456789ABCDEF01234567";
     private static final String OTHER_PGP = "FEDCBA9876543210FEDCBA9876543210FEDCBA98";
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
+    private X509Certificate certificate;
+    private Email signedAndEncrypted;
+    private Email signedOnly;
+
+    @BeforeAll
+    void prepareReceivedFixtures(@TempDir final Path directory) throws Exception {
+        certificate = new EmailContractTestSupport(directory).certificate;
+        signedAndEncrypted = received(certificate, true);
+        signedOnly = received(certificate, false);
+    }
 
     static Stream<Method> optionRoutes() {
         return EmailContractTestSupport.routes(Set.of(EMAIL_HELPER_OPTIONS), ReplyOptions.Builder.class, ForwardOptions.Builder.class);
@@ -59,10 +73,9 @@ class ReceivedProtectionConfigurationContractTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("optionRoutes")
-    void everyHelperOptionChangesItsQuoteOrActualOutputPermission(final Method method, @TempDir final Path directory) throws Exception {
+    void everyHelperOptionChangesItsQuoteOrActualOutputPermission(final Method method) throws Exception {
         ConfigurationAdoptionCatalogue.assertValueBuilderCategory(EMAIL_HELPER_OPTIONS, method.getDeclaringClass());
-        final EmailContractTestSupport fixture = new EmailContractTestSupport(directory);
-        final Email received = received(fixture, true);
+        final Email received = signedAndEncrypted;
         final boolean reply = method.getDeclaringClass() == ReplyOptions.Builder.class;
         final Object builder = reply ? ReplyOptions.builder().withQuotingTemplate("<aside>%s</aside>").withUnencryptedContentAllowed(true)
                 : ForwardOptions.builder().withUnencryptedContentAllowed(true);
@@ -94,9 +107,9 @@ class ReceivedProtectionConfigurationContractTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("conversionRoutes")
-    void everyConversionPermissionRouteControlsOutputWithoutChangingTheDraft(final Method method, @TempDir final Path directory) throws Exception {
+    void everyConversionPermissionRouteControlsOutputWithoutChangingTheDraft(final Method method) throws Exception {
         ConfigurationAdoptionCatalogue.assertApiCategory(CONVERTER_CONTENT_PERMISSION, method.getDeclaringClass(), method.getName());
-        final Email received = received(new EmailContractTestSupport(directory), true);
+        final Email received = signedAndEncrypted;
         final Email draft = mail.emailBuilder().replyingTo(received).from("writer@example.org").fixingMessageId("<conversion-consent@example.org>").buildEmail();
         final ConfiguredEmailConverter.EmailConversion conversion = mail.converter().fromEmail(draft);
         if (method.getName().startsWith("clear")) conversion.allowUnencryptedContent();
@@ -114,12 +127,11 @@ class ReceivedProtectionConfigurationContractTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("requirementRoutes")
-    void everyRequirementChoiceAssessesTheActualCapturedDocument(final Method method, @TempDir final Path directory) throws Exception {
+    void everyRequirementChoiceAssessesTheActualCapturedDocument(final Method method) throws Exception {
         ConfigurationAdoptionCatalogue.assertValueBuilderCategory(PROTECTION_REQUIREMENTS, method.getDeclaringClass());
-        final EmailContractTestSupport fixture = new EmailContractTestSupport(directory);
-        final Email protectedEmail = received(fixture, true);
+        final Email protectedEmail = signedAndEncrypted;
         final ValueInspection protectedDocument = protectedEmail.getInspection().getAttachment(0);
-        final ApprovedSigners approved = ApprovedSigners.builder().addSmimeCertificate(fixture.certificate).build();
+        final ApprovedSigners approved = ApprovedSigners.builder().addSmimeCertificate(certificate).build();
         final ProtectionRequirements.Builder builder = ProtectionRequirements.builder().requireVerifiedSignatureFrom(approved).requireDecryptedContent()
                 .requireAllSignaturesVerified();
         if (method.getName().equals("requireVerifiedSignatureFrom")) {
@@ -136,8 +148,8 @@ class ReceivedProtectionConfigurationContractTest {
         assertThat(selected.isAllSignaturesVerifiedRequired()).isEqualTo(!method.getName().equals("clearAllSignaturesVerifiedRequirement")
                 && !method.getName().equals("clearVerifiedSignatureRequirement"));
         assertThat(selected.check(protectedDocument).isSatisfied()).isTrue();
-        final ValueInspection signedOnly = received(fixture, false).getInspection().getAttachment(0);
-        assertThat(selected.check(signedOnly).isSatisfied()).isEqualTo(!selected.isDecryptedContentRequired());
+        final ValueInspection signedOnlyDocument = signedOnly.getInspection().getAttachment(0);
+        assertThat(selected.check(signedOnlyDocument).isSatisfied()).isEqualTo(!selected.isDecryptedContentRequired());
         assertThat(protectedEmail.getAttachments().get(0).readAllData()).isEqualTo("Required document");
         record("rule", "protection.application-requirements");
         record("case", "protection.policy-selection");
@@ -145,14 +157,13 @@ class ReceivedProtectionConfigurationContractTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("approvalRoutes")
-    void everyApprovalChoicePinsOnlyItsSelectedKeyFamily(final Method method, @TempDir final Path directory) throws Exception {
+    void everyApprovalChoicePinsOnlyItsSelectedKeyFamily(final Method method) throws Exception {
         ConfigurationAdoptionCatalogue.assertValueBuilderCategory(APPROVED_SIGNERS, method.getDeclaringClass());
-        final EmailContractTestSupport fixture = new EmailContractTestSupport(directory);
-        final ValueInspection document = received(fixture, true).getInspection().getAttachment(0);
+        final ValueInspection document = signedAndEncrypted.getInspection().getAttachment(0);
         final ApprovedSigners.Builder builder = ApprovedSigners.builder().addOpenPgpSigningKeyFingerprint(PGP);
-        if (!method.getName().equals("addSmimeCertificate")) builder.addSmimeCertificate(fixture.certificate);
+        if (!method.getName().equals("addSmimeCertificate")) builder.addSmimeCertificate(certificate);
         final Object[] arguments = method.getParameterCount() == 0 ? new Object[0]
-                : new Object[] {method.getName().equals("addSmimeCertificate") ? fixture.certificate : OTHER_PGP};
+                : new Object[] {method.getName().equals("addSmimeCertificate") ? certificate : OTHER_PGP};
         assertThat(invoke(builder, method, arguments)).isSameAs(builder);
         final ApprovedSigners selected = builder.build();
         assertThat(selected.getSmimeSigningKeyFingerprints().isEmpty()).isEqualTo(method.getName().equals("clearSmimeCertificates"));
@@ -165,8 +176,8 @@ class ReceivedProtectionConfigurationContractTest {
     }
 
     @Test
-    void optionCopiesPreserveChoicesWhileEditsControlTheNewDraftOnly(@TempDir final Path directory) throws Exception {
-        final Email received = received(new EmailContractTestSupport(directory), true);
+    void optionCopiesPreserveChoicesWhileEditsControlTheNewDraftOnly() throws Exception {
+        final Email received = signedAndEncrypted;
         final ReplyOptions reply = ReplyOptions.builder().withQuotingTemplate("<aside>%s</aside>").withUnencryptedContentAllowed(true).build();
         final ReplyOptions.Builder replyCopy = (ReplyOptions.Builder) invoke(reply, ReplyOptions.class.getMethod("toBuilder"));
         assertThat(replyCopy.getQuotingTemplate()).isEqualTo("<aside>%s</aside>");
@@ -185,10 +196,9 @@ class ReceivedProtectionConfigurationContractTest {
     }
 
     @Test
-    void requirementAndApprovalCopiesRetainTheirIndependentApplicationChoices(@TempDir final Path directory) throws Exception {
-        final EmailContractTestSupport fixture = new EmailContractTestSupport(directory);
-        final ValueInspection document = received(fixture, true).getInspection().getAttachment(0);
-        final ApprovedSigners approved = ApprovedSigners.builder().addSmimeCertificate(fixture.certificate).addOpenPgpSigningKeyFingerprint(PGP).build();
+    void requirementAndApprovalCopiesRetainTheirIndependentApplicationChoices() throws Exception {
+        final ValueInspection document = signedAndEncrypted.getInspection().getAttachment(0);
+        final ApprovedSigners approved = ApprovedSigners.builder().addSmimeCertificate(certificate).addOpenPgpSigningKeyFingerprint(PGP).build();
         final ApprovedSigners.Builder approvalCopy = (ApprovedSigners.Builder) invoke(approved, ApprovedSigners.class.getMethod("toBuilder"));
         final ApprovedSigners removed = approvalCopy.clearSmimeCertificates().build();
         final ProtectionRequirements policy = ProtectionRequirements.builder().requireVerifiedSignatureFrom(approved).requireDecryptedContent().build();
@@ -200,13 +210,13 @@ class ReceivedProtectionConfigurationContractTest {
         record("case", "protection.policy-copy");
     }
 
-    private Email received(final EmailContractTestSupport fixture, final boolean encrypted) {
+    private Email received(final X509Certificate certificate, final boolean encrypted) {
         final EmailPopulatingBuilder builder = mail.emailBuilder().startingBlank().from("partner@example.org").to("receiver@example.org")
                 .fixingMessageId("<protected-configuration-source@example.org>")
                 .withSubject("Partner document").withPlainText("Partner content").withHTMLText("<p>Partner content</p>")
                 .withAttachment("document.txt", "Required document".getBytes(StandardCharsets.UTF_8), "text/plain")
                 .signWithSmime(SmimeSigningConfig.builder().pkcs12Config(loadPkcs12KeyStore()).build());
-        if (encrypted) builder.encryptWithSmime(SmimeEncryptionConfig.builder().x509Certificate(fixture.certificate).build());
+        if (encrypted) builder.encryptWithSmime(SmimeEncryptionConfig.builder().x509Certificate(certificate).build());
         final byte[] source = mail.converter().fromEmail(builder.buildEmail()).toEmlBytes();
         return mail.converter().fromEml(source).withSmimeDecryption(loadPkcs12KeyStore()).toEmail();
     }
