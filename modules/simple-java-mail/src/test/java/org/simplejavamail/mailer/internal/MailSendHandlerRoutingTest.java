@@ -80,7 +80,14 @@ class MailSendHandlerRoutingTest {
 	}
 
 	@Test
-	void fixedThenGeneratedProgressUsesEachExecutorAndIsolatesCallbackFailure() throws Exception {
+	void failedAndRejectedFixedProgressStillHandOffGeneratedProgress() throws Exception {
+		try (MailSendProgressDispatcher dispatcher = new MailSendProgressDispatcher()) {
+			assertFailedFixedCallbackStillHandsOff(dispatcher);
+			assertRejectedFixedExecutorStillHandsOff(dispatcher);
+		}
+	}
+
+	private static void assertFailedFixedCallbackStillHandsOff(final MailSendProgressDispatcher dispatcher) throws Exception {
 		final BlockingQueue<Runnable> fixedExecutor = new LinkedBlockingQueue<>();
 		final BlockingQueue<Runnable> generatedExecutor = new LinkedBlockingQueue<>();
 		final List<String> calls = new ArrayList<>();
@@ -88,27 +95,24 @@ class MailSendHandlerRoutingTest {
 			calls.add("fixed"); throw new IllegalStateException("fixed observer failed");
 		}, fixedExecutor::add).build();
 		final MailSendHandlers generated = MailSendHandlers.builder().withProgressObserver(progress -> calls.add("generated"), generatedExecutor::add).build();
-		try (MailSendProgressDispatcher dispatcher = new MailSendProgressDispatcher()) {
-			dispatcher.offer(snapshot(UUID.randomUUID()), MailSendProgressDispatcher.targets(fixed, generated));
-			final Runnable first = take(fixedExecutor);
-			assertThat(generatedExecutor).isEmpty();
-			first.run();
-			final Runnable second = take(generatedExecutor);
-			first.run();
-			assertThat(calls).containsExactly("fixed");
-			second.run();
-			assertThat(calls).containsExactly("fixed", "generated");
-			for (final Runnable callback : new Runnable[] {first, second}) {
-				for (final String name : new String[] {"owner", "progress"}) {
-					final Field field = callback.getClass().getDeclaredField(name); field.setAccessible(true);
-					assertThat(field.get(callback)).isNull();
-				}
+		dispatcher.offer(snapshot(UUID.randomUUID()), MailSendProgressDispatcher.targets(fixed, generated));
+		final Runnable first = take(fixedExecutor);
+		assertThat(generatedExecutor).isEmpty();
+		first.run();
+		final Runnable second = take(generatedExecutor);
+		first.run();
+		assertThat(calls).containsExactly("fixed");
+		second.run();
+		assertThat(calls).containsExactly("fixed", "generated");
+		for (final Runnable callback : new Runnable[] {first, second}) {
+			for (final String name : new String[] {"owner", "progress"}) {
+				final Field field = callback.getClass().getDeclaredField(name); field.setAccessible(true);
+				assertThat(field.get(callback)).isNull();
 			}
 		}
 	}
 
-	@Test
-	void rejectedFixedProgressStillHandsOffGeneratedProgress() throws Exception {
+	private static void assertRejectedFixedExecutorStillHandsOff(final MailSendProgressDispatcher dispatcher) throws Exception {
 		final BlockingQueue<Runnable> generatedExecutor = new LinkedBlockingQueue<>();
 		final List<UUID> delivered = new ArrayList<>();
 		final MailSendHandlers fixed = MailSendHandlers.builder().withProgressObserver(progress -> {
@@ -117,11 +121,9 @@ class MailSendHandlerRoutingTest {
 		final MailSendHandlers generated = MailSendHandlers.builder()
 				.withProgressObserver(progress -> delivered.add(progress.getObservationId()), generatedExecutor::add).build();
 		final UUID id = UUID.randomUUID();
-		try (MailSendProgressDispatcher dispatcher = new MailSendProgressDispatcher()) {
-			dispatcher.offer(snapshot(id), MailSendProgressDispatcher.targets(fixed, generated));
-			take(generatedExecutor).run();
-			assertThat(delivered).containsExactly(id);
-		}
+		dispatcher.offer(snapshot(id), MailSendProgressDispatcher.targets(fixed, generated));
+		take(generatedExecutor).run();
+		assertThat(delivered).containsExactly(id);
 	}
 
 	@Test
