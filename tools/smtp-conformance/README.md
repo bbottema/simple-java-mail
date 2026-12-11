@@ -68,10 +68,10 @@ The embedded selection is explicit in `run.py`; a missing or renamed selected cl
 - The limited endpoint hides SMTPUTF8 and DSN. Other extensions differ by server; it is not presented as an identical capability set.
 - Postfix's [pipe transport](https://www.postfix.org/pipe.8.html) and Exim's [pipe transport](https://www.exim.org/exim-html-current/doc/html/spec_html/ch-the_pipe_transport.html) provide the message and envelope directly. CRLF output is selected at those delivery hooks. We do not scrape log text to recover messages or rewrite captures to make signatures pass.
 - A capture is **one recipient delivery**. Queue IDs identify accepted submissions. The peer address/port identifies the connection that submitted that message. Six deliveries need not mean six submissions or six connections; the concurrent and mixed-recipient tests assert those distinctions.
-- Synthetic capture files are readable by the host test user, independently of the MTA's umask. Fixture private keys remain separate and are never published with the evidence.
+- Keep synthetic capture files readable by the host test user regardless of the MTA's umask. Keep fixture private keys separate from published evidence.
 - Real MTAs may add transport headers. Complete exact wire-byte assertions remain in the scripted peer tests; real-server checks compare the exact body and independently verify protected content.
 - DKIM reuses the project's existing DNS-free `supersecret-testing-domain.com` signing fixture identity. dkimpy receives a local TXT record derived from the run's public key. This tests the emitted signature, not public DNS publication or DNSSEC.
-- Signed-content checks reject changed bytes. S/MIME encryption-only uses a wrong-key negative control; encryption alone is not claimed to authenticate content. The OpenPGP encrypted fixture is also signed and verifies the expected signer fingerprint.
+- Prepare signed fixtures with explicit CRLF bytes and require the signed-content checks to reject changed bytes. S/MIME encryption-only uses a wrong-key negative control; encryption alone is not claimed to authenticate content. The OpenPGP encrypted fixture is also signed and verifies the expected signer fingerprint.
 
 OpenSMTPD, live accounts, PIPELINING/CHUNKING, benchmarks and automatic retry are outside this matrix.
 Passing this suite is evidence for these configurations, not SMTP certification, proof of every provider's behavior, or a downstream-delivery guarantee.
@@ -100,16 +100,4 @@ The machine-executor job runs alongside the ordinary build on `master`. Both are
 On a development branch, start a pipeline with `run-smtp-conformance: true`; this enables the test-only workflow, not deployment.
 CI stores only sanitized evidence, including failed-run evidence. See [the maintainer workflow](../../docs/MAINTAINER_WORKFLOW.md#6-verify).
 
-Changing CI configuration locally is not proof that the CircleCI job ran. Record the tested commit and hosted result whenever using this suite as release evidence.
-## First hosted run
-
-On 29 September 2026, [CircleCI pipeline 1287](https://app.circleci.com/pipelines/github/bbottema/simple-java-mail/1287), job 1333, passed against
-[`6109abf69e6ca7f4d3562ea750e4d1af826b8b02`](https://github.com/bbottema/simple-java-mail/commit/6109abf69e6ca7f4d3562ea750e4d1af826b8b02).
-Its [sanitized summary](https://output.circle-artifacts.com/output/job/1ef1ec7c-93d8-4c30-b3e6-1ddac78503b2/artifacts/0/artifacts/smtp-conformance/20260929T082001Z-a69311e2/summary.json)
-records run `20260929T082001Z-a69311e2`, runtime identities and source/configuration hashes: 481 embedded cases, 24 Postfix/Exim scenarios
-and ten independent protected-content checks passed; eight runner self-tests were separate. No deployment or release job ran.
-These results belong to that commit, not every later change or an eventual release candidate.
-
-Preserve the fixture lessons from that run: prepare signed fixtures with explicit CRLF bytes, retain the runner's two-fork CI setting on small
-workers, and give the host test user access to synthetic captures independently of the server's umask. Never publish fixture private keys or
-raw captures with the sanitized evidence, and never relax signature or timeout assertions to hide an environment problem.
+Use the hosted result for the exact commit under release review. Preserve the runner's two-fork setting on small workers, and keep signature and timeout assertions in force when diagnosing environment failures.

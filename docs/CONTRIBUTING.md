@@ -22,7 +22,7 @@ For a first code change, start with the development and coding guides, then read
 ## Active work and evidence
 
 - [GitHub issues](https://github.com/bbottema/simple-java-mail/issues) track ongoing work. Active implementation plans belong under `docs/plans/` while that work is being implemented or reviewed.
-- The [SMTP conformance runner](../tools/smtp-conformance/README.md) documents repeatable checks delivered under [#747](https://github.com/bbottema/simple-java-mail/issues/747), within [#722](https://github.com/bbottema/simple-java-mail/issues/722), and links its [first hosted run](../tools/smtp-conformance/README.md#first-hosted-run).
+- The [SMTP conformance runner](../tools/smtp-conformance/README.md) documents repeatable checks delivered under [#747](https://github.com/bbottema/simple-java-mail/issues/747), within [#722](https://github.com/bbottema/simple-java-mail/issues/722).
 - [Research reports](research/) retain investigations and measurements. Read each report's date and scope alongside the maintained guides and ADRs.
 - Completed connection-failover design, coverage and maintenance instructions live in the [failover guide](failover/README.md). Historical plans and implementation test diaries remain in Git history.
 - [Angus release compatibility research](research/ANGUS_RELEASE_COMPATIBILITY_RESEARCH.md) records the milestone findings and the review to resume after a newer final Angus release.
