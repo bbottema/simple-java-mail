@@ -2,7 +2,7 @@
 
 - Status: Accepted. The architectural choices were agreed on 2026-12-09.
 - Target: 10.0.0
-- Implementation: In review for 10.0.0.
+- Implementation: Accepted for the 10.0.0 release.
 - Tracking: [#988](https://github.com/bbottema/simple-java-mail/issues/988)
 
 ## Context
