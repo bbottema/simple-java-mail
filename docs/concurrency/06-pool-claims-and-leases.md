@@ -58,6 +58,8 @@ The [authenticated SOCKS transport](../adr/0043-direct-authenticated-socks-socke
 
 ## Session ownership before registration
 
+Pool selection returns the selected Session, and `selectedOwner()` reads the Mailer owner from its Properties. If construction could replace that owner, a pooled send through the first Mailer could use the second Mailer's templates and validator. Each live Mailer therefore needs exclusive ownership of the Properties, even when two distinct Sessions share them.
+
 `MailerImpl.claimSessionOwnership()` runs before changing properties, installing the MIME converter, configuring a proxy or registering a pool. The check-and-claim is atomic under the actual Properties monitor. That monitor protects only token claim/removal and converter retirement; configuration, pool callbacks, waits and network work run outside it.
 
 Normal shutdown removes only its own exact ownership token and converter. Failed construction restores any earlier converter entry before

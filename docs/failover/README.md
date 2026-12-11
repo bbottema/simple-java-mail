@@ -8,7 +8,7 @@ Start with the [architecture guide](architecture.md) for the onion responsibilit
 | --- | --- |
 | Where does failover fit, and which abstractions own it? | [Implementation architecture](architecture.md) |
 | Which seams deserve deeper review in the current implementation? | [Prioritized ownership and handoff seams](architecture.md#11-deeper-implementation-review-seams) |
-| What did the 12 October 2026 ownership review find? | [Historical ownership seam review](code-review-2026-10-12.md) |
+| When can a second Mailer use a caller-supplied Session? | [Session ownership before registration](../concurrency/06-pool-claims-and-leases.md#session-ownership-before-registration) |
 | Who may recheck a failed destination, and which observations remain valid? | [Connection failover and recovery state machines](../concurrency/10-connection-failover.md) |
 | Which APIs and ownership rules were chosen? | [ADR 0029](../adr/0029-smtp-submission-failover.md) |
 | How do I configure Java, properties, Spring or CLI failover? | [User guide source](../../simplejavamail.org/src/pages/smtp-connection-failover.hbs) |
@@ -25,5 +25,5 @@ When changing routing, preparation, recovery or cleanup:
 
 1. Update the architecture guide and the affected concurrency contracts together with the implementation.
 2. Run the relevant regressions listed in the [architecture guide](architecture.md#10-regression-evidence-and-maintenance-verification), including wire tests when provider setup evidence changes.
-3. Reconcile and render the Mermaid diagrams, then review the [shared infographic wording and artwork](../concurrency/inside-a-mail-send.md). Record the maintenance checkpoint there.
+3. Reconcile and render the Mermaid diagrams, then review the [shared infographic wording and artwork](../concurrency/inside-a-mail-send.md#phase-completion-check).
 4. Verify compatible published pool dependencies and the exact candidate's runtime results before release. Architecture documentation alone does not establish a successful run or release publication.
