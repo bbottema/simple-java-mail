@@ -128,7 +128,7 @@ Keep Mermaid source in these Markdown files so code review shows the diagram cha
 
 When changing one of these mechanisms:
 
-1. Review the [shared architecture infographic](inside-a-mail-send.md#phase-completion-check). Update it if a class name, responsibility, connection path, stop boundary, or observer route changes. A code change does not always need new artwork; record an explicit unchanged review when the overview still holds.
+1. Review the [shared architecture infographic](inside-a-mail-send.md#phase-completion-check). Update it when a class name, responsibility, connection path, stop boundary or observer route shown in it changes. Explain the decision in the change review.
 2. Update the state/transition table and the relevant diagram together. Name the method, event, guard, and winning thread rather than merely drawing a new arrow.
 3. Check its neighbors in the dependency map. A local change to cancellation, cleanup, or observer dispatch often changes another machine's completion boundary.
 4. Recheck monitor nesting, waits, callback execution outside locks, and resource handoff. Include the losing race path and late-signal behavior.
