@@ -6,7 +6,6 @@
 - Implementation: **Implemented and accepted for unreleased 10.0.0** under [#755](https://github.com/bbottema/simple-java-mail/issues/755). Current ownership, published pool dependencies and regression coverage live in the [architecture guide](../failover/architecture.md). Completing the issue does not release Simple Java Mail 10.0.0.
 - Follow-up: [#922](https://github.com/bbottema/simple-java-mail/issues/922) implements the 2026-11-02 authentication clarification for the direct SOCKS path in unreleased 10.0.0.
 - Tracking: [#755](https://github.com/bbottema/simple-java-mail/issues/755).
-- Evidence: [SMTP failover research](../research/755-smtp-submission-failover.md).
 
 ## Context and decision drivers
 

@@ -16,7 +16,7 @@ Start with the [architecture guide](architecture.md) for the onion responsibilit
 | Which checks protect the implementation? | [Regression map and verification commands](architecture.md#10-regression-evidence-and-maintenance-verification) |
 | How do public tests protect refactoring without depending on engine internals? | [Public-boundary tests](architecture.md#public-boundary-tests) |
 | Which explicit states own recovery and resource handoff? | [State-machine guide](../concurrency/10-connection-failover.md) |
-| What options and evidence informed the design? | [Original research](../research/755-smtp-submission-failover.md) |
+| What options informed the design? | [Failover architecture decision](../adr/0029-smtp-submission-failover.md) |
 | How do I maintain or optimize the shared onion image? | [Infographic source and publication paths](../concurrency/inside-a-mail-send.md) |
 
 The central contract is connection-only routing before submission. The initiating Mailer owns execution, deadline, cancellation and observation; the selected Mailer owns destination-specific preparation and connection settings. Physical setup evidence may permit another destination under policy. Busy pools, sending-limit waits, local preparation errors and provider invocation do not authorize replay.

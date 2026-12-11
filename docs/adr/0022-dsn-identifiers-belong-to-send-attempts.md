@@ -9,7 +9,7 @@
 
 A later DSN needs an identifier for the submission that caused it. A reusable Email's MIME Message-ID does not distinguish retries or concurrent submissions, and rewriting it can damage exact or protected content. The current [#736 scope](https://github.com/bbottema/simple-java-mail/issues/736) explicitly selects automatic transaction identifiers, optional fixed values and receipt reporting while deferring ORCPT and recipient-specific NOTIFY.
 
-The [provider characterization](../research/smtp-dsn-provider-characterization.md) establishes the architectural constraint: Angus 2.0.5 exposes a supported per-message MAIL extension hook for ENVID, but no corresponding per-recipient option API. The hook itself does not check DSN support or encode/validate the identifier. Replacing recipient-command processing would also take responsibility for partial results and replies, so that larger decision was deferred.
+Angus exposes a per-message MAIL extension hook for ENVID. The SJM adapter checks DSN support and validates and encodes the identifier before using it. [ADR 0001](0001-email-configuration-scopes-and-inheritance.md) describes the separate recipient options carried through the managed command hook.
 
 The [approved implementation plan](https://github.com/bbottema/simple-java-mail/blob/2653e804838e14e4b10291bdb9863b2d9a1ff67c/03_SMTP_ROBUSTNESS_IMPROVEMENT_PLAN/phase-4-modern-esmtp/06b-envid-implementation.md) and code cited below are the implementation evidence. The broader [DSN scope ADR](0001-email-configuration-scopes-and-inheritance.md) is not evidence that all recipient-level DSN features are already implemented.
 

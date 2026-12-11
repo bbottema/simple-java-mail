@@ -150,8 +150,7 @@ Sources: [old BodyPart field](https://github.com/jakartaee/mail-api/blob/e187321
 ## Semantics that an eventual SJM change must preserve
 
 M1 provided no source evidence requiring an adapter change. A final release may do so; re-check the actual implementation and callees.
-The [capability research](ANGUS_CAPABILITY_PARITY_RESEARCH.md) and
-[transport ownership characterization](SMTP_TRANSPORT_OWNERSHIP_CHARACTERIZATION.md) are supporting maps, not substitutes for code review.
+Use the [Angus transport ownership guide](../concurrency/07-angus-transport-abort.md) and the [SMTP architecture index](../adr/README.md#find-documentation-by-topic) to locate the current contracts and regression tests.
 
 - Keep subclass hook ordering, synchronized lifecycle assumptions, constructor-time properties, protected APIs and xtext handling.
   Trace protocolConnect, ehlo/helo, startTLS, mailFrom, sendCommand and readServerResponse, including alternative overloads and pipelining paths.

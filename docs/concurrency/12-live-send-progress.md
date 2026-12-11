@@ -71,6 +71,10 @@ Pooled acquisition forwards the upstream physical Transport and claim identity t
 The parameterless callback still owns logical recovery evidence, including a healthy reused lease. Physical setup progress cannot settle that evidence.
 Background allocations use their existing recovery observer without an email scope. Retained batch/open setup similarly has no individual-email recorder.
 
+On managed Angus, the provider observes the first greeting read, the EHLO/HELO and STARTTLS hooks, and the AUTH prefix on the command paths.
+Submission uses the MAIL, RCPT, DATA permission, content-stream and final-response hooks. Intermediate BDAT replies leave the final acceptance state
+pending. DNS, TCP, proxy negotiation and implicit TLS stay within connection acquisition until supported hooks can attribute them separately.
+
 The recorder tracks the active scope by identity. Starting a new scope or moving orchestration to another phase detaches the old scope. Provider calls
 check identity under the recorder monitor before publishing. Closing an old scope cannot restore a coarse stage over a newer phase. Setup scopes accept
 only setup categories; submission scopes accept envelope/content observations. Neither can publish FINISHED or change submission attempt numbers.

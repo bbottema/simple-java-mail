@@ -25,8 +25,6 @@ The decision needs to balance the following:
 - Honor the choice at provider boundaries or reject it clearly instead of exposing a setting that silently does nothing.
 
 The [original cross-language comparison](https://github.com/bbottema/simple-java-mail/blob/4409b6d80ac64946870818cdd64d83ebe441a26d/docs/research/simple-java-mail-world-class-smtp-research.pdf) supplies the product context.
-The [Angus capability-parity research](../research/ANGUS_CAPABILITY_PARITY_RESEARCH.md#4-per-message-recipient-acceptance-policy)
-identifies this particular facade opportunity. Its earlier enum proposal is not the chosen API.
 
 ## Decision
 

@@ -3,8 +3,7 @@
 [Catalogue](README.md) · [Send operation](01-send-operation.md) · [Retries](11-mail-send-retries.md) · [Progress](12-live-send-progress.md)
 
 The optional integration observes the existing operation. It does not add another send state machine, executor, delivery queue or callback dispatcher.
-[ADR 0034](../adr/0034-optional-opentelemetry-integration.md) owns the public architecture; the
-[source research](../research/762-opentelemetry-integration-research.md) records the inspected OpenTelemetry sources and their limitations.
+[ADR 0034](../adr/0034-optional-opentelemetry-integration.md) records the public architecture and the scope of the OpenTelemetry source review.
 
 ## Owners and lifetimes
 

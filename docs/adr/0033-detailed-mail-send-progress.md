@@ -60,4 +60,4 @@ Verify API consumers, serialization, docs examples and the non-live reactor; obs
 - [Live progress](0032-live-mail-send-progress.md)
 - [Provider boundary](0007-provider-neutral-mime-boundary.md)
 - [Public API and internal construction](0031-public-api-and-internal-construction.md)
-- [Provider-hook research](../research/mail-send-progress-hooks.md)
+- [Progress ownership and provider hooks](../concurrency/12-live-send-progress.md#physical-setup-and-provider-generation-fencing)

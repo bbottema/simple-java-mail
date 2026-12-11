@@ -19,8 +19,7 @@ is deliberately coalesced and lossy. Neither delivery mechanism can own authorit
 applications must not acquire an OpenTelemetry dependency merely to keep using those observers.
 
 The priorities are explicit activation, trustworthy completion, portable measurements, low-cardinality metrics, privacy-safe attributes,
-existing SDK ownership and unchanged SMTP behavior. The [source research](../research/762-opentelemetry-integration-research.md)
-retains the inspected sources and the scope of those findings; this record states the architecture, not implementation progress.
+application SDK ownership and unchanged SMTP behavior.
 
 ## Logical entry across handler factories (accepted 2 November 2026)
 
@@ -325,8 +324,10 @@ Implementation and review acceptance do not imply release.
 - [OpenTelemetry error recording](https://opentelemetry.io/docs/specs/semconv/general/recording-errors/): recovered attempts versus failed operations.
 - [OpenTelemetry Java agent](https://opentelemetry.io/docs/zero-code/java/agent/): optional JVM instrumentation, not SJM activation.
 
-The dated [research findings](../research/762-opentelemetry-integration-research.md#research-findings-2026-10-15) identify the OpenTelemetry repositories
-and limits of the absence finding. They do not assert that SMTP has no standards or that no third-party mail instrumentation exists.
+The October 2026 review checked mail-related paths in the OpenTelemetry semantic-conventions and Java instrumentation repositories,
+along with the Java agent's supported-library list. Those inspected sources supplied no SMTP-specific convention or dedicated mail instrumentation.
+SJM uses its own instrument names. Recheck the upstream sources when adopting new conventions or agent versions.
+[Inspected semantic conventions](https://github.com/open-telemetry/semantic-conventions/tree/331541c4057c53d133c32efadaa7b656636eda77) · [Inspected Java instrumentation](https://github.com/open-telemetry/opentelemetry-java-instrumentation/tree/24316c305a04881e399e28a18cfd65c51577a541) · [Java agent library support](https://opentelemetry.io/docs/zero-code/java/agent/supported-libraries/)
 
 ## Shared layered resolution (accepted 26 October 2026)
 
