@@ -109,8 +109,7 @@ Before purging bucket contents or repository images, it checks each resource aga
 alone never authorize deletion: a failed creation may have collided with an older deployment. Missing bookkeeping is recovered only from this run's
 Terraform state or captured CloudFormation stack; failed CloudFormation creations do not establish ownership of an existing resource.
 
-The dated shared verification record distinguishes local scenarios, template validation, actual deployments and cleanup. The synthetic S/MIME and archive
-keys demonstrate mechanics only; production identity, key rotation, retention, monitoring, region/network choices and account quotas need deployment design.
+Use the local scenarios to check the application contracts. Use `plan` to review the proposed infrastructure, and the deployed `scenario`, `status` and cleanup checks to verify the cloud run. The S/MIME and archive keys are synthetic. Before deploying to production, plan for identity, key rotation, retention, monitoring, network and region choices, and account quotas.
 
 ## Clean up the local run
 

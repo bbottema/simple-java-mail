@@ -42,9 +42,7 @@ The scenario container is also the portable command-line client. The original si
 to run one case; the batch additionally accepts `scenario restart`. The four application extensions have their own scenario checks and endpoint contracts
 in their READMEs. They use the separate `applications.Dockerfile`; the published SJM reactor gains no application/framework dependencies.
 
-The first build downloads Maven dependencies and container images. Later examples reuse the SJM build/cache. Reserve several GB of disk and
-at least 4 GB of Docker memory; Kafka/workflow builds and concurrent verification can need more. The verification record distinguishes tested environments
-and behavior from unmeasured cold-build times and resource minima; an image manifest alone is not an ARM interoperability test.
+The first build downloads Maven dependencies and container images. Later examples reuse the SJM build and cache. Reserve several GB of disk and at least 4 GB of Docker memory. Kafka and workflow builds can need more, especially when run concurrently. Treat these figures as planning guidance and check the examples on your own platform. A multi-platform image manifest alone does not establish ARM compatibility.
 
 ### Technology variations
 
@@ -71,8 +69,7 @@ confirmed durable broker publication and independent consumption; rejected packa
 
 The AWS chapter first runs locally with ElasticMQ, DynamoDB Local, S3Mock and synthetic SMTP/SES events. That verifies application contracts, not AWS
 conformance. Its separate cloud runner requires Python with the pinned tooling requirements, an AWS profile and explicit account/region/identity inputs.
-Terraform and CloudFormation create only an isolated named run, use SES mailbox simulator recipients, and incur real AWS charges. Read the AWS README
-and dated verification record before provisioning; do not confuse `docker compose down` with cloud cleanup.
+Terraform and CloudFormation create only an isolated named run, use SES mailbox simulator recipients, and incur real AWS charges. Follow the [cloud runner's provisioning and cleanup instructions](aws-correspondence/README.md#actual-cloud-lane). Use its `destroy` command to remove the AWS resources when finished.
 
 ## What the evidence means
 
@@ -114,5 +111,4 @@ These standalone Maven projects are intentionally outside SJM's published reacto
 Canonical source lives here. `package_examples.py` normalizes text line endings and ZIP metadata for a deterministic website download; `--check` rejects drift. During unreleased development,
 extract the bundle into the matching SJM source checkout, not an unrelated released JAR. The source build keeps that requirement explicit.
 
-Verification has two distinct lanes: SJM's normal library/API tests, and real local Compose scenarios for these applications. Compilation does not prove
-broker, workflow, restart or SMTP behavior. The dated verification record records passes, failures and untested claims separately.
+Use SJM's library tests for library and API behavior. To check broker, workflow, restart or SMTP behavior in a pattern, run the Compose scenarios in its README. Use the separate cloud procedure to check AWS deployment and cleanup.
