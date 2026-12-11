@@ -289,6 +289,7 @@ For user-facing changes:
 - Documentation on every 10.0.0 branch targets **10.0.0 (unreleased)**. Use `10.0.0` in current dependency examples, download instructions and version headings, even when the root POM still carries an older development build number. Preserve accurate historical release facts and earlier-version migration examples.
 - Maintain the complete release history in `RELEASE_HISTORY.md`.
 - Update website source under `simplejavamail.org` for API/config documentation changes, but do not push the website unless explicitly approved.
+- When a change affects a scored SMTP capability, update the matching check and evidence in the shared website comparison data. The Java, cross-language and Journal charts use that data. Refresh the Markdown and PDF research copies as described in the [comparison release checks](../simplejavamail.org/RELEASE-CHECKLIST.md#smtp-comparisons).
 - Add migration notes on the website for behavior changes, removed API, changed defaults, or compatibility-impacting fixes. The website is the single source of migration guidance; link to its relevant page and anchor from repository documentation.
 - When send orchestration, cancellation, pooling, provider behavior, or observer dispatch changes, review the [concurrency catalogue and shared infographic](concurrency/inside-a-mail-send.md#phase-completion-check). Record an updated-or-unchanged review before closing the work, and reconcile the master image, website copy, and umbrella-issue embed before release. A matching image checksum does not replace a semantic review.
 

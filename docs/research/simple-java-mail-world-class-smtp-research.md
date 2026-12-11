@@ -1,106 +1,124 @@
 # The world-class SMTP framework
 
-**Comparison research · 10 December 2026**
+**Comparison research · 11 December 2026**
 
 **Simple Java Mail 10.0.0 across eight language ecosystems**
 
 A relay accepts one invoice recipient and refuses another. The client finishes uploading the invoice, then loses the connection before its final DATA reply arrives. What can each client tell the person deciding whether to send it again?
 
-SJM, Symfony Mailer and Rails Action Mailer each cover all three ready-made integration tasks. SJM’s worker can send a signed invoice with a separate delivery envelope and give the job runner the recipient results. MailKit leads on binary transfer, and Nodemailer gives a queue worker a direct capacity signal.
+SJM’s worker can send a signed invoice with a separate delivery envelope and give the job runner the recipient results. Vert.x can send from an event loop and group the `DATA` command with the envelope. Chilkat MailMan gives an operator direct tools to inspect SMTP and TLS. MailKit covers binary transfer, and Nodemailer signals when its pool has room for another job.
 
-[SJM Integration Toolbox](https://www.simplejavamail.org/integration-toolbox.html) · [Submission receipt](https://github.com/bbottema/simple-java-mail/blob/f3aa13691fa3d869de7328a05027fc1635506477/modules/core-module/src/main/java/org/simplejavamail/api/mailer/MailSubmissionReceipt.java) · [Symfony Messenger](https://symfony.com/doc/8.2/mailer.html#sending-messages-async) · [Rails Active Job](https://github.com/rails/solid_queue/tree/v1.7.2) · [MailKit binary transfer](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Smtp/SmtpClient.cs) · [Nodemailer pool](https://nodemailer.com/smtp/pooled#event-idle)
+[SJM Integration Toolbox](https://www.simplejavamail.org/integration-toolbox.html) · [Submission receipt](https://github.com/bbottema/simple-java-mail/blob/99f8ac77e3a3062145448d19f526851bca13eaa4/modules/core-module/src/main/java/org/simplejavamail/api/mailer/MailSubmissionReceipt.java) · [Vert.x mail client](https://vertx.io/docs/vertx-mail-client/java/) · [Chilkat2 Java MailMan](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html) · [MailKit SMTP](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Smtp/SmtpClient.cs) · [Nodemailer pool](https://nodemailer.com/smtp/pooled#event-idle)
 
-**Release assumption.** The SJM 10.0.0 profile assumes the Integration Toolbox ships with the release. It also includes opt-in, negotiated envelope PIPELINING through Angus. On 8 December 2026 the upstream pull request was still open. Page 4 identifies the tested implementation and explains the protocol score.
+**Release profile.** The SJM 10.0.0 development profile includes the Integration Toolbox. The opt-in Angus envelope PIPELINING proposal was still open on 11 December 2026. The assessed SJM profile gets no credit for that proposal.
 
-[Queue hand-off (#988)](https://github.com/bbottema/simple-java-mail/issues/988) · [Angus implementation](https://github.com/eclipse-ee4j/angus-mail/pull/220) · [PIPELINING integration](https://github.com/bbottema/simple-java-mail/issues/699)
+[Queue hand-off (#988)](https://github.com/bbottema/simple-java-mail/issues/988) · [Angus proposal](https://github.com/eclipse-ee4j/angus-mail/pull/220) · [PIPELINING integration](https://github.com/bbottema/simple-java-mail/issues/699)
 
-The comparison covers nine scored stacks, 18 tasks per stack and two additional clients from the August study. Peer versions and sources were reviewed on 8 December 2026. SJM’s queue hand-off was assessed on 10 December.
+The comparison covers 11 stacks across eight language ecosystems and 25 checks in eight areas. The original peers were reviewed on 8 December, SJM’s queue hand-off on 10 December, and Vert.x, Chilkat and the expanded protocol, TLS and relay criteria on 11 December. The asyncio client aiosmtplib appears as an additional reference.
 
 ## Reading the comparison
 
-**Unit of comparison.** We chose three tasks per area and give them equal weight. Each point answers one task for the identified stack, including its named project-maintained companions. The Ruby entry includes Rails Action Mailer and Active Job. The Python entry is the standard library.
+**Unit of comparison.** The four SMTP extensions are independent. Each of the other seven areas has three checks. Each check has equal weight within its area. The named stack can include a documented provider or first-party companion. Rails contributes Active Job, Quarkus supplies wiring for Vert.x, and SJM exposes its Jakarta Mail Session for provider-specific operations. Evidence rows identify who supplies the feature.
 
-**Three evidence states.** Provided (P) earns one point. Handled elsewhere (E) identifies a task supplied by application code, another transport or an external service. Unverified (?) preserves an open question. Each spoke therefore counts documented capabilities out of three. An open check can move a curve when new evidence arrives.
+**Reading the findings.** Provided earns the point. Handled elsewhere identifies work for application code or another component. Opt-in on a default-behavior check means the stack supplies the setting and the caller must enable it. Unverified leaves a question open. Only confirmed checks move the curve. A hollow dot on the PDF and website flags an open finding at the current confirmed score. The radar expresses confirmed coverage on a three-star scale. Each score gives its actual denominator.
 
-**Scope of the result.** Equal scores can leave different work for a team. For integrations we count a test sender, framework wiring and durable queue hand-off. For a signed invoice, also check who supplies the original bytes and delivery envelope and what the worker returns after a refusal. A later delivery report concerns a separate event.
+**What each question buys you.** SMTP includes SMTPUTF8, envelope DSN, unencoded binary transfer and negotiated envelope PIPELINING. TLS asks about mandatory encryption, certificate and hostname checks on a TLS connection by default, and overlapping public-key pins with ordinary verification. Relay tools asks about advertised extensions, an envelope-only recipient trial, and a custom command with its reply. The recipient trial requires a helper or named MAIL, RCPT and reset operations. A bare command API leaves that sequence to the application. DKIM and S/MIME stay under Messages. The spokes cover specific tasks rather than forming an overall security rating or throughput benchmark.
 
-| Stack | Version | SMTP | Messages | Workload | Recovery | Diagnostics | Integrations |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Simple Java Mail (Java) | 10.0.0 | 2 | 3 | 2 | 3 | 3 | 3 |
-| MailKit + MimeKit (C# / .NET) | 5.0.0 | 3 | 3 | 1 | 1 (1 open) | 3 | 1 |
-| Nodemailer (JavaScript / Node.js) | 10.6.4 | 2 | 2 | 3 | 1 (1 open) | 2 (1 open) | 1 |
-| Symfony Mailer (PHP) | 8.2.0 | 1 | 3 | 2 | 1 | 2 (1 open) | 3 |
-| PHPMailer (PHP) | 7.5.0 | 2 | 2 | 1 | 2 (1 open) | 2 (1 open) | 1 |
-| email + smtplib (Python) | 3.15.3 | 2 | 1 | 1 | 1 | 2 | 1 |
-| Mail + Rails Action Mailer (Ruby) | 2.9.1 / 8.1.4.1 | 2 | 1 | 1 | 0 (1 open) | 2 (1 open) | 3 |
-| Lettre (Rust) | 0.11.25 | 1 | 2 | 1 | 1 | 2 | 1 |
-| go-mail (Go) | 0.8.2 | 2 | 2 | 1 | 0 | 2 (1 open) | 1 |
+<!-- smtp-comparison:summary -->
 
-Every numeric cell counts provided tasks out of three. Parentheses give the number still unverified. The profiles below identify all 18 results and their sources.
+I chose the checks and data points to make the comparison as fair as possible. I applied the same criteria to every stack and included tasks that other libraries handle better than Simple Java Mail.
+
+| Stack | Version | SMTP | Messages | Pooling | Recovery | Diagnostics | Integrations | Relay tools | TLS |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Simple Java Mail (Java) | 10.0.0 | 2/4 | 3/3 | 2/3 | 3/3 | 3/3 | 3/3 | 2/3 | 2/3 |
+| MailKit + MimeKit (C# / .NET) | 5.0.0 | 4/4 | 3/3 | 1/3 | 1/3 (1 open) | 3/3 | 1/3 | 2/3 | 2/3 |
+| Nodemailer (JavaScript / Node.js) | 10.6.4 | 3/4 | 2/3 | 3/3 | 1/3 (1 open) | 2/3 (1 open) | 1/3 | 1/3 | 2/3 |
+| Symfony Mailer (PHP) | 8.2.0 | 1/4 | 3/3 | 2/3 | 1/3 | 2/3 (1 open) | 3/3 | 2/3 | 2/3 |
+| PHPMailer (PHP) | 7.5.0 | 2/4 | 2/3 | 1/3 | 2/3 (1 open) | 2/3 (1 open) | 1/3 | 3/3 | 2/3 |
+| email + smtplib (Python) | 3.15.3 | 2/4 | 1/3 | 1/3 | 1/3 | 2/3 | 1/3 | 3/3 | 1/3 |
+| Mail + Rails Action Mailer (Ruby) | 2.9.1 / 8.1.4.1 | 2/4 | 1/3 | 1/3 | 0/3 (1 open) | 2/3 (1 open) | 3/3 | 3/3 | 2/3 |
+| Lettre (Rust) | 0.11.25 | 1/4 | 2/3 | 1/3 | 1/3 | 2/3 | 1/3 | 3/3 | 2/3 |
+| go-mail (Go) | 0.8.2 | 2/4 | 2/3 | 1/3 | 0/3 | 2/3 (1 open) | 1/3 | 3/3 | 2/3 |
+| Eclipse Vert.x Mail Client (Java) | 5.2.3 | 1/4 | 2/3 | 1/3 | 1/3 | 1/3 | 2/3 | 0/3 | 2/3 |
+| Chilkat MailMan (Java) | 11.8.0 | 2/4 (1 open) | 3/3 | 1/3 | 1/3 | 2/3 (1 open) | 0/3 | 3/3 | 2/3 |
+
+<!-- /smtp-comparison:summary -->
+
+Parentheses show how many checks remain unverified. The profiles below link to the evidence.
 
 ## Radar profiles
 
-SJM is the first curve in each chart. All charts use the same clockwise axes and the same three-ring scale. The table above provides the numeric values.
+SJM is the first curve in each chart. The rings mark one, two and three stars. A question mark beside a spoke in these Markdown charts flags open evidence for the peer. The PDF and website use hollow dots at the corresponding confirmed score.
+
+<!-- smtp-comparison:radars -->
 
 ### MailKit + MimeKit (C# / .NET) 5.0.0
 
 ```mermaid
 radar-beta
-  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"]
-  curve sjm["SJM 10.0.0"]{2,3,2,3,3,3}
-  curve peer["MailKit + MimeKit (C# / .NET)"]{3,3,1,1,3,1}
+  axis protocol["SMTP"], messages["Messages"], workload["Pooling"], recovery["Recovery ?"], diagnostics["Diagnostics"], integration["Integrations"], relay["Relay tools"], tls["TLS"]
+  curve sjm["SJM 10.0.0"]{1.5,3,2,3,3,3,2,2}
+  curve peer["MailKit + MimeKit (C# / .NET)"]{3,3,1,1,3,1,2,2}
   min 0
   max 3
   ticks 3
   graticule polygon
 ```
+
+Open checks for MailKit + MimeKit in Recovery (1).
 
 ### Nodemailer (JavaScript / Node.js) 10.6.4
 
 ```mermaid
 radar-beta
-  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"]
-  curve sjm["SJM 10.0.0"]{2,3,2,3,3,3}
-  curve peer["Nodemailer (JavaScript / Node.js)"]{2,2,3,1,2,1}
+  axis protocol["SMTP"], messages["Messages"], workload["Pooling"], recovery["Recovery ?"], diagnostics["Diagnostics ?"], integration["Integrations"], relay["Relay tools"], tls["TLS"]
+  curve sjm["SJM 10.0.0"]{1.5,3,2,3,3,3,2,2}
+  curve peer["Nodemailer (JavaScript / Node.js)"]{2.25,2,3,1,2,1,1,2}
   min 0
   max 3
   ticks 3
   graticule polygon
 ```
+
+Open checks for Nodemailer in Recovery (1), Diagnostics (1).
 
 ### Symfony Mailer (PHP) 8.2.0
 
 ```mermaid
 radar-beta
-  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"]
-  curve sjm["SJM 10.0.0"]{2,3,2,3,3,3}
-  curve peer["Symfony Mailer (PHP)"]{1,3,2,1,2,3}
+  axis protocol["SMTP"], messages["Messages"], workload["Pooling"], recovery["Recovery"], diagnostics["Diagnostics ?"], integration["Integrations"], relay["Relay tools"], tls["TLS"]
+  curve sjm["SJM 10.0.0"]{1.5,3,2,3,3,3,2,2}
+  curve peer["Symfony Mailer (PHP)"]{0.75,3,2,1,2,3,2,2}
   min 0
   max 3
   ticks 3
   graticule polygon
 ```
+
+Open checks for Symfony Mailer in Diagnostics (1).
 
 ### PHPMailer (PHP) 7.5.0
 
 ```mermaid
 radar-beta
-  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"]
-  curve sjm["SJM 10.0.0"]{2,3,2,3,3,3}
-  curve peer["PHPMailer (PHP)"]{2,2,1,2,2,1}
+  axis protocol["SMTP"], messages["Messages"], workload["Pooling"], recovery["Recovery ?"], diagnostics["Diagnostics ?"], integration["Integrations"], relay["Relay tools"], tls["TLS"]
+  curve sjm["SJM 10.0.0"]{1.5,3,2,3,3,3,2,2}
+  curve peer["PHPMailer (PHP)"]{1.5,2,1,2,2,1,3,2}
   min 0
   max 3
   ticks 3
   graticule polygon
 ```
 
+Open checks for PHPMailer in Recovery (1), Diagnostics (1).
+
 ### email + smtplib (Python) 3.15.3
 
 ```mermaid
 radar-beta
-  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"]
-  curve sjm["SJM 10.0.0"]{2,3,2,3,3,3}
-  curve peer["email + smtplib (Python)"]{2,1,1,1,2,1}
+  axis protocol["SMTP"], messages["Messages"], workload["Pooling"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"], relay["Relay tools"], tls["TLS"]
+  curve sjm["SJM 10.0.0"]{1.5,3,2,3,3,3,2,2}
+  curve peer["email + smtplib (Python)"]{1.5,1,1,1,2,1,3,1}
   min 0
   max 3
   ticks 3
@@ -111,22 +129,24 @@ radar-beta
 
 ```mermaid
 radar-beta
-  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"]
-  curve sjm["SJM 10.0.0"]{2,3,2,3,3,3}
-  curve peer["Mail + Rails Action Mailer (Ruby)"]{2,1,1,0,2,3}
+  axis protocol["SMTP"], messages["Messages"], workload["Pooling"], recovery["Recovery ?"], diagnostics["Diagnostics ?"], integration["Integrations"], relay["Relay tools"], tls["TLS"]
+  curve sjm["SJM 10.0.0"]{1.5,3,2,3,3,3,2,2}
+  curve peer["Mail + Rails Action Mailer (Ruby)"]{1.5,1,1,0,2,3,3,2}
   min 0
   max 3
   ticks 3
   graticule polygon
 ```
 
+Open checks for Mail + Rails Action Mailer in Recovery (1), Diagnostics (1).
+
 ### Lettre (Rust) 0.11.25
 
 ```mermaid
 radar-beta
-  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"]
-  curve sjm["SJM 10.0.0"]{2,3,2,3,3,3}
-  curve peer["Lettre (Rust)"]{1,2,1,1,2,1}
+  axis protocol["SMTP"], messages["Messages"], workload["Pooling"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"], relay["Relay tools"], tls["TLS"]
+  curve sjm["SJM 10.0.0"]{1.5,3,2,3,3,3,2,2}
+  curve peer["Lettre (Rust)"]{0.75,2,1,1,2,1,3,2}
   min 0
   max 3
   ticks 3
@@ -137,18 +157,50 @@ radar-beta
 
 ```mermaid
 radar-beta
-  axis smtp["SMTP"], messages["Messages"], workload["Workload"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"]
-  curve sjm["SJM 10.0.0"]{2,3,2,3,3,3}
-  curve peer["go-mail (Go)"]{2,2,1,0,2,1}
+  axis protocol["SMTP"], messages["Messages"], workload["Pooling"], recovery["Recovery"], diagnostics["Diagnostics ?"], integration["Integrations"], relay["Relay tools"], tls["TLS"]
+  curve sjm["SJM 10.0.0"]{1.5,3,2,3,3,3,2,2}
+  curve peer["go-mail (Go)"]{1.5,2,1,0,2,1,3,2}
   min 0
   max 3
   ticks 3
   graticule polygon
 ```
 
-## Negotiated PIPELINING in the release profile
+Open checks for go-mail in Diagnostics (1).
 
-The release assumption applies to the command exchange. The workload and recovery checks still have their own evidence.
+### Eclipse Vert.x Mail Client (Java) 5.2.3
+
+```mermaid
+radar-beta
+  axis protocol["SMTP"], messages["Messages"], workload["Pooling"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"], relay["Relay tools"], tls["TLS"]
+  curve sjm["SJM 10.0.0"]{1.5,3,2,3,3,3,2,2}
+  curve peer["Eclipse Vert.x Mail Client (Java)"]{0.75,2,1,1,1,2,0,2}
+  min 0
+  max 3
+  ticks 3
+  graticule polygon
+```
+
+### Chilkat MailMan (Java) 11.8.0
+
+```mermaid
+radar-beta
+  axis protocol["SMTP ?"], messages["Messages"], workload["Pooling"], recovery["Recovery"], diagnostics["Diagnostics ?"], integration["Integrations"], relay["Relay tools"], tls["TLS"]
+  curve sjm["SJM 10.0.0"]{1.5,3,2,3,3,3,2,2}
+  curve peer["Chilkat MailMan (Java)"]{1.5,3,1,1,2,0,3,2}
+  min 0
+  max 3
+  ticks 3
+  graticule polygon
+```
+
+Open checks for Chilkat MailMan in SMTP (1), Diagnostics (1).
+
+<!-- /smtp-comparison:radars -->
+
+## Negotiated PIPELINING in the SJM release plan
+
+The proposed Angus work changes command exchange. The workload and recovery checks still have their own evidence.
 
 ### The envelope round trip
 
@@ -156,11 +208,11 @@ On a multi-recipient submission, a sequential client waits for a reply after MAI
 
 [RFC 2920, §3.1](https://www.rfc-editor.org/rfc/rfc2920.html#section-3.1)
 
-### What 10.0.0 receives credit for
+### What the Angus proposal groups
 
-The modeled Angus path groups MAIL FROM and RCPT TO when enabled. Use mail.smtp.pipelining for SMTP or STARTTLS and mail.smtps.pipelining for implicit TLS. The feature defaults off. Angus checks the current EHLO advertisement, including the fresh advertisement after STARTTLS, and falls back to sequential exchange on an ineligible socket, including a SOCKS connection. The implementation waits for envelope replies before issuing DATA or the first BDAT chunk.
+The proposed Angus path groups `MAIL FROM` and `RCPT TO`. Its settings are `mail.smtp.pipelining` and `mail.smtps.pipelining`, which default to off. It checks the current EHLO capabilities, including after STARTTLS. Ineligible sockets, including the checked SOCKS path, use the sequential exchange. The client reads envelope replies before issuing `DATA` or the first `BDAT` chunk.
 
-[Angus #220](https://github.com/eclipse-ee4j/angus-mail/pull/220) · [SJM #699](https://github.com/bbottema/simple-java-mail/issues/699) · [SJM integration issue](https://github.com/bbottema/simple-java-mail/issues/699)
+[Angus #220](https://github.com/eclipse-ee4j/angus-mail/pull/220) · [SJM #699](https://github.com/bbottema/simple-java-mail/issues/699)
 
 ### What was actually exercised
 
@@ -168,9 +220,9 @@ The recorded 5 December focused Angus run at c6e639b passed 40 tests across eigh
 
 [Upstream tests at c6e639b](https://github.com/eclipse-ee4j/angus-mail/blob/c6e639bb93f76737ca76eb6d92002a21e208d1e0/providers/angus-mail/src/test/resources/org/eclipse/angus/mail/smtp/README.md) · [Recorded SJM and Angus results](https://github.com/bbottema/simple-java-mail/blob/d86369532f87a61449816e7e56aef30124cd84aa/docs/research/699-angus-sslengine-completion-results.md) · [Angus CI run](https://github.com/eclipse-ee4j/angus-mail/actions/runs/47457240440)
 
-### Why the SMTP spoke still reads 2/3
+### What earns SMTP credit
 
-CHUNKING defines the BDAT transfer command. BINARYMIME adds a negotiated binary body mode. A client can pipeline envelope commands, use DATA for content and gain no binary-body capability. SJM’s managed transport test rejects a binary transfer declaration on a relay advertising BINARYMIME. Under the shared three checks SJM earns SMTPUTF8 and envelope DSN. PIPELINING is recorded separately for every profiled stack.
+CHUNKING defines BDAT. BINARYMIME adds a negotiated binary body mode. A client can pipeline envelope commands and still transfer content with DATA. SJM earns 2/4 for SMTPUTF8 and envelope DSN. Its managed transport fixture rejects an unencoded binary body, and the proposed pipeline awaits upstream adoption. Vert.x earns 1/4 for its shipped pipeline. Chilkat earns 2/4 for DSN and its shipped pipeline, with binary-body transfer still unverified. MailKit earns all four.
 
 [RFC 3030, §§2-3](https://www.rfc-editor.org/rfc/rfc3030.html) · [SJM binary-body fixture](https://github.com/bbottema/simple-java-mail/blob/f3aa13691fa3d869de7328a05027fc1635506477/modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/SmtpContentNegotiationCharacterizationTest.java) · [MailKit binary-body path](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Smtp/SmtpClient.cs)
 
@@ -220,7 +272,7 @@ Mail 2.9.1 handles the Ruby message. Rails Action Mailer 8.1.4.1 adds deliver_la
 
 ## How the 10.0.0 assessment changed
 
-The August study proposed release gates. The 10.0.0 assessment follows the application-facing contracts and the stated provider assumption.
+The August study proposed release gates. The 10.0.0 assessment follows the application-facing contracts on the development branch.
 
 ### What changed since the August study
 
@@ -234,79 +286,131 @@ SJM can rehearse a message before SMTP, carry exact EML through the normal sendi
 
 [SJM rehearsal evidence](https://github.com/bbottema/simple-java-mail/blob/f3aa13691fa3d869de7328a05027fc1635506477/modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/MailerRehearsalTest.java) · [Exact message inspection](https://github.com/bbottema/simple-java-mail/blob/f3aa13691fa3d869de7328a05027fc1635506477/modules/simple-java-mail/src/test/java/org/simplejavamail/email/internal/ExactEmailProtectionInspectionTest.java) · [MimeKit S/MIME](https://mimekit.net/docs/html/T_MimeKit_Cryptography_ApplicationPkcs7Mime.htm)
 
+### Where relay operators have a different choice
+
+The expanded checks give Chilkat 3/3 on relay tools and SJM 2/3. Both can inspect the relay and issue a custom command, although SJM uses a separately opened Angus transport for the latter. Chilkat’s VerifyRecips also runs and resets a recipient envelope before any content is uploaded. Python’s smtplib, Ruby’s net-smtp and PHPMailer expose named operations for the same task. This checks what the contacted relay will accept at RCPT. Final delivery can still fail.
+
+Both Java clients earn 2/3 on TLS for different reasons. SJM’s managed TLS verifies the chain and hostname by default. Chilkat 11.8.0 requires both checks to be enabled, and supplies a rotating public-key pin set that would require custom TLS code with SJM. Both can require encryption. SJM’s ordinary SMTP strategy can continue in plaintext if STARTTLS is absent. These are configuration differences even when the totals match.
+
+[Chilkat recipient check](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#VerifyRecips) · [Chilkat public-key pins](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#TlsPinSet) · [Chilkat certificate defaults](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#RequireSslCertVerify) · [SJM transport strategies](https://www.simplejavamail.org/security.html#section-transport-strategy-tls) · [SJM connection probe](https://www.simplejavamail.org/debugging.html#section-smtp-capabilities)
+
 ### How far the results travel
 
 The chart records features available through the selected components. A configured queue bound, mandatory TLS policy, reusable session and signing identity each need application-specific settings. A custom transport can expose fewer facts than managed Angus. Operators comparing speed need the same relay, network delay, recipient list, payload, concurrency, pool size and success criteria. Report both uncertain submissions and confirmed relay acceptance in that experiment.
 
 [SJM progress boundaries](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/analyzing-send-results.hbs#L678) · [SJM connection failover tests](https://github.com/bbottema/simple-java-mail/blob/f3aa13691fa3d869de7328a05027fc1635506477/modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/failover/FailoverSmtpContractTest.java) · [SMTP submission standard](https://www.rfc-editor.org/rfc/rfc6409.html)
 
+### Growth on the same checks
+
+The Journal's release-day chart applies these same eight spokes to SJM and Angus, counting PIPELINING in the release scenario. The main scorecard above covers the assessed builds. Angus's BDAT byte preservation, fresh EHLO capabilities, independent socket factories and TLS identity improvements are important fixes to existing behavior. PIPELINING is the added capability measured by the rubric.
+
+<!-- smtp-comparison:growth -->
+
+### Simple Java Mail
+
+| Spoke | 9.3.11 | 10.0.0 |
+| --- | --- | --- |
+| SMTP | 2/4 | 3/4 |
+| Pooling | 1/3 | 2/3 |
+| Recovery | 1/3 | 3/3 |
+| Diagnostics | 2/3 | 3/3 |
+| Integrations | 2/3 | 3/3 |
+
+### Eclipse Angus
+
+| Spoke | 2.0.5 | with SJM 10 |
+| --- | --- | --- |
+| SMTP | 2/4 | 3/4 |
+
+<!-- /smtp-comparison:growth -->
+
+<!-- smtp-comparison:profiles -->
+
 ## Simple Java Mail (Java) · 10.0.0
 
-[Simple Java Mail (Java) 10.0.0](https://github.com/bbottema/simple-java-mail/blob/f3aa13691fa3d869de7328a05027fc1635506477/README.md)
+[Simple Java Mail (Java) 10.0.0](https://www.simplejavamail.org/migration-notes-10.0.0.html)
 
-**Envelope PIPELINING.** The release model credits negotiated envelope PIPELINING through Angus. Enable the SMTP or SMTPS property for an eligible socket. Sequential envelope handling remains available on other connections. [Command path](https://github.com/eclipse-ee4j/angus-mail/pull/220)
+**Envelope PIPELINING.** The proposed Angus path for the SJM 10.0.0 release profile is opt-in and awaits upstream merge and adoption. When enabled on an eligible connection and advertised by EHLO, it groups `MAIL FROM` and `RCPT TO`, then reads those replies before issuing `DATA`. [Angus proposal](https://github.com/eclipse-ee4j/angus-mail/pull/220) · [SJM integration issue](https://github.com/bbottema/simple-java-mail/issues/699)
 
-### SMTP protocol coverage · 2/3
+### SMTP protocol coverage · 2/4
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
-| Send to an internationalized mailbox | Provided | By default, an address such as `josé@example.org` requires SMTPUTF8 on the sending connection. | [SJM + managed Angus](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/sending-and-execution.hbs#L66) |
-| Request delivery status notifications on the envelope | Provided | Set an envelope ID, return-content preference and notification conditions on an email. | [SJM delivery options](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/email-composition.hbs#L1146) |
+| Send to an internationalized mailbox | Provided | By default, an address such as `josé@example.org` requires SMTPUTF8 on the sending connection. | [SJM + managed Angus](https://www.simplejavamail.org/sending-and-execution.html#section-international-mail) |
+| Request delivery status notifications on the envelope | Provided | Set an envelope ID, return-content preference and notification conditions on an email. | [SJM delivery options](https://www.simplejavamail.org/email-composition.html#section-delivery-status-notification) |
 | Send an unencoded binary MIME body using BINARYMIME and BDAT | Handled elsewhere | The managed transport rejects a binary transfer encoding before MAIL FROM, even when the relay advertises BINARYMIME. Encode the attachment for transport. | [SJM transport test](https://github.com/bbottema/simple-java-mail/blob/a77c1c3d94563c43c4bed85ab78433feb2949322/modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/SmtpContentNegotiationCharacterizationTest.java#L278) |
+| Group SMTP envelope commands when the relay advertises PIPELINING | Handled elsewhere | The proposed Angus path for the SJM 10.0.0 release profile is opt-in and awaits upstream merge and adoption. When enabled on an eligible connection and advertised by EHLO, it groups `MAIL FROM` and `RCPT TO`, then reads those replies before issuing `DATA`. | [Angus proposal](https://github.com/eclipse-ee4j/angus-mail/pull/220) · [SJM integration issue](https://github.com/bbottema/simple-java-mail/issues/699) |
 
 ### Message construction and protection · 3/3
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
-| Combine text, HTML, an inline image and an attachment | Provided | Give the builder the bodies and resources. SJM selects the multipart structure. | [SJM email builder](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/rfc-compliant.hbs#L116) |
-| DKIM-sign outgoing mail | Provided | Use a signing domain, selector and private key on the message or as a Mailer default. | [SJM DKIM module](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/security.hbs#L618) |
-| Encrypt message content for an S/MIME recipient | Provided | Encrypt with the recipient’s certificate, including attachments in the protected content. | [SJM S/MIME module](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/security.hbs#L717) |
+| Combine text, HTML, an inline image and an attachment | Provided | Give the builder the bodies and resources. SJM selects the multipart structure. | [SJM email builder](https://www.simplejavamail.org/rfc-compliant.html#section-how) |
+| DKIM-sign outgoing mail | Provided | Use a signing domain, selector and private key on the message or as a Mailer default. | [SJM DKIM module](https://www.simplejavamail.org/security.html#section-sending-dkim) |
+| Encrypt message content for an S/MIME recipient | Provided | Encrypt with the recipient’s certificate, including attachments in the protected content. | [SJM S/MIME module](https://www.simplejavamail.org/security.html#section-smime-encrypt-statement) |
 
 ### Pooling and pacing · 2/3
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
-| Reuse authenticated SMTP connections between sends | Provided | A reusable Mailer leases connections from a bounded pool. | [SJM batch module](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/smtp-connection-pooling.hbs#L139) |
-| Set an explicit sending rate | Provided | Set a message or recipient allowance per period. Mailers in one factory can share a rate group. | [SJM sending limits](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/sending-and-execution.hbs#L250) |
-| Notify an external queue when the pool has a free slot | Handled elsewhere | The dispatcher can inspect a queue snapshot and handle rejections. It decides when to claim another job. | [SJM async queue](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/debugging.hbs#L608) |
+| Reuse authenticated SMTP connections between sends | Provided | A reusable Mailer leases connections from a bounded pool. | [SJM batch module](https://www.simplejavamail.org/smtp-connection-pooling.html#option-mailer) |
+| Set an explicit sending rate | Provided | Set a message or recipient allowance per period. Mailers in one factory can share a rate group. | [SJM sending limits](https://www.simplejavamail.org/sending-and-execution.html#section-sending-limits) |
+| Notify an external queue when the pool has a free slot | Handled elsewhere | The dispatcher can inspect a queue snapshot and handle rejections. It decides when to claim another job. | [SJM async queue](https://www.simplejavamail.org/debugging.html#section-async-queue) |
 
 ### Submission outcomes and recovery · 3/3
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
-| Identify refused recipients after a partial submission | Provided | Opt into partial sending. The receipt records each recipient’s outcome and identifies eligible retry candidates. | [SJM submission receipt](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/analyzing-send-results.hbs#L221) |
-| Expose uncertain acceptance after a lost final reply | Provided | A lost reply after message termination can yield `UNKNOWN` and `DUPLICATE_RISK`. The application can hold the job for review. | [SJM submission receipt](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/analyzing-send-results.hbs#L464) |
-| Configure a second SMTP relay for failover | Provided | An eligible connection failure can select an approved backup. The same send keeps its deadline and produces one outcome. | [SJM Mailer](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/smtp-connection-failover.hbs#L102) |
+| Identify refused recipients after a partial submission | Provided | Opt into partial sending. The receipt records each recipient’s outcome and identifies eligible retry candidates. | [SJM submission receipt](https://www.simplejavamail.org/analyzing-send-results.html#section-partial-send) |
+| Expose uncertain acceptance after a lost final reply | Provided | A lost reply after message termination can yield `UNKNOWN` and `DUPLICATE_RISK`. The application can hold the job for review. | [SJM submission receipt](https://www.simplejavamail.org/analyzing-send-results.html#section-unknown-acceptance) |
+| Configure a second SMTP relay for failover | Provided | An eligible connection failure can select an approved backup. The same send keeps its deadline and produces one outcome. | [SJM Mailer](https://www.simplejavamail.org/smtp-connection-failover.html#section-policy) |
 
 ### Diagnostics · 3/3
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
-| Check SMTP credentials without submitting a message | Provided | `probeConnection(true)` reports greeting, TLS and authentication on a dedicated connection. | [SJM connection probe](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/debugging.hbs#L350) |
-| Inspect an SMTP protocol trace | Provided | Enable the session debug output when investigating a protocol exchange. | [Jakarta Mail / Angus](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/debugging.hbs#L281) |
-| Observe upload byte counts while a send is running | Provided | The live send handle exposes uploaded MIME bytes when the managed provider observes the transfer. | [SJM + managed Angus](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/analyzing-send-results.hbs#L678) |
+| Check SMTP credentials without submitting a message | Provided | `probeConnection(true)` reports greeting, TLS and authentication on a dedicated connection. | [SJM connection probe](https://www.simplejavamail.org/debugging.html#section-smtp-capabilities) |
+| Inspect an SMTP protocol trace | Provided | Enable the session debug output when investigating a protocol exchange. | [Jakarta Mail / Angus](https://www.simplejavamail.org/debugging.html#section-debug-logging) |
+| Observe upload byte counts while a send is running | Provided | The progress observer exposes uploaded MIME bytes when the managed provider observes the transfer. | [SJM progress observer + managed Angus](https://www.simplejavamail.org/analyzing-send-results.html#section-live-progress) |
 
 ### Ready-made integrations · 3/3
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
-| Substitute the sender or transport in a test | Provided | Supply a `CustomMailer` to handle the send at the application boundary. | [SJM custom Mailer](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/configuration.hbs#L1647) |
-| Use a mail service wired by a first-party framework integration | Provided | Bind application properties and inject the configured Mailer into a Spring bean. | [SJM Spring Boot starter](https://github.com/simple-java-mail/simplejavamail.org/blob/cbae9e665eb1d115d8f0c275b7c684bc3a3a8860/src/pages/spring.hbs#L185) |
+| Substitute the sender or transport in a test | Provided | Supply a `CustomMailer` to handle the send at the application boundary. | [SJM custom Mailer](https://www.simplejavamail.org/configuration.html#section-custom-mailer) |
+| Use a mail service wired by a first-party framework integration | Provided | Bind application properties and inject the configured Mailer into a Spring bean. | [SJM Spring Boot starter](https://www.simplejavamail.org/spring.html#section-spring-beans) |
 | Hand a send to a durable queue through a first-party integration | Provided | Save the job in your queue. After restart, the worker sends the claimed job and returns the SMTP receipt. Your application controls storage and redelivery. | [SJM Integration Toolbox](https://www.simplejavamail.org/integration-toolbox.html#section-hand-off-mail) · [Spring reply and error paths](https://www.simplejavamail.org/integration-toolbox.html#section-spring-messaging) · [Runnable outbox](https://www.simplejavamail.org/patterns/transaction-outbox.html#follow-one-job) |
+
+### Working directly with a relay · 2/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Read which extensions the connected relay advertises | Provided | Inspect the EHLO capabilities on a fresh connection, including the snapshot after STARTTLS when available. | [SJM connection probe](https://www.simplejavamail.org/debugging.html#section-smtp-capabilities) |
+| Try envelope recipients and stop before sending content | Handled elsewhere | The probe inspects the connection. For an envelope-only check the application must manage MAIL, RCPT and RSET through the provider. | [SJM probe and Angus provider](https://www.simplejavamail.org/debugging.html#section-smtp-capabilities) |
+| Issue a custom SMTP command and read its reply | Provided | Open a separate Angus transport from the Mailer’s Session. Its simpleCommand and getLastServerResponse expose the exchange. This is a provider API outside the managed send. | [Mailer Session + Angus SMTPTransport](https://github.com/bbottema/simple-java-mail/blob/99f8ac77e3a3062145448d19f526851bca13eaa4/modules/core-module/src/main/java/org/simplejavamail/api/mailer/Mailer.java#L55-L62) · [Angus SMTP command API](https://github.com/eclipse-ee4j/angus-mail/blob/2.0.5/providers/smtp/src/main/java/org/eclipse/angus/mail/smtp/SMTPTransport.java#L2414-L2431) |
+
+### TLS to the submission relay · 2/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Require encryption before submitting mail | Provided | SMTP_TLS requires a STARTTLS upgrade and SMTPS starts inside TLS. The default SMTP strategy can continue in plaintext if STARTTLS is absent. | [SJM transport strategies](https://www.simplejavamail.org/security.html#section-transport-strategy-tls) |
+| Verify the certificate chain and relay hostname by default on TLS | Provided | With ordinary settings a TLS connection checks both the JVM trust chain and the relay hostname. | [Managed SJM TLS](https://www.simplejavamail.org/security.html#section-transport-strategy-smtp) |
+| Configure overlapping public-key pins for relay key rotation | Handled elsewhere | Supply the extra public-key checks through a custom TLS setup. SJM exposes a socket factory and has no built-in rotating SPKI pin list. | [Application TLS configuration](https://www.simplejavamail.org/security.html#section-custom-ssl-factory) |
 
 ## MailKit + MimeKit (C# / .NET) · 5.0.0
 
 [MailKit + MimeKit (C# / .NET) 5.0.0](https://www.nuget.org/packages/MailKit/5.0.0)
 
-**Envelope PIPELINING.** MailKit queues MAIL FROM and RCPT TO when the relay advertises PIPELINING, then reads the replies in order. [Command path](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Smtp/SmtpClient.cs#L2444-L2472)
+**Envelope PIPELINING.** MailKit queues MAIL FROM and RCPT TO when the relay advertises PIPELINING, then reads the replies in order. [SMTP command path](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Smtp/SmtpClient.cs#L2444-L2472)
 
-### SMTP protocol coverage · 3/3
+### SMTP protocol coverage · 4/4
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
 | Send to an internationalized mailbox | Provided | The SMTP client negotiates SMTPUTF8 for an international envelope. | [MailKit SMTP](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Smtp/SmtpClient.cs) |
 | Request delivery status notifications on the envelope | Provided | `SmtpSendRequest` carries the envelope ID, return type and notification conditions, including a per-recipient hook. | [MailKit SMTP](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Smtp/SmtpSendRequest.cs) |
 | Send an unencoded binary MIME body using BINARYMIME and BDAT | Provided | For a binary body and a capable relay, the client can request BODY=BINARYMIME and transfer the message with BDAT. | [MailKit SMTP](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Smtp/SmtpClient.cs) |
+| Group SMTP envelope commands when the relay advertises PIPELINING | Provided | MailKit queues MAIL FROM and RCPT TO when the relay advertises PIPELINING, then reads the replies in order. | [SMTP command path](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Smtp/SmtpClient.cs#L2444-L2472) |
 
 ### Message construction and protection · 3/3
 
@@ -348,19 +452,36 @@ The chart records features available through the selected components. A configur
 | Use a mail service wired by a first-party framework integration | Handled elsewhere | Register the SMTP client and its settings with the application’s dependency container. | [MailKit SMTP](https://mimekit.net/docs/html/T_MailKit_Net_Smtp_SmtpClient.htm) |
 | Hand a send to a durable queue through a first-party integration | Handled elsewhere | A worker must persist and reload its pending messages before calling the SMTP client. | [Application worker](https://mimekit.net/docs/html/T_MailKit_Net_Smtp_SmtpClient.htm) |
 
+### Working directly with a relay · 2/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Read which extensions the connected relay advertises | Provided | Read Capabilities after connecting to see the negotiated SMTP features. | [MailKit SmtpClient](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Smtp/SmtpClient.cs#L245-L260) |
+| Try envelope recipients and stop before sending content | Handled elsewhere | Verify uses SMTP VRFY. A MAIL/RCPT trial without content would need a separate envelope exchange. | [Application envelope exchange](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Smtp/SmtpClient.cs#L2750-L2788) |
+| Issue a custom SMTP command and read its reply | Provided | A derived SmtpClient can invoke the documented protected SendCommand and receive an SmtpResponse. | [MailKit SMTP extension hook](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Smtp/SmtpClient.cs#L742-L779) |
+
+### TLS to the submission relay · 2/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Require encryption before submitting mail | Provided | Select StartTls to require the upgrade, or SslOnConnect for implicit TLS. | [MailKit SecureSocketOptions](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Smtp/SmtpClient.cs#L1423-L1442) |
+| Verify the certificate chain and relay hostname by default on TLS | Provided | The default callback accepts only SslPolicyErrors.None, including the chain and expected host checks. | [MailKit TLS validation](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/MailService.cs#L453-L487) |
+| Configure overlapping public-key pins for relay key rotation | Handled elsewhere | A ServerCertificateValidationCallback can check public keys and keep the standard TLS errors binding. The application owns the pin list and comparison. | [Application validation callback](https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/MailService.cs#L220-L239) |
+
 ## Nodemailer (JavaScript / Node.js) · 10.6.4
 
 [Nodemailer (JavaScript / Node.js) 10.6.4](https://github.com/nodemailer/nodemailer/tree/v10.6.4)
 
-**Envelope PIPELINING.** With PIPELINING advertised, Nodemailer batches the envelope commands and the DATA command. It waits for permission before streaming message content. [Command path](https://github.com/nodemailer/nodemailer/blob/v10.6.4/src/smtp-connection/index.ts#L2069-L2075)
+**Envelope PIPELINING.** With PIPELINING advertised, Nodemailer batches the envelope commands and the DATA command. It waits for permission before streaming message content. [SMTP command path](https://github.com/nodemailer/nodemailer/blob/v10.6.4/src/smtp-connection/index.ts#L2069-L2075)
 
-### SMTP protocol coverage · 2/3
+### SMTP protocol coverage · 3/4
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
 | Send to an internationalized mailbox | Provided | An international local part adds SMTPUTF8 to MAIL FROM when the relay advertises it. | [Nodemailer SMTP](https://github.com/nodemailer/nodemailer/blob/v10.6.4/src/smtp-connection/index.ts) |
 | Request delivery status notifications on the envelope | Provided | The message’s `dsn` options supply ENVID, RET, NOTIFY and ORCPT. | [Nodemailer SMTP](https://nodemailer.com/message/dsn) |
 | Send an unencoded binary MIME body using BINARYMIME and BDAT | Handled elsewhere | The checked transport sends message content with DATA. Binary attachments can travel as encoded MIME parts. | [Nodemailer SMTP connection](https://github.com/nodemailer/nodemailer/blob/v10.6.4/src/smtp-connection/index.ts) |
+| Group SMTP envelope commands when the relay advertises PIPELINING | Provided | With PIPELINING advertised, Nodemailer batches the envelope commands and the DATA command. It waits for permission before streaming message content. | [SMTP command path](https://github.com/nodemailer/nodemailer/blob/v10.6.4/src/smtp-connection/index.ts#L2069-L2075) |
 
 ### Message construction and protection · 2/3
 
@@ -402,19 +523,36 @@ The chart records features available through the selected components. A configur
 | Use a mail service wired by a first-party framework integration | Handled elsewhere | Create a transporter with the application’s configuration and share it with the services that send mail. | [Nodemailer](https://nodemailer.com/smtp) |
 | Hand a send to a durable queue through a first-party integration | Handled elsewhere | The pool can pull jobs from an external queue when ready. That queue owns persistence. | [External queue](https://nodemailer.com/smtp/pooled#event-idle) |
 
+### Working directly with a relay · 1/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Read which extensions the connected relay advertises | Provided | The SMTP connection returns the server’s EHLO lines in the envelope result when available. They describe the connection used for that send. | [Nodemailer SMTP result](https://github.com/nodemailer/nodemailer/blob/v10.6.4/src/smtp-connection/index.ts#L2834-L2850) |
+| Try envelope recipients and stop before sending content | Handled elsewhere | The documented SMTPConnection send operation accepts an envelope and content together. verify checks the connection and credentials. | [Application SMTP client](https://nodemailer.com/smtp/smtp-connection) |
+| Issue a custom SMTP command and read its reply | Handled elsewhere | Custom authentication has a command helper during AUTH. The ordinary SMTPConnection API exposes sending and reset. An arbitrary command exchange after login needs another implementation. | [Application SMTP client](https://nodemailer.com/smtp/smtp-connection) |
+
+### TLS to the submission relay · 2/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Require encryption before submitting mail | Provided | Set requireTLS for a mandatory upgrade or secure for implicit TLS. | [Nodemailer SMTP](https://nodemailer.com/smtp#tls-options) |
+| Verify the certificate chain and relay hostname by default on TLS | Provided | Nodemailer connects through Node TLS. Its normal certificate validation checks the chain and the expected DNS name. When dialing an IP, supply the relay’s certificate name in tls.servername. | [Node.js TLS](https://nodemailer.com/smtp#tls-options) · [Node TLS identity verification](https://nodejs.org/api/tls.html#tlscheckserveridentityhostname-cert) |
+| Configure overlapping public-key pins for relay key rotation | Handled elsewhere | Use tls.checkServerIdentity as part of an application callback that also checks approved public keys. The application maintains the pin list. | [Application Node TLS callback](https://nodejs.org/api/tls.html#tlscheckserveridentityhostname-cert) |
+
 ## Symfony Mailer (PHP) · 8.2.0
 
 [Symfony Mailer (PHP) 8.2.0](https://github.com/symfony/mailer/tree/v8.2.0)
 
-**Envelope PIPELINING.** Symfony’s SMTP transport reads each command reply before issuing the next envelope command. [Command path](https://github.com/symfony/mailer/blob/v8.2.0/Transport/Smtp/SmtpTransport.php#L199-L225)
+**Envelope PIPELINING.** Symfony’s SMTP transport reads each command reply before issuing the next envelope command. [SMTP command path](https://github.com/symfony/mailer/blob/v8.2.0/Transport/Smtp/SmtpTransport.php#L199-L225)
 
-### SMTP protocol coverage · 1/3
+### SMTP protocol coverage · 1/4
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
 | Send to an internationalized mailbox | Provided | The SMTP transport checks the envelope for a Unicode local part and requests SMTPUTF8. | [Symfony Mailer](https://symfony.com/doc/8.2/mailer.html#email-addresses) |
 | Request delivery status notifications on the envelope | Handled elsewhere | The standard transport builds its MAIL and RCPT commands without delivery-notification parameters. Adding them requires a transport extension. | [Symfony SMTP transport](https://github.com/symfony/mailer/blob/v8.2.0/Transport/Smtp/SmtpTransport.php) |
 | Send an unencoded binary MIME body using BINARYMIME and BDAT | Handled elsewhere | The checked transport writes the encoded message through DATA. This binary transfer mode would need another transport. | [Symfony SMTP transport](https://github.com/symfony/mailer/blob/v8.2.0/Transport/Smtp/SmtpTransport.php) |
+| Group SMTP envelope commands when the relay advertises PIPELINING | Handled elsewhere | Symfony’s SMTP transport reads each command reply before issuing the next envelope command. | [SMTP command path](https://github.com/symfony/mailer/blob/v8.2.0/Transport/Smtp/SmtpTransport.php#L199-L225) |
 
 ### Message construction and protection · 3/3
 
@@ -456,19 +594,36 @@ The chart records features available through the selected components. A configur
 | Use a mail service wired by a first-party framework integration | Provided | Configure `framework.mailer` and inject `MailerInterface` into the consuming service. | [Symfony FrameworkBundle](https://symfony.com/doc/8.2/mailer.html#creating-sending-messages) |
 | Hand a send to a durable queue through a first-party integration | Provided | Route `SendEmailMessage` to a persistent Messenger transport. A worker can consume it after the web process exits. | [Symfony Messenger](https://symfony.com/doc/8.2/mailer.html#sending-messages-async) |
 
+### Working directly with a relay · 2/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Read which extensions the connected relay advertises | Provided | A transport subclass can read negotiated capabilities through protected getCapabilities. A dedicated connection can also return the EHLO reply through executeCommand. | [Symfony ESMTP transport](https://github.com/symfony/mailer/blob/v8.2.0/Transport/Smtp/EsmtpTransport.php#L148-L165) |
+| Try envelope recipients and stop before sending content | Handled elsewhere | The named sender and recipient operations are private to the submission path. A separate envelope check must drive commands and reset the transaction. | [Application envelope exchange](https://github.com/symfony/mailer/blob/v8.2.0/Transport/Smtp/SmtpTransport.php#L263-L275) |
+| Issue a custom SMTP command and read its reply | Provided | executeCommand writes a command on the open transport, checks the expected reply codes and returns the full reply. | [Symfony SMTP transport](https://github.com/symfony/mailer/blob/v8.2.0/Transport/Smtp/SmtpTransport.php#L193-L206) |
+
+### TLS to the submission relay · 2/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Require encryption before submitting mail | Provided | Set require_tls on the SMTP DSN, or use smtps for TLS from connection setup. | [Symfony ESMTP transport](https://github.com/symfony/mailer/blob/v8.2.0/Transport/Smtp/EsmtpTransportFactory.php#L31-L40) |
+| Verify the certificate chain and relay hostname by default on TLS | Provided | Symfony leaves PHP’s certificate and peer-name checks on by default. verify_peer=0 explicitly disables both. | [Symfony PHP stream](https://github.com/symfony/mailer/blob/v8.2.0/Transport/Smtp/EsmtpTransportFactory.php#L51-L65) · [PHP SSL stream defaults](https://www.php.net/manual/en/context.ssl.php) |
+| Configure overlapping public-key pins for relay key rotation | Handled elsewhere | The peer_fingerprint option checks a certificate digest. Overlapping SPKI hashes that survive certificate reissuance need a different TLS policy. | [PHP certificate fingerprint](https://github.com/symfony/mailer/blob/v8.2.0/Transport/Smtp/EsmtpTransportFactory.php#L55-L65) · [PHP fingerprint semantics](https://www.php.net/manual/en/context.ssl.php) |
+
 ## PHPMailer (PHP) · 7.5.0
 
 [PHPMailer (PHP) 7.5.0](https://github.com/PHPMailer/PHPMailer/tree/v7.5.0)
 
-**Envelope PIPELINING.** PHPMailer 7.5.0 sends each envelope command and reads its reply before issuing the next. An advertised PIPELINING extension leaves that sequence unchanged. [Command path](https://github.com/PHPMailer/PHPMailer/blob/v7.5.0/src/SMTP.php#L1215-L1232)
+**Envelope PIPELINING.** PHPMailer 7.5.0 sends each envelope command and reads its reply before issuing the next. An advertised PIPELINING extension leaves that sequence unchanged. [SMTP command path](https://github.com/PHPMailer/PHPMailer/blob/v7.5.0/src/SMTP.php#L1215-L1232)
 
-### SMTP protocol coverage · 2/3
+### SMTP protocol coverage · 2/4
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
 | Send to an internationalized mailbox | Provided | Set `CharSet` to UTF-8. PHPMailer detects an international local part and requires the relay to advertise SMTPUTF8. | [PHPMailer SMTP](https://github.com/PHPMailer/PHPMailer/blob/v7.5.0/src/PHPMailer.php#L1763-L1775) |
 | Request delivery status notifications on the envelope | Provided | Set `dsn` for recipient notification conditions and use `dsnRet` and `dsnEnvid` for the envelope return preference and identifier. The relay must advertise DSN. | [PHPMailer SMTP](https://github.com/PHPMailer/PHPMailer/blob/v7.5.0/src/PHPMailer.php#L392-L421) |
 | Send an unencoded binary MIME body using BINARYMIME and BDAT | Handled elsewhere | The transport sends the MIME message through DATA. Sending unencoded BINARYMIME over BDAT requires a different transport. | [PHPMailer SMTP](https://github.com/PHPMailer/PHPMailer/blob/v7.5.0/src/SMTP.php#L841-L918) |
+| Group SMTP envelope commands when the relay advertises PIPELINING | Handled elsewhere | PHPMailer 7.5.0 sends each envelope command and reads its reply before issuing the next. An advertised PIPELINING extension leaves that sequence unchanged. | [SMTP command path](https://github.com/PHPMailer/PHPMailer/blob/v7.5.0/src/SMTP.php#L1215-L1232) |
 
 ### Message construction and protection · 2/3
 
@@ -510,19 +665,36 @@ The chart records features available through the selected components. A configur
 | Use a mail service wired by a first-party framework integration | Handled elsewhere | Wire PHPMailer in your container. WordPress separately exposes its own configured instance through the `phpmailer_init` hook. | [Application container](https://developer.wordpress.org/reference/hooks/phpmailer_init/) |
 | Hand a send to a durable queue through a first-party integration | Handled elsewhere | The mailing-list example reads pending rows from a database and updates them after sending. Its worker owns persistence and restart decisions. | [Application job store](https://github.com/PHPMailer/PHPMailer/blob/v7.5.0/examples/mailing_list.phps#L45-L91) |
 
+### Working directly with a relay · 3/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Read which extensions the connected relay advertises | Provided | After hello, getServerExtList returns the advertised SMTP extensions and parameters. | [PHPMailer SMTP](https://github.com/PHPMailer/PHPMailer/blob/v7.5.0/src/SMTP.php#L1379-L1408) |
+| Try envelope recipients and stop before sending content | Provided | On a connected SMTP instance use mail, recipient for each address, then reset. The caller collects the per-recipient result. | [PHPMailer SMTP](https://github.com/PHPMailer/PHPMailer/blob/v7.5.0/src/SMTP.php#L1041-L1123) · [Reset the envelope](https://github.com/PHPMailer/PHPMailer/blob/v7.5.0/src/SMTP.php#L1195-L1206) |
+| Issue a custom SMTP command and read its reply | Provided | An SMTP subclass can call protected sendCommand with the command and expected reply codes, then read getLastReply. | [PHPMailer SMTP extension hook](https://github.com/PHPMailer/PHPMailer/blob/v7.5.0/src/SMTP.php#L1208-L1234) |
+
+### TLS to the submission relay · 2/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Require encryption before submitting mail | Provided | Set SMTPSecure to ENCRYPTION_STARTTLS or ENCRYPTION_SMTPS. The explicit upgrade fails when the TLS exchange cannot complete. | [PHPMailer SMTP security](https://github.com/PHPMailer/PHPMailer/blob/v7.5.0/src/PHPMailer.php#L2440-L2503) |
+| Verify the certificate chain and relay hostname by default on TLS | Provided | The normal SSL context checks both the certificate and the peer name. PHPMailer passes application-supplied overrides through SMTPOptions. | [PHP SSL stream](https://www.php.net/manual/en/context.ssl.php) · [PHPMailer stream setup](https://github.com/PHPMailer/PHPMailer/blob/v7.5.0/src/SMTP.php#L417-L455) |
+| Configure overlapping public-key pins for relay key rotation | Handled elsewhere | PHP can pin a whole certificate by fingerprint. An overlapping public-key pin list requires application TLS support. | [PHP stream options](https://www.php.net/manual/en/context.ssl.php) |
+
 ## email + smtplib (Python) · 3.15.3
 
 [email + smtplib (Python) 3.15.3](https://www.python.org/downloads/release/python-3153/)
 
-**Envelope PIPELINING.** CPython’s sendmail() waits for the MAIL reply and each RCPT reply before issuing the next command, including when the relay advertises PIPELINING. [Command path](https://github.com/python/cpython/blob/v3.15.3/Lib/smtplib.py#L878-L911)
+**Envelope PIPELINING.** CPython’s sendmail() waits for the MAIL reply and each RCPT reply before issuing the next command, including when the relay advertises PIPELINING. [SMTP command path](https://github.com/python/cpython/blob/v3.15.3/Lib/smtplib.py#L878-L911)
 
-### SMTP protocol coverage · 2/3
+### SMTP protocol coverage · 2/4
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
 | Send to an internationalized mailbox | Provided | `send_message()` requests SMTPUTF8 for an international envelope. It raises `SMTPNotSupportedError` if the relay lacks the extension. | [smtplib](https://docs.python.org/3.15/library/smtplib.html#smtplib.SMTP.send_message) |
 | Request delivery status notifications on the envelope | Provided | Check `has_extn('dsn')`, then pass ENVID or RET in `mail_options` and NOTIFY in `rcpt_options`. Individual `rcpt()` calls allow different options for each address. | [smtplib](https://docs.python.org/3.15/library/smtplib.html#smtplib.SMTP.sendmail) |
 | Send an unencoded binary MIME body using BINARYMIME and BDAT | Handled elsewhere | The standard sender dot-stuffs the body and submits it with DATA. Binary attachments can travel as encoded MIME parts. | [smtplib DATA path](https://github.com/python/cpython/blob/v3.15.3/Lib/smtplib.py#L563-L590) |
+| Group SMTP envelope commands when the relay advertises PIPELINING | Handled elsewhere | CPython’s sendmail() waits for the MAIL reply and each RCPT reply before issuing the next command, including when the relay advertises PIPELINING. | [SMTP command path](https://github.com/python/cpython/blob/v3.15.3/Lib/smtplib.py#L878-L911) |
 
 ### Message construction and protection · 1/3
 
@@ -564,19 +736,36 @@ The chart records features available through the selected components. A configur
 | Use a mail service wired by a first-party framework integration | Handled elsewhere | The application constructs SMTP with its host and connection settings. Django’s configured mail backend belongs to the Django stack. | [Application configuration](https://docs.python.org/3.15/library/smtplib.html#smtplib.SMTP) |
 | Hand a send to a durable queue through a first-party integration | Handled elsewhere | An SMTP call submits immediately. A worker must save pending messages and recover them from storage after restart. | [Application job store](https://docs.python.org/3.15/library/smtplib.html#smtplib.SMTP.sendmail) |
 
+### Working directly with a relay · 3/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Read which extensions the connected relay advertises | Provided | After ehlo(), read esmtp_features or use has_extn to check a named extension. | [Python smtplib](https://docs.python.org/3.15/library/smtplib.html#smtplib.SMTP.ehlo) |
+| Try envelope recipients and stop before sending content | Provided | Use mail(), rcpt() for each intended address, and rset(). Read each reply without calling data(). | [Python smtplib](https://github.com/python/cpython/blob/v3.15.3/Lib/smtplib.py#L511-L563) |
+| Issue a custom SMTP command and read its reply | Provided | docmd accepts a command and optional arguments and returns the reply code and text. | [Python smtplib](https://docs.python.org/3.15/library/smtplib.html#smtplib.SMTP.docmd) |
+
+### TLS to the submission relay · 1/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Require encryption before submitting mail | Provided | Use SMTP_SSL or call starttls before login or sending. starttls raises an error when the server does not advertise the upgrade. | [Python smtplib](https://docs.python.org/3.15/library/smtplib.html#smtplib.SMTP.starttls) |
+| Verify the certificate chain and relay hostname by default on TLS | Opt-in | In CPython 3.15.3 both SMTP_SSL and starttls use the unverified standard-library context when omitted. Pass ssl.create_default_context() to enable normal chain and hostname checks. | [Python SSL context](https://github.com/python/cpython/blob/v3.15.3/Lib/smtplib.py#L780-L795) · [CPython default context alias](https://github.com/python/cpython/blob/v3.15.3/Lib/ssl.py#L796-L806) · [SMTP_SSL context](https://github.com/python/cpython/blob/v3.15.3/Lib/smtplib.py#L1029-L1038) |
+| Configure overlapping public-key pins for relay key rotation | Handled elsewhere | An SSLContext configures normal trust. Additional SPKI extraction, matching and overlapping keys belong to the application. | [Application TLS code](https://docs.python.org/3.15/library/ssl.html#ssl.SSLSocket.getpeercert) |
+
 ## Mail + Rails Action Mailer (Ruby) · 2.9.1 / 8.1.4.1
 
 [Mail + Rails Action Mailer (Ruby) 2.9.1 / 8.1.4.1](https://rubygems.org/gems/actionmailer/versions/8.1.4.1)
 
-**Envelope PIPELINING.** net-smtp 0.5.2 writes each MAIL FROM and RCPT TO command and reads its reply before issuing the next. The send path stays sequential when the relay advertises PIPELINING. [Command path](https://github.com/ruby/net-smtp/blob/v0.5.2/lib/net/smtp.rb#L1001-L1010)
+**Envelope PIPELINING.** net-smtp 0.5.2 writes each MAIL FROM and RCPT TO command and reads its reply before issuing the next. The send path stays sequential when the relay advertises PIPELINING. [SMTP command path](https://github.com/ruby/net-smtp/blob/v0.5.2/lib/net/smtp.rb#L1001-L1010)
 
-### SMTP protocol coverage · 2/3
+### SMTP protocol coverage · 2/4
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
 | Send to an internationalized mailbox | Provided | The SMTP client inspects the envelope addresses and adds SMTPUTF8 to MAIL FROM when an international address needs it and the relay advertises support. | [net-smtp 0.5.2](https://github.com/ruby/net-smtp/blob/v0.5.2/lib/net/smtp.rb#L791-L798) |
 | Request delivery status notifications on the envelope | Provided | Use the lower-level client with an encoded Mail message. After checking the DSN capability, pass a `Net::SMTP::Address` with NOTIFY options for each recipient. | [net-smtp envelope API](https://github.com/ruby/net-smtp/blob/v0.5.2/lib/net/smtp.rb#L753-L782) |
 | Send an unencoded binary MIME body using BINARYMIME and BDAT | Handled elsewhere | The SMTP client sends the encoded message with DATA. Binary attachments need a MIME transfer encoding on this path. | [net-smtp DATA transport](https://github.com/ruby/net-smtp/blob/v0.5.2/lib/net/smtp.rb#L955-L979) |
+| Group SMTP envelope commands when the relay advertises PIPELINING | Handled elsewhere | net-smtp 0.5.2 writes each MAIL FROM and RCPT TO command and reads its reply before issuing the next. The send path stays sequential when the relay advertises PIPELINING. | [SMTP command path](https://github.com/ruby/net-smtp/blob/v0.5.2/lib/net/smtp.rb#L1001-L1010) |
 
 ### Message construction and protection · 1/3
 
@@ -618,19 +807,36 @@ The chart records features available through the selected components. A configur
 | Use a mail service wired by a first-party framework integration | Provided | Configure the mailer in Rails. Action Mailer supplies each outgoing Mail message with the configured delivery class and settings. | [Rails Action Mailer](https://github.com/rails/rails/blob/v8.1.4.1/actionmailer/lib/action_mailer/delivery_methods.rb#L57-L74) |
 | Hand a send to a durable queue through a first-party integration | Provided | Action Mailer hands deliver_later to Active Job. With the database-backed Solid Queue adapter configured, queued jobs survive a web-process restart. | [Active Job + Solid Queue](https://github.com/rails/solid_queue/tree/v1.7.2) |
 
+### Working directly with a relay · 3/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Read which extensions the connected relay advertises | Provided | On a started Net::SMTP session, capabilities and capable? expose what the relay advertised. | [Ruby net-smtp](https://github.com/ruby/net-smtp/blob/v0.5.2/lib/net/smtp.rb#L289-L305) |
+| Try envelope recipients and stop before sending content | Provided | Use mailfrom, rcptto and rset on a Net::SMTP connection. Handle each refusal before moving to the next address. | [Ruby net-smtp](https://github.com/ruby/net-smtp/blob/v0.5.2/lib/net/smtp.rb#L888-L931) |
+| Issue a custom SMTP command and read its reply | Provided | get_response sends one SMTP command line and returns the parsed server response. | [Ruby net-smtp](https://github.com/ruby/net-smtp/blob/v0.5.2/lib/net/smtp.rb#L982-L996) |
+
+### TLS to the submission relay · 2/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Require encryption before submitting mail | Provided | Use implicit TLS or enable_starttls: :always to require an upgrade for this delivery method. | [Mail SMTP delivery settings](https://github.com/mikel/mail/blob/2.9.1/lib/mail/network/delivery_methods/smtp.rb#L124-L176) |
+| Verify the certificate chain and relay hostname by default on TLS | Provided | Mail uses Net::SMTP.default_ssl_context. Its OpenSSL defaults verify the peer, and net-smtp sets the expected hostname before the handshake. | [Mail + net-smtp](https://github.com/mikel/mail/blob/2.9.1/lib/mail/network/delivery_methods/smtp.rb#L186-L199) · [net-smtp TLS peer name](https://github.com/ruby/net-smtp/blob/v0.5.2/lib/net/smtp.rb#L695-L709) · [Ruby OpenSSL defaults](https://github.com/ruby/openssl/blob/v3.3.2/lib/openssl/ssl.rb#L21-L29) |
+| Configure overlapping public-key pins for relay key rotation | Handled elsewhere | Mail exposes OpenSSL verification and CA settings. A rotating set of public-key hashes requires additional verifier code. | [Application TLS configuration](https://github.com/mikel/mail/blob/2.9.1/lib/mail/network/delivery_methods/smtp.rb#L186-L199) |
+
 ## Lettre (Rust) · 0.11.25
 
 [Lettre (Rust) 0.11.25](https://github.com/lettre/lettre/releases/tag/v0.11.25)
 
-**Envelope PIPELINING.** The SMTP send path waits for MAIL, then for each RCPT reply, before issuing DATA. The asynchronous transport awaits those exchanges in the same order. [Command path](https://github.com/lettre/lettre/blob/v0.11.25/src/transport/smtp/client/async_connection.rs#L189-L227)
+**Envelope PIPELINING.** The SMTP send path waits for MAIL, then for each RCPT reply, before issuing DATA. The asynchronous transport awaits those exchanges in the same order. [SMTP command path](https://github.com/lettre/lettre/blob/v0.11.25/src/transport/smtp/client/async_connection.rs#L189-L227)
 
-### SMTP protocol coverage · 1/3
+### SMTP protocol coverage · 1/4
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
 | Send to an internationalized mailbox | Provided | Non-ASCII envelope addresses trigger the SMTPUTF8 capability check. If advertised, Lettre adds SMTPUTF8 to MAIL FROM. | [Lettre SMTP](https://github.com/lettre/lettre/blob/v0.11.25/src/transport/smtp/client/connection.rs#L96-L110) |
 | Request delivery status notifications on the envelope | Handled elsewhere | The standard send path leaves RCPT options empty and builds MAIL options from the envelope encoding. DSN parameters require custom command handling. | [Lettre SMTP](https://github.com/lettre/lettre/blob/v0.11.25/src/transport/smtp/client/connection.rs#L91-L132) |
 | Send an unencoded binary MIME body using BINARYMIME and BDAT | Handled elsewhere | The standard transport issues DATA, dot-stuffs the content and reads the final reply. An unencoded BINARYMIME transfer would require a different send path. | [Lettre SMTP](https://github.com/lettre/lettre/blob/v0.11.25/src/transport/smtp/client/connection.rs#L151-L163) |
+| Group SMTP envelope commands when the relay advertises PIPELINING | Handled elsewhere | The SMTP send path waits for MAIL, then for each RCPT reply, before issuing DATA. The asynchronous transport awaits those exchanges in the same order. | [SMTP command path](https://github.com/lettre/lettre/blob/v0.11.25/src/transport/smtp/client/async_connection.rs#L189-L227) |
 
 ### Message construction and protection · 2/3
 
@@ -672,19 +878,36 @@ The chart records features available through the selected components. A configur
 | Use a mail service wired by a first-party framework integration | Handled elsewhere | Construct a reusable transport with a builder or `from_url` and register it in the application’s state. | [Lettre transport configuration](https://docs.rs/lettre/0.11.25/lettre/transport/smtp/struct.SmtpTransport.html#method.from_url) |
 | Hand a send to a durable queue through a first-party integration | Handled elsewhere | Enable `file-transport-envelope` to save EML and its envelope. The application owns the queue, claims and SMTP dispatch after restart. | [Lettre file transport](https://docs.rs/lettre/0.11.25/lettre/transport/file/struct.FileTransport.html#method.with_envelope) |
 
+### Working directly with a relay · 3/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Read which extensions the connected relay advertises | Provided | server_info() exposes the server information and recognized extensions for this connection. | [Lettre SmtpConnection](https://github.com/lettre/lettre/blob/v0.11.25/src/transport/smtp/client/connection.rs#L44-L57) |
+| Try envelope recipients and stop before sending content | Provided | Use SmtpConnection::command with Mail, Rcpt and Rset. Read each response and finish without sending DATA. | [Lettre SMTP commands](https://github.com/lettre/lettre/blob/v0.11.25/src/transport/smtp/commands.rs#L47-L103) · [Lettre Rset](https://github.com/lettre/lettre/blob/v0.11.25/src/transport/smtp/commands.rs#L201-L213) |
+| Issue a custom SMTP command and read its reply | Provided | command accepts a Display value, writes its bytes and reads the SMTP response. A custom command supplies its own CRLF. | [Lettre SmtpConnection](https://github.com/lettre/lettre/blob/v0.11.25/src/transport/smtp/client/connection.rs#L336-L347) |
+
+### TLS to the submission relay · 2/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Require encryption before submitting mail | Provided | relay uses implicit TLS and starttls_relay requires an upgrade before sending. | [Lettre SmtpTransport](https://github.com/lettre/lettre/blob/v0.11.25/src/transport/smtp/transport.rs#L85-L124) |
+| Verify the certificate chain and relay hostname by default on TLS | Provided | The TLS builder uses its default trust store and starts with both invalid-certificate and invalid-hostname exceptions disabled. | [Lettre TLS parameters](https://github.com/lettre/lettre/blob/v0.11.25/src/transport/smtp/client/tls.rs#L215-L236) |
+| Configure overlapping public-key pins for relay key rotation | Handled elsewhere | The builder can add trusted roots. Adding SPKI checks with overlapping keys requires separate TLS policy code. | [Lettre TLS trust settings](https://github.com/lettre/lettre/blob/v0.11.25/src/transport/smtp/client/tls.rs#L238-L262) |
+
 ## go-mail (Go) · 0.8.2
 
 [go-mail (Go) 0.8.2](https://github.com/wneessen/go-mail/releases/tag/v0.8.2)
 
-**Envelope PIPELINING.** The SMTP client waits for the reply to each MAIL and RCPT command before issuing the next. The send path uses sequential envelope commands. [Command path](https://github.com/wneessen/go-mail/blob/v0.8.2/smtp/smtp.go#L223-L246)
+**Envelope PIPELINING.** The SMTP client waits for the reply to each MAIL and RCPT command before issuing the next. The send path uses sequential envelope commands. [SMTP command path](https://github.com/wneessen/go-mail/blob/v0.8.2/smtp/smtp.go#L223-L246)
 
-### SMTP protocol coverage · 2/3
+### SMTP protocol coverage · 2/4
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
 | Send to an internationalized mailbox | Provided | The SMTP client adds `SMTPUTF8` to MAIL FROM when the relay advertises support, unless explicitly disabled. | [go-mail SMTP client](https://github.com/wneessen/go-mail/blob/v0.8.2/smtp/smtp.go#L395-L425) |
 | Request delivery status notifications on the envelope | Provided | `WithDSN` requests notifications. Set RET for the envelope and NOTIFY for the recipients when the relay advertises DSN. | [go-mail DSN options](https://pkg.go.dev/github.com/wneessen/go-mail@v0.8.2#WithDSN) |
 | Send an unencoded binary MIME body using BINARYMIME and BDAT | Handled elsewhere | The transport opens a DATA writer. Encode a binary attachment for MIME delivery. Sending binary MIME over BDAT requires another transport. | [go-mail SMTP DATA](https://github.com/wneessen/go-mail/blob/v0.8.2/smtp/smtp.go#L487-L512) |
+| Group SMTP envelope commands when the relay advertises PIPELINING | Handled elsewhere | The SMTP client waits for the reply to each MAIL and RCPT command before issuing the next. The send path uses sequential envelope commands. | [SMTP command path](https://github.com/wneessen/go-mail/blob/v0.8.2/smtp/smtp.go#L223-L246) |
 
 ### Message construction and protection · 2/3
 
@@ -726,15 +949,237 @@ The chart records features available through the selected components. A configur
 | Use a mail service wired by a first-party framework integration | Handled elsewhere | Construct a client with `NewClient(host, options...)` and pass it to the services that send mail. The application wires its settings and lifetime. | [Application configuration](https://pkg.go.dev/github.com/wneessen/go-mail@v0.8.2#NewClient) |
 | Hand a send to a durable queue through a first-party integration | Handled elsewhere | `Send` takes messages for the open connection. A persistent job store and a worker must save and reload pending quotations across restarts. | [Application queue](https://pkg.go.dev/github.com/wneessen/go-mail@v0.8.2#Client.Send) |
 
-## Two additional reference clients
+### Working directly with a relay · 3/3
 
-Both clients appeared in the original landscape. Their distinct execution models are useful context for the eight international peers in the web comparison.
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Read which extensions the connected relay advertises | Provided | Call DialToSMTPClientWithContext to obtain the connected client. Extension looks up an advertised capability and its parameter. | [go-mail smtp.Client](https://github.com/wneessen/go-mail/blob/v0.8.2/smtp/smtp.go#L586-L605) |
+| Try envelope recipients and stop before sending content | Provided | Mail, Rcpt and Reset let a caller collect the relay’s responses without opening a DATA writer. | [go-mail smtp.Client](https://github.com/wneessen/go-mail/blob/v0.8.2/smtp/smtp.go#L404-L455) · [Reset](https://github.com/wneessen/go-mail/blob/v0.8.2/smtp/smtp.go#L605-L615) |
+| Issue a custom SMTP command and read its reply | Provided | The SMTP client exports Text for extensions. Use its textproto command and response methods on that connection. | [go-mail text protocol connection](https://github.com/wneessen/go-mail/blob/v0.8.2/smtp/smtp.go#L46-L56) · [Go text protocol commands](https://pkg.go.dev/net/textproto#Conn.Cmd) |
 
-### Vert.x Mail Client (Java) · 5.2.3
+### TLS to the submission relay · 2/3
 
-A JVM application already using the Vert.x event loop can keep its SMTP client asynchronous end to end and reuse a connection pool. Its PIPELINING switch defaults on when the relay advertises the extension. It can group MAIL, RCPT and the DATA command while waiting for permission before content. With allowRcptErrors enabled, Vert.x can continue for accepted recipients. MailResult exposes the message ID and recipients. SJM’s release assumption narrows the envelope-round-trip gap. Its managed worker execution model and receipt-based recovery remain different design choices.
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Require encryption before submitting mail | Provided | Use TLSMandatory with the SMTP client. It is also the default policy in this release. | [go-mail TLS policy](https://github.com/wneessen/go-mail/blob/v0.8.2/client.go#L31-L44) |
+| Verify the certificate chain and relay hostname by default on TLS | Provided | The default tls.Config supplies the relay’s ServerName and leaves Go’s normal trust and hostname verification enabled. | [Go TLS client](https://github.com/wneessen/go-mail/blob/v0.8.2/client.go#L308-L325) · [Go TLS verification](https://pkg.go.dev/crypto/tls#Config) |
+| Configure overlapping public-key pins for relay key rotation | Handled elsewhere | WithTLSConfig accepts a custom Go TLS policy. An application can add VerifyConnection to check its own set of SPKI hashes. | [Application tls.Config](https://github.com/wneessen/go-mail/blob/v0.8.2/client.go#L524-L541) · [Go TLS callbacks](https://pkg.go.dev/crypto/tls#Config) |
 
-[Vert.x mail guide](https://vertx.io/docs/vertx-mail-client/java/) · [Tagged command path](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/impl/SMTPSendMail.java#L127-L183) · [Tagged MailResult](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/MailResult.java)
+## Eclipse Vert.x Mail Client (Java) · 5.2.3
+
+[Eclipse Vert.x Mail Client (Java) 5.2.3](https://github.com/vert-x3/vertx-mail-client/tree/5.2.3)
+
+**Envelope PIPELINING.** Vert.x enables PIPELINING by default. When EHLO advertises it, the client groups `MAIL FROM`, the `RCPT TO` commands and `DATA`. It processes the replies before uploading the MIME content. [Vert.x command grouping](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/impl/SMTPSendMail.java#L123-L183)
+
+### SMTP protocol coverage · 1/4
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Send to an internationalized mailbox | Handled elsewhere | The tagged send path adds SIZE when available. Internationalized local parts need a transport that negotiates SMTPUTF8. | [Vert.x envelope builder](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/impl/SMTPSendMail.java#L79-L140) |
+| Request delivery status notifications on the envelope | Handled elsewhere | The tagged send path builds `RCPT TO` from the address alone. Envelope DSN needs another transport. | [Vert.x envelope builder](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/impl/SMTPSendMail.java#L123-L140) |
+| Send an unencoded binary MIME body using BINARYMIME and BDAT | Handled elsewhere | The 5.2.3 send implementation writes MIME through DATA. Use another transport for the checked BINARYMIME and BDAT task. | [Vert.x DATA path](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/impl/SMTPSendMail.java#L250-L303) |
+| Group SMTP envelope commands when the relay advertises PIPELINING | Provided | Vert.x enables PIPELINING by default. When EHLO advertises it, the client groups `MAIL FROM`, the `RCPT TO` commands and `DATA`. It processes the replies before uploading the MIME content. | [Vert.x command grouping](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/impl/SMTPSendMail.java#L123-L183) |
+
+### Message construction and protection · 2/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Combine text, HTML, an inline image and an attachment | Provided | Set the text and HTML alternatives and supply inline resources and file attachments separately. | [Vert.x MailMessage](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/MailMessage.java#L312-L410) |
+| DKIM-sign outgoing mail | Provided | Enable DKIM and configure the domain, selector and private key on `MailConfig`. | [Vert.x DKIM](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/MailConfig.java#L749-L823) |
+| Encrypt message content for an S/MIME recipient | Handled elsewhere | Supply MIME encryption with another library. The checked message API builds bodies and attachments. | [Vert.x MailMessage](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/MailMessage.java) |
+
+### Pooling and pacing · 1/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Reuse authenticated SMTP connections between sends | Provided | With keep-alive enabled, clients using the same named pool reuse authenticated SMTP connections. | [Vert.x shared MailClient](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/MailClient.java#L50-L81) |
+| Set an explicit sending rate | Handled elsewhere | The pool caps simultaneous connections. Apply a message or recipient rate in the application. | [Vert.x connection pool](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/MailConfig.java#L607-L652) |
+| Notify an external queue when the pool has a free slot | Handled elsewhere | `sendMail` returns a future. An external queue uses its own admission policy when deciding when to fetch another job. | [Vert.x MailClient](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/MailClient.java#L83-L96) |
+
+### Submission outcomes and recovery · 1/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Identify refused recipients after a partial submission | Provided | Enable `allowRcptErrors`. The successful result lists accepted addresses. Compare with the requested addresses to find refusals; the result does not carry their SMTP reply codes. | [Vert.x MailResult](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/test/java/io/vertx/tests/mail/internal/MailPipeliningTest.java#L134-L164) · [MailResult contract](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/MailResult.java) |
+| Expose uncertain acceptance after a lost final reply | Handled elsewhere | A lost final reply fails the future. The application reconciles whether the relay queued the message before retrying. | [Vert.x final DATA reply](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/impl/SMTPSendMail.java#L295-L312) |
+| Configure a second SMTP relay for failover | Handled elsewhere | Each client configures an SMTP host. The application chooses another relay and decides when a retry is safe. | [Vert.x MailConfig](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/MailConfig.java#L415-L435) |
+
+### Diagnostics · 1/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Check SMTP credentials without submitting a message | Handled elsewhere | The public client opens and authenticates SMTP connections as part of sending. A standalone login check uses a separate probe. | [Vert.x MailClient](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/MailClient.java#L83-L96) |
+| Inspect an SMTP protocol trace | Provided | Enable `MailConfig.setLogActivity(true)` and configure the network logger to inspect the protocol exchange. | [Vert.x network logging](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/MailConfig.java#L377-L386) |
+| Observe upload byte counts while a send is running | Handled elsewhere | The future reports completion or failure. A live upload byte count needs separate instrumentation. | [Vert.x send result](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/impl/SMTPSendMail.java#L279-L303) |
+
+### Ready-made integrations · 2/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Substitute the sender or transport in a test | Provided | The framework’s mailer can collect messages in a `MockMailbox` during tests. | [Quarkus 4.0.1 Mailer](https://quarkus.io/guides/mailer-reference#testing-email-sending) · [Quarkus 4.0.1 dependencies](https://central.sonatype.com/artifact/io.quarkus/quarkus-bom/4.0.1) |
+| Use a mail service wired by a first-party framework integration | Provided | Configure the mailer in Quarkus and inject the configured Vert.x `MailClient` into the application. | [Quarkus 4.0.1 Mailer](https://quarkus.io/guides/mailer-reference#using-the-underlying-vert-x-mail-client) · [Quarkus 4.0.1 dependencies](https://central.sonatype.com/artifact/io.quarkus/quarkus-bom/4.0.1) |
+| Hand a send to a durable queue through a first-party integration | Handled elsewhere | The application persists the job and calls the Vert.x client after claiming it. This profile covers the mail client and the Quarkus mailer extension. | [Application queue](https://quarkus.io/guides/mailer-reference#execution-model) |
+
+### Working directly with a relay · 0/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Read which extensions the connected relay advertises | Handled elsewhere | The send implementation negotiates capabilities internally. MailClient and MailResult do not expose an EHLO capability query or report. | [Vert.x MailClient](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/MailClient.java#L83-L96) · [Vert.x MailResult](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/MailResult.java#L63-L93) |
+| Try envelope recipients and stop before sending content | Handled elsewhere | The public operation takes a complete MailMessage. Checking RCPT and resetting before DATA requires another client. | [Vert.x MailClient](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/MailClient.java#L83-L96) |
+| Issue a custom SMTP command and read its reply | Handled elsewhere | The mail client exposes sendMail and close. A custom command and reply would need a separately managed connection. | [Vert.x MailClient](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/MailClient.java#L83-L96) |
+
+### TLS to the submission relay · 2/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Require encryption before submitting mail | Provided | Choose StartTLSOptions.REQUIRED or implicit TLS. The required upgrade fails if the relay cannot provide it. | [Vert.x MailConfig](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/StartTLSOptions.java#L24-L40) |
+| Verify the certificate chain and relay hostname by default on TLS | Provided | With the ordinary TLS configuration and trustAll off, the pool selects HTTPS endpoint identification and uses the configured trust roots. | [Vert.x SMTP pool setup](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/impl/SMTPConnectionPool.java#L63-L76) |
+| Configure overlapping public-key pins for relay key rotation | Handled elsewhere | MailConfig accepts TrustOptions. The application supplies the trust manager if its policy needs overlapping public-key pins. | [Application Vert.x trust options](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/MailConfig.java#L298-L310) |
+
+## Chilkat MailMan (Java) · 11.8.0
+
+[Chilkat MailMan (Java) 11.8.0](https://chilkatsoft.com/release_notes_v11_8_0.asp)
+
+**Envelope PIPELINING.** Chilkat documents PIPELINING on by default when EHLO advertises it. The Java loopback grouped `MAIL FROM`, `RCPT TO` and `DATA`. Disable `SmtpPipelining` to use `AllOrNone`. [Chilkat2 Java PIPELINING](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SmtpPipelining)
+
+### SMTP protocol coverage · 2/4 · 1 unverified
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Send to an internationalized mailbox | Handled elsewhere | In the Java loopback, both send methods rewrote the Unicode local part even though the relay advertised SMTPUTF8. Use a transport that negotiates SMTPUTF8 for that mailbox. | [Chilkat2 Java envelope](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SendMimeBd) · [Java loopback observations](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/research/simple-java-mail-world-class-smtp-research.md#what-the-chilkat-loopback-showed) |
+| Request delivery status notifications on the envelope | Provided | Set ENVID, RET and NOTIFY. The Java loopback observed them on the envelope with DSN advertised. | [Chilkat MailMan DSN settings](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#DsnEnvid) · [Java loopback observations](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/research/simple-java-mail-world-class-smtp-research.md#what-the-chilkat-loopback-showed) |
+| Send an unencoded binary MIME body using BINARYMIME and BDAT | Unverified | The Java binary fixture used DATA with CHUNKING and BINARYMIME advertised. A negotiated BINARYMIME and BDAT path is unverified. | [Chilkat SendMimeBd](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SendMimeBd) · [Java loopback observations](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/research/simple-java-mail-world-class-smtp-research.md#what-the-chilkat-loopback-showed) |
+| Group SMTP envelope commands when the relay advertises PIPELINING | Provided | Chilkat documents PIPELINING on by default when EHLO advertises it. The Java loopback grouped `MAIL FROM`, `RCPT TO` and `DATA`. Disable `SmtpPipelining` to use `AllOrNone`. | [Chilkat2 Java PIPELINING](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SmtpPipelining) |
+
+### Message construction and protection · 3/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Combine text, HTML, an inline image and an attachment | Provided | Add plain-text and HTML alternatives, related resources and file attachments to the email. | [Chilkat Email](https://www.chilkatsoft.com/refdoc/java2_EmailRef.html#AddHtmlAlternativeBody) · [Related files](https://www.chilkatsoft.com/refdoc/java2_EmailRef.html#AddRelatedFile) · [File attachments](https://www.chilkatsoft.com/refdoc/java2_EmailRef.html#AddFileAttachment) |
+| DKIM-sign outgoing mail | Provided | Use the SDK’s Dkim class to sign the finished MIME with a domain, selector and private key before handing it to MailMan. | [Chilkat Dkim](https://www.chilkatsoft.com/refdoc/java2_DkimRef.html#DkimSign) |
+| Encrypt message content for an S/MIME recipient | Provided | Enable S/MIME encryption on the email and supply the recipient certificate. | [Chilkat Email and MailMan](https://www.chilkatsoft.com/refdoc/java2_EmailRef.html#SendEncrypted) |
+
+### Pooling and pacing · 1/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Reuse authenticated SMTP connections between sends | Provided | A MailMan instance keeps its SMTP connection open for subsequent sends. The application manages the instance lifetime. | [Chilkat MailMan](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#CloseSmtpConnection) |
+| Set an explicit sending rate | Handled elsewhere | Pace calls to `sendEmail` from the worker or scheduler. | [Application send rate](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SendEmail) |
+| Notify an external queue when the pool has a free slot | Handled elsewhere | MailMan retains a connection per instance. The application manages any shared pool and tells its queue when to fetch another job. | [Application pool and queue](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#CloseSmtpConnection) |
+
+### Submission outcomes and recovery · 1/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Identify refused recipients after a partial submission | Provided | The loopback returned success after one refusal. The SMTP log retained that address’s RCPT reply. Correlate commands and replies in the application. | [Chilkat SmtpSessionLog](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SmtpSessionLog) · [Java loopback observations](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/research/simple-java-mail-world-class-smtp-research.md#what-the-chilkat-loopback-showed) |
+| Expose uncertain acceptance after a lost final reply | Handled elsewhere | The loopback raised an exception with `ConnectionLost` after the final dot. The application decides whether the relay may already have queued the message. | [Chilkat SMTP failure](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SmtpFailReason) · [Java loopback observations](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/research/simple-java-mail-world-class-smtp-research.md#what-the-chilkat-loopback-showed) |
+| Configure a second SMTP relay for failover | Handled elsewhere | Configure the relay host on the instance. The application selects another host and decides when to retry. | [Chilkat SmtpHost](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SmtpHost) |
+
+### Diagnostics · 2/3 · 1 unverified
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Check SMTP credentials without submitting a message | Provided | Check the configured relay connection and SMTP credentials without submitting an email. | [Chilkat VerifySmtpLogin](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#VerifySmtpLogin) |
+| Inspect an SMTP protocol trace | Provided | Read the accumulated SMTP commands and replies from the instance. | [Chilkat SmtpSessionLog](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SmtpSessionLog) |
+| Observe upload byte counts while a send is running | Unverified | The Java loopback reported percentages and SMTP phase events. A cumulative upload byte count remains unverified. | [Chilkat ProgressListener](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#ProgressInfo) · [Java loopback observations](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/research/simple-java-mail-world-class-smtp-research.md#what-the-chilkat-loopback-showed) |
+
+### Ready-made integrations · 0/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Substitute the sender or transport in a test | Handled elsewhere | Wrap the MailMan instance for substitution or point the mail client at a test relay. | [Application test adapter](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SendEmail) |
+| Use a mail service wired by a first-party framework integration | Handled elsewhere | Provide the JAR, platform native library and licence in your application and create the MailMan instance. | [Chilkat2 Java setup](https://chilkatsoft.com/chilkat2-java.asp) |
+| Hand a send to a durable queue through a first-party integration | Handled elsewhere | The application persists and claims mail jobs before calling MailMan. | [Application queue](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SendEmail) |
+
+### Working directly with a relay · 3/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Read which extensions the connected relay advertises | Provided | Inspect the EHLO reply on a dedicated SMTP connection through SmtpSendRawCommand. IsSmtpDsnCapable also provides a named DSN query. | [Chilkat SMTP connection](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SmtpSendRawCommand) · [DSN capability query](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#IsSmtpDsnCapable) |
+| Try envelope recipients and stop before sending content | Provided | Pass the intended recipients to VerifyRecips. The loopback observed the rejected address and RSET before any DATA. | [Chilkat VerifyRecips](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#VerifyRecips) · [Java loopback observations](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/research/simple-java-mail-world-class-smtp-research.md#what-the-chilkat-loopback-showed) |
+| Issue a custom SMTP command and read its reply | Provided | Issue an application-specified SMTP command and read the server’s response on the MailMan connection. | [Chilkat SmtpSendRawCommand](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SmtpSendRawCommand) |
+
+### TLS to the submission relay · 2/3
+
+| Check | Result | What the application gets | Evidence |
+| --- | --- | --- | --- |
+| Require encryption before submitting mail | Provided | Set StartTLS to require the upgrade, or SmtpSsl for implicit TLS. StartTLSifPossible selects the opportunistic case. | [Chilkat StartTLS](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#StartTLS) |
+| Verify the certificate chain and relay hostname by default on TLS | Opt-in | In 11.8.0 RequireSslCertVerify and RequireHostnameMatch both default to false. Enable both to require the normal chain and name checks. | [Chilkat Java TLS settings](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#RequireSslCertVerify) · [Independent hostname check](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#RequireHostnameMatch) · [Java loopback observations](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/research/simple-java-mail-world-class-smtp-research.md#what-the-chilkat-loopback-showed) |
+| Configure overlapping public-key pins for relay key rotation | Provided | Configure a current and replacement SHA-256 SPKI fingerprint on MailMan. Enable certificate and hostname verification as well. | [Chilkat TlsPinSet](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#TlsPinSet) |
+
+<!-- /smtp-comparison:profiles -->
+
+## Java SMTP choices
+
+Vert.x supplies event-loop SMTP, Chilkat supplies native protocol and TLS tools, and SJM supplies an application-level Mailer. The choice depends on what the sending application needs to own.
+
+### A worker already runs on the Vert.x event loop
+
+Eclipse Vert.x Mail Client 5.2.3 sends through a named pool and returns a future. With PIPELINING enabled by default and advertised by EHLO, the tagged implementation groups `MAIL FROM`, the `RCPT TO` commands and `DATA`. It interprets their replies before uploading the MIME content. The tagged tests cover ordered replies and mixed recipient acceptance. `allowRcptErrors` can turn that mixed outcome into a successful `MailResult` listing accepted addresses. The tagged send path uses DATA for MIME transfer.
+
+[Vert.x mail guide](https://vertx.io/docs/vertx-mail-client/java/) · [Tagged command path](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/impl/SMTPSendMail.java#L123-L183) · [Tagged pipelining tests](https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/test/java/io/vertx/tests/mail/internal/MailPipeliningTest.java)
+
+### An operator needs direct SMTP and TLS controls
+
+Chilkat2 Java MailMan 11.8.0 is a commercial SDK with a JAR and platform native library. Its Java reference documents negotiated PIPELINING by default. `AllOrNone` requires disabling PIPELINING and governs SMTP recipient refusal before upload. `VerifyRecips` tries envelope recipients and stops before content. Its result tells you what that relay accepted at RCPT. Final delivery remains a later event.
+
+[Java package](https://chilkatsoft.com/chilkat2-java.asp) · [Pipelining](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SmtpPipelining) · [AllOrNone](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#AllOrNone) · [VerifyRecips](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#VerifyRecips)
+
+MailMan’s documented tools include SPKI pin sets (`TlsPinSet`), explicit SNI, server certificate retrieval, `SmtpSessionLog`, SSH tunneling and arbitrary SMTP commands. Its certificate-chain and hostname checks defaulted to off in the assessed Java package. The vendor describes pinning as an additional check alongside normal certificate and hostname verification.
+
+[SPKI pins](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#TlsPinSet) · [Certificate chain](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#RequireSslCertVerify) · [Hostname matching](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#RequireHostnameMatch) · [SNI](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SniHostname) · [Peer certificate](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#GetServerCert) · [SMTP log](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SmtpSessionLog) · [SSH](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SshOpenTunnel) · [Raw commands](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SmtpSendRawCommand)
+
+### The application needs a send result it can act on
+
+On the assessed 10.0.0 branch, SJM supplies recipient outcomes, explicit uncertainty and retry guidance, plus progress, cancellation, deadlines and optional OpenTelemetry. Its exact EML path preserves the supplied bytes with a separate envelope. SJM also supplies envelope DSN, connection reuse, sending limits, connection failover and a probe with available TLS metadata. The managed TLS path verifies server identity by default. Angus supplies HTTP CONNECT through the provider’s `mail.smtp.proxy.*` settings.
+
+[SJM development revision](https://github.com/bbottema/simple-java-mail/commit/99f8ac77e3a3062145448d19f526851bca13eaa4) · [Send results](https://www.simplejavamail.org/analyzing-send-results.html) · [Exact EML](https://www.simplejavamail.org/email-conversion.html#section-exact-eml) · [Execution and limits](https://www.simplejavamail.org/sending-and-execution.html) · [Failover](https://www.simplejavamail.org/smtp-connection-failover.html#section-policy) · [SMTP probe](https://www.simplejavamail.org/debugging.html#section-smtp-capabilities) · [Telemetry](https://www.simplejavamail.org/opentelemetry.html) · [Angus proxy properties](https://eclipse-ee4j.github.io/angus-mail/docs/api/org.eclipse.angus.mail/org/eclipse/angus/mail/smtp/package-summary.html#mail.smtp.proxy.host)
+
+## What the Chilkat loopback showed
+
+The vendor’s 11.8.0 Windows x64 Java download ran on JDK 17 against a local SMTP fixture. The fixture scripted EHLO, recipient and final replies and captured the DATA content after undoing dot-stuffing. These observations describe that specific package and exchange.
+
+### Prepared MIME and the delivery envelope
+
+`sendMimeBd` used the supplied envelope sender and sent to both the buyer and the archive address. For CRLF-terminated MIME inputs the relay received an extra final CRLF, including for a body with 8-bit text and a line starting with a dot. The binary fixture used `DATA` even with `CHUNKING` and `BINARYMIME` advertised. A negotiated BDAT path remains unverified. With SMTPUTF8 advertised, both `sendEmail` and `sendMimeBd` sent `jos-dma@example.test` for `josé@example.test` and omitted the SMTPUTF8 parameter.
+
+[Chilkat SendMimeBd](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SendMimeBd) · [SMTP transparency](https://www.rfc-editor.org/rfc/rfc5321.html#section-4.5.2) · [SMTPUTF8 envelope](https://www.rfc-editor.org/rfc/rfc6531.html#section-3.2)
+
+### PIPELINING, refusal and an ambiguous send
+
+With PIPELINING advertised, the fixture saw `MAIL FROM`, both `RCPT TO` commands and `DATA` before releasing the first envelope reply. With the advertisement absent, the client exchanged the commands sequentially. The DSN case included ENVID and RET on MAIL and NOTIFY on RCPT. A mixed send reported success after final `250` and retained the rejected RCPT exchange in `SmtpSessionLog`. With `AllOrNone` enabled and PIPELINING disabled, it stopped before DATA. `VerifyRecips` returned the refused address and reset the envelope. Dropping the final reply yielded `ConnectionLost`. The client had already uploaded the MIME and the application would have to reconcile acceptance before retrying.
+
+[Chilkat SMTP log](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SmtpSessionLog) · [Failure reasons](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SmtpFailReason) · [Chilkat DSN](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#DsnEnvid)
+
+### What the callbacks reported
+
+MailMan’s listener reported connection and SMTP phase events. The 630 KB MIME test also returned incremental percentage values through `percentDone`. A cumulative upload byte count remains unverified. The Java package reported both server certificate-chain and hostname checks disabled by default. The fixture read these defaults directly and used plaintext for its SMTP exchanges.
+
+[Chilkat progress listener](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#ProgressInfo) · [Chilkat TLS flags](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#RequireSslCertVerify)
+
+## Adoption signals
+
+The 11 December research snapshot records public counts, with different scopes and times of collection. GitHub counts are for the specific repositories below. MvnRepository’s indexed dependents and overall rank describe its catalog. None of these measures enters the scorecard.
+
+| Project | GitHub stars | Forks | MvnRepository dependents | MvnRepository rank in the research snapshot |
+| --- | --- | --- | --- | --- |
+| Simple Java Mail | 1,288 | 273 | 81 | #4,755 |
+| Vert.x Mail Client | 40 | 40 | 63 | #4,532 |
+| HubSpot NioSmtpClient | 34 | 24 | 1 | #208,382 |
+
+[SJM repository](https://github.com/bbottema/simple-java-mail) · [SJM Maven listing](https://mvnrepository.com/artifact/org.simplejavamail/simple-java-mail) · [Vert.x Mail Client repository](https://github.com/vert-x3/vertx-mail-client) · [Vert.x Maven listing](https://mvnrepository.com/artifact/io.vertx/vertx-mail-client) · [NioSmtpClient repository](https://github.com/HubSpot/NioSmtpClient) · [NioSmtpClient Maven listing](https://mvnrepository.com/artifact/com.hubspot/NioSmtpClient)
+
+The snapshot found 23 Stack Overflow questions tagged `simple-java-mail`. It found no dedicated Vert.x mail-client tag. The 14,687 stars on Vert.x core and 2,717 questions tagged `vert.x` describe the wider framework. Catalog ranks can vary across captures.
+
+[SJM questions](https://stackoverflow.com/questions/tagged/simple-java-mail) · [Vert.x core](https://github.com/eclipse-vertx/vert.x) · [Vert.x questions](https://stackoverflow.com/questions/tagged/vert.x) · [SJM Maven listing](https://mvnrepository.com/artifact/org.simplejavamail/simple-java-mail)
+
+Chilkat reported about 25,000 customers across its product line in June 2008. The snapshot counted about 27.1 million lifetime downloads across its NuGet packages, 323 questions tagged `chilkat` and 35 tagged `chilkat-email`, which covers SMTP, IMAP and POP3. Java SMTP deployment counts and exact-name search volumes remain unverified.
+
+[Chilkat customers](https://www.chilkatsoft.com/customers.asp) · [Chilkat NuGet profile](https://www.nuget.org/profiles/chilkat) · [Chilkat questions](https://stackoverflow.com/questions/tagged/chilkat) · [Chilkat Email questions](https://stackoverflow.com/questions/tagged/chilkat-email)
+
+## Additional reference client
+
+The Python asyncio client from the August landscape gives another point of comparison for the execution model.
 
 ### aiosmtplib (Python) · 5.1.3
 
@@ -744,7 +1189,7 @@ For an asyncio worker, aiosmtplib offers awaited SMTP operations, TLS and authen
 
 ## Evidence and repeatability
 
-Use the source links to audit a specific status. Use a shared SMTP fixture for claims about behavior under the same failure or latency conditions.
+The scored profiles identify the library versions assessed. The research uses vendor documentation, tagged source and focused loopback observations.
 
 ### A small refusal-and-disconnect experiment
 
@@ -760,6 +1205,8 @@ Pin the client, MIME and transport components. Use a disposable loopback relay w
 
 ### Following the evidence
 
-The scorecard and eight peer radars follow the order of the capability sheets. Each task names the component that supplies it and links to the evidence. The historical links open the original August survey and the progress companion through its December update. Each points to the exact Git revision used here.
+The scorecard and ten peer radars follow the order of the capability sheets. The website’s shared comparison data defines the checks for both the Java and cross-language pages. Each profile links the score to its component and evidence. The current progress assessment appears under “How the 10.0.0 assessment changed.” The historical links open the August survey and the former standalone companion at their recorded Git revisions.
+
+[Shared comparison data](https://github.com/simple-java-mail/simplejavamail.org/blob/codex/10.0.0-content/src/_data/smtpComparison.mjs) · [Per-stack evidence](https://github.com/simple-java-mail/simplejavamail.org/tree/codex/10.0.0-content/src/_lib/smtp-peers)
 
 [Interactive comparison](https://www.simplejavamail.org/smtp-libraries-across-languages.html) · [Original study](https://github.com/bbottema/simple-java-mail/blob/4409b6d80ac64946870818cdd64d83ebe441a26d/docs/research/simple-java-mail-world-class-smtp-research.pdf) · [Progress record](https://github.com/bbottema/simple-java-mail/blob/744853c6ba5efaf12c2fd2fa0e3197f43d918414/docs/archive/simple-java-mail-world-class-smtp-progress-report-v1.md)
