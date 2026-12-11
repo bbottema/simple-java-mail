@@ -14,7 +14,7 @@ SJM’s worker can send a signed invoice with a separate delivery envelope and g
 
 [Queue hand-off (#988)](https://github.com/bbottema/simple-java-mail/issues/988) · [Angus proposal](https://github.com/eclipse-ee4j/angus-mail/pull/220) · [PIPELINING integration](https://github.com/bbottema/simple-java-mail/issues/699)
 
-The comparison covers 11 stacks across eight language ecosystems and 25 checks in eight areas. The original peers were reviewed on 8 December, SJM’s queue hand-off on 10 December, and Vert.x, Chilkat and the expanded protocol, TLS and relay criteria on 11 December. The asyncio client aiosmtplib appears as an additional reference.
+The comparison covers 11 stacks across eight language ecosystems and 25 checks in eight areas. The original peers were reviewed on 8 December. Vert.x, Chilkat and the expanded protocol, TLS and relay criteria were reviewed on 11 December. The score for SJM includes the Integration Toolbox accepted for 10.0.0. The asyncio client aiosmtplib appears as an additional reference.
 
 ## Reading the comparison
 
@@ -244,9 +244,9 @@ After the final DATA terminator has gone out, an EOF can leave the queue state a
 
 ### A web process exits before SMTP starts
 
-A producer saved a signed invoice and two delivery addresses in a JDBC-backed Spring queue, then exited. A separate worker sent the saved job. Both paths preserved the signed bytes. The stock Spring handler sent the invoice to the buyer named in its headers. The SJM endpoint used the separate envelope to include the archive mailbox and returned a receipt. Symfony routes mail through Messenger. Rails queues the mailer action with Active Job. Each stack earns the hand-off point when configured with persistent storage.
+A producer saved a signed invoice and two delivery addresses in a JDBC-backed Spring queue, then exited. A separate worker sent the saved job. Both paths preserved the signed bytes. The stock Spring handler sent the invoice to the buyer named in its headers. The SJM endpoint used the separate delivery envelope to include the archive mailbox and returned a receipt with the application’s job ID in the reply headers. Symfony routes mail through Messenger. Rails queues the mailer action with Active Job. Each stack earns the hand-off point when configured with persistent storage.
 
-[Signed-invoice comparison](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/plans/988-integration-toolbox.md#signed-invoice-comparison) · [SJM worker and Spring endpoint](https://www.simplejavamail.org/integration-toolbox.html#section-spring-messaging) · [Symfony Messenger](https://symfony.com/doc/8.2/mailer.html#sending-messages-async) · [Rails and Solid Queue](https://github.com/rails/solid_queue/tree/v1.7.2)
+[Signed-invoice comparison at implementation](https://github.com/bbottema/simple-java-mail/blob/62bfb15034e2b4fa358dbae2ebb3c8a2d656d215/docs/plans/988-integration-toolbox.md#signed-invoice-comparison) · [SJM worker and Spring endpoint](https://www.simplejavamail.org/integration-toolbox.html#section-spring-messaging) · [Symfony Messenger](https://symfony.com/doc/8.2/mailer.html#sending-messages-async) · [Rails and Solid Queue](https://github.com/rails/solid_queue/tree/v1.7.2)
 
 ## What the five additional profiles change
 
@@ -276,7 +276,7 @@ The August study proposed release gates. The 10.0.0 assessment follows the appli
 
 ### What changed since the August study
 
-The August study asked for clearer retry decisions, workload limits, telemetry and stronger extension handling. SJM added typed outcomes, managed execution, connection failover, bounded retries and live progress. The Integration Toolbox now carries those submission results back to an application that queues mail. With #988 included, ready-made integrations moves from two checks to three. Pool-capacity notification and binary-body transfer remain open opportunities for SJM.
+The August study asked for clearer retry decisions, workload limits, telemetry and stronger extension handling. SJM added typed outcomes, managed execution, connection failover, bounded retries and live progress. The Integration Toolbox raises SJM’s Integrations score from 2/3 to 3/3. SJM 9.3.11 already met the test-sender and framework-wiring checks. Version 10 adds durable queue hand-off through a reusable worker and a Spring endpoint. The worker sends a claimed job through the configured Mailer and makes its submission evidence available to the job runner. Pool-capacity notification and binary-body transfer remain open opportunities for SJM.
 
 [Original August research](https://github.com/bbottema/simple-java-mail/blob/4409b6d80ac64946870818cdd64d83ebe441a26d/docs/research/simple-java-mail-world-class-smtp-research.pdf) · [Competitive progress record](https://github.com/bbottema/simple-java-mail/blob/744853c6ba5efaf12c2fd2fa0e3197f43d918414/docs/archive/simple-java-mail-world-class-smtp-progress-report-v1.md) · [Submission retry tests](https://github.com/bbottema/simple-java-mail/blob/f3aa13691fa3d869de7328a05027fc1635506477/modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/retry/MailSendRetrySmtpContractTest.java) · [Integration Toolbox](https://www.simplejavamail.org/integration-toolbox.html)
 
@@ -379,7 +379,7 @@ The Journal's release-day chart applies these same eight spokes to SJM and Angus
 | --- | --- | --- | --- |
 | Substitute the sender or transport in a test | Provided | Supply a `CustomMailer` to handle the send at the application boundary. | [SJM custom Mailer](https://www.simplejavamail.org/configuration.html#section-custom-mailer) |
 | Use a mail service wired by a first-party framework integration | Provided | Bind application properties and inject the configured Mailer into a Spring bean. | [SJM Spring Boot starter](https://www.simplejavamail.org/spring.html#section-spring-beans) |
-| Hand a send to a durable queue through a first-party integration | Provided | Save the job in your queue. After restart, the worker sends the claimed job and returns the SMTP receipt. Your application controls storage and redelivery. | [SJM Integration Toolbox](https://www.simplejavamail.org/integration-toolbox.html#section-hand-off-mail) · [Spring reply and error paths](https://www.simplejavamail.org/integration-toolbox.html#section-spring-messaging) · [Runnable outbox](https://www.simplejavamail.org/patterns/transaction-outbox.html#follow-one-job) |
+| Hand a send to a durable queue through a first-party integration | Provided | The worker sends a job your application has claimed from durable storage. It returns the SMTP receipt on success and preserves any available receipt on failure. The Spring endpoint passes that result to the flow. Your application controls storage, acknowledgements and redelivery. | [SJM Integration Toolbox](https://www.simplejavamail.org/integration-toolbox.html#section-send-claimed-job) · [Spring reply and error paths](https://www.simplejavamail.org/integration-toolbox.html#section-spring-messaging) · [Runnable outbox](https://www.simplejavamail.org/patterns/transaction-outbox.html#follow-one-job) |
 
 ### Working directly with a relay · 2/3
 
