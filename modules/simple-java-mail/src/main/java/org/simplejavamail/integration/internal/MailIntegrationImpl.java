@@ -1,5 +1,6 @@
 package org.simplejavamail.integration.internal;
 
+import lombok.RequiredArgsConstructor;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.simplejavamail.api.SimpleJavaMail;
@@ -20,13 +21,10 @@ import static java.util.Objects.requireNonNull;
 import static org.simplejavamail.internal.util.InterruptedIoGuard.rethrowIfInterrupted;
 
 @ApiStatus.Internal
+@RequiredArgsConstructor
 public final class MailIntegrationImpl implements MailIntegration {
 
 	private final SimpleJavaMail mail;
-
-	public MailIntegrationImpl(@NotNull final SimpleJavaMail mail) {
-		this.mail = requireNonNull(mail, "mail");
-	}
 
 	/** @see MailIntegration#worker(Mailer) */
 	@Override
