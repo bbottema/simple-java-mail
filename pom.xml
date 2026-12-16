@@ -199,12 +199,12 @@
             <dependency>
                 <groupId>org.junit.jupiter</groupId>
                 <artifactId>junit-jupiter-engine</artifactId>
-                <version>5.14.4</version>
+                <version>5.14.5</version>
             </dependency>
             <dependency>
                 <groupId>org.junit.jupiter</groupId>
                 <artifactId>junit-jupiter-params</artifactId>
-                <version>5.14.4</version>
+                <version>5.14.5</version>
             </dependency>
             <dependency>
                 <groupId>org.junit.platform</groupId>
@@ -214,7 +214,7 @@
             <dependency>
                 <groupId>org.junit.platform</groupId>
                 <artifactId>junit-platform-engine</artifactId>
-                <version>1.14.4</version>
+                <version>1.14.5</version>
             </dependency>
             <dependency>
                 <groupId>org.junit.platform</groupId>
