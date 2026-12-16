@@ -209,7 +209,7 @@
             <dependency>
                 <groupId>org.junit.platform</groupId>
                 <artifactId>junit-platform-commons</artifactId>
-                <version>1.14.4</version>
+                <version>1.14.5</version>
             </dependency>
             <dependency>
                 <groupId>org.junit.platform</groupId>
