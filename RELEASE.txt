@@ -8,7 +8,7 @@ https://www.simplejavamail.org
 
 v9.3.0 - v9.3.12
 
-- **v9.3.12:** Updated outlook-message-parser to 1.16.3 so importing MSG files with missing timestamps no longer throws an exception (#984).
+- **v9.3.12:** Import readable Outlook MSG files with missing timestamps, leaving the sent date unset when both source date and client-submit time are absent (#994). Updated outlook-message-parser to 1.16.3 (#984).
 - **v9.3.12:** Updated JUnit Jupiter to 5.14.5 and JUnit Platform to 1.14.5 together, preserving Java 8 compatibility (#983, #985, #987).
 - **v9.3.11:** #962: updated the Therapi runtime and annotation processor together to 0.16.0, improving empty-tag and formatted-parameter handling, and refreshed the bundled CLI documentation metadata.
 - **v9.3.11:** #879: updated utils-mail-dkim to 3.4.0, retaining the existing signing API, defaults, and Java 8 support.
