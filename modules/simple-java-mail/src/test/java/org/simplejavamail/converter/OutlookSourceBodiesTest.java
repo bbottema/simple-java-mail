@@ -35,6 +35,20 @@ class OutlookSourceBodiesTest {
 	private static final String PLAIN_RTF = "{\\rtf1\\ansi\\fromtext native plain body\\par second line}";
 
 	@Test
+	void importsReadableMsgWithoutAnySourceTimestamps() throws Exception {
+		final OutlookEmailConversionResult result = convert(minimalMsg(null, null, "Body without timestamps", false));
+		final OutlookMessageData source = result.getOutlookMessageData();
+		assertThat(source.getDate()).isNull();
+		assertThat(source.getClientSubmitTime()).isNull();
+		assertThat(source.getCreationDate()).isNull();
+		assertThat(source.getLastModificationDate()).isNull();
+
+		final Email email = result.buildEmail();
+		assertThat(email.getSentDate()).isNull();
+		assertThat(email.getPlainText()).isEqualTo("Body without timestamps");
+	}
+
+	@Test
 	void nativeHtmlWinsOverRtfWithoutChangingTheCapturedSource() throws Exception {
 		final String html = "<p>native HTML</p>\r\n";
 		final OutlookEmailConversionResult result = convert(minimalMsg(html, PLAIN_RTF, "native plain body"));
@@ -175,13 +189,19 @@ class OutlookSourceBodiesTest {
 	}
 
 	private static byte[] minimalMsg(String html, String rtf, String plainText) throws IOException {
+		return minimalMsg(html, rtf, plainText, true);
+	}
+
+	private static byte[] minimalMsg(String html, String rtf, String plainText, boolean includeTimestamps) throws IOException {
 		try (POIFSFileSystem fileSystem = new POIFSFileSystem(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
 			fileSystem.createDocument(new ByteArrayInputStream("IPM.Note".getBytes(UTF_16LE)), "__substg1.0_001A001F");
-			fileSystem.createDocument(new ByteArrayInputStream("Date: Mon, 9 Nov 2026 10:00:00 +0000\r\n".getBytes(UTF_16LE)), "__substg1.0_007D001F");
-			final byte[] fileTime = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
-					.putLong((1600000000000L + 11644473600000L) * 10000L).array();
-			fileSystem.createDocument(new ByteArrayInputStream(fileTime), "__substg1.0_30070040");
-			fileSystem.createDocument(new ByteArrayInputStream(fileTime), "__substg1.0_30080040");
+			if (includeTimestamps) {
+				fileSystem.createDocument(new ByteArrayInputStream("Date: Mon, 9 Nov 2026 10:00:00 +0000\r\n".getBytes(UTF_16LE)), "__substg1.0_007D001F");
+				final byte[] fileTime = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+						.putLong((1600000000000L + 11644473600000L) * 10000L).array();
+				fileSystem.createDocument(new ByteArrayInputStream(fileTime), "__substg1.0_30070040");
+				fileSystem.createDocument(new ByteArrayInputStream(fileTime), "__substg1.0_30080040");
+			}
 			if (plainText != null) {
 				fileSystem.createDocument(new ByteArrayInputStream(plainText.getBytes(UTF_16LE)), "__substg1.0_1000001F");
 			}

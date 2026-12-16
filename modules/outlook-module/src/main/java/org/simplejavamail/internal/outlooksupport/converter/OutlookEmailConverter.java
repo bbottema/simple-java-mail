@@ -27,6 +27,7 @@ import org.slf4j.Logger;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Date;
 import java.util.Map;
 
 import static jakarta.mail.Message.RecipientType.BCC;
@@ -98,8 +99,10 @@ public class OutlookEmailConverter implements OutlookModule {
 		String fromEmail = ofNullable(outlookMessage.getFromEmail()).orElse("donotreply@unknown-from-address.net");
 		builder.from(outlookMessage.getFromName(), fromEmail);
 		builder.fixingMessageId(outlookMessage.getMessageId());
-		builder.fixingSentDate(ofNullable(outlookMessage.getClientSubmitTime())
-				.orElse(outlookMessage.getDate())); // TODO creation date?
+		final Date sentDate = ofNullable(outlookMessage.getClientSubmitTime()).orElseGet(outlookMessage::getDate);
+		if (sentDate != null) {
+			builder.fixingSentDate(sentDate);
+		}
 		if (!valueNullOrEmpty(outlookMessage.getReplyToEmail())) {
 			builder.withReplyTo(outlookMessage.getReplyToName(), outlookMessage.getReplyToEmail());
 		}
