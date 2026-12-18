@@ -520,6 +520,8 @@
                     <source>${java.version}</source>
                     <target>${java.version}</target>
                     <encoding>${compiler.encoding}</encoding>
+                    <!-- Keep public parameter names stable for callers using named arguments. -->
+                    <parameters>true</parameters>
                     <compilerArgument>-Xlint:all</compilerArgument>
                     <useIncrementalCompilation>false</useIncrementalCompilation>
                 </configuration>
