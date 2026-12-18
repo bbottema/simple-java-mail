@@ -3,10 +3,12 @@ https://www.simplejavamail.org
 <dependency>
     <groupId>org.simplejavamail</groupId>
     <artifactId>simple-java-mail</artifactId>
-    <version>9.3.12</version>
+    <version>9.3.13</version>
 </dependency>
 
-v9.3.0 - v9.3.12
+v9.3.0 - v9.3.13
+
+- **v9.3.13:** Retained Java parameter names in class files so Scala callers can use named arguments (#995).
 
 - **v9.3.12:** Import readable Outlook MSG files with missing timestamps, leaving the sent date unset when both source date and client-submit time are absent (#994). Updated outlook-message-parser to 1.16.3 (#984).
 - **v9.3.12:** Updated JUnit Jupiter to 5.14.5 and JUnit Platform to 1.14.5 together, preserving Java 8 compatibility (#983, #985, #987).
