@@ -42,9 +42,17 @@ class SourceDownloadTest(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(archive(source))) as bundle:
             self.assertIn("tools/integration-patterns/aws-correspondence/cloud/cloudformation/worker.yaml", bundle.namelist())
             self.assertIn("tools/integration-patterns/aws-correspondence/cloud/terraform/worker/main.tf", bundle.namelist())
-            for study, helper in (("relaydesk", "RelayDeskMailExamples.java"), ("polar-meridian", "PolarMeridianDispatcher.java")):
-                name = f"simplejavamail.org/src/assets/journal/articles/{study}/examples/{helper}"
-                self.assertEqual(canonical_bytes(source.parents[1] / name), bundle.read(name))
+            # GitHub's main source archive omits the website submodule. The second ZIP must supply
+            # the Java helpers and SQL that applications.Dockerfile copies into a fresh build.
+            required = {
+                "relaydesk": ("RelayDeskMailExamples.java",),
+                "polar-meridian": ("PolarMeridianDispatcher.java", "PolarMeridianMailers.java",
+                                   "OrderConfirmationComposer.java", "JdbcDispatchLimits.java", "dispatch-limits.sql"),
+            }
+            for study, helpers in required.items():
+                for helper in helpers:
+                    name = f"simplejavamail.org/src/assets/journal/articles/{study}/examples/{helper}"
+                    self.assertEqual(canonical_bytes(source.parents[1] / name), bundle.read(name))
             for item in bundle.infolist():
                 self.assertEqual((2026, 10, 16, 0, 0, 0), item.date_time)
                 self.assertNotIn(b"\r\n", bundle.read(item.filename))

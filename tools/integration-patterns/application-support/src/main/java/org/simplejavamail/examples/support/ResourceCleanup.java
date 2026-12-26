@@ -19,9 +19,14 @@ public final class ResourceCleanup {
         }
     }
 
+    /**
+     * Attempt every independent close, saving any interruption between calls so a later step
+     * cannot lose the signal. Wait for live workers before passing their clients here.
+     */
     public static void closeAll(AutoCloseable... resources) throws Exception {
         Throwable firstFailure = null;
-        boolean interrupted = false;
+        // Save the signal between independent steps. A later client may consume it or cancel its own work.
+        boolean interrupted = Thread.interrupted();
         for (AutoCloseable resource : resources) {
             if (resource == null) {
                 continue;
@@ -35,9 +40,10 @@ public final class ResourceCleanup {
                 } else if (firstFailure != failure) {
                     firstFailure.addSuppressed(failure);
                 }
+            } finally {
+                interrupted |= Thread.interrupted();
             }
         }
-        // An interrupted wait must not prevent closing independent resources. Restore the signal before returning to its owner.
         if (interrupted) {
             Thread.currentThread().interrupt();
         }

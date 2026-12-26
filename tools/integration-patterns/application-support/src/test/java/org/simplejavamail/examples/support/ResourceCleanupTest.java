@@ -56,6 +56,26 @@ class ResourceCleanupTest {
     }
 
     @Test
+    void independentCleanupCannotConsumeAnEarlierInterruptEvenWhenAResourceFails() {
+        var failure = new IllegalStateException("listener failed");
+        var flags = new ArrayList<Boolean>();
+        try {
+            var thrown = assertThrows(IllegalStateException.class, () -> ResourceCleanup.closeAll(
+                    () -> {
+                        Thread.currentThread().interrupt();
+                        throw failure;
+                    },
+                    () -> flags.add(Thread.interrupted()),
+                    () -> flags.add(Thread.interrupted())));
+            assertSame(failure, thrown);
+            assertTrue(Thread.currentThread().isInterrupted());
+            assertEquals(List.of(false, false), flags);
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
     void stillClosesOtherResourcesWhenAnErrorOccurs() {
         var error = new AssertionError("close failed");
         var closed = new ArrayList<String>();

@@ -7,6 +7,9 @@ import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
+import org.simplejavamail.api.email.Recipient;
+import org.simplejavamail.api.email.SmtpDeliveryEnvelope;
+import org.simplejavamail.api.integration.MailIntegration;
 import org.simplejavamail.api.mailer.CustomMailer;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailSendOutcome;
@@ -43,7 +46,7 @@ public final class HandoffApplication implements AutoCloseable {
         HandoffTransport acquiredTransport = null;
         Mailer acquiredMailer = null;
         try {
-            acquiredTransport = new HandoffTransport();
+            acquiredTransport = new HandoffTransport(mail.integration());
             transport = acquiredTransport;
             acquiredMailer = mail.mailerBuilder()
                     .withCustomMailer(transport)
@@ -129,8 +132,15 @@ public final class HandoffApplication implements AutoCloseable {
     }
 
     static Map<String, Object> terminalFacts(String id, MailSendOutcome outcome) {
-        return Map.of("id", id, "completed", outcome.isSuccessful(), "state", outcome.isSuccessful() ? "HANDED_OFF" : "HELD",
+        return Map.of("id", id, "completed", outcome.isSuccessful(), "state", handoffState(outcome),
                 "smtpAcceptance", outcome.getSubmissionReceipt().map(receipt -> receipt.getStatus().name()).orElse("NO_RECEIPT"));
+    }
+
+    private static String handoffState(MailSendOutcome outcome) {
+        if (!outcome.isSuccessful()) {
+            return "HELD";
+        }
+        return outcome.isLoggingOnly() ? "LOGGING_ONLY" : "HANDED_OFF";
     }
 
     @Override
@@ -157,11 +167,13 @@ public final class HandoffApplication implements AutoCloseable {
     }
 
     private static final class HandoffTransport implements CustomMailer, AutoCloseable {
+        private final MailIntegration integration;
         private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
         private final boolean brokerMode = ExampleHttp.environment("HANDOFF_MODE", "https").equals("rabbitmq");
         private Connection broker;
 
-        HandoffTransport() throws Exception {
+        HandoffTransport(MailIntegration integration) throws Exception {
+            this.integration = integration;
             try {
                 Files.createDirectories(Path.of("/data/outgoing"));
                 if (brokerMode) {
@@ -182,9 +194,11 @@ public final class HandoffApplication implements AutoCloseable {
 
         @Override
         public void sendMessage(OperationalConfig configuration, Session session, Email email, MimeMessage message) {
-            requireMappableOptions(email);
+            // Read the delivery list before omitting the private Bcc header from the package.
+            SmtpDeliveryEnvelope envelope = integration.resolveDeliveryEnvelope(email, message);
+            requireMappableOptions(envelope);
             try {
-                HandoffPackage prepared = retainPreparedPackage(email, message);
+                HandoffPackage prepared = retainPreparedPackage(email.getId(), envelope, message);
                 byte[] encoded = ExampleHttp.JSON.writeValueAsBytes(prepared);
                 if (brokerMode) {
                     publishConfirmed(encoded);
@@ -196,35 +210,34 @@ public final class HandoffApplication implements AutoCloseable {
             }
         }
 
-        private void requireMappableOptions(Email email) {
-            if (email.getDeliveryStatusNotification() != null || email.isTlsRequiredForOnwardDelivery()
-                    || email.getSendingToAcceptedRecipients() != null
-                    || java.util.stream.Stream.concat(email.getRecipients().stream(), email.getOverrideReceivers().stream())
-                        .anyMatch(recipient -> !recipient.getDeliveryStatusNotificationNotifyOptions().isEmpty())) {
+        private void requireMappableOptions(SmtpDeliveryEnvelope envelope) {
+            var options = envelope.getSmtpDeliveryOptions();
+            if (options.getDeliveryStatusNotification() != null || options.isTlsRequiredForOnwardDelivery()
+                    || options.getSendingToAcceptedRecipients() != null
+                    || envelope.getRecipients().stream().anyMatch(recipient -> !recipient.getDeliveryStatusNotificationNotifyOptions().isEmpty())) {
                 throw new IllegalArgumentException("This gateway has no SMTP envelope-option contract. Remove those options or use a gateway that honors them");
             }
         }
 
-        private HandoffPackage retainPreparedPackage(Email email, MimeMessage message) throws Exception {
-            String id = email.getId().replace("<", "").replace("@handoff.example.test>", "");
+        private HandoffPackage retainPreparedPackage(String messageId, SmtpDeliveryEnvelope envelope, MimeMessage message) throws Exception {
+            String id = messageId.replace("<", "").replace("@handoff.example.test>", "");
             Path path = Path.of("/data/outgoing", id + ".json");
             if (Files.exists(path)) {
                 // The same application key reuses the same representation; it must not sign or encrypt a fresh replacement on redelivery.
                 return ExampleHttp.JSON.readValue(Files.readAllBytes(path), HandoffPackage.class);
             }
-            HandoffPackage prepared = preparePackage(id, email, message);
+            HandoffPackage prepared = preparePackage(id, envelope, message);
             retainPackage(path, prepared);
             return prepared;
         }
 
-        private HandoffPackage preparePackage(String id, Email email, MimeMessage message) throws Exception {
+        private HandoffPackage preparePackage(String id, SmtpDeliveryEnvelope envelope, MimeMessage message) throws Exception {
             ByteArrayOutputStream serialized = new ByteArrayOutputStream();
             // Like SMTP, this handoff omits the outer Bcc header. The protected MIME body is not reconstructed or rewritten.
             message.writeTo(serialized, new String[]{"Bcc", "Content-Length"});
-            List<String> recipients = (email.getOverrideReceivers().isEmpty() ? email.getRecipients() : email.getOverrideReceivers())
-                    .stream().map(recipient -> recipient.getAddress()).toList();
+            List<String> recipients = envelope.getRecipients().stream().map(Recipient::getAddress).toList();
             byte[] bytes = serialized.toByteArray();
-            return new HandoffPackage(id, email.getBounceToRecipient().getAddress(), recipients, bytes, ProtectedContent.sha256(bytes));
+            return new HandoffPackage(id, envelope.getSender(), recipients, bytes, ProtectedContent.sha256(bytes));
         }
 
         private void retainPackage(Path path, HandoffPackage prepared) throws Exception {

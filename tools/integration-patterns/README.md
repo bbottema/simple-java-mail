@@ -16,7 +16,7 @@ Pick one row, open its README and follow **Start here → Follow one job → Try
 | [restartable-batch](restartable-batch/README.md) | An interrupted nightly run resumes its untouched remainder | Spring Batch, PostgreSQL |
 | [protected-partners](protected-partners/README.md) | A received document needs approved protection before processing | Apache Camel, S/MIME, local archive |
 | [incoming-feedback](incoming-feedback/README.md) | Received mail facts feed an ordinary HTTP integration | Spring Integration |
-| [relaydesk](relaydesk/README.md) | Each customer needs an independently operated mail route | Unchanged article helpers, Java, PostgreSQL, authenticated SMTP |
+| [relaydesk](relaydesk/README.md) | Each customer needs an independently operated mail route | Pool capacity listeners, Java, PostgreSQL, authenticated SMTP |
 | [polar-meridian](polar-meridian/README.md) | Two dispatchers coordinate priorities, limits and protected archives | Unchanged Dispatcher/JDBC helpers, PostgreSQL; optional OpenTelemetry |
 | [custom-handoff](custom-handoff/README.md) | Prepare protected mail without an SMTP service | CustomMailer, HTTPS; RabbitMQ variation |
 | [aws-correspondence](aws-correspondence/README.md) | Queued protected documents need submission evidence and later feedback | Local contract fixtures; optional Fargate/SES with Terraform or CloudFormation |
@@ -43,6 +43,20 @@ to run one case; the batch additionally accepts `scenario restart`. The four app
 in their READMEs. They use the separate `applications.Dockerfile`; the published SJM reactor gains no application/framework dependencies.
 
 The first build downloads Maven dependencies and container images. Later examples reuse the SJM build and cache. Reserve several GB of disk and at least 4 GB of Docker memory. Kafka and workflow builds can need more, especially when run concurrently. Treat these figures as planning guidance and check the examples on your own platform. A multi-platform image manifest alone does not establish ARM compatibility.
+
+### Prepare the case-study sources
+
+RelayDesk, Polar Meridian, Custom handoff and AWS correspondence share a Docker build that compiles the original case-study helpers. Use either approach below.
+
+- **ZIP downloads.** Extract the [Simple Java Mail sources](https://github.com/bbottema/simple-java-mail/archive/refs/heads/codex/10.0.0.zip). In the directory with `pom.xml` and `tools/`, extract the [examples ZIP](https://www.simplejavamail.org/assets/guides/integration-patterns/strategic-patterns.zip) and merge its folders. It supplies the helpers in `simplejavamail.org/`, which GitHub leaves out of its archive.
+- **Git.** To include the matching website submodule, run the following commands. In an existing checkout, run `git submodule update --init --recursive` from the root instead.
+
+```text
+git clone --recurse-submodules --branch codex/10.0.0 https://github.com/bbottema/simple-java-mail.git
+cd simple-java-mail
+```
+
+Before starting Compose, check for `simplejavamail.org/src/assets/journal/articles/relaydesk/examples/RelayDeskMailExamples.java` and `simplejavamail.org/src/assets/journal/articles/polar-meridian/examples/dispatch-limits.sql` next to the library sources.
 
 ### Technology variations
 
@@ -85,6 +99,8 @@ The application commits `SENDING` before provider invocation, in a separate tran
 acceptance but before the next SQL commit, it holds that work for review after restart. A framework's redelivery cannot silently repeat the SMTP call.
 This deliberately favors avoiding duplicates over automatic recovery of every possibly unsent message. There is no atomic SMTP/database transaction.
 Production designs need an explicit reconciliation policy and trusted, duplicate/out-of-order-aware feedback history.
+
+The SMTP examples use `outcome.isSuccessfulAndFullyAccepted()` to mark a job `SUBMITTED` only when the operation completed cleanly and the relay confirmed all recipients. Look at the saved SMTP status too. An `ACCEPTED` receipt and a `HELD` job can belong to the same attempt if connection cleanup failed. The custom handoff example records its own `HANDED_OFF` state after the application accepts the package.
 
 The original six framework examples each run one application instance. Their startup scan holds `SENDING` rows because it assumes the old process has stopped. It must not run beside another live instance against that database. Polar Meridian demonstrates a different design with explicit two-instance claim ownership; copying one startup scan does not provide that design.
 

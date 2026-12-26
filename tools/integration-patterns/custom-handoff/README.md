@@ -5,6 +5,8 @@ stack. The receiving application can process/archive a communication without sen
 
 ## Start here
 
+[Prepare the case-study sources](../README.md#prepare-the-case-study-sources) before building. The Docker image needs both the Java checkout and its website helpers.
+
 From the matching SJM checkout root, run Docker's Linux containers. This starts HTTPS, not SMTP; no real account or host Java installation is involved.
 
 ```text
@@ -17,6 +19,8 @@ docker compose -f tools/integration-patterns/custom-handoff/compose.yaml run --r
 Start with [`HandoffApplication.submit`](src/main/java/org/simplejavamail/examples/handoff/HandoffApplication.java), where an ordinary Email/Mailer call reaches `HandoffTransport.sendMessage`. Follow that callback into [`HandoffPackage`](src/main/java/org/simplejavamail/examples/handoff/HandoffPackage.java) and then [`HandoffReceiver`](src/main/java/org/simplejavamail/examples/handoff/HandoffReceiver.java). The package keeps MIME bytes and envelope recipients separate; the receiver verifies/decrypts before storage. Only then look at the HTTPS or RabbitMQ plumbing. That order makes clear which work SJM still does when SMTP is absent.
 
 Inspect the application evidence at [localhost:8787/jobs](http://localhost:8787/jobs). The scenario also queries the receiver inside Docker, so no host HTTP client is needed.
+
+`HANDED_OFF` means the callback succeeded. If you enable logging-only mode, a successful run reports `LOGGING_ONLY` because no callback ran. Keep `HELD` packages for review, especially when the receiver may have stored the package before the acknowledgement was lost.
 
 ## Try a lost confirmation
 
@@ -33,6 +37,8 @@ docker compose -f tools/integration-patterns/custom-handoff/compose.yaml down --
 docker compose -f tools/integration-patterns/custom-handoff/compose.yaml -f tools/integration-patterns/custom-handoff/rabbitmq.yaml up --build -d --wait
 docker compose -f tools/integration-patterns/custom-handoff/compose.yaml -f tools/integration-patterns/custom-handoff/rabbitmq.yaml run --rm scenario
 ```
+
+Look at the order inside `sendMessage`. First, [`integration.resolveDeliveryEnvelope(email, message)`](https://www.simplejavamail.org/integration-toolbox.html#section-custom-handoff) finds every destination, including the archive. Then the demo writes the invoice without the outer Bcc header. Reading only the exported invoice would miss the private copy.
 
 The application package contains MIME bytes, sender, ordered envelope recipients, a checksum and an application idempotency key. Hidden recipients are
 separate from visible MIME; no Email/Mailer/SDK/private-key object is serialized. The sender retains its prepared package so restart need not regenerate it.
@@ -54,6 +60,12 @@ Filesystem storage and SFTP can implement the same seam, but are documentation a
 
 Development tokens/keys/certificates, local files and gateway schema are not production trust, storage durability across disk failure or a general SJM SPI.
 Canonical code is in this module; the shared fixture contains the executable scenario. No host Java/Maven, real credentials or paid service is needed.
+
+## Stop the receiver
+
+The HTTPS receiver allows one second for responses when it stops accepting connections. A handler can still be saving a package after the client disconnects. `HandoffReceiver.close()` waits for that work to finish. Interrupting the caller during the grace period or the handler wait leaves the write running. The caller gets its interrupt signal back after the wait.
+
+A stuck write can delay shutdown. If the process is forced to stop, inspect the stored package and its ID before deciding whether to repeat the handoff. A missing reply alone cannot settle that decision.
 
 For the ordinary HTTPS stack:
 

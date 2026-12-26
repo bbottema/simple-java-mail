@@ -49,6 +49,12 @@ def scenario(kind):
     verify_repeated_input_does_not_resend(id, kind, before)
     if kind in ("happy", "delayed"):
         verify_later_feedback(id, evidence, "delayed" if kind == "delayed" else "failed")
+    elif kind in ("partial", "unknown"):
+        address = "reject@example.test" if kind == "partial" else "lost@example.test"
+        report = request(f"{SMTP}/synthetic-report?envelopeId={evidence['attempt_id']}&action=failed")
+        unconfirmed = report.replace(b"reader@example.test", address.encode())
+        assert request(f"{APP}/reports", unconfirmed, "message/rfc822")["result"] == "REVIEW"
+        assert request(f"{APP}/jobs/{id}")["delivery_action"] is None
 
     print(json.dumps({"scenario": kind, "job": id, "state": evidence["state"], "submission": evidence["submission_status"],
                       "smtpSubmissions": 1, "duplicateSuppressed": True,
@@ -77,9 +83,16 @@ def verify_repeated_input_does_not_resend(id, kind, previous_submissions):
 def verify_later_feedback(id, evidence, action):
     # This report is injected by the test. SMTP capture alone cannot establish later mailbox delivery.
     report = request(f"{SMTP}/synthetic-report?envelopeId={evidence['attempt_id']}&action={action}")
+    contradiction = report.replace(b"Action: " + action.encode(), b"Action: delivered")
+    assert request(f"{APP}/reports", contradiction, "message/rfc822")["result"] == "REVIEW"
+    other_mailbox = report.replace(b"reader@example.test", b"other@example.test")
+    assert request(f"{APP}/reports", other_mailbox, "message/rfc822")["result"] == "REVIEW"
+    assert request(f"{APP}/jobs/{id}")["delivery_action"] is None
     feedback = request(f"{APP}/reports", report, "message/rfc822")
     assert feedback["result"] == "RECORDED", feedback
     assert request(f"{APP}/reports", report, "message/rfc822")["result"] == "DUPLICATE"
+    rewrapped = b"X-Fixture: same action\r\n" + report
+    assert request(f"{APP}/reports", rewrapped, "message/rfc822")["result"] == "DUPLICATE"
     assert request(f"{APP}/jobs/{id}")["delivery_action"] == action.upper()
     if os.environ.get("EXPECT_EVENT"):
         await_value(lambda: request(f"{APP}/events"),
@@ -89,6 +102,23 @@ def verify_later_feedback(id, evidence, action):
     assert request(f"{APP}/reports", missing, "message/rfc822")["result"] == "UNCORRELATED"
     if action == "failed":
         verify_stale_feedback_cannot_replace_a_final_result(id, evidence)
+    events = [row["kind"] for row in request(f"{APP}/events") if row["job_id"] == id]
+    assert events.count("DUPLICATE_REPORT") == 2, events
+    assert events.count("FEEDBACK_NEEDS_REVIEW") == (2 if action == "failed" else 1), events
+    if os.environ.get("EXPECT_EVENT"):
+        assert events.count(os.environ["EXPECT_EVENT"]) == 1, events
+    if action == "delayed" and os.environ.get("EXPECT_EVENT") == "HTTP_BUSINESS_FEEDBACK":
+        verify_nonconsecutive_duplicate(id, report)
+
+
+def verify_nonconsecutive_duplicate(id, delay):
+    relayed = delay.replace(b"Action: delayed", b"Action: relayed").replace(b"4.4.1", b"2.0.0")
+    assert request(f"{APP}/reports", relayed, "message/rfc822")["result"] == "RECORDED"
+    assert request(f"{APP}/reports", b"X-Fixture: later\r\n" + delay, "message/rfc822")["result"] == "DUPLICATE"
+    assert request(f"{APP}/jobs/{id}")["delivery_action"] == "RELAYED"
+    actions = [row["detail"] for row in request(f"{APP}/events")
+               if row["job_id"] == id and row["kind"] == "HTTP_BUSINESS_FEEDBACK"]
+    assert actions == ["DELAYED", "RELAYED"], actions
 
 
 def verify_stale_feedback_cannot_replace_a_final_result(id, evidence):

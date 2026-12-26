@@ -5,6 +5,8 @@ the application owns duplicate prevention, reconciliation and feedback interpret
 
 ## Start here
 
+[Prepare the case-study sources](../README.md#prepare-the-case-study-sources) before building. The Docker image needs both the Java checkout and its website helpers.
+
 Start locally, from the matching SJM checkout root. Docker with Linux containers is enough; leave the cloud account and deployment scripts aside until you have followed one job.
 
 ```text
@@ -16,7 +18,9 @@ Open [the local job evidence](http://localhost:8787/jobs). Expect one accepted s
 
 ## Follow one job
 
-Read [`CorrespondenceWorker.deliver`](src/main/java/org/simplejavamail/examples/aws/CorrespondenceWorker.java) first. It validates and conditionally claims an SQS job before `prepareArchiveAndSubmit` reads its S3 document, protects and archives it, then submits through SJM. `recordOutcome` retains the terminal SMTP facts. Follow `recordFeedback` separately: SES JSON arrives later and must not overwrite what SMTP already told us. The two paths share a job identity, not one transaction.
+Read [`CorrespondenceWorker.deliver`](src/main/java/org/simplejavamail/examples/aws/CorrespondenceWorker.java) first. It validates and conditionally claims an SQS job before `prepareArchiveAndSubmit` reads its S3 document. `mail.integration().finalizeForQueue(...)` applies protection once. The worker archives the resulting exact Email's bytes in S3 and sends that Email through SES SMTP.
+
+`recordOutcome` keeps the job state and SMTP status separately. The worker uses `outcome.isSuccessfulAndFullyAccepted()` to decide when to record `SUBMITTED`. If cleanup fails after acceptance, the job is `HELD` with an `ACCEPTED` receipt. Follow `recordFeedback` for the SES JSON that arrives later. It updates the same job without overwriting the SMTP evidence.
 
 ## Try uncertain and out-of-order results
 
@@ -34,6 +38,12 @@ SES JSON is separate from `Email.getDeliveryStatusReport()`.
 `/archive-proof` reports signature coverage for the selected readable plain-text body, not a whole-message trusted Boolean. A readable body and
 mathematically verified signature do not establish partner approval or a known transport outcome. The
 [protected-partners example](../protected-partners/README.md) adds an explicit approved-document process-or-hold policy.
+
+## Stop the worker
+
+A poller can still be saving feedback or acknowledging a queue item after polling stops. `CorrespondenceWorker.close()` stops new polls, finishes local HTTP requests and gives the pollers 30 seconds to return. Only then does it close the Mailer and the SQS, DynamoDB and S3 clients.
+
+A timeout or interruption leaves those clients open and reports a failed wait. This includes an interrupt that arrives during the local server’s one-second response grace period, even if the pollers have just finished. In a running application, let the pollers finish and call `close()` again from a separate thread. A JVM shutdown hook has no automatic retry. Give the process enough time to stop and check unresolved claims before considering another send.
 
 ## Actual cloud lane
 

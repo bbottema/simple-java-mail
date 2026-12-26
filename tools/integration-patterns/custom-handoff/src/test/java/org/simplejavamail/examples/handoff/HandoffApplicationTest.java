@@ -16,6 +16,19 @@ import static org.mockito.Mockito.*;
 
 class HandoffApplicationTest {
     @Test
+    void loggingOnlyCompletesWithoutCallingTheHandoffDestination() {
+        MailSendOutcome outcome = mock(MailSendOutcome.class);
+        when(outcome.isSuccessful()).thenReturn(true);
+        when(outcome.isLoggingOnly()).thenReturn(true);
+
+        var facts = HandoffApplication.terminalFacts("job", outcome);
+
+        assertEquals(true, facts.get("completed"));
+        assertEquals("LOGGING_ONLY", facts.get("state"));
+        assertEquals("NO_RECEIPT", facts.get("smtpAcceptance"));
+    }
+
+    @Test
     void failedCompletionRetainsTheObserversReceipt() {
         MailSendOutcome outcome = mock(MailSendOutcome.class);
         MailSubmissionReceipt receipt = mock(MailSubmissionReceipt.class);

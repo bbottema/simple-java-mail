@@ -40,6 +40,15 @@ class JobStoreTest {
     }
 
     @Test
+    void aCompletedOperationWithoutFullAcceptanceNeedsReview() {
+        jobs.recordMailOutcome(outcome(true, MailSubmissionStatus.UNKNOWN));
+        jobs.recordMailOutcome(outcome(true, null));
+
+        verify(database).update(anyString(), eq("HELD"), eq("UNKNOWN"), eq("reader@example.test"), eq("job-1"));
+        verify(database).update(anyString(), eq("HELD"), eq("NO_RELIABLE_RECEIPT"), eq(""), eq("job-1"));
+    }
+
+    @Test
     void partialAndUnknownReceiptsAreNotRewrittenAsMissing() {
         jobs.recordMailOutcome(outcome(false, MailSubmissionStatus.PARTIALLY_ACCEPTED));
         jobs.recordMailOutcome(outcome(false, MailSubmissionStatus.UNKNOWN));
@@ -63,7 +72,7 @@ class JobStoreTest {
     private MailSendOutcome outcome(boolean successful, MailSubmissionStatus status) {
         MailSendOutcome outcome = mock(MailSendOutcome.class);
         when(outcome.getInitialMessageId()).thenReturn("<job-1@patterns.example.test>");
-        when(outcome.isSuccessful()).thenReturn(successful);
+        when(outcome.isSuccessfulAndFullyAccepted()).thenReturn(successful && status == MailSubmissionStatus.ACCEPTED);
         if (status == null) {
             when(outcome.getSubmissionReceipt()).thenReturn(Optional.empty());
         } else {

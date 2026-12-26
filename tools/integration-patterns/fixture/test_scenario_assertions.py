@@ -3,7 +3,11 @@ import unittest
 from unittest.mock import patch
 
 from scenario import verify_submission_evidence
-from applications_scenario import prove_shared_limits_do_not_starve_urgent_work, result_write_failed_for
+from applications_scenario import (
+    prove_shared_limits_do_not_starve_urgent_work,
+    prove_statement_gets_its_turn,
+    result_write_failed_for,
+)
 
 
 class SubmissionEvidenceTest(unittest.TestCase):
@@ -31,10 +35,41 @@ class SubmissionEvidenceTest(unittest.TestCase):
         events.append({"kind": "RESULT_WRITE_FAILED", "detail": "requestId=new_job; attemptId=current; failure"})
         self.assertTrue(result_write_failed_for(events, "new_job"))
 
+    def test_statement_evidence_requires_the_right_request_ids_and_no_duplicate_charges(self):
+        def ledger(*rows):
+            return [{"workload": "ROUTINE", "request_id": "run_" + job, "recipients": cost} for job, cost in rows]
+
+        seed = ("seed", 1)
+        invoice = ("invoice", 1)
+        statement = ("statement", 2)
+        later = ("later", 1)
+        first = ledger(seed, invoice)
+        second = ledger(seed, invoice, statement)
+        final = ledger(seed, invoice, statement, later)
+
+        def run_with(*snapshots):
+            evidence = iter(snapshots)
+
+            def respond(url, *args):
+                if url.endswith("/limits") and not args:
+                    return next(evidence)
+                return []
+
+            with patch("applications_scenario.await_value"), patch("applications_scenario.request", side_effect=respond):
+                return prove_statement_gets_its_turn("run")
+
+        self.assertEqual([1, 1, 2, 1], run_with(first, second, final))
+        with self.assertRaises(AssertionError):
+            run_with(ledger(seed, later), second, final)
+        with self.assertRaises(AssertionError):
+            run_with(first, ledger(seed, invoice, later), final)
+        with self.assertRaises(AssertionError):
+            run_with(first, second, final + ledger(later))
+
     def test_bulk_archive_proof_uses_an_actually_submitted_job_not_enqueue_order(self):
-        rows = [{"id": "current_bulk_0", "state": "CLAIMED"}, {"id": "current_bulk_2", "state": "SUBMITTED"},
+        rows = [{"id": "current_bulk_0", "state": "CLAIMED"}, {"id": "current_bulk_2", "state": "SUBMITTED", "submitted_attempt_id": "second"},
                 {"id": "current_bulk_4", "state": "SUBMITTED"}]
-        proof = {"sameBytes": True, "verification": "VERIFIED", "readable": True}
+        proof = {"sameBytes": True, "verification": "VERIFIED", "readable": True, "attemptId": "second"}
 
         def respond(url, data=None, headers=None):
             if data is not None:

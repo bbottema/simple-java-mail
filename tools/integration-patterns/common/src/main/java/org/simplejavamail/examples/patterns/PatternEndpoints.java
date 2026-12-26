@@ -4,6 +4,7 @@ import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.DeliveryStatusReport;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.RecipientDeliveryReport;
+import org.simplejavamail.api.email.ReportedRecipient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -79,8 +80,8 @@ public class PatternEndpoints {
         }
         // This example's business projection expects one recipient. SJM still preserves every occurrence in the report model.
         RecipientDeliveryReport recipient = report.getRecipients().getFirst();
-        String status = recipient.getStatusCode() == null ? null : recipient.getStatusCode().toString();
-        JobStore.FeedbackResult recorded = jobs.recordFeedback(contentHash(bytes), report.getEnvelopeId(),
+        String status = recipient.getStatusCode().toString();
+        JobStore.FeedbackResult recorded = jobs.recordFeedback(contentHash(bytes), report.getEnvelopeId(), recipient.getFinalRecipient().getMailbox().getAddress(),
                 recipient.getAction().name(), status);
         if (recorded.needsHandoff() && !handOffRecordedFeedback(recorded.jobId(), recipient.getAction().name())) {
             return Map.of("result", "RECORDED_HANDOFF_FAILED", "summary", report.toString());
@@ -96,7 +97,32 @@ public class PatternEndpoints {
     }
 
     private boolean canProjectOneRecipient(DeliveryStatusReport report) {
-        return report.getEnvelopeId() != null && report.getWarnings().isEmpty() && report.getRecipients().size() == 1;
+        if (report.getEnvelopeId() == null || !report.getWarnings().isEmpty() || report.getRecipients().size() != 1) {
+            return false;
+        }
+        RecipientDeliveryReport entry = report.getRecipients().getFirst();
+        ReportedRecipient destination = entry.getFinalRecipient();
+        ReportedRecipient original = entry.getOriginalRecipient();
+        if (destination == null || destination.getMailbox() == null || !consistentAction(entry)) {
+            return false;
+        }
+        return original == null || (original.getMailbox() != null
+                && original.getMailbox().getAddress().equals(destination.getMailbox().getAddress()));
+    }
+
+    private boolean consistentAction(RecipientDeliveryReport entry) {
+        var status = entry.getStatusCode();
+        if (status == null) {
+            return false;
+        }
+        // A server can stop trying after a temporary problem. A delayed message is still being tried.
+        return switch (entry.getAction()) {
+            case DELIVERED, RELAYED -> status.isSuccess();
+            case DELAYED -> status.isTemporaryFailure();
+            case FAILED -> status.isTemporaryFailure() || status.isPermanentFailure();
+            // An expanded address can stand for several mailboxes. This example tracks just one.
+            case EXPANDED, UNKNOWN -> false;
+        };
     }
 
     private boolean handOffRecordedFeedback(String id, String action) {

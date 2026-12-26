@@ -64,7 +64,7 @@ public class JobStore {
     public void recordMailOutcome(MailSendOutcome outcome) {
         String id = jobIdFromMessageId(outcome.getInitialMessageId());
         MailSubmissionReceipt receipt = outcome.getSubmissionReceipt().orElse(null);
-        String state = outcome.isSuccessful() ? "SUBMITTED" : "HELD";
+        String state = outcome.isSuccessfulAndFullyAccepted() ? "SUBMITTED" : "HELD";
         String status = receipt == null ? "NO_RELIABLE_RECEIPT" : receipt.getStatus().name();
         String accepted = receipt == null ? "" : String.join(",", receipt.getAcceptedRecipients());
 
@@ -89,31 +89,56 @@ public class JobStore {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public FeedbackResult recordFeedback(String contentHash, String envelopeId, String action, String status) {
-        if (!retainNewReport(contentHash, envelopeId, action, status)) {
-            return new FeedbackResult("DUPLICATE", null);
+    public FeedbackResult recordFeedback(String contentHash, String envelopeId, String recipient, String action, String status) {
+        String id = findJobForAttempt(envelopeId);
+        if (!retainNewReport(contentHash, envelopeId, recipient, action, status)) {
+            event(id, "DUPLICATE_REPORT", "This report has already been retained");
+            return new FeedbackResult("DUPLICATE", id);
         }
 
-        String id = findJobForAttempt(envelopeId);
         if (id == null) {
             event(null, "UNCORRELATED_REPORT", "No matching attempt; no customer state was changed");
             return new FeedbackResult("UNCORRELATED", null);
         }
 
         Map<String, Object> current = database.queryForMap("SELECT * FROM mail_jobs WHERE id=? FOR UPDATE", id);
+        // These scenarios have at most one accepted recipient, even on a partial send. A report for
+        // another address cannot decide this job. Preserve early or uncertain reports for reconciliation.
+        if (!("SUBMITTED".equals(current.get("state")) || "HELD".equals(current.get("state")))
+                || !("ACCEPTED".equals(current.get("submission_status")) || "PARTIALLY_ACCEPTED".equals(current.get("submission_status")))
+                || !recipient.equals(current.get("accepted"))) {
+            event(id, "FEEDBACK_NEEDS_REVIEW", "No confirmed acceptance for the reported mailbox");
+            return new FeedbackResult("REVIEW", id);
+        }
         String previous = (String) current.get("delivery_action");
+        if (action.equals(previous)) {
+            event(id, "DUPLICATE_REPORT", "The same delivery action was already recorded for this mailbox");
+            return new FeedbackResult("DUPLICATE", id);
+        }
         if (wouldReplaceFinalDeliveryResult(previous, action)) {
             event(id, "FEEDBACK_NEEDS_REVIEW", "A final delivery state already exists; retained the new report without overwriting it");
             return new FeedbackResult("IGNORED_OUT_OF_ORDER", id);
+        }
+
+        // A different wrapper or a later relay report can separate two copies of the same delay.
+        // Keep both pieces of evidence but hand each action to the application only once per accepted address.
+        if (!claimAction(envelopeId, recipient, action)) {
+            event(id, "DUPLICATE_REPORT", "Already processed this action for the same attempt and mailbox");
+            return new FeedbackResult("DUPLICATE", id);
         }
 
         database.update("UPDATE mail_jobs SET delivery_action=?,delivery_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", action, status, id);
         return new FeedbackResult("RECORDED", id);
     }
 
-    private boolean retainNewReport(String contentHash, String envelopeId, String action, String status) {
-        return database.update("INSERT INTO received_reports(content_hash,envelope_id,action,status) VALUES (?,?,?,?) ON CONFLICT DO NOTHING",
-                contentHash, envelopeId, action, status) == 1;
+    private boolean claimAction(String envelopeId, String recipient, String action) {
+        return database.update("INSERT INTO projected_actions(envelope_id,recipient,action) VALUES (?,?,?) ON CONFLICT DO NOTHING",
+                envelopeId, recipient, action) == 1;
+    }
+
+    private boolean retainNewReport(String contentHash, String envelopeId, String recipient, String action, String status) {
+        return database.update("INSERT INTO received_reports(content_hash,envelope_id,recipient,action,status) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING",
+                contentHash, envelopeId, recipient, action, status) == 1;
     }
 
     private String findJobForAttempt(String envelopeId) {
@@ -134,7 +159,7 @@ public class JobStore {
         return database.queryForList("SELECT * FROM application_events ORDER BY id");
     }
 
-    /** A job ID is present only when this report was correlated; duplicate and unrelated reports have none. */
+    /** A matched attempt identifies a job. Only a new, verified action may trigger a business update. */
     public record FeedbackResult(String result, String jobId) {
         public boolean needsHandoff() {
             return "RECORDED".equals(result);

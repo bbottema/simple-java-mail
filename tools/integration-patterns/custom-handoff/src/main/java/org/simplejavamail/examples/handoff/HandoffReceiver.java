@@ -17,7 +17,6 @@ import java.security.KeyStore;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Receive a prepared document, verify its protection and retain it before confirming the handoff.
@@ -28,7 +27,8 @@ final class HandoffReceiver implements AutoCloseable {
     private final Path archive;
     private final boolean brokerMode;
     private final ArchiveCipher cipher = new ArchiveCipher();
-    private final AtomicBoolean closed = new AtomicBoolean();
+    private final Object shutdownLock = new Object();
+    private boolean closed;
     private HttpsServer https;
     private ExecutorService httpsWorkers;
     private ExampleHttp evidence;
@@ -245,20 +245,25 @@ final class HandoffReceiver implements AutoCloseable {
 
     @Override
     public void close() throws Exception {
-        if (closed.compareAndSet(false, true)) {
-            ResourceCleanup.closeAll(evidence, this::stopHttps, this::stopHttpsWorkers, consumer, broker);
+        // A second close must wait too. Package acceptance needs the receiver's own monitor.
+        synchronized (shutdownLock) {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            ResourceCleanup.closeAll(evidence, this::stopHttps, this::drainHttpsHandlers, consumer, broker);
         }
     }
 
     private void stopHttps() {
         if (https != null) {
-            https.stop(1);
+            ExampleHttp.stopListener(https);
         }
     }
 
-    private void stopHttpsWorkers() {
+    private void drainHttpsHandlers() {
         if (httpsWorkers != null) {
-            httpsWorkers.shutdown();
+            ExampleHttp.drainHandlers(httpsWorkers);
         }
     }
 }

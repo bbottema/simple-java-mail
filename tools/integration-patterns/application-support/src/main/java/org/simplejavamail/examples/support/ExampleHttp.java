@@ -17,6 +17,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Let a developer submit a synthetic job and inspect what happened without installing another client.
@@ -79,9 +82,62 @@ public final class ExampleHttp implements AutoCloseable {
     @Override
     public void close() {
         try {
-            server.stop(1);
+            stopListener(server);
         } finally {
-            workers.shutdown();
+            drainHandlers(workers);
+        }
+    }
+
+    /**
+     * Give active responses one second to finish. The JDK server can consume the stopping thread's
+     * interrupt during that grace period. Isolate that call and keep the caller responsible for waiting.
+     */
+    public static void stopListener(HttpServer listener) {
+        var stop = new FutureTask<Void>(() -> listener.stop(1), null);
+        var stopping = Thread.ofPlatform().name("pattern-http-stop").inheritInheritableThreadLocals(false).start(stop);
+        boolean interrupted = false;
+        while (stopping.isAlive()) {
+            try {
+                stopping.join();
+            } catch (InterruptedException signal) {
+                interrupted = true;
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        if (stop.state() == Future.State.FAILED) {
+            // Keep the original failure so the application can attach later cleanup failures to it.
+            Throwable failure = stop.exceptionNow();
+            if (failure instanceof Error error) {
+                throw error;
+            }
+            if (failure instanceof RuntimeException exception) {
+                throw exception;
+            }
+            throw new IllegalStateException("Could not stop the demo listener", failure);
+        }
+    }
+
+    /**
+     * A handler may still be saving a job after the client disconnects. Interrupting the caller
+     * must leave that write running, so wait for termination without cancelling any handler.
+     */
+    public static void drainHandlers(ExecutorService handlers) {
+        handlers.shutdown();
+        boolean interrupted = false;
+        try {
+            while (!handlers.isTerminated()) {
+                try {
+                    handlers.awaitTermination(1, TimeUnit.DAYS);
+                } catch (InterruptedException signal) {
+                    interrupted = true;
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 

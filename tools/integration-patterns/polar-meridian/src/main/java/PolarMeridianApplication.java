@@ -41,10 +41,14 @@ public final class PolarMeridianApplication implements AutoCloseable {
         mailers = PolarMeridianMailers.build(builder("urgent-a"), builder("urgent-b"), builder("bulk"),
                 FailoverPolicy.builder().withPrimaryRecheckInterval(Duration.ofSeconds(1)).build(),
                 outcome -> {
-                    storage.recordOutcome(outcome.getInitialMessageId(), outcome);
+                    try {
+                        storage.recordOutcome(outcome.getInitialMessageId(), outcome);
+                    } catch (RuntimeException unavailable) {
+                        System.err.println("Could not save the archive outcome for " + outcome.getInitialMessageId());
+                    }
                     PolarMeridianMailers.recordTimings(outcome, (stage, duration) -> storage.event("MEASURED_" + stage, duration.toString()));
                 }, observations);
-        dispatcher = new PolarMeridianDispatcher(mail, storage, preparation(), new JdbcDispatchLimits(database.dataSource()),
+        dispatcher = new PolarMeridianDispatcher(mail, storage, preparation(), storage.dispatchLimits(),
                 storage, observations, failure -> storage.event("DISPATCH_NEEDS_ATTENTION", failure.getClass().getSimpleName()), Clock.systemUTC());
         registerEndpoints();
     }
@@ -110,6 +114,10 @@ public final class PolarMeridianApplication implements AutoCloseable {
                         .withType(jakarta.mail.Message.RecipientType.TO).build())
                 .withSubject("Synthetic request " + requestId)
                 .withPlainText("Prepared by Polar Meridian's real Dispatcher");
+        if ("statement".equals(scenario)) {
+            builder.withRecipients(mail.recipientBuilder().withAddress("finance@example.test")
+                    .withType(jakarta.mail.Message.RecipientType.CC).build());
+        }
         if ("partial".equals(scenario)) {
             builder.withRecipients(mail.recipientBuilder().withAddress("reject@example.test")
                             .withType(jakarta.mail.Message.RecipientType.TO).build())
@@ -131,12 +139,12 @@ public final class PolarMeridianApplication implements AutoCloseable {
                 String workload = query.getOrDefault("workload", "URGENT");
                 String scenario = query.getOrDefault("scenario", "happy");
                 if (id == null || !id.matches("[A-Za-z0-9_-]{1,100}") || !List.of("URGENT", "ROUTINE", "BULK").contains(workload)
-                        || !List.of("happy", "protected", "partial", "unknown").contains(scenario)) {
+                        || !List.of("happy", "protected", "partial", "unknown", "statement").contains(scenario)) {
                     throw new ExampleHttp.Rejection(400, "Choose a known workload/scenario and a short job ID");
                 }
                 storage.enqueue(id, workload, scenario);
             }
-            return database.rows("SELECT * FROM pm_jobs ORDER BY created_at");
+            return storage.jobs();
         });
         http.route("/attempts", request -> storage.attempts());
         http.route("/events", request -> database.rows("SELECT * FROM pm_events ORDER BY id"));
@@ -152,7 +160,7 @@ public final class PolarMeridianApplication implements AutoCloseable {
                 database.update("UPDATE mail_dispatch_limit SET per_second=?,per_24_hours=? WHERE sending_quota_group='eu-application-mail' AND workload=?",
                         perSecond, perDay, String.valueOf(input.get("workload")));
             }
-            return database.rows("SELECT workload,recipients,attempt_id FROM mail_dispatch_charge ORDER BY granted_at");
+            return database.rows("SELECT request_id,workload,recipients,attempt_id FROM mail_dispatch_charge ORDER BY granted_at,attempt_id");
         });
         http.route("/observer-failure", request -> {
             requireOperator(request);
@@ -169,10 +177,10 @@ public final class PolarMeridianApplication implements AutoCloseable {
     }
 
     private Object archiveProof(String id) throws Exception {
-        var attempt = storage.attempts().stream().filter(row -> id.equals(row.get("request_id"))).findFirst().orElseThrow();
-        byte[] retained = storage.archived(id);
+        var submitted = storage.archived(id);
+        byte[] retained = submitted.eml();
         byte[] captured = null;
-        String path = URLEncoder.encode(attempt.get("id").toString(), StandardCharsets.UTF_8);
+        String path = URLEncoder.encode(submitted.attemptId(), StandardCharsets.UTF_8);
         for (String relay : List.of("urgent-a", "urgent-b", "bulk")) {
             try {
                 captured = ExampleHttp.getBytes("http://" + relay + ":8025/messages/" + path);
@@ -185,21 +193,34 @@ public final class PolarMeridianApplication implements AutoCloseable {
             throw new IllegalStateException("No captured submission is available");
         }
         var parsed = ProtectedContent.readProtected(captured);
-        return Map.of("sameBytes", java.util.Arrays.equals(retained, captured), "sha256", ProtectedContent.sha256(retained),
+        return Map.of("attemptId", submitted.attemptId(), "sameBytes", java.util.Arrays.equals(retained, captured),
+                "sha256", ProtectedContent.sha256(retained),
                 "verification", parsed.getInspection().getPlainText().getSignatureStatus().name(), "readable", parsed.getPlainText() != null);
     }
 
     @Override
     public void close() {
+        drainInOrder(http, dispatcher::stopAndAwait, this::closeMailers, this::stopResultStorage,
+                () -> ResourceCleanup.closeAll(telemetry, database));
+    }
+
+    /** Stop at a failed drain. A dispatcher can still submit, and a result worker can still need the database. */
+    static void drainInOrder(AutoCloseable... stages) {
         try {
-            ResourceCleanup.closeAll(http, dispatcher::stopAndAwait, this::closeMailers, this::stopResultStorage, telemetry, database);
+            for (var stage : stages) {
+                stage.close();
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Shutdown interrupted. Keep the remaining resources open until work finishes.", interrupted);
         } catch (Exception failed) {
-            throw new IllegalStateException("Dispatcher resources did not close cleanly", failed);
+            throw new IllegalStateException("Shutdown stopped before closing resources that may still be in use.", failed);
         }
     }
 
-    private void closeMailers() throws Exception {
-        ResourceCleanup.closeAll(mailers.all().toArray(Mailer[]::new));
+    private void closeMailers() {
+        // Urgent sends can still use the failover Mailer while their primary drains.
+        drainInOrder(mailers.urgent, mailers.backup, mailers.bulk);
     }
 
     private void stopResultStorage() throws InterruptedException {

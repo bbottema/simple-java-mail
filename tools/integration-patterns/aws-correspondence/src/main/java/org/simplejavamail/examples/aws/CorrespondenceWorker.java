@@ -60,6 +60,8 @@ public final class CorrespondenceWorker implements AutoCloseable {
     private final ExecutorService workers = Executors.newFixedThreadPool(2);
     private final AtomicBoolean running = new AtomicBoolean(true);
     private final ExampleHttp http;
+    private boolean httpStopped;
+    private boolean closed;
 
     public CorrespondenceWorker() throws Exception {
         var queueBuilder = SqsClient.builder().region(region);
@@ -119,22 +121,22 @@ public final class CorrespondenceWorker implements AutoCloseable {
     }
 
     private void recordOutcome(MailSendOutcome outcome) {
-        MailSubmissionStatus submission = outcome.getSubmissionReceipt().map(MailSubmissionReceipt::getStatus).orElse(null);
-        System.out.println("Logical send completed: successful=" + outcome.isSuccessful() + ", submission=" + submission);
+        Map<String, AttributeValue> facts = terminalFacts(outcome);
+        System.out.println("Logical send completed: successful=" + outcome.isSuccessful() + ", submission=" + facts.get("smtpStatus").s());
         String messageId = outcome.getInitialMessageId();
         if (messageId == null || !messageId.matches("<[A-Za-z0-9_-]{1,100}@correspondence\\.example\\.test>")) {
             throw new IllegalArgumentException("This worker only records outcomes for its fixed correspondence Message-IDs");
         }
         String id = messageId.substring(1, messageId.indexOf('@'));
-        Map<String, AttributeValue> facts = terminalFacts(outcome.isSuccessful(), submission);
         outcome.getFailure().ifPresent(failure -> facts.put("failureTypes", text(failureTypes(failure))));
         update(id, facts);
     }
 
-    static Map<String, AttributeValue> terminalFacts(boolean successful, MailSubmissionStatus submission) {
+    static Map<String, AttributeValue> terminalFacts(MailSendOutcome outcome) {
         // Cleanup can fail after acceptance. Keep the operation result and SMTP evidence as separate facts.
+        MailSubmissionStatus submission = outcome.getSubmissionReceipt().map(MailSubmissionReceipt::getStatus).orElse(null);
         Map<String, AttributeValue> facts = new LinkedHashMap<>();
-        facts.put("status", text(successful ? "SUBMITTED" : "HELD"));
+        facts.put("status", text(outcome.isSuccessfulAndFullyAccepted() ? "SUBMITTED" : "HELD"));
         facts.put("smtpStatus", text(submission == null ? "NO_RELIABLE_RECEIPT" : submission.name()));
         return facts;
     }
@@ -230,9 +232,9 @@ public final class CorrespondenceWorker implements AutoCloseable {
         try {
             byte[] document = readSmallDocument(job);
             Email composed = composeProtectedCorrespondence(job, document);
-            byte[] prepared = prepareSmtpBytes(composed);
+            exact = mail.integration().finalizeForQueue(mailer, composed);
+            byte[] prepared = mail.converter().fromEmail(exact).toEmlBytes();
             archivePreparedBytes(job, prepared);
-            exact = createExactSubmission(job, prepared);
             markSubmissionStarted(job, prepared);
         } catch (RuntimeException failedBeforeSubmission) {
             update(job.id(), Map.of("status", text("HELD_PREPARATION"), "failureTypes", text(failureTypes(failedBeforeSubmission))));
@@ -268,24 +270,11 @@ public final class CorrespondenceWorker implements AutoCloseable {
         return builder.buildEmail();
     }
 
-    private byte[] prepareSmtpBytes(Email composed) {
-        // Rehearse once, then archive and submit the same representation. Do not recompose or resign an exact archived message.
-        return terminateSmtpLine(mailer.rehearse(composed).getEmlBytes());
-    }
-
     private void archivePreparedBytes(Job job, byte[] prepared) {
         // Retain the evidence before SMTP can accept anything. Failure to archive must stop this attempt before provider invocation.
         objects.putObject(request -> request.bucket(bucket).key("archive/" + job.id() + ".eml")
                 .serverSideEncryption(ServerSideEncryption.AES256)
                 .contentType("message/rfc822"), RequestBody.fromBytes(prepared));
-    }
-
-    private Email createExactSubmission(Job job, byte[] prepared) {
-        return mail.emailBuilder().startingFromExactEml(prepared)
-                .withEnvelopeSender(ExampleHttp.environment("MAIL_FROM", "sender@example.test"))
-                .withEnvelopeRecipients(mail.recipientBuilder().withAddress(job.recipient())
-                        .withType(jakarta.mail.Message.RecipientType.TO).build())
-                .buildEmail();
     }
 
     private void markSubmissionStarted(Job job, byte[] prepared) {
@@ -326,17 +315,6 @@ public final class CorrespondenceWorker implements AutoCloseable {
             return mailFailure.getNextException();
         }
         return null;
-    }
-
-    private static byte[] terminateSmtpLine(byte[] bytes) {
-        if (bytes.length >= 2 && bytes[bytes.length - 2] == '\r' && bytes[bytes.length - 1] == '\n') {
-            return bytes;
-        }
-        // Complete only the newly composed representation's final SMTP line before it becomes the authoritative archived copy.
-        byte[] terminated = Arrays.copyOf(bytes, bytes.length + 2);
-        terminated[bytes.length] = '\r';
-        terminated[bytes.length + 1] = '\n';
-        return terminated;
     }
 
     private void update(String id, Map<String, AttributeValue> changes) {
@@ -503,20 +481,47 @@ public final class CorrespondenceWorker implements AutoCloseable {
         return Map.of("jobId", text(id), "kind", text(kind));
     }
 
+    // Only close callers take this lock. The pollers and HTTP handlers can finish while we wait.
     @Override
-    public void close() {
+    public synchronized void close() {
+        if (closed) {
+            return;
+        }
         running.set(false);
         workers.shutdown();
+        stopLocalRequests();
+        awaitWorkers();
+
+        // No consumer can still be writing a result or acknowledging a queue item.
+        closed = true;
         try {
-            ResourceCleanup.closeAll(http, this::awaitWorkers, mailer, queues, database, objects);
+            ResourceCleanup.closeAll(mailer, queues, database, objects);
         } catch (Exception failed) {
             throw new IllegalStateException("Cloud worker resources did not close cleanly", failed);
         }
     }
 
-    private void awaitWorkers() throws InterruptedException {
-        if (!workers.awaitTermination(30, TimeUnit.SECONDS)) {
-            throw new IllegalStateException("Cloud worker has not drained");
+    private void stopLocalRequests() {
+        if (http == null || httpStopped) {
+            return;
+        }
+        http.close();
+        httpStopped = true;
+    }
+
+    private void awaitWorkers() {
+        try {
+            boolean drained = workers.awaitTermination(30, TimeUnit.SECONDS);
+            // An executor that already terminated can return immediately with the caller still interrupted.
+            if (Thread.currentThread().isInterrupted()) {
+                throw new InterruptedException("Shutdown was interrupted before releasing the clients");
+            }
+            if (!drained) {
+                throw new IllegalStateException("Cloud workers are still running. Leave their clients open and retry close after they finish.");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting for cloud workers. Retry close after they finish.", interrupted);
         }
     }
 
