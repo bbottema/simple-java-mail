@@ -96,18 +96,23 @@ ordinary `IOException`. See [reading attachments](https://www.simplejavamail.org
 ## Send in the background
 
 ```java
-MailSend<MailSubmissionReceipt> send = mailer.async().sendMail(email);
-send.getCompletion().whenComplete((receipt, failure) -> {
-    if (failure != null) {
-        System.err.println("Mail send failed: " + failure);
-    } else {
-        System.out.println("SMTP submission: " + receipt.getStatus());
-    }
+MailSubmission send = mailer.async().sendMail(email);
+send.getOutcome().thenAccept(outcome -> {
+    outcome.getSubmissionReceipt().ifPresent(receipt -> System.out.println(receipt.getStatus()));
+    outcome.getFailure().ifPresent(failure -> System.err.println(failure.getMessage()));
+}).exceptionally(failure -> {
+    System.err.println("Could not obtain or record the outcome: " + failure.getMessage());
+    return null;
 });
 ```
 
-Synchronous operational failures throw `MailException`; asynchronous failures complete exceptionally under Java's normal future wrappers.
-Receipts describe SMTP submission, not final mailbox delivery. Graceful Mailer shutdown drains admitted sends.
+Use `getCompletion()` when you need a receipt on success and an exception on failure. Use `getOutcome()` to record this send’s receipt and failure together. Once the send has its observation ID, missing diagnostics cannot take that outcome away.
+Use `outcome.isSuccessfulAndFullyAccepted()` when a job requires a clean send and confirmation for every recipient.
+If you put jobs back when the Mailer is full, check `outcome.getAdmissionRejectionReason() == AsyncQueueRejectionReason.QUEUE_FULL`.
+That identifies the refusal of this send, even when your application submits other work from a callback.
+If the server accepted the message but closing the connection failed, the outcome keeps both the receipt and the cleanup error.
+Check the receipt before considering a retry. SMTP acceptance still leaves final delivery open.
+Synchronous operational failures throw `MailException`. Graceful Mailer shutdown drains admitted sends.
 See [execution, failure handling, and lifecycle](https://www.simplejavamail.org/sending-and-execution.html).
 
 ## Configure once, reuse everywhere
@@ -262,6 +267,31 @@ For an approved alternative SMTP route, configure `.withFailoverMailer(alternati
 
 On managed Angus connections, sending also checks the prepared email against the server's advertised SIZE limit before submitting it. `receipt.getMessageSize()` and `receipt.getServerMaximumMessageSize()` show the measured content size and reliable server limit in bytes, or `null` when unavailable. An oversized email fails locally with these facts in its failure receipt. This is separate from your own `ValidationConfig.Builder.withMaximumEmailSize(...)` limit and offline rehearsal. See [message size diagnostics](https://www.simplejavamail.org/analyzing-send-results.html#section-message-size).
 
+If the next invoice is still in your outbox, [let the Mailer tell you when to fetch it](https://www.simplejavamail.org/integration-toolbox.html#section-when-to-claim). Use `mailer.capacity()` to check for room or register a listener. Give each dispatcher its own listener with one callback. A signal lets you decide how much to take. With a finite built-in queue, a grant saves one place before you start signing the invoice.
+
+```java
+var invoices = mailer.capacity().listener()
+    .onAdmissionGranted(billing::sendNextInvoice)
+    .withGrantExpiry(Duration.ofSeconds(30))
+    .registerPaused();
+final AutoCloseable arrivals;
+try {
+    arrivals = outbox.onInvoiceArrived(invoices::wakeUp);
+} catch (RuntimeException setupFailure) {
+    invoices.close();
+    throw setupFailure;
+}
+invoices.resume(); // Check for invoices already waiting, including any saved during setup.
+```
+
+Keep the claim token with the invoice, submit through the grant and [record the outcome against that claim](https://www.simplejavamail.org/integration-toolbox.html#section-track-claim). Return `PullResult.CONTINUE` to ask for the next place, or `PullResult.WAIT_FOR_WORK` when the outbox is empty. Wake the listener after committing work and when the outbox recovers from an outage. Even with one worker and zero waiting places this lets you process a series of invoices. A send started from an [inline completion](https://www.simplejavamail.org/sending-and-execution.html#section-inline-completion) can still find the worker busy.
+
+Here the application’s subscription returns a handle. Call `arrivals.close()` to unsubscribe before retiring the dispatcher. Wait for `invoices.closeAsync()` to finish any active callbacks and return all unused grants. Once every producer has stopped, drain sends with `mailer.closeAsync()`, then finish the result writes before closing storage. Keep any executors you supply running through their part of shutdown. They must run accepted tasks and throw on rejection.
+
+If a cancelled send or a retry whose worker failed to start still holds the last place, [inspect pending completions](https://www.simplejavamail.org/debugging.html#section-async-queue) to see whether results are waiting behind a slow callback. For a single expensive report, [reserve a place directly](https://www.simplejavamail.org/sending-and-execution.html#section-capacity) through `mailer.async().sendReservation()`.
+
+Prefer to leave jobs in the database while every SMTP connection is busy? Use [`onAdmissionGrantedWhenPoolHasRoom`](https://www.simplejavamail.org/sending-and-execution.html#section-pool-grant) with the same handler. If your application already schedules each turn, call [`mailer.async().sendReservation().reserveIfPoolHasRoom()`](https://www.simplejavamail.org/sending-and-execution.html#section-scheduled-reservation). The Mailer keeps your place while you prepare the email. Other senders can still use the connections. If the job itself determines the Mailer, [Polar Meridian](https://www.simplejavamail.org/case-studies/polar-meridian.html#leave-most-of-the-queue-in-the-database) shows how to reserve after composition and before signing or charging quota.
+
 For bursty background work, `AsyncExecutionConfig.builder().withQueueCapacity(100).rejectWhenFull().build()`, supplied with `withAsyncExecutionConfig(...)` bounds waiting async tasks and reports saturation through their futures and the mail-send observer. The [queue and backpressure guide](https://www.simplejavamail.org/sending-and-execution.html#section-async-queue) covers bounded admission waits, diagnostics, and graceful shutdown. The default remains unbounded; this is not a durable mail queue.
 
 For an obsolete notification, retain its `MailSend` and call `requestCancellation()`. A total budget is opt-in with `withMailSendTimeout(Duration.ofSeconds(30))`. Neither a request nor a timeout proves non-acceptance: inspect the eventual completion and any receipt. See [deadlines and cancellation](https://www.simplejavamail.org/sending-and-execution.html#section-send-deadlines).
@@ -301,6 +331,8 @@ Choose message preflight by what your code needs back:
 | --- | --- |
 | Only stop if this Mailer cannot prepare the Email; no prepared details are needed | `mailer.validate(email)` |
 | Inspect or retain the effective Email, EML bytes, size, Message-ID, or envelope addresses | `MailRehearsal rehearsal = mailer.rehearse(email)` |
+| Check individual notification choices in delivery order, including repeated addresses | `rehearsal.getDeliveryEnvelope().getRecipients()` |
+| Keep the message you inspected and its delivery envelope together for a later send | `Email ready = mail.integration().finalizeForQueue(rehearsal)` |
 
 Both full calls perform the same no-SMTP preparation. `validate` returns `void`: successful preparation returns normally, and invalid preparation throws. A successful `rehearse` call has therefore already validated the Email—do not call `validate` first. The [complete getting-started guide](https://www.simplejavamail.org/download.html) explains each step.
 
@@ -341,7 +373,9 @@ Use `simplejavamail.defaults.sendtoacceptedrecipients` for a default, or `simple
 
 For individual replies, inspect `receipt.getRecipientResults()`: each result retains the envelope address, its RCPT reply (including an optional enhanced status such as `4.2.0`), and its final submission disposition. A positive RCPT reply is not final message acceptance. `receipt.getRetryDisposition()` distinguishes known-safe retry candidates from permanent rejection, missing provider facts, and duplicate risk; `getRetryableRecipients()` returns candidates only for the safe-to-retry dispositions. These are inputs to your retry policy, not an automatic resend facility. The existing accepted/unsent/invalid lists remain available.
 
-Logging-only receipts describe the prepared recipient intent, including typed destinations and delivery overrides, with unknown acceptance and no SMTP replies. Generic To, Cc and Bcc setters update the same typed lists. A CustomMailer receipt captures that intent before your callback; your implementation owns its external delivery mapping. If the finalized MIME recipient view cannot be read, the receipt keeps the existing typed recipient view.
+Logging-only receipts describe the intended recipients, including delivery overrides, with unknown acceptance and no SMTP replies. Generic To, Cc and Bcc setters update the same typed lists. A CustomMailer receipt captures that intent before your callback. If the finalized MIME recipient view cannot be read, the receipt keeps the existing typed recipient view.
+
+Sending through an HTTP gateway? Inside `CustomMailer.sendMessage`, use [`mail.integration().resolveDeliveryEnvelope(email, message)`](https://www.simplejavamail.org/integration-toolbox.html#section-custom-handoff) to include private copies and delivery options that the visible headers alone can’t tell you about. Your callback decides how to map them to the gateway.
 
 For cross-cutting audit and metrics code, configure one terminal observer on the reusable `Mailer`:
 
@@ -376,7 +410,7 @@ mailerBuilder.withSendHandlersFactory(sendId -> MailSendHandlers.builder()
     .build());
 ```
 
-The factory runs once per logical send, before preparation or individual queue admission, and its handlers are reused across retries and failover. Shared handlers and factory-created handlers both receive events, with shared handlers first. Singles initialize on the caller thread; lazy batches initialize each reached email on the execution thread. IDs default to `UUID::randomUUID`; `withSendIdGenerator(...)` accepts a thread-safe supplier of unique, non-null UUIDs. The ID identifies observation and does not change Message-ID or MIME content.
+The factory runs once per logical send, before preparation or individual queue admission, and its handlers are reused across retries and failover. For an individual email, the send deadline starts after ID generation and handler creation. A reserved place can still expire during that setup. Shared handlers and factory-created handlers both receive events, with shared handlers first. Singles initialize on the caller thread; lazy batches initialize each reached email on the execution thread. IDs default to `UUID::randomUUID`; `withSendIdGenerator(...)` accepts a thread-safe supplier of unique, non-null UUIDs. The ID identifies observation and does not change Message-ID or MIME content.
 
 `withSendHandlers(...)` replaces the shared group. Use its `toBuilder()` to retain one observer while changing the other; `clearResultObserver()` and `clearProgressObserver()` remove only their own callback and executor. On the Mailer builder, `clearSendHandlers()` removes shared handlers, `clearSendHandlersFactory()` removes the per-send factory, and `resetSendIdGenerator()` restores random UUIDs. None closes application-owned resources.
 
@@ -436,6 +470,27 @@ Exact EML must be non-empty, parseable, use canonical CRLF line endings, and end
 Use the [SJM Integration Toolbox](https://www.simplejavamail.org/integration-toolbox.html) when an application queue or Spring Integration flow already
 owns the job. A worker can compose the email from the job or submit finalized EML with an explicit envelope. It returns the Mailer’s submission receipt
 and preserves any send failure. The application decides when to acknowledge a job and how to handle redelivery.
+
+If you already have a place to send an invoice, prepare it separately and use that place. The same preparer works with an open connection.
+
+```java
+MailJobPreparer<Invoice> invoices = mail.integration().preparer(billing::composeInvoice);
+var send = grant.sendMail(invoices.prepare(invoice));
+```
+
+For saved messages, choose `preparerForEditableEml(...)` to edit the draft or `preparerForExactEml(...)` to restore finished bytes with an explicit envelope.
+To archive a message before submission, [finalize the full rehearsal](https://www.simplejavamail.org/integration-toolbox.html#section-finalize-for-queue)
+and archive the returned Email’s bytes. Its envelope keeps recipients in order, even when two occurrences of the same address have different notification settings.
+
+If you store EML and delivery instructions separately, save `ready.getDeliveryEnvelope()` with the exact bytes. This keeps hidden recipients, mandatory delivery notifications and the choice to continue after a recipient rejection together. Restore both parts for the same attempt.
+
+```java
+Email ready = mail.integration().finalizeForQueue(mailer, email);
+archive.save(jobId, mail.converter().fromEmail(ready).toEmlBytes(), ready.getDeliveryEnvelope());
+
+MailJobPreparer<StoredMail> restore = mail.integration()
+    .preparerForExactEml(StoredMail::eml, StoredMail::deliveryEnvelope);
+```
 
 For application traces and metrics, add the optional `open-telemetry-module` and configure:
 
