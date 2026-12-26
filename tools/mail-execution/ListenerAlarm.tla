@@ -1,0 +1,29 @@
+------------------------------ MODULE ListenerAlarm ------------------------------
+\* Two listeners share a recovery alarm. Only the second listener
+\* resumes. The first might never see another pool or membership change.
+CONSTANTS Fault, Later, Empty
+VARIABLES due, timer, second, refreshed, inspected, published
+vars == <<due, timer, second, refreshed, inspected, published>>
+Init == /\ due = FALSE /\ timer = "armed" /\ second = FALSE
+        /\ refreshed = FALSE /\ inspected = FALSE /\ published = FALSE
+Tick == /\ ~due /\ due' = TRUE
+        /\ UNCHANGED <<timer, second, refreshed, inspected, published>>
+Fire == /\ due /\ timer = "armed"
+        /\ timer' = "spent" /\ refreshed' = TRUE
+        /\ UNCHANGED <<due, second, inspected, published>>
+Replace ==
+    /\ due /\ ~second /\ second' = TRUE
+    /\ timer' = IF Later THEN "later" ELSE "none"
+    /\ refreshed' = (refreshed \/ (timer = "armed" /\ Fault # "cancel"))
+    /\ UNCHANGED <<due, inspected, published>>
+Inspect ==
+    /\ refreshed /\ ~inspected /\ inspected' = TRUE
+    /\ published' = (~Empty \/ Fault = "revive")
+    /\ UNCHANGED <<due, timer, second, refreshed>>
+Done == second /\ timer # "armed" /\ (~refreshed \/ inspected)
+Step == Tick \/ Fire \/ Replace \/ Inspect \/ (Done /\ UNCHANGED vars)
+Run == Init /\ [][Step]_vars /\ WF_vars(Tick) /\ WF_vars(Fire) /\ WF_vars(Replace) /\ WF_vars(Inspect)
+DueRefresh == <>inspected
+EmptyStaysAsleep == Empty => ~published
+PreserveDeadline == second => (Later <=> timer = "later")
+=============================================================================

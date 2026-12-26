@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "recovery-backoff",
+  "model": "Recovery",
+  "variant": "correct",
+  "bounds": {"claimants": 2, "background": 1},
+  "constants": {"Variant": "correct"},
+  "source": "Recovery-Safety",
+  "guarantee": "ExclusiveRecheck",
+  "driver": "recovery",
+  "suite": "RecoveryConformanceTest",
+  "actors": ["a", "b", "background"],
+  "cycle": "none",
+  "coverage": ["repeated", "deferred"],
+  "inputs": ["outage", "due", "claim-a", "recheck-failed", "claim-b"],
+  "checkpoints": ["incident", "eligible", "first", "failed-visit", "second"],
+  "histories": [
+    ["cooling", "due", "claimed", "backoff", "skipped"]
+  ]
+}

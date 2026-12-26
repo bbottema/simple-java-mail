@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "watch-retirement",
+  "model": "WatchLifetime",
+  "variant": "correct",
+  "bounds": {"watches": 2},
+  "constants": {"Variant": "correct"},
+  "source": "WatchLifetime-Late",
+  "guarantee": "NoRetiredReply",
+  "driver": "watch",
+  "suite": "WatchLifetimeTest",
+  "actors": ["owner", "peer", "replacement"],
+  "cycle": "none",
+  "coverage": ["retire", "reading"],
+  "inputs": ["inspect", "retire", "respond"],
+  "checkpoints": ["detached", "old"],
+  "histories": [
+    ["quiet", "discarded"]
+  ]
+}

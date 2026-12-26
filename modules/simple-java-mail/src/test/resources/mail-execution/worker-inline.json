@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "worker-inline",
+  "model": "SendRetry",
+  "variant": "inline",
+  "bounds": {"workers": 1, "queue": 0},
+  "constants": {"Workers": 1, "QueueCapacity": 0, "Guard": "All", "ReleaseBeforeReporting": false, "StopOverridesAcceptance": false},
+  "source": "SendRetry-EarlyRelease",
+  "guarantee": "WorkerHeldThroughCompletion",
+  "driver": "worker",
+  "suite": "WorkerReleaseTest",
+  "actors": ["sender", "competitor"],
+  "cycle": "none",
+  "coverage": ["accepted", "inline", "continuation"],
+  "inputs": ["accept", "complete", "exit"],
+  "checkpoints": ["observer", "continuation", "released"],
+  "histories": [
+    ["pending/busy", "complete/busy", "complete/free"]
+  ]
+}

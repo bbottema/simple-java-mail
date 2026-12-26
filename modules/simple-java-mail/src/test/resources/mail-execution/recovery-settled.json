@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "recovery-settled",
+  "model": "Recovery",
+  "variant": "correct",
+  "bounds": {"claimants": 2, "background": 1},
+  "constants": {"Variant": "correct"},
+  "source": "Recovery-Early",
+  "guarantee": "WaitForDisposal",
+  "driver": "recovery",
+  "suite": "RecoveryConformanceTest",
+  "actors": ["a", "b", "background"],
+  "cycle": "none",
+  "coverage": ["pool", "settled"],
+  "inputs": ["dispose", "settle"],
+  "checkpoints": ["physical-failure", "settled"],
+  "histories": [
+    ["ready", "cooling"]
+  ]
+}

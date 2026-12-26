@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "alarm-open",
+  "model": "AlarmInstallation",
+  "variant": "correct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct"},
+  "source": "AlarmInstallation-Safety",
+  "guarantee": "AlarmRejection",
+  "driver": "timer",
+  "suite": "AlarmInstallationConformanceTest",
+  "actors": ["direct"],
+  "cycle": "none",
+  "coverage": ["rejection", "open"],
+  "inputs": ["request", "reject", "shutdown"],
+  "checkpoints": ["installing", "rejection", "settled", "closed"],
+  "histories": [
+    ["held", "scheduler-rejected", "open/free", "draining/free"]
+  ]
+}

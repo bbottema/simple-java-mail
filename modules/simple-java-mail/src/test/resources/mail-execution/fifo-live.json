@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "fifo-live",
+  "model": "Admission",
+  "variant": "correct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct"},
+  "source": "Admission-Jump",
+  "guarantee": "Fifo",
+  "driver": "fifo",
+  "suite": "AdmissionConformanceTest",
+  "actors": ["send", "listener", "direct"],
+  "cycle": "none",
+  "coverage": ["competition"],
+  "inputs": ["occupy", "queue-listener", "queue-direct", "release-worker", "release-first", "release-last"],
+  "checkpoints": ["first", "second", "released"],
+  "histories": [
+    ["listener", "direct", "free"]
+  ]
+}

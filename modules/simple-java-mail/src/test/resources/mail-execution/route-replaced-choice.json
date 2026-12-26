@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "route-replaced-choice",
+  "model": "Routing",
+  "variant": "selected",
+  "bounds": {"members": 2, "waitSeconds": 4},
+  "constants": {"Members": 2, "Denied": false, "WaitBudget": 1, "BRegisteredFirst": true, "StaleOrder": false, "ForgetExclusion": false},
+  "source": "Routing-Safety",
+  "guarantee": "PinnedVisit",
+  "driver": "route-pair",
+  "suite": "RoutingConformanceTest",
+  "actors": ["sender", "A", "B", "outside"],
+  "cycle": "none",
+  "coverage": ["same-session", "chosen", "subsequent-send"],
+  "inputs": ["select", "replace-b", "prepare", "retired"],
+  "checkpoints": ["bound", "result"],
+  "histories": [
+    ["B", "None/Capacity"]
+  ]
+}

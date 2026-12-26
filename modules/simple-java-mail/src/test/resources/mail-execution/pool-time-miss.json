@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "pool-time-miss",
+  "model": "PoolTime",
+  "variant": "correct",
+  "bounds": {"pool": 3, "deadline": 5},
+  "constants": {"Fault": "none"},
+  "source": "PoolTime-Bounded",
+  "guarantee": "TimeKept",
+  "driver": "pool-time",
+  "suite": "PoolTimeTest",
+  "actors": ["sender", "holder"],
+  "cycle": "none",
+  "coverage": ["borrow", "rate-wait", "resumed"],
+  "inputs": ["miss", "wait", "borrow"],
+  "checkpoints": ["missed", "resumed", "borrowed"],
+  "histories": [
+    ["3", "2", "2"]
+  ]
+}

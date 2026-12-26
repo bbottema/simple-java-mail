@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "join-batch-cancelled",
+  "model": "BatchRetryJoin",
+  "variant": "correct",
+  "bounds": {"emails": 2, "attempts": 2},
+  "constants": {"Variant": "correct", "Fault": "none"},
+  "source": "BatchRetryJoin-Safety",
+  "guarantee": "MiddleGuard",
+  "driver": "batch-retry",
+  "suite": "BatchRetryJoinTest",
+  "actors": ["initiator", "middle", "destination"],
+  "cycle": "none",
+  "coverage": ["retained", "second-email", "close", "cancelled"],
+  "inputs": ["first", "wait", "close", "cancel", "report", "finish"],
+  "checkpoints": ["gap", "worker", "draining", "result"],
+  "histories": [
+    ["first", "guarded", "waiting", "cancelled/451/2"]
+  ]
+}

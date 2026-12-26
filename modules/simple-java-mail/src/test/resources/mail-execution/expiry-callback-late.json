@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "expiry-callback-late",
+  "model": "ReservationExpiry",
+  "variant": "callback",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct", "Callback": true},
+  "source": "ReservationExpiry-Callback",
+  "guarantee": "TimeLimitsConsumption",
+  "driver": "expiry",
+  "suite": "ReservationExpiryTest",
+  "actors": ["owner", "timer", "successor"],
+  "cycle": "none",
+  "coverage": ["callback", "callback-late"],
+  "inputs": ["request", "install", "elapse", "consume", "exit", "claim", "fire", "release"],
+  "checkpoints": ["installing", "installation", "transfer", "exit", "successor", "alarm", "released"],
+  "histories": [
+    ["busy", "entered", "RESERVATION_EXPIRED", "free", "busy", "busy", "free"]
+  ]
+}

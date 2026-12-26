@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "join-selector-early",
+  "model": "SelectorRecoveryJoin",
+  "variant": "correct",
+  "bounds": {"members": 2, "watches": 2},
+  "constants": {"Fault": "none"},
+  "source": "SelectorRecoveryJoin-Safety",
+  "guarantee": "WakeSurvives",
+  "driver": "selector-recovery",
+  "suite": "SelectorRecoveryJoinTest",
+  "actors": ["listener", "selector", "peer"],
+  "cycle": "none",
+  "coverage": ["retirement", "busy-peer", "due-recheck", "early"],
+  "inputs": ["wait", "retire", "due", "alarm", "select", "claim", "connect", "late"],
+  "checkpoints": ["waiting", "subscriptions", "wake", "chosen", "claim", "room"],
+  "histories": [
+    ["busy", "one", "woken", "primary", "one", "ready"]
+  ]
+}

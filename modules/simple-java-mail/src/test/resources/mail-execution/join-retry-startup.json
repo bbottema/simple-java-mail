@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "join-retry-startup",
+  "model": "RetryWorkerJoin",
+  "variant": "correct",
+  "bounds": {"workers": 1, "queue": 1},
+  "constants": {"Guard": "All", "StopOverridesAcceptance": false, "ReleaseBeforeReporting": false, "Fault": "none"},
+  "source": "RetryWorkerJoin-Safety",
+  "guarantee": "RetryPlace",
+  "driver": "retry-worker",
+  "suite": "RetryWorkerJoinTest",
+  "actors": ["borrower", "worker", "reporter", "competitor"],
+  "cycle": "none",
+  "coverage": ["parked", "worker-startup", "blocked-report", "competing-sender"],
+  "inputs": ["park", "idle", "startup", "reserve", "send", "finish", "probe"],
+  "checkpoints": ["parked", "startup", "competitor", "terminal", "restored"],
+  "histories": [
+    ["two", "charged", "pending/busy", "451/2", "two"]
+  ]
+}

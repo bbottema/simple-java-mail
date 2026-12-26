@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "retained-pool-race",
+  "model": "RetainedPoolJoin",
+  "variant": "correct",
+  "bounds": {"emails": 2, "places": 1},
+  "constants": {"Variant": "correct", "Fault": "none"},
+  "source": "RetainedPoolJoin-LostReach",
+  "guarantee": "ReleasedOnce",
+  "driver": "retained-pool",
+  "suite": "RetainedPoolJoinTest",
+  "actors": ["batch", "borrower"],
+  "cycle": "none",
+  "coverage": ["recovery", "selected", "lost-place"],
+  "inputs": ["ready", "compete", "keep"],
+  "checkpoints": ["selected", "result"],
+  "histories": [
+    ["C", "C/two"]
+  ]
+}

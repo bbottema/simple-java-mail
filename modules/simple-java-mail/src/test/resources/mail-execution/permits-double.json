@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "permits-double",
+  "model": "RetryPermits",
+  "variant": "correct",
+  "bounds": {"tickets": 3, "permits": 2},
+  "constants": {"Capacity": 2, "Variant": "correct"},
+  "source": "RetryPermits-Safety",
+  "guarantee": "Balanced",
+  "driver": "retry-permits",
+  "suite": "RetryPermitTest",
+  "actors": ["first", "second", "third"],
+  "cycle": "none",
+  "coverage": ["dispatched", "withdrawal", "repeated-close"],
+  "inputs": ["fill", "fire", "dispatch", "withdraw", "report", "replace", "repeat", "finish"],
+  "checkpoints": ["initial", "waiting", "released", "replacement", "drained"],
+  "histories": [
+    ["full", "full", "one", "full", "two"]
+  ]
+}

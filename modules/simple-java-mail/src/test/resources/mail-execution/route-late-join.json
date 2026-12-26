@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "route-late-join",
+  "model": "Routing",
+  "variant": "late",
+  "bounds": {"members": 2, "waitSeconds": 0},
+  "constants": {"Members": 2, "Denied": false, "WaitBudget": 0, "BRegisteredFirst": false, "StaleOrder": false, "ForgetExclusion": false},
+  "source": "Routing-Safety",
+  "guarantee": "FiniteMembership",
+  "driver": "route",
+  "suite": "RoutingConformanceTest",
+  "actors": ["sender", "A", "B", "C", "outside"],
+  "cycle": "none",
+  "coverage": ["membership", "late-join", "zero-wait"],
+  "inputs": ["select", "prepare", "connect", "occupy-b", "join-c", "refuse-a", "no-room"],
+  "checkpoints": ["bound", "result"],
+  "histories": [
+    ["A", "None/Capacity"]
+  ]
+}

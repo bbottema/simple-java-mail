@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "callbacks-pool-and-return",
+  "model": "Dispatch",
+  "variant": "current",
+  "bounds": {"places": 2, "parallelism": 2},
+  "constants": {"Limit": 2, "Variant": "current"},
+  "source": "Dispatch-Parallel",
+  "guarantee": "FailureNeedsPool",
+  "driver": "callbacks",
+  "suite": "CallbackOverlapTest",
+  "actors": ["old", "fresh"],
+  "cycle": "none",
+  "coverage": ["demand", "pool-and-return"],
+  "inputs": ["start", "wake", "offer", "fail-check", "old-continue", "probe", "opening", "recover", "restart"],
+  "checkpoints": ["first", "refused", "old-left", "probe", "opening", "recovery", "restart"],
+  "histories": [
+    ["1", "1", "0", "quiet", "quiet", "entered", "entered"]
+  ]
+}

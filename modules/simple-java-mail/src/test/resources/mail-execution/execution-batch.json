@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "execution-batch",
+  "model": "SendRetry",
+  "variant": "batch",
+  "bounds": {"workers": 1, "queue": 0},
+  "constants": {"Workers": 1, "QueueCapacity": 0, "OtherPlaces": 0, "Guard": "All", "ReleaseBeforeReporting": false, "StopOverridesAcceptance": false},
+  "source": "SendRetry-Safety",
+  "guarantee": "WorkerHeldThroughCompletion",
+  "driver": "execution",
+  "suite": "ExecutionHandoffTest",
+  "actors": ["sender", "reporter", "competitor"],
+  "cycle": "none",
+  "coverage": ["accepted", "batch", "continuation"],
+  "inputs": ["batch", "complete", "exit"],
+  "checkpoints": ["reporting", "continuation", "exited"],
+  "histories": [
+    ["pending/busy", "accepted/busy", "accepted/free"]
+  ]
+}

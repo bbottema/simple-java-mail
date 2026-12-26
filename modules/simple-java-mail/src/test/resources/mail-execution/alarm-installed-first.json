@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "alarm-installed-first",
+  "model": "AlarmInstallation",
+  "variant": "correct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct"},
+  "source": "AlarmInstallation-Safety",
+  "guarantee": "Conservation",
+  "driver": "timer",
+  "suite": "AlarmInstallationConformanceTest",
+  "actors": ["direct"],
+  "cycle": "none",
+  "coverage": ["installation", "cancel"],
+  "inputs": ["request", "install", "shutdown"],
+  "checkpoints": ["installing", "installed", "closed"],
+  "histories": [
+    ["held", "armed/held", "draining/free"]
+  ]
+}

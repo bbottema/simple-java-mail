@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "close-independent",
+  "model": "ExecutionDependencies",
+  "variant": "separate",
+  "bounds": {"workers": 1, "queue": 1, "emails": 2},
+  "constants": {"Arrangement": "separate", "CloseMode": "wait", "Fault": "none", "OtherWork": false},
+  "source": "ExecutionDependencies-Independent",
+  "guarantee": "ObserverReturns",
+  "driver": "close",
+  "suite": "ExecutionDependenciesTest",
+  "actors": ["initiator", "participant", "observer"],
+  "cycle": "none",
+  "coverage": ["inline", "separate"],
+  "inputs": ["observe", "independent", "wait", "release", "drain", "return", "check"],
+  "checkpoints": ["peer", "close", "result"],
+  "histories": [
+    ["running", "closed", "closed"]
+  ]
+}

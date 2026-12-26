@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "listener-transfer",
+  "model": "Admission",
+  "variant": "correct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct"},
+  "source": "Admission-Reach",
+  "guarantee": "RetirementReturnsGrants",
+  "driver": "listener",
+  "suite": "AdmissionConformanceTest",
+  "actors": ["listener"],
+  "cycle": "none",
+  "coverage": ["transfer", "retirement"],
+  "inputs": ["enter", "close", "submit", "return", "reply"],
+  "checkpoints": ["entered", "closing", "submitting", "retired", "finished"],
+  "histories": [
+    ["open/held", "closing/held", "closing/sending", "retired/sending", "retired/free"]
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "expiry-old-alarm",
+  "model": "ReservationExpiry",
+  "variant": "direct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct", "Callback": false},
+  "source": "ReservationExpiry-Stale",
+  "guarantee": "SuccessorOwnsPlace",
+  "driver": "expiry",
+  "suite": "ReservationExpiryTest",
+  "actors": ["owner", "timer", "successor"],
+  "cycle": "none",
+  "coverage": ["direct", "old-alarm"],
+  "inputs": ["request", "elapse", "claim", "fire", "install", "consume", "release"],
+  "checkpoints": ["installing", "successor", "alarm", "installation", "transfer", "released"],
+  "histories": [
+    ["busy", "busy", "busy", "returned", "RESERVATION_EXPIRED", "free"]
+  ]
+}

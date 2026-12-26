@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "join-batch-observer",
+  "model": "BatchRetryJoin",
+  "variant": "correct",
+  "bounds": {"emails": 2, "attempts": 2},
+  "constants": {"Variant": "correct", "Fault": "none"},
+  "source": "BatchRetryJoin-Safety",
+  "guarantee": "MiddleGuard",
+  "driver": "batch-retry",
+  "suite": "BatchRetryJoinTest",
+  "actors": ["initiator", "middle", "destination"],
+  "cycle": "none",
+  "coverage": ["retained", "second-email", "close", "observer"],
+  "inputs": ["first", "wait", "accept", "report", "close", "finish"],
+  "checkpoints": ["gap", "worker", "draining", "result"],
+  "histories": [
+    ["first", "guarded", "waiting", "success/ACCEPTED/3"]
+  ]
+}

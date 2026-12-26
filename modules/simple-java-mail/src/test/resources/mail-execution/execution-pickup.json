@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "execution-pickup",
+  "model": "SendRetry",
+  "variant": "pickup",
+  "bounds": {"workers": 1, "queue": 0},
+  "constants": {"Workers": 1, "QueueCapacity": 0, "OtherPlaces": 0, "Guard": "All", "ReleaseBeforeReporting": false, "StopOverridesAcceptance": false},
+  "source": "SendRetry-Safety",
+  "guarantee": "TurnOwnership",
+  "driver": "execution",
+  "suite": "ExecutionHandoffTest",
+  "actors": ["sender", "reporter", "competitor"],
+  "cycle": "none",
+  "coverage": ["queued", "reporting", "worker-exit"],
+  "inputs": ["queue", "cancel", "pickup", "finish"],
+  "checkpoints": ["assigned", "reporting", "exited", "finished"],
+  "histories": [
+    ["pending/busy", "pending/busy", "pending/free", "cancelled-none/free"]
+  ]
+}

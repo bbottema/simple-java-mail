@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "pool-expiry-se",
+  "model": "PoolCheck",
+  "variant": "current",
+  "bounds": {"places": 1},
+  "constants": {"Variant": "current"},
+  "source": "PoolCheck-Safety",
+  "guarantee": "ExpiryParksWithoutWake",
+  "driver": "pool-recheck",
+  "suite": "PoolRecheckTest",
+  "actors": ["listener", "successor"],
+  "cycle": "none",
+  "coverage": ["expiry", "final", "se"],
+  "inputs": ["inspect", "signal", "expire", "room", "release", "restart"],
+  "checkpoints": ["final-check", "successor", "reply", "released", "restart"],
+  "histories": [
+    ["checking", "reserved", "skipped", "quiet", "entered"]
+  ]
+}

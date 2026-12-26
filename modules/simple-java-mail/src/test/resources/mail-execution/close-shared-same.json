@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "close-shared-same",
+  "model": "SharedClose",
+  "variant": "same",
+  "bounds": {"workers": 2, "queue": 2, "targets": 1},
+  "constants": {"Mode": "same", "Fault": "none"},
+  "source": "SharedClose-Same",
+  "guarantee": "Settles",
+  "driver": "shared-close",
+  "suite": "SharedCloseTest",
+  "actors": ["first", "second", "executor"],
+  "cycle": "none",
+  "coverage": ["inline", "competing", "same"],
+  "inputs": ["same", "first", "second", "run-b", "check"],
+  "checkpoints": ["first", "second", "result"],
+  "histories": [
+    ["waiting", "refused", "finished"]
+  ]
+}

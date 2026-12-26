@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "replacement-retry-throw",
+  "model": "WorkerReplacement",
+  "variant": "correct",
+  "bounds": {"workers": 1, "queue": 1},
+  "constants": {"QueueSize": 1, "Variant": "correct"},
+  "source": "WorkerReplacement-Safety",
+  "guarantee": "PreserveSubmission",
+  "driver": "replacement",
+  "suite": "WorkerReplacementTest",
+  "actors": ["owner", "sender", "competitor"],
+  "cycle": "none",
+  "coverage": ["buffered", "retry-throw"],
+  "inputs": ["occupy", "retry", "crash", "throw", "finish"],
+  "checkpoints": ["queued", "replacement", "result"],
+  "histories": [
+    ["1/busy", "retired", "451/1"]
+  ]
+}

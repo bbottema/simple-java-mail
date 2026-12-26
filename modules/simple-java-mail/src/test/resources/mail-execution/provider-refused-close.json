@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "provider-refused-close",
+  "model": "ProviderEvidence",
+  "variant": "correct",
+  "bounds": {"attempts": 3},
+  "constants": {"Attempts": 3, "Variant": "correct"},
+  "source": "ProviderEvidence-Cleanup",
+  "guarantee": "CleanupStopsReplay",
+  "driver": "evidence",
+  "suite": "ProviderEvidenceTest",
+  "actors": ["sender", "provider"],
+  "cycle": "none",
+  "coverage": ["submission", "refused-close"],
+  "inputs": ["refuse", "fail-close", "finish"],
+  "checkpoints": ["outcome"],
+  "histories": [
+    ["1/451/failure"]
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "switch-cancel",
+  "model": "BatchSwitch",
+  "variant": "correct",
+  "bounds": {"emails": 2, "leases": 2},
+  "constants": {"Variant": "correct"},
+  "source": "BatchSwitch-Read",
+  "guarantee": "NoReadAfterStop",
+  "driver": "switch",
+  "suite": "BatchSwitchTest",
+  "actors": ["A", "B", "C", "borrower"],
+  "cycle": "none",
+  "coverage": ["replacement", "cancel"],
+  "inputs": ["acquire", "publish", "cancel", "release", "settle", "finish"],
+  "checkpoints": ["room", "result"],
+  "histories": [
+    ["busy", "cancelled/one/free"]
+  ]
+}

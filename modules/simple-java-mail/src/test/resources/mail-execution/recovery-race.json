@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "id": "recovery-race",
+  "model": "Recovery",
+  "variant": "correct",
+  "bounds": {"claimants": 2, "background": 1},
+  "constants": {"Variant": "correct"},
+  "source": "Recovery-Safety",
+  "guarantee": "ExclusiveRecheck",
+  "driver": "recovery",
+  "suite": "RecoveryConformanceTest",
+  "actors": ["a", "b", "background"],
+  "cycle": "none",
+  "coverage": ["due", "simultaneous"],
+  "inputs": ["outage", "due", "compete"],
+  "checkpoints": ["incident", "eligible", "winner"],
+  "histories": [
+    ["cooling", "due", "a"],
+    ["cooling", "due", "b"]
+  ]
+}

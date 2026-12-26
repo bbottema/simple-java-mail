@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "listener-due-timer",
+  "model": "ListenerAlarm",
+  "variant": "correct",
+  "bounds": {"listeners": 2},
+  "constants": {"Fault": "none", "Later": false, "Empty": false},
+  "source": "ListenerAlarm-Due",
+  "guarantee": "DueRefresh",
+  "driver": "listener-alarm",
+  "suite": "ListenerContinuityTest",
+  "actors": ["first", "second"],
+  "cycle": "none",
+  "coverage": ["deadline", "delivery"],
+  "inputs": ["due", "timer", "resume", "drain"],
+  "checkpoints": ["before", "after"],
+  "histories": [
+    ["quiet", "both"]
+  ]
+}

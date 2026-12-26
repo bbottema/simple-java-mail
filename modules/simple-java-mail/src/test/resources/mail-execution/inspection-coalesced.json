@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "inspection-coalesced",
+  "model": "Inspection",
+  "variant": "correct",
+  "bounds": {"listeners": 2},
+  "constants": {"Variant": "correct"},
+  "source": "Inspection-Double",
+  "guarantee": "OneInspector",
+  "driver": "inspection",
+  "suite": "InspectionHandoffTest",
+  "actors": ["billing", "orders"],
+  "cycle": "none",
+  "coverage": ["queued", "repeat"],
+  "inputs": ["request", "again", "wake", "offer", "settle"],
+  "checkpoints": ["scheduled", "coalesced", "pending", "callback", "settled"],
+  "histories": [
+    ["one", "one", "one", "billing", "idle"]
+  ]
+}

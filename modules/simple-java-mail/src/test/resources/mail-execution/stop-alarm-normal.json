@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "stop-alarm-normal",
+  "model": "RetryStopJoin",
+  "variant": "correct",
+  "bounds": {"permits": 1},
+  "constants": {"Guard": "All", "StopOverridesAcceptance": false, "ReleaseBeforeReporting": false, "Fault": "none"},
+  "source": "RetryStopJoin-Progress",
+  "guarantee": "StillReportable",
+  "driver": "retry-stop",
+  "suite": "RetryStopJoinTest",
+  "actors": ["sender", "timer", "reporter"],
+  "cycle": "none",
+  "coverage": ["stop", "late-alarm", "blocked-reporter"],
+  "inputs": ["park", "cancel", "retire", "late", "drain", "report", "close"],
+  "checkpoints": ["waiting", "result", "restored"],
+  "histories": [
+    ["held", "cancelled-451", "free"]
+  ]
+}

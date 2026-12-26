@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "join-retry-decline",
+  "model": "RetryWorkerJoin",
+  "variant": "correct",
+  "bounds": {"workers": 1, "queue": 1},
+  "constants": {"Guard": "All", "StopOverridesAcceptance": false, "ReleaseBeforeReporting": false, "Fault": "none"},
+  "source": "RetryWorkerJoin-Early",
+  "guarantee": "RetryPlace",
+  "driver": "retry-worker",
+  "suite": "RetryWorkerJoinTest",
+  "actors": ["borrower", "worker", "reporter", "competitor"],
+  "cycle": "none",
+  "coverage": ["parked", "worker-loss", "blocked-report", "competing-sender", "decline"],
+  "inputs": ["park", "block", "decline", "reserve", "send", "finish", "probe"],
+  "checkpoints": ["parked", "queue", "competitor", "terminal", "restored"],
+  "histories": [
+    ["two", "full", "pending/busy", "451/2", "two"]
+  ]
+}

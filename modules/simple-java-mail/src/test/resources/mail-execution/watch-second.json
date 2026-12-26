@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "watch-second",
+  "model": "WatchLifetime",
+  "variant": "correct",
+  "bounds": {"watches": 2},
+  "constants": {"Variant": "correct"},
+  "source": "WatchLifetime-Safety",
+  "guarantee": "SubscriptionsLive",
+  "driver": "watch",
+  "suite": "WatchLifetimeTest",
+  "actors": ["owner", "peer", "replacement"],
+  "cycle": "none",
+  "coverage": ["membership", "refresh"],
+  "inputs": ["refresh", "join", "respond", "retire"],
+  "checkpoints": ["opening", "old", "detached"],
+  "histories": [
+    ["owner", "available", "quiet"]
+  ]
+}

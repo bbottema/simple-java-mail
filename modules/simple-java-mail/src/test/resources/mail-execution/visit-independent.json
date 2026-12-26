@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "visit-independent",
+  "model": "RecheckVisit",
+  "variant": "correct",
+  "bounds": {"attempts": 2, "interval": 10},
+  "constants": {"Variant": "correct"},
+  "source": "RecheckVisit-CancelAll",
+  "guarantee": "LocalCancellation",
+  "driver": "visit",
+  "suite": "RecheckVisitTest",
+  "actors": ["owner", "independent", "replacement"],
+  "cycle": "none",
+  "coverage": ["cancel", "independent"],
+  "inputs": ["refuse", "cancel", "independent"],
+  "checkpoints": ["retired", "independent"],
+  "histories": [
+    ["waiting", "ready"]
+  ]
+}

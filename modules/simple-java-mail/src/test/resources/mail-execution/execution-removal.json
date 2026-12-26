@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "execution-removal",
+  "model": "SendRetry",
+  "variant": "removal",
+  "bounds": {"workers": 1, "queue": 1},
+  "constants": {"Workers": 1, "QueueCapacity": 1, "OtherPlaces": 1, "Guard": "All", "ReleaseBeforeReporting": false, "StopOverridesAcceptance": false},
+  "source": "SendRetry-EarlyStop",
+  "guarantee": "TurnOwnership",
+  "driver": "execution",
+  "suite": "ExecutionHandoffTest",
+  "actors": ["sender", "reporter", "competitor"],
+  "cycle": "none",
+  "coverage": ["queued", "removed", "blocked-reporter"],
+  "inputs": ["queue", "remove", "report", "finish"],
+  "checkpoints": ["queued", "removed", "reporting", "finished"],
+  "histories": [
+    ["pending/busy", "pending/busy", "pending/free", "cancelled-none/free"]
+  ]
+}

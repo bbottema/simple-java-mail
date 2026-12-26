@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "retry-stop-first",
+  "model": "RetryTurns",
+  "variant": "stop-first",
+  "bounds": {"attempts": 3, "waiting": 1},
+  "constants": {"Guard": "All", "StopOverridesAcceptance": false, "ReleaseBeforeReporting": false, "Fault": "none"},
+  "source": "RetryTurns-Safety",
+  "guarantee": "StopAndReceipt",
+  "driver": "retry-turn",
+  "suite": "RetryTurnTest",
+  "actors": ["sender", "timer", "executor", "competitor"],
+  "cycle": "none",
+  "coverage": ["retry", "stop-first"],
+  "inputs": ["start", "reserve", "cancel", "fire", "finish"],
+  "checkpoints": ["first", "claim", "terminal"],
+  "histories": [
+    ["1/parked", "only", "1/cancelled-451"]
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "close-borrowed",
+  "model": "ExecutionDependencies",
+  "variant": "borrowed",
+  "bounds": {"workers": 1, "queue": 1, "emails": 2},
+  "constants": {"Arrangement": "borrowed", "CloseMode": "wait", "Fault": "none", "OtherWork": false},
+  "source": "ExecutionDependencies-Guarded",
+  "guarantee": "ObserverReturns",
+  "driver": "close",
+  "suite": "ExecutionDependenciesTest",
+  "actors": ["initiator", "participant", "observer"],
+  "cycle": "none",
+  "coverage": ["inline", "borrowed"],
+  "inputs": ["observe", "borrow", "guard", "continue", "check"],
+  "checkpoints": ["peer", "close", "result"],
+  "histories": [
+    ["queued", "rejected", "open"]
+  ]
+}

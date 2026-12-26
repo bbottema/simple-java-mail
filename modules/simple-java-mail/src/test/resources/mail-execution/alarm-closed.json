@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "alarm-closed",
+  "model": "AlarmInstallation",
+  "variant": "correct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct"},
+  "source": "AlarmInstallation-Safety",
+  "guarantee": "Conservation",
+  "driver": "timer",
+  "suite": "AlarmInstallationConformanceTest",
+  "actors": ["direct"],
+  "cycle": "none",
+  "coverage": ["shutdown", "before-request"],
+  "inputs": ["shutdown"],
+  "checkpoints": ["closed"],
+  "histories": [
+    ["draining/free"]
+  ]
+}

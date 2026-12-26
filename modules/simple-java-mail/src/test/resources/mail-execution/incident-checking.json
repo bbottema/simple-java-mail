@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "incident-checking",
+  "model": "Incident",
+  "variant": "correct",
+  "bounds": {"observations": 2},
+  "constants": {"Variant": "correct"},
+  "source": "Incident-Forget",
+  "guarantee": "NoBypass",
+  "driver": "incident",
+  "suite": "IncidentTest",
+  "actors": ["first", "second", "caller"],
+  "cycle": "none",
+  "coverage": ["policy", "checking"],
+  "inputs": ["auth", "due", "ask-cert"],
+  "checkpoints": ["decision"],
+  "histories": [
+    ["blocked"]
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "incident-cleanup",
+  "model": "Incident",
+  "variant": "correct",
+  "bounds": {"observations": 2},
+  "constants": {"Variant": "correct"},
+  "source": "Incident-Safety",
+  "guarantee": "NoBypass",
+  "driver": "incident",
+  "suite": "IncidentTest",
+  "actors": ["first", "second", "caller"],
+  "cycle": "none",
+  "coverage": ["policy", "cleanup"],
+  "inputs": ["cleanup", "outage", "ask-both"],
+  "checkpoints": ["decision"],
+  "histories": [
+    ["blocked"]
+  ]
+}

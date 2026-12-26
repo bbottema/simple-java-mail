@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "close-shared-siblings",
+  "model": "SharedClose",
+  "variant": "siblings",
+  "bounds": {"workers": 2, "queue": 2, "targets": 2},
+  "constants": {"Mode": "siblings", "Fault": "none"},
+  "source": "SharedClose-Siblings",
+  "guarantee": "Settles",
+  "driver": "shared-close",
+  "suite": "SharedCloseTest",
+  "actors": ["first", "second", "executor"],
+  "cycle": "none",
+  "coverage": ["inline", "competing", "siblings"],
+  "inputs": ["siblings", "first", "second", "run-b", "run-c", "check"],
+  "checkpoints": ["first", "second", "result"],
+  "histories": [
+    ["waiting", "refused", "finished"]
+  ]
+}

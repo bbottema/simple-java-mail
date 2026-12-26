@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "fifo-live-successor",
+  "model": "AdmissionHandoff",
+  "variant": "correct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct"},
+  "source": "AdmissionHandoff-Safety",
+  "guarantee": "RespectWaiters",
+  "driver": "live-fifo",
+  "suite": "AdmissionHandoffTest",
+  "actors": ["billing", "orders", "direct", "newcomer"],
+  "cycle": "none",
+  "coverage": ["live", "successor", "newcomer"],
+  "inputs": ["join", "queue-direct", "release", "first", "second", "orders"],
+  "checkpoints": ["immediate", "first", "second", "successor"],
+  "histories": [
+    ["blocked", "billing", "direct", "orders"]
+  ]
+}

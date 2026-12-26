@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "callbacks-resume-reject",
+  "model": "Dispatch",
+  "variant": "current",
+  "bounds": {"places": 2, "parallelism": 2},
+  "constants": {"Limit": 2, "Variant": "current"},
+  "source": "Dispatch-Parallel",
+  "guarantee": "ResumeRechecks",
+  "driver": "callbacks",
+  "suite": "CallbackOverlapTest",
+  "actors": ["old", "fresh"],
+  "cycle": "none",
+  "coverage": ["resume", "reject"],
+  "inputs": ["offer", "reject", "pause", "resume", "probe"],
+  "checkpoints": ["refused", "probe"],
+  "histories": [
+    ["0", "entered"]
+  ]
+}

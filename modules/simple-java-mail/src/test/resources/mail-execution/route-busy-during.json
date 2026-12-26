@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "route-busy-during",
+  "model": "Routing",
+  "variant": "warm",
+  "bounds": {"members": 3, "waitSeconds": 4},
+  "constants": {"Members": 3, "Denied": false, "WaitBudget": 1, "BRegisteredFirst": false, "StaleOrder": false, "ForgetExclusion": false},
+  "source": "Routing-Safety",
+  "guarantee": "ChoosesAvailablePeer",
+  "driver": "route",
+  "suite": "RoutingConformanceTest",
+  "actors": ["sender", "A", "B", "C", "outside"],
+  "cycle": "none",
+  "coverage": ["room", "during-setup", "reused"],
+  "inputs": ["select", "prepare", "connect", "occupy-b", "refuse-a", "complete"],
+  "checkpoints": ["bound", "result"],
+  "histories": [
+    ["A", "C/Accepted"]
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "expiry-early-reuse",
+  "model": "ReservationExpiry",
+  "variant": "callback",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct", "Callback": true},
+  "source": "ReservationExpiry-Callback",
+  "guarantee": "NoLateEntry",
+  "driver": "expiry",
+  "suite": "ReservationExpiryTest",
+  "actors": ["owner", "timer", "successor"],
+  "cycle": "none",
+  "coverage": ["callback", "early-reuse"],
+  "inputs": ["request", "retire", "claim", "install", "elapse", "fire", "release"],
+  "checkpoints": ["installing", "registration", "successor", "installation", "alarm", "released"],
+  "histories": [
+    ["busy", "closed", "busy", "skipped", "busy", "free"]
+  ]
+}

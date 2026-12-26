@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "incident-late",
+  "model": "Incident",
+  "variant": "correct",
+  "bounds": {"observations": 2},
+  "constants": {"Variant": "correct"},
+  "source": "Incident-Late",
+  "guarantee": "NoBypass",
+  "driver": "incident",
+  "suite": "IncidentTest",
+  "actors": ["first", "second", "caller"],
+  "cycle": "none",
+  "coverage": ["policy", "late"],
+  "inputs": ["auth", "due", "late", "ask-cert"],
+  "checkpoints": ["decision"],
+  "histories": [
+    ["blocked"]
+  ]
+}

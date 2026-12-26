@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "expiry-no-probe",
+  "model": "ReservationExpiry",
+  "variant": "callback",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct", "Callback": true},
+  "source": "ReservationExpiry-Callback",
+  "guarantee": "TimeLimitsEntry",
+  "driver": "expiry",
+  "suite": "ReservationExpiryTest",
+  "actors": ["owner", "timer", "successor"],
+  "cycle": "none",
+  "coverage": ["callback", "no-probe"],
+  "inputs": ["request", "elapse", "install", "claim", "fire", "release"],
+  "checkpoints": ["installing", "installation", "successor", "alarm", "released"],
+  "histories": [
+    ["busy", "skipped", "busy", "busy", "free"]
+  ]
+}

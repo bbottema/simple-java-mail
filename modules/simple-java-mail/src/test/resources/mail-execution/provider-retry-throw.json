@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "provider-retry-throw",
+  "model": "ProviderEvidence",
+  "variant": "correct",
+  "bounds": {"attempts": 3},
+  "constants": {"Attempts": 3, "Variant": "correct"},
+  "source": "ProviderEvidence-Stale",
+  "guarantee": "FreshEntry",
+  "driver": "evidence",
+  "suite": "ProviderEvidenceTest",
+  "actors": ["sender", "provider"],
+  "cycle": "none",
+  "coverage": ["submission", "retry-throw"],
+  "inputs": ["refuse", "release", "throw", "release", "finish"],
+  "checkpoints": ["outcome"],
+  "histories": [
+    ["2/none/failure"]
+  ]
+}

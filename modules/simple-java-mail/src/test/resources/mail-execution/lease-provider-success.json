@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "lease-provider-success",
+  "model": "LeaseHealth",
+  "variant": "correct",
+  "bounds": {"emails": 2},
+  "constants": {"Variant": "correct"},
+  "source": "LeaseHealth-Safety",
+  "guarantee": "NeverRehabilitate",
+  "driver": "lease-health",
+  "suite": "LeaseHealthTest",
+  "actors": ["callback", "borrower"],
+  "cycle": "none",
+  "coverage": ["pinned", "provider-success"],
+  "inputs": ["provider", "success", "borrow"],
+  "checkpoints": ["transport"],
+  "histories": [
+    ["fresh"]
+  ]
+}

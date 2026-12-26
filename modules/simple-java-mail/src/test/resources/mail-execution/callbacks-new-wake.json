@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "callbacks-new-wake",
+  "model": "Dispatch",
+  "variant": "current",
+  "bounds": {"places": 2, "parallelism": 2},
+  "constants": {"Limit": 2, "Variant": "current"},
+  "source": "Dispatch-Reach",
+  "guarantee": "NoLostWake",
+  "driver": "callbacks",
+  "suite": "CallbackOverlapTest",
+  "actors": ["old", "fresh"],
+  "cycle": "none",
+  "coverage": ["overlap", "new-wake"],
+  "inputs": ["start", "wake", "overlap", "old-empty", "wake", "fresh-empty", "probe", "opening", "recover", "restart"],
+  "checkpoints": ["first", "overlap", "old-left", "fresh-left", "probe", "opening", "recovery", "restart"],
+  "histories": [
+    ["1", "2", "1", "0", "entered", "quiet", "quiet", "entered"]
+  ]
+}

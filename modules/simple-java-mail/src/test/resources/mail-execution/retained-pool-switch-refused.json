@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "retained-pool-switch-refused",
+  "model": "RetainedPoolJoin",
+  "variant": "correct",
+  "bounds": {"emails": 2, "places": 1},
+  "constants": {"Variant": "correct", "Fault": "none"},
+  "source": "RetainedPoolJoin-Skip",
+  "guarantee": "PrefixChecked",
+  "driver": "retained-pool",
+  "suite": "RetainedPoolJoinTest",
+  "actors": ["batch", "borrower"],
+  "cycle": "none",
+  "coverage": ["recovery", "middle", "strict-primary"],
+  "inputs": ["middle", "deny", "discard"],
+  "checkpoints": ["selected", "result"],
+  "histories": [
+    ["C", "refused/BC"]
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "retained-drain-recovered",
+  "model": "RetainedScope",
+  "variant": "chain",
+  "bounds": {"emails": 2},
+  "constants": {"Variant": "correct"},
+  "source": "RetainedScope-Safety",
+  "guarantee": "ReplacementReleased",
+  "driver": "retained",
+  "suite": "RetainedScopeTest",
+  "actors": ["A", "B", "C"],
+  "cycle": "none",
+  "coverage": ["batch", "recover", "drain"],
+  "inputs": ["batch", "first", "recover", "drain", "next", "finish"],
+  "checkpoints": ["first", "drain", "next", "finish"],
+  "histories": [
+    ["C", "waiting", "A", "released"]
+  ]
+}

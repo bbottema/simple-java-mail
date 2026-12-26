@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "expiry-before-drain",
+  "model": "ReservationExpiry",
+  "variant": "direct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct", "Callback": false},
+  "source": "ReservationExpiry-Safety",
+  "guarantee": "ExpiryWins",
+  "driver": "expiry",
+  "suite": "ReservationExpiryTest",
+  "actors": ["owner", "timer", "successor"],
+  "cycle": "none",
+  "coverage": ["direct", "before-drain"],
+  "inputs": ["request", "install", "elapse", "fire", "shutdown", "consume"],
+  "checkpoints": ["installing", "installation", "alarm", "shutdown", "transfer"],
+  "histories": [
+    ["busy", "returned", "free", "EXECUTOR_SHUT_DOWN", "RESERVATION_EXPIRED"]
+  ]
+}

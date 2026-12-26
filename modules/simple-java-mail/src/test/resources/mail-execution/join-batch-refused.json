@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "join-batch-refused",
+  "model": "BatchRetryJoin",
+  "variant": "correct",
+  "bounds": {"emails": 2, "attempts": 2},
+  "constants": {"Variant": "correct", "Fault": "none"},
+  "source": "BatchRetryJoin-Safety",
+  "guarantee": "MiddleGuard",
+  "driver": "batch-retry",
+  "suite": "BatchRetryJoinTest",
+  "actors": ["initiator", "middle", "destination"],
+  "cycle": "none",
+  "coverage": ["retained", "second-email", "close", "refused"],
+  "inputs": ["first", "wait", "close", "refuse", "report", "finish"],
+  "checkpoints": ["gap", "worker", "draining", "result"],
+  "histories": [
+    ["first", "guarded", "waiting", "failure/550/3"]
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "expiry-install-late",
+  "model": "ReservationExpiry",
+  "variant": "direct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct", "Callback": false},
+  "source": "ReservationExpiry-Safety",
+  "guarantee": "TimeLimitsConsumption",
+  "driver": "expiry",
+  "suite": "ReservationExpiryTest",
+  "actors": ["owner", "timer", "successor"],
+  "cycle": "none",
+  "coverage": ["direct", "install-late"],
+  "inputs": ["request", "elapse", "claim", "install", "consume", "fire", "release"],
+  "checkpoints": ["installing", "successor", "installation", "transfer", "alarm", "released"],
+  "histories": [
+    ["busy", "busy", "returned", "RESERVATION_EXPIRED", "busy", "free"]
+  ]
+}

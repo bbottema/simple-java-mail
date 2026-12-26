@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "recovery-independent",
+  "model": "Recovery",
+  "variant": "correct",
+  "bounds": {"claimants": 2, "background": 1},
+  "constants": {"Variant": "correct"},
+  "source": "Recovery-Safety",
+  "guarantee": "OlderCannotOverrule",
+  "driver": "recovery",
+  "suite": "RecoveryConformanceTest",
+  "actors": ["a", "b", "background"],
+  "cycle": "none",
+  "coverage": ["independent", "late"],
+  "inputs": ["outage", "due", "claim-a", "independent", "connected-a", "background-failed"],
+  "checkpoints": ["incident", "eligible", "first", "independent", "first-reply", "allocation"],
+  "histories": [
+    ["cooling", "due", "claimed", "ready", "ready", "ready"]
+  ]
+}

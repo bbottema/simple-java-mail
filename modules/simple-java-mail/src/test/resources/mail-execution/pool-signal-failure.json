@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "pool-signal-failure",
+  "model": "PoolCheck",
+  "variant": "current",
+  "bounds": {"places": 1},
+  "constants": {"Variant": "current"},
+  "source": "PoolCheck-Safety",
+  "guarantee": "RefreshAfterChange",
+  "driver": "pool-recheck",
+  "suite": "PoolRecheckTest",
+  "actors": ["listener", "successor"],
+  "cycle": "none",
+  "coverage": ["signal", "final", "failure"],
+  "inputs": ["inspect", "signal", "failure", "opening", "restart"],
+  "checkpoints": ["final-check", "reply", "opening", "restart"],
+  "histories": [
+    ["checking", "skipped", "entered", "entered"]
+  ]
+}

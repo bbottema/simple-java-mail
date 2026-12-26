@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "listener-abandoned",
+  "model": "Admission",
+  "variant": "correct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct"},
+  "source": "Admission-Wait",
+  "guarantee": "EventuallyRetired",
+  "driver": "listener",
+  "suite": "AdmissionConformanceTest",
+  "actors": ["listener"],
+  "cycle": "stutter",
+  "coverage": ["stuttering", "late-task"],
+  "inputs": ["queue-callback", "retire", "run-late"],
+  "checkpoints": ["queued", "retired", "detached"],
+  "histories": [
+    ["open/free", "retired/free", "retired/free"]
+  ]
+}

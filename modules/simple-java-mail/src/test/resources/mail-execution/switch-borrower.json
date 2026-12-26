@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "switch-borrower",
+  "model": "BatchSwitch",
+  "variant": "correct",
+  "bounds": {"emails": 2, "leases": 2},
+  "constants": {"Variant": "correct"},
+  "source": "BatchSwitch-Stale",
+  "guarantee": "FenceBorrower",
+  "driver": "switch",
+  "suite": "BatchSwitchTest",
+  "actors": ["A", "B", "C", "borrower"],
+  "cycle": "none",
+  "coverage": ["replacement", "borrower"],
+  "inputs": ["acquire", "publish", "release", "borrow", "cancel-late", "settle", "finish"],
+  "checkpoints": ["room", "borrower", "result"],
+  "histories": [
+    ["busy", "live", "cancelled/one/free"]
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "incident-failed",
+  "model": "Incident",
+  "variant": "correct",
+  "bounds": {"observations": 2},
+  "constants": {"Variant": "correct"},
+  "source": "Incident-Recheck",
+  "guarantee": "NoBypass",
+  "driver": "incident",
+  "suite": "IncidentTest",
+  "actors": ["first", "second", "caller"],
+  "cycle": "none",
+  "coverage": ["policy", "failed"],
+  "inputs": ["auth", "due", "failed", "ask-cert"],
+  "checkpoints": ["decision"],
+  "histories": [
+    ["blocked"]
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "history-accept-release",
+  "model": "AttemptCleanup",
+  "variant": "correct",
+  "bounds": {"attempts": 2},
+  "constants": {"Attempts": 2, "Variant": "correct"},
+  "source": "AttemptCleanup-Safety",
+  "guarantee": "HistoryIndependent",
+  "driver": "history",
+  "suite": "HistoryDecisionTest",
+  "actors": ["provider", "recorder"],
+  "cycle": "none",
+  "coverage": ["optional-history", "accept", "release"],
+  "inputs": ["accept", "fail-history", "release", "settle"],
+  "checkpoints": ["decision"],
+  "histories": [
+    ["success"]
+  ]
+}

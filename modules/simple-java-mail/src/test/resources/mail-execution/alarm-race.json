@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "id": "alarm-race",
+  "model": "AlarmInstallation",
+  "variant": "correct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct"},
+  "source": "AlarmInstallation-Safety",
+  "guarantee": "AlarmRejection",
+  "driver": "timer",
+  "suite": "AlarmInstallationConformanceTest",
+  "actors": ["direct"],
+  "cycle": "none",
+  "coverage": ["rejection", "shutdown"],
+  "inputs": ["request", "race-reject"],
+  "checkpoints": ["installing", "decision", "rejection", "settled"],
+  "histories": [
+    ["held", "released", "scheduler-rejected", "draining/free"],
+    ["held", "revoked", "mailer-closed", "draining/free"]
+  ]
+}

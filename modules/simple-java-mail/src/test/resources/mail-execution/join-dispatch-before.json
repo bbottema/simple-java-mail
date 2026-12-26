@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "join-dispatch-before",
+  "model": "DispatchAdmissionJoin",
+  "variant": "correct",
+  "bounds": {"listeners": 2, "places": 1},
+  "constants": {"Limit": 1, "Variant": "fifo", "Fault": "none"},
+  "source": "DispatchAdmissionJoin-Progress",
+  "guarantee": "BothOffered",
+  "driver": "dispatch-admission",
+  "suite": "DispatchAdmissionJoinTest",
+  "actors": ["Billing", "Orders"],
+  "cycle": "none",
+  "coverage": ["one-place", "before-scan"],
+  "inputs": ["offer", "hold", "release", "next"],
+  "checkpoints": ["first", "owner", "returned", "next"],
+  "histories": [
+    ["Billing", "Billing", "free", "Orders"]
+  ]
+}

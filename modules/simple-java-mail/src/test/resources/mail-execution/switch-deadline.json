@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "switch-deadline",
+  "model": "BatchSwitch",
+  "variant": "correct",
+  "bounds": {"emails": 2, "leases": 2},
+  "constants": {"Variant": "correct"},
+  "source": "BatchSwitch-Safety",
+  "guarantee": "NoReadAfterStop",
+  "driver": "switch",
+  "suite": "BatchSwitchTest",
+  "actors": ["A", "B", "C", "borrower"],
+  "cycle": "none",
+  "coverage": ["replacement", "deadline"],
+  "inputs": ["acquire", "publish", "drain", "deadline", "release", "settle", "finish"],
+  "checkpoints": ["room", "middle", "result"],
+  "histories": [
+    ["busy", "waiting", "deadline/one/free"]
+  ]
+}

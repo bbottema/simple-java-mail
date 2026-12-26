@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "retained-pool-switch-late",
+  "model": "RetainedPoolJoin",
+  "variant": "correct",
+  "bounds": {"emails": 2, "places": 1},
+  "constants": {"Variant": "correct", "Fault": "none"},
+  "source": "RetainedPoolJoin-Reopen",
+  "guarantee": "RemainderSent",
+  "driver": "retained-pool",
+  "suite": "RetainedPoolJoinTest",
+  "actors": ["batch", "borrower"],
+  "cycle": "none",
+  "coverage": ["recovery", "middle", "retiring"],
+  "inputs": ["middle", "adopt", "late"],
+  "checkpoints": ["selected", "result"],
+  "histories": [
+    ["C", "accepted/CB"]
+  ]
+}

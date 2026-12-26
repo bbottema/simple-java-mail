@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "expiry-spent",
+  "model": "ReservationExpiry",
+  "variant": "direct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct", "Callback": false},
+  "source": "ReservationExpiry-Safety",
+  "guarantee": "Conservation",
+  "driver": "expiry",
+  "suite": "ReservationExpiryTest",
+  "actors": ["owner", "timer", "successor"],
+  "cycle": "none",
+  "coverage": ["direct", "spent"],
+  "inputs": ["request", "install", "consume", "elapse", "fire", "finish", "claim", "release"],
+  "checkpoints": ["installing", "installation", "transfer", "alarm", "finished", "successor", "released"],
+  "histories": [
+    ["busy", "returned", "sent", "busy", "free", "busy", "free"]
+  ]
+}

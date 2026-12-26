@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "retained-pool-refusal",
+  "model": "RetainedPoolJoin",
+  "variant": "correct",
+  "bounds": {"emails": 2, "places": 1},
+  "constants": {"Variant": "correct", "Fault": "none"},
+  "source": "RetainedPoolJoin-First",
+  "guarantee": "PrefixChecked",
+  "driver": "retained-pool",
+  "suite": "RetainedPoolJoinTest",
+  "actors": ["batch", "borrower"],
+  "cycle": "none",
+  "coverage": ["recovery", "busy", "strict-middle"],
+  "inputs": ["busy", "refuse", "stop"],
+  "checkpoints": ["selected", "result"],
+  "histories": [
+    ["C", "C/one"]
+  ]
+}

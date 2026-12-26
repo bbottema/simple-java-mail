@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "incident-cert-outage",
+  "model": "Incident",
+  "variant": "correct",
+  "bounds": {"observations": 2},
+  "constants": {"Variant": "correct"},
+  "source": "Incident-Safety",
+  "guarantee": "NoBypass",
+  "driver": "incident",
+  "suite": "IncidentTest",
+  "actors": ["first", "second", "caller"],
+  "cycle": "none",
+  "coverage": ["policy", "cert-outage"],
+  "inputs": ["cert", "outage", "ask-auth"],
+  "checkpoints": ["decision"],
+  "histories": [
+    ["blocked"]
+  ]
+}

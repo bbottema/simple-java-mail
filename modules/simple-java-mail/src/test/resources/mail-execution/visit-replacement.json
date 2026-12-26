@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "visit-replacement",
+  "model": "RecheckVisit",
+  "variant": "correct",
+  "bounds": {"attempts": 2, "interval": 10},
+  "constants": {"Variant": "correct"},
+  "source": "RecheckVisit-Stale",
+  "guarantee": "ReplacementOwns",
+  "driver": "visit",
+  "suite": "RecheckVisitTest",
+  "actors": ["owner", "independent", "replacement"],
+  "cycle": "none",
+  "coverage": ["cancel", "replace", "late"],
+  "inputs": ["refuse", "cancel", "replace", "late", "independent"],
+  "checkpoints": ["retired", "replacement", "late", "independent"],
+  "histories": [
+    ["waiting", "owned", "owned", "owned"]
+  ]
+}

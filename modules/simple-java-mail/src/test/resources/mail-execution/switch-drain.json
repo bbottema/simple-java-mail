@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "switch-drain",
+  "model": "BatchSwitch",
+  "variant": "correct",
+  "bounds": {"emails": 2, "leases": 2},
+  "constants": {"Variant": "correct"},
+  "source": "BatchSwitch-Early",
+  "guarantee": "KeepMiddle",
+  "driver": "switch",
+  "suite": "BatchSwitchTest",
+  "actors": ["A", "B", "C", "borrower"],
+  "cycle": "none",
+  "coverage": ["replacement", "drain"],
+  "inputs": ["acquire", "drain", "publish", "release", "settle", "finish"],
+  "checkpoints": ["middle", "room", "result"],
+  "histories": [
+    ["waiting", "busy", "accepted/two/free"]
+  ]
+}

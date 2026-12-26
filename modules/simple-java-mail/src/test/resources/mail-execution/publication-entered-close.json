@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "publication-entered-close",
+  "model": "Dispatch",
+  "variant": "current",
+  "bounds": {"places": 1},
+  "constants": {"Limit": 1, "Variant": "current"},
+  "source": "Dispatch-Parallel",
+  "guarantee": "NoLateEntry",
+  "driver": "publication",
+  "suite": "ListenerPublicationTest",
+  "actors": ["callback", "sibling", "successor"],
+  "cycle": "none",
+  "coverage": ["withdraw", "entered-close"],
+  "inputs": ["schedule", "hold", "close", "exit", "probe"],
+  "checkpoints": ["retirement", "returned", "probe"],
+  "histories": [
+    ["pending", "once", "quiet"]
+  ]
+}

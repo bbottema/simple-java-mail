@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "retry-late-task",
+  "model": "RetryTurns",
+  "variant": "late-task",
+  "bounds": {"attempts": 3, "waiting": 1},
+  "constants": {"Guard": "All", "StopOverridesAcceptance": false, "ReleaseBeforeReporting": false, "Fault": "none"},
+  "source": "RetryTurns-OldTask",
+  "guarantee": "ObsoleteTask",
+  "driver": "retry-turn",
+  "suite": "RetryTurnTest",
+  "actors": ["sender", "timer", "executor", "competitor"],
+  "cycle": "none",
+  "coverage": ["retry", "late-task"],
+  "inputs": ["start", "repeat", "fire", "late-throw", "old-task", "accept", "finish"],
+  "checkpoints": ["first", "second", "stale-task", "terminal"],
+  "histories": [
+    ["1/parked", "2/parked", "2/parked", "3/accepted"]
+  ]
+}

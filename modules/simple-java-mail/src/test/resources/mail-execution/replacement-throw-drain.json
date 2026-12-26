@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "replacement-throw-drain",
+  "model": "WorkerReplacement",
+  "variant": "correct",
+  "bounds": {"workers": 1, "queue": 1},
+  "constants": {"QueueSize": 1, "Variant": "correct"},
+  "source": "WorkerReplacement-Safety",
+  "guarantee": "NoStrandedTurn",
+  "driver": "replacement",
+  "suite": "WorkerReplacementTest",
+  "actors": ["owner", "sender", "competitor"],
+  "cycle": "none",
+  "coverage": ["buffered", "throw-drain"],
+  "inputs": ["occupy", "queue", "drain", "crash", "throw", "finish"],
+  "checkpoints": ["queued", "draining", "replacement", "result"],
+  "histories": [
+    ["1/busy", "waiting", "retired", "unavailable/0"]
+  ]
+}

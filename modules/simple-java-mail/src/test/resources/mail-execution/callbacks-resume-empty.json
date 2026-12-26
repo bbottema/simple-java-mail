@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "callbacks-resume-empty",
+  "model": "Dispatch",
+  "variant": "current",
+  "bounds": {"places": 2, "parallelism": 2},
+  "constants": {"Limit": 2, "Variant": "current"},
+  "source": "Dispatch-Parallel",
+  "guarantee": "EmptyNeedsWake",
+  "driver": "callbacks",
+  "suite": "CallbackOverlapTest",
+  "actors": ["old", "fresh"],
+  "cycle": "none",
+  "coverage": ["resume", "empty"],
+  "inputs": ["start", "old-empty", "pause", "resume", "probe"],
+  "checkpoints": ["first", "old-left", "probe"],
+  "histories": [
+    ["1", "0", "quiet"]
+  ]
+}

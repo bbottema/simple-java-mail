@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "listener-mixed-during",
+  "model": "MixedListeners",
+  "variant": "correct",
+  "bounds": {"places": 1, "connections": 1},
+  "constants": {"Fault": "none", "Outside": false, "Stall": false},
+  "source": "MixedListeners-Drop",
+  "guarantee": "KeepOpening",
+  "driver": "mixed-listeners",
+  "suite": "MixedListenerReplayTest",
+  "actors": ["Orders", "Bulk", "borrower"],
+  "cycle": "none",
+  "coverage": ["one-place", "mixed", "late-reply"],
+  "inputs": ["start", "hold", "read", "release", "publish", "offer", "run"],
+  "checkpoints": ["first", "held", "returned", "next", "handler"],
+  "histories": [
+    ["Bulk", "both", "both", "Orders", "entered"]
+  ]
+}

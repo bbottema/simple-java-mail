@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "close-borrower",
+  "model": "ExecutionDependencies",
+  "variant": "borrowerSelf",
+  "bounds": {"workers": 1, "queue": 1, "emails": 2},
+  "constants": {"Arrangement": "borrowerSelf", "CloseMode": "wait", "Fault": "none", "OtherWork": false},
+  "source": "ExecutionDependencies-Operation",
+  "guarantee": "ObserverReturns",
+  "driver": "close",
+  "suite": "ExecutionDependenciesTest",
+  "actors": ["initiator", "participant", "observer"],
+  "cycle": "none",
+  "coverage": ["inline", "borrowerSelf"],
+  "inputs": ["prior", "observe", "guard", "return", "check"],
+  "checkpoints": ["peer", "close", "result"],
+  "histories": [
+    ["done", "rejected", "open"]
+  ]
+}

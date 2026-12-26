@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "provider-limit-cancel",
+  "model": "ProviderEvidence",
+  "variant": "correct",
+  "bounds": {"attempts": 3},
+  "constants": {"Attempts": 3, "Variant": "correct"},
+  "source": "ProviderEvidence-Safety",
+  "guarantee": "OwnReceipt",
+  "driver": "evidence",
+  "suite": "ProviderEvidenceTest",
+  "actors": ["sender", "provider"],
+  "cycle": "none",
+  "coverage": ["submission", "limit-cancel"],
+  "inputs": ["limit", "cancel", "finish"],
+  "checkpoints": ["outcome"],
+  "histories": [
+    ["0/none/cancelled"]
+  ]
+}

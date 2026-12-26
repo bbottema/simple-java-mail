@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "watch-recovery",
+  "model": "WatchLifetime",
+  "variant": "correct",
+  "bounds": {"watches": 2},
+  "constants": {"Variant": "correct"},
+  "source": "WatchLifetime-Safety",
+  "guarantee": "SubscriptionsLive",
+  "driver": "watch",
+  "suite": "WatchLifetimeTest",
+  "actors": ["owner", "peer", "replacement"],
+  "cycle": "none",
+  "coverage": ["fallback", "primary"],
+  "inputs": ["switch", "failure", "recover", "retire"],
+  "checkpoints": ["recovery", "detached"],
+  "histories": [
+    ["owner", "quiet"]
+  ]
+}

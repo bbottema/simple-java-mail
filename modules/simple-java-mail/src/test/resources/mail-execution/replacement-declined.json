@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "replacement-declined",
+  "model": "WorkerReplacement",
+  "variant": "correct",
+  "bounds": {"workers": 1, "queue": 1},
+  "constants": {"QueueSize": 1, "Variant": "correct"},
+  "source": "WorkerReplacement-Stranded",
+  "guarantee": "NoStrandedTurn",
+  "driver": "replacement",
+  "suite": "WorkerReplacementTest",
+  "actors": ["owner", "sender", "competitor"],
+  "cycle": "none",
+  "coverage": ["buffered", "declined"],
+  "inputs": ["occupy", "queue", "crash", "decline", "finish"],
+  "checkpoints": ["queued", "replacement", "result"],
+  "histories": [
+    ["1/busy", "retired", "unavailable/0"]
+  ]
+}

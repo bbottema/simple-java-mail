@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "execution-finished-before-pickup",
+  "model": "SendRetry",
+  "variant": "late-pickup",
+  "bounds": {"workers": 1, "queue": 0},
+  "constants": {"Workers": 1, "QueueCapacity": 0, "OtherPlaces": 0, "Guard": "All", "ReleaseBeforeReporting": false, "StopOverridesAcceptance": false},
+  "source": "SendRetry-Safety",
+  "guarantee": "TurnOwnership",
+  "driver": "execution",
+  "suite": "ExecutionHandoffTest",
+  "actors": ["sender", "reporter", "competitor"],
+  "cycle": "none",
+  "coverage": ["queued", "reported", "worker-exit"],
+  "inputs": ["queue", "cancel", "finish", "pickup"],
+  "checkpoints": ["assigned", "reporting", "finished", "exited"],
+  "histories": [
+    ["pending/busy", "pending/busy", "cancelled-none/busy", "cancelled-none/free"]
+  ]
+}

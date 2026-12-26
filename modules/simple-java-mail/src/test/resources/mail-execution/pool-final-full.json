@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "pool-final-full",
+  "model": "PoolCheck",
+  "variant": "current",
+  "bounds": {"places": 1},
+  "constants": {"Variant": "current"},
+  "source": "PoolCheck-Safety",
+  "guarantee": "FullRetainsDemand",
+  "driver": "pool-recheck",
+  "suite": "PoolRecheckTest",
+  "actors": ["listener", "successor"],
+  "cycle": "none",
+  "coverage": ["final", "full"],
+  "inputs": ["inspect", "full", "opening", "recover", "restart"],
+  "checkpoints": ["final-check", "reply", "opening", "recovery", "restart"],
+  "histories": [
+    ["checking", "skipped", "entered", "quiet", "entered"]
+  ]
+}

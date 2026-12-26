@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "incident-both",
+  "model": "Incident",
+  "variant": "correct",
+  "bounds": {"observations": 2},
+  "constants": {"Variant": "correct"},
+  "source": "Incident-Safety",
+  "guarantee": "PermitAuthorized",
+  "driver": "incident",
+  "suite": "IncidentTest",
+  "actors": ["first", "second", "caller"],
+  "cycle": "none",
+  "coverage": ["policy", "both"],
+  "inputs": ["cert", "auth", "ask-both"],
+  "checkpoints": ["decision"],
+  "histories": [
+    ["skip"]
+  ]
+}

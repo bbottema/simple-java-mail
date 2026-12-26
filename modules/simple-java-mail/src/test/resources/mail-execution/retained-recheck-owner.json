@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "retained-recheck-owner",
+  "model": "RetainedScope",
+  "variant": "chain",
+  "bounds": {"emails": 2},
+  "constants": {"Variant": "correct"},
+  "source": "RetainedScope-Guard",
+  "guarantee": "RecheckGuarded",
+  "driver": "retained",
+  "suite": "RetainedScopeTest",
+  "actors": ["A", "B", "C"],
+  "cycle": "none",
+  "coverage": ["batch", "recover", "self-wait"],
+  "inputs": ["batch", "first", "recover", "self-close", "next", "finish"],
+  "checkpoints": ["first", "owner", "next", "finish"],
+  "histories": [
+    ["C", "guarded", "A", "released"]
+  ]
+}

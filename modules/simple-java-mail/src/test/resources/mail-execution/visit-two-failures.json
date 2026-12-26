@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "visit-two-failures",
+  "model": "RecheckVisit",
+  "variant": "correct",
+  "bounds": {"attempts": 2, "interval": 10},
+  "constants": {"Variant": "correct"},
+  "source": "RecheckVisit-Twice",
+  "guarantee": "SingleBackoff",
+  "driver": "visit",
+  "suite": "RecheckVisitTest",
+  "actors": ["owner", "independent", "replacement"],
+  "cycle": "none",
+  "coverage": ["retry", "timing"],
+  "inputs": ["refuse", "refuse", "end", "due"],
+  "checkpoints": ["before", "next"],
+  "histories": [
+    ["waiting", "due"]
+  ]
+}

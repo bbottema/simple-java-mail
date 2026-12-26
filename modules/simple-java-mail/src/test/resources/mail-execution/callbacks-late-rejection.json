@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "callbacks-late-rejection",
+  "model": "Dispatch",
+  "variant": "current",
+  "bounds": {"places": 2, "parallelism": 2},
+  "constants": {"Limit": 2, "Variant": "current"},
+  "source": "Dispatch-Parallel",
+  "guarantee": "NoLostWake",
+  "driver": "callbacks",
+  "suite": "CallbackOverlapTest",
+  "actors": ["old", "fresh"],
+  "cycle": "none",
+  "coverage": ["demand", "late-rejection"],
+  "inputs": ["offer", "wake", "reject", "probe", "opening", "recover", "restart"],
+  "checkpoints": ["refused", "probe", "opening", "recovery", "restart"],
+  "histories": [
+    ["0", "entered", "quiet", "quiet", "entered"]
+  ]
+}

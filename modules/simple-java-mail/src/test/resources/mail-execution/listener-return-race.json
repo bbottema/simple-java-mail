@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "id": "listener-return-race",
+  "model": "Admission",
+  "variant": "correct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct"},
+  "source": "Admission-Safety",
+  "guarantee": "RetirementReturnsGrants",
+  "driver": "listener",
+  "suite": "AdmissionConformanceTest",
+  "actors": ["listener"],
+  "cycle": "none",
+  "coverage": ["unused", "retirement"],
+  "inputs": ["enter", "race-return"],
+  "checkpoints": ["entered", "first", "retired"],
+  "histories": [
+    ["open/held", "closing/held", "retired/free"],
+    ["open/held", "open/free", "retired/free"]
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "alarm-waiting",
+  "model": "AlarmInstallation",
+  "variant": "correct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct"},
+  "source": "AlarmInstallation-Safety",
+  "guarantee": "Conservation",
+  "driver": "timer",
+  "suite": "AlarmInstallationConformanceTest",
+  "actors": ["direct"],
+  "cycle": "none",
+  "coverage": ["shutdown", "before-grant"],
+  "inputs": ["queue-timed", "shutdown"],
+  "checkpoints": ["waiting", "closed"],
+  "histories": [
+    ["free", "draining/free"]
+  ]
+}

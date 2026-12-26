@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "rate-pool-repeat",
+  "model": "RatePoolJoin",
+  "variant": "correct",
+  "bounds": {"places": 1, "turns": 1},
+  "constants": {"Fault": "none"},
+  "source": "RatePoolJoin-Progress",
+  "guarantee": "TurnKept",
+  "driver": "rate-pool",
+  "suite": "RatePoolJoinTest",
+  "actors": ["sender", "holder", "peer"],
+  "cycle": "none",
+  "coverage": ["reentry", "current-grant", "second-miss"],
+  "inputs": ["miss", "peer", "return", "finish", "lose", "send"],
+  "checkpoints": ["preparing", "after-return", "resumed", "again", "released"],
+  "histories": [
+    ["peer", "peer", "sender", "sender", "free"]
+  ]
+}

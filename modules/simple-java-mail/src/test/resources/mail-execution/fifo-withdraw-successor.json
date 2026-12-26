@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "fifo-withdraw-successor",
+  "model": "AdmissionHandoff",
+  "variant": "correct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct"},
+  "source": "AdmissionHandoff-Safety",
+  "guarantee": "RespectWaiters",
+  "driver": "live-fifo",
+  "suite": "AdmissionHandoffTest",
+  "actors": ["billing", "orders", "direct", "newcomer"],
+  "cycle": "none",
+  "coverage": ["withdrawn", "successor", "newcomer"],
+  "inputs": ["join", "queue-direct", "withdraw", "release", "first", "orders"],
+  "checkpoints": ["immediate", "first", "successor"],
+  "histories": [
+    ["blocked", "direct", "orders"]
+  ]
+}

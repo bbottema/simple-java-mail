@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "lease-local-provider",
+  "model": "LeaseHealth",
+  "variant": "correct",
+  "bounds": {"emails": 2},
+  "constants": {"Variant": "correct"},
+  "source": "LeaseHealth-Safety",
+  "guarantee": "NeverRehabilitate",
+  "driver": "lease-health",
+  "suite": "LeaseHealthTest",
+  "actors": ["callback", "borrower"],
+  "cycle": "none",
+  "coverage": ["pinned", "local-provider"],
+  "inputs": ["local", "provider", "borrow"],
+  "checkpoints": ["transport"],
+  "histories": [
+    ["fresh"]
+  ]
+}

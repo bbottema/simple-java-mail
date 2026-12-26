@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "route-strict-bound",
+  "model": "Routing",
+  "variant": "strict",
+  "bounds": {"members": 3, "waitSeconds": 4},
+  "constants": {"Members": 3, "Denied": true, "WaitBudget": 1, "BRegisteredFirst": false, "StaleOrder": false, "ForgetExclusion": false},
+  "source": "Routing-Safety",
+  "guarantee": "RefusalPreserved",
+  "driver": "route",
+  "suite": "RoutingConformanceTest",
+  "actors": ["sender", "A", "B", "C", "outside"],
+  "cycle": "none",
+  "coverage": ["same-session", "refusal", "after-binding"],
+  "inputs": ["select", "replace-b", "prepare", "connect", "refuse-a", "strict"],
+  "checkpoints": ["bound", "result"],
+  "histories": [
+    ["A", "None/Security"]
+  ]
+}

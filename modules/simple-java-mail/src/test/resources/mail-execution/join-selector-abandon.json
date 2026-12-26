@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "join-selector-abandon",
+  "model": "SelectorRecoveryJoin",
+  "variant": "correct",
+  "bounds": {"members": 2, "watches": 2},
+  "constants": {"Fault": "none"},
+  "source": "SelectorRecoveryJoin-Safety",
+  "guarantee": "WithdrawalWakes",
+  "driver": "selector-recovery",
+  "suite": "SelectorRecoveryJoinTest",
+  "actors": ["listener", "selector", "peer"],
+  "cycle": "none",
+  "coverage": ["retirement", "busy-peer", "due-recheck", "abandon"],
+  "inputs": ["wait", "due", "retire", "alarm", "select", "claim", "abandon", "restore", "late"],
+  "checkpoints": ["waiting", "subscriptions", "wake", "chosen", "claim", "withdrawal", "successor", "room"],
+  "histories": [
+    ["busy", "one", "woken", "primary", "one", "woken", "one", "ready"]
+  ]
+}

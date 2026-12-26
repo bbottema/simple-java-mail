@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "fifo-live-alone",
+  "model": "AdmissionHandoff",
+  "variant": "correct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct"},
+  "source": "AdmissionHandoff-Jump",
+  "guarantee": "RespectWaiters",
+  "driver": "live-fifo",
+  "suite": "AdmissionHandoffTest",
+  "actors": ["billing", "orders", "direct", "newcomer"],
+  "cycle": "none",
+  "coverage": ["live", "newcomer"],
+  "inputs": ["join", "release", "first", "orders"],
+  "checkpoints": ["immediate", "first", "successor"],
+  "histories": [
+    ["blocked", "billing", "orders"]
+  ]
+}

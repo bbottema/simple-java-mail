@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "close-accepted",
+  "model": "ExecutionDependencies",
+  "variant": "accepted",
+  "bounds": {"workers": 1, "queue": 1, "emails": 2},
+  "constants": {"Arrangement": "accepted", "CloseMode": "wait", "Fault": "none", "OtherWork": false},
+  "source": "ExecutionDependencies-Accepted",
+  "guarantee": "ObserverReturns",
+  "driver": "close",
+  "suite": "ExecutionDependenciesTest",
+  "actors": ["initiator", "participant", "observer"],
+  "cycle": "none",
+  "coverage": ["inline", "accepted"],
+  "inputs": ["delegate", "accept", "wait", "drain", "return", "check"],
+  "checkpoints": ["peer", "close", "result"],
+  "histories": [
+    ["done", "closed", "closed"]
+  ]
+}

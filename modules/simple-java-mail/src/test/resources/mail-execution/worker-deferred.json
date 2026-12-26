@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "worker-deferred",
+  "model": "SendRetry",
+  "variant": "deferred",
+  "bounds": {"workers": 1, "queue": 0},
+  "constants": {"Workers": 1, "QueueCapacity": 0, "Guard": "All", "ReleaseBeforeReporting": false, "StopOverridesAcceptance": false},
+  "source": "SendRetry-Safety",
+  "guarantee": "WorkerHeldThroughCompletion",
+  "driver": "worker",
+  "suite": "WorkerReleaseTest",
+  "actors": ["sender", "competitor"],
+  "cycle": "none",
+  "coverage": ["accepted", "handoff", "continuation", "deferred"],
+  "inputs": ["handoff", "complete", "exit", "notify"],
+  "checkpoints": ["handoff", "continuation", "released", "observer"],
+  "histories": [
+    ["pending/busy", "complete/busy", "complete/free", "complete/free"]
+  ]
+}

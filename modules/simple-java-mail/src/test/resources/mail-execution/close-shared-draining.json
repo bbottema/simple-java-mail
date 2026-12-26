@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "close-shared-draining",
+  "model": "SharedClose",
+  "variant": "draining",
+  "bounds": {"workers": 2, "queue": 2, "targets": 2},
+  "constants": {"Mode": "draining", "Fault": "none"},
+  "source": "SharedClose-Draining",
+  "guarantee": "Settles",
+  "driver": "shared-close",
+  "suite": "SharedCloseTest",
+  "actors": ["first", "second", "executor"],
+  "cycle": "none",
+  "coverage": ["inline", "competing", "draining"],
+  "inputs": ["siblings", "first", "second", "run-b", "run-c", "check"],
+  "checkpoints": ["first", "second", "result"],
+  "histories": [
+    ["waiting", "refused", "finished"]
+  ]
+}

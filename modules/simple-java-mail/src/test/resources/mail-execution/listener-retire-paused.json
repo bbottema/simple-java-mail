@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "listener-retire-paused",
+  "model": "ListenerRotation",
+  "variant": "correct",
+  "bounds": {"listeners": 4, "places": 1},
+  "constants": {"Fault": "none", "Paused": true},
+  "source": "ListenerRotation-Paused",
+  "guarantee": "EachOffered",
+  "driver": "listener-rotation",
+  "suite": "ListenerContinuityTest",
+  "actors": ["Billing", "Previous", "Orders", "Replacement"],
+  "cycle": "none",
+  "coverage": ["membership", "paused"],
+  "inputs": ["hold", "visit", "add-paused", "visit", "retire", "return", "offer"],
+  "checkpoints": ["first", "gate", "next"],
+  "histories": [
+    ["Billing", "free", "Orders"]
+  ]
+}

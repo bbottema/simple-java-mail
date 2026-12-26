@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "spare-opening",
+  "model": "AdmissionHandoff",
+  "variant": "correct",
+  "bounds": {"places": 2},
+  "constants": {"Places": 2, "Variant": "correct"},
+  "source": "AdmissionHandoff-Silent",
+  "guarantee": "SparePublished",
+  "driver": "spare",
+  "suite": "AdmissionHandoffTest",
+  "actors": ["direct", "billing"],
+  "cycle": "none",
+  "coverage": ["opening", "parallel", "held", "outstanding"],
+  "inputs": ["fill", "join", "release", "claim", "offer", "enter", "close"],
+  "checkpoints": ["initial", "before", "publication", "offers", "entries", "returned"],
+  "histories": [
+    ["one", "quiet", "announced", "one", "two", "two"]
+  ]
+}

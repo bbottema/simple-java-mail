@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "fifo-withdraw-alone",
+  "model": "AdmissionHandoff",
+  "variant": "correct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct"},
+  "source": "AdmissionHandoff-Stale",
+  "guarantee": "NoHiddenOpening",
+  "driver": "live-fifo",
+  "suite": "AdmissionHandoffTest",
+  "actors": ["billing", "orders", "direct", "newcomer"],
+  "cycle": "none",
+  "coverage": ["withdrawn", "newcomer"],
+  "inputs": ["join", "withdraw", "release", "orders"],
+  "checkpoints": ["immediate", "successor"],
+  "histories": [
+    ["granted", "orders"]
+  ]
+}

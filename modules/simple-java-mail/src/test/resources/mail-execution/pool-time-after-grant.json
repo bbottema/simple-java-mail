@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "pool-time-after-grant",
+  "model": "PoolTime",
+  "variant": "correct",
+  "bounds": {"pool": 3, "deadline": 5},
+  "constants": {"Fault": "none"},
+  "source": "PoolTime-Bounded",
+  "guarantee": "TimeKept",
+  "driver": "pool-time",
+  "suite": "PoolTimeTest",
+  "actors": ["sender", "holder"],
+  "cycle": "none",
+  "coverage": ["borrow", "rate-wait", "grant", "delayed-worker"],
+  "inputs": ["miss", "delayed", "borrow", "measure"],
+  "checkpoints": ["missed", "resumed", "borrowed", "timing"],
+  "histories": [
+    ["3", "1", "1", "1/2"]
+  ]
+}

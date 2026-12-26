@@ -1,0 +1,97 @@
+name: Mail execution contracts
+
+on:
+  push:
+    paths:
+      - "pom.xml"
+      - ".mvn/**"
+      - "modules/**"
+      - "tools/mail-execution/**"
+      - ".github/workflows/mail-execution.yml"
+  pull_request:
+    paths:
+      - "pom.xml"
+      - ".mvn/**"
+      - "modules/**"
+      - "tools/mail-execution/**"
+      - ".github/workflows/mail-execution.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  specification:
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [models, scenarios]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the trace reader and negative controls
+        if: matrix.check == 'models'
+        run: python -m unittest discover -s tools/mail-execution -p 'test_*.py'
+      - name: Explore admission, dispatch, retry and routing
+        if: matrix.check == 'models'
+        run: python tools/mail-execution/check.py
+      - name: Check the reviewed scenarios against the accepted specifications
+        if: matrix.check == 'scenarios'
+        run: python tools/mail-execution/check.py --verify-scenarios
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mail-execution-${{ matrix.check }}
+          path: tools/mail-execution/target/
+          if-no-files-found: warn
+
+  replay:
+    name: Java conformance
+    runs-on: ubuntu-latest
+    env:
+      REPLAY_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      - name: Read the registered replay suites
+        id: selection
+        shell: pwsh
+        run: |
+          $tests = ./tools/mail-execution/check-replays.ps1 -ListTests
+          "tests=$tests" >> $env:GITHUB_OUTPUT
+      - name: Replay the reviewed fixtures with the current reactor
+        run: >-
+          mvn -B -ntp -pl modules/simple-java-mail -am test
+          -Dtest=${{ steps.selection.outputs.tests }},BatchTransportExecutorShutdownTest,PoolCallbackCloseTest,SimpleBatchTransportSetupCleanupTest,MailSendProgressDispatcherTest,MailSendProgressSmtpTest,LifecycleDelegatingTransportImplTest,PinnedConnectionAbortTest,AcquiredConnectionObservationTest,OAuth2AccessTokenProviderTest,FailoverProviderContractTest,RetryProviderBoundaryContractTest,MailTransportAdapterResolverTest,PoolAllowanceProgressTest,RetainedPoolProgressTest,BatchTransportSelectionTest,MailSendRateLimiterTest,RetiredRouteMembershipTest,PoolCapacityWatchTest,RetainedRoutePolicyTest,PooledRateOrderTest,PoolWaitDeadlineTest,ZeroWaitPoolContractTest,ClaimObservationOwnershipTest,PoolRateTimingTest,MailSendTelemetryDiagnosticsTest,CapacityDispatchTest,DispatchProgressTest,CapacityListenerModelTest,ListenerProgressTest,MixedListenerProgressTest,PublishedPoolRoomTest
+          -Dexecution.replayRun="$REPLAY_RUN"
+          -Dsurefire.failIfNoSpecifiedTests=false -Dlicense.skip=true
+      - name: Require each scenario to pass exactly once
+        shell: pwsh
+        run: ./tools/mail-execution/check-replays.ps1 -RunId $env:REPLAY_RUN
+      - name: Check the waits against the sources and actual replay dependencies
+        run: >-
+          python3 tools/mail-execution/wait_contracts.py
+          --report modules/simple-java-mail/target/surefire-reports/TEST-org.simplejavamail.mailer.internal.ExecutionDependenciesTest.xml
+          --run-id "$REPLAY_RUN"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mail-execution-junit
+          path: |
+            modules/simple-java-mail/target/surefire-reports/
+            modules/batch-module/target/surefire-reports/
+          if-no-files-found: error

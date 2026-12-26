@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "retained-recovery",
+  "model": "RetainedScope",
+  "variant": "chain",
+  "bounds": {"emails": 2},
+  "constants": {"Variant": "correct"},
+  "source": "RetainedScope-Safety",
+  "guarantee": "OnlyUntouched",
+  "driver": "retained",
+  "suite": "RetainedScopeTest",
+  "actors": ["A", "B", "C"],
+  "cycle": "none",
+  "coverage": ["batch", "recheck"],
+  "inputs": ["batch", "first", "recover", "next", "finish"],
+  "checkpoints": ["first", "next", "finish"],
+  "histories": [
+    ["C", "A", "released"]
+  ]
+}

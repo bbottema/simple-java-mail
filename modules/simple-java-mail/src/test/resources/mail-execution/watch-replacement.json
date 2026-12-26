@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "watch-replacement",
+  "model": "WatchLifetime",
+  "variant": "correct",
+  "bounds": {"watches": 2},
+  "constants": {"Variant": "correct"},
+  "source": "WatchLifetime-Safety",
+  "guarantee": "NoRetiredReply",
+  "driver": "watch",
+  "suite": "WatchLifetimeTest",
+  "actors": ["owner", "peer", "replacement"],
+  "cycle": "none",
+  "coverage": ["refresh", "replace"],
+  "inputs": ["refresh", "retire", "replace", "respond", "join"],
+  "checkpoints": ["detached", "replacement", "old", "opening"],
+  "histories": [
+    ["quiet", "available", "discarded", "replacement"]
+  ]
+}

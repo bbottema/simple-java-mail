@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "expiry-returned",
+  "model": "ReservationExpiry",
+  "variant": "direct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct", "Callback": false},
+  "source": "ReservationExpiry-Safety",
+  "guarantee": "SuccessorOwnsPlace",
+  "driver": "expiry",
+  "suite": "ReservationExpiryTest",
+  "actors": ["owner", "timer", "successor"],
+  "cycle": "none",
+  "coverage": ["direct", "returned"],
+  "inputs": ["request", "install", "return", "claim", "elapse", "fire", "release"],
+  "checkpoints": ["installing", "installation", "returned", "successor", "alarm", "released"],
+  "histories": [
+    ["busy", "returned", "free", "busy", "busy", "free"]
+  ]
+}

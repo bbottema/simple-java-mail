@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "provider-unknown-close",
+  "model": "ProviderEvidence",
+  "variant": "correct",
+  "bounds": {"attempts": 3},
+  "constants": {"Attempts": 3, "Variant": "correct"},
+  "source": "ProviderEvidence-Safety",
+  "guarantee": "CleanupStopsReplay",
+  "driver": "evidence",
+  "suite": "ProviderEvidenceTest",
+  "actors": ["sender", "provider"],
+  "cycle": "none",
+  "coverage": ["submission", "unknown-close"],
+  "inputs": ["unknown", "fail-close", "finish"],
+  "checkpoints": ["outcome"],
+  "histories": [
+    ["1/UNKNOWN/failure"]
+  ]
+}

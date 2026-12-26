@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "expiry-revoked",
+  "model": "ReservationExpiry",
+  "variant": "direct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct", "Callback": false},
+  "source": "ReservationExpiry-Safety",
+  "guarantee": "Conservation",
+  "driver": "expiry",
+  "suite": "ReservationExpiryTest",
+  "actors": ["owner", "timer", "successor"],
+  "cycle": "none",
+  "coverage": ["direct", "revoked"],
+  "inputs": ["request", "install", "shutdown", "consume", "elapse", "fire"],
+  "checkpoints": ["installing", "installation", "shutdown", "transfer", "alarm"],
+  "histories": [
+    ["busy", "returned", "EXECUTOR_SHUT_DOWN", "EXECUTOR_SHUT_DOWN", "EXECUTOR_SHUT_DOWN"]
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "alarm-installed-late",
+  "model": "AlarmInstallation",
+  "variant": "correct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct"},
+  "source": "AlarmInstallation-Safety",
+  "guarantee": "Conservation",
+  "driver": "timer",
+  "suite": "AlarmInstallationConformanceTest",
+  "actors": ["direct"],
+  "cycle": "none",
+  "coverage": ["installation", "revoke"],
+  "inputs": ["request", "shutdown", "install"],
+  "checkpoints": ["installing", "closed", "installed"],
+  "histories": [
+    ["held", "draining/free", "detached/free"]
+  ]
+}

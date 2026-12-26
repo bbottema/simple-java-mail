@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "retained-busy",
+  "model": "RetainedScope",
+  "variant": "cluster",
+  "bounds": {"emails": 2},
+  "constants": {"Variant": "correct"},
+  "source": "RetainedScope-Safety",
+  "guarantee": "OriginalMembership",
+  "driver": "retained",
+  "suite": "RetainedScopeTest",
+  "actors": ["A", "B", "C"],
+  "cycle": "none",
+  "coverage": ["pool", "busy"],
+  "inputs": ["batch", "first", "busy-a", "next", "finish"],
+  "checkpoints": ["first", "next", "finish"],
+  "histories": [
+    ["C", "B", "released"]
+  ]
+}

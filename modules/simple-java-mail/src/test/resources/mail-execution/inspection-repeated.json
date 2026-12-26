@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "inspection-repeated",
+  "model": "Inspection",
+  "variant": "correct",
+  "bounds": {"listeners": 2},
+  "constants": {"Variant": "correct"},
+  "source": "Inspection-Safety",
+  "guarantee": "OneInspector",
+  "driver": "inspection",
+  "suite": "InspectionHandoffTest",
+  "actors": ["billing", "orders"],
+  "cycle": "none",
+  "coverage": ["last-read", "repeat"],
+  "inputs": ["request", "twice", "offer", "settle"],
+  "checkpoints": ["scheduled", "pending", "callback", "settled"],
+  "histories": [
+    ["one", "one", "billing", "idle"]
+  ]
+}

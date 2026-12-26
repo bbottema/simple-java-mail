@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "recovery-owner",
+  "model": "Recovery",
+  "variant": "correct",
+  "bounds": {"claimants": 2, "background": 1},
+  "constants": {"Variant": "correct"},
+  "source": "Recovery-Twin",
+  "guarantee": "ExclusiveRecheck",
+  "driver": "recovery",
+  "suite": "RecoveryConformanceTest",
+  "actors": ["a", "b", "background"],
+  "cycle": "none",
+  "coverage": ["due", "competitor"],
+  "inputs": ["outage", "due", "claim-a", "claim-b", "connected-a"],
+  "checkpoints": ["incident", "eligible", "first", "second", "first-reply"],
+  "histories": [
+    ["cooling", "due", "claimed", "skipped", "ready"]
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "alarm-revoked",
+  "model": "AlarmInstallation",
+  "variant": "correct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct"},
+  "source": "AlarmInstallation-Revoked",
+  "guarantee": "AlarmRejection",
+  "driver": "timer",
+  "suite": "AlarmInstallationConformanceTest",
+  "actors": ["direct"],
+  "cycle": "none",
+  "coverage": ["rejection", "shutdown"],
+  "inputs": ["request", "shutdown", "reject"],
+  "checkpoints": ["installing", "closed", "rejection", "settled"],
+  "histories": [
+    ["held", "draining/free", "mailer-closed", "draining/free"]
+  ]
+}

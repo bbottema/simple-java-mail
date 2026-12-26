@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "retry-guard-rejected",
+  "model": "SendRetry",
+  "variant": "rejected",
+  "bounds": {"attempts": 3},
+  "constants": {"Guard": "All", "StopOverridesAcceptance": false, "ReleaseBeforeReporting": false},
+  "source": "SendRetry-Ends",
+  "guarantee": "CannotWaitOnSelf",
+  "driver": "retry-guard",
+  "suite": "RetryTurnTest",
+  "actors": ["A", "B", "C", "D"],
+  "cycle": "none",
+  "coverage": ["retry", "close", "rejected"],
+  "inputs": ["start", "attempt-close", "reject", "finish"],
+  "checkpoints": ["handoff", "result"],
+  "histories": [
+    ["guarded", "rejected-451"]
+  ]
+}

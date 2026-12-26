@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "recovery-cleanup-failed",
+  "model": "Recovery",
+  "variant": "correct",
+  "bounds": {"claimants": 2, "background": 1},
+  "constants": {"Variant": "correct"},
+  "source": "Recovery-Safety",
+  "guarantee": "WaitForDisposal",
+  "driver": "recovery",
+  "suite": "RecoveryConformanceTest",
+  "actors": ["a", "b", "background"],
+  "cycle": "none",
+  "coverage": ["pool", "disposal-failure"],
+  "inputs": ["dispose", "cleanup-failed"],
+  "checkpoints": ["physical-failure", "settled"],
+  "histories": [
+    ["ready", "blocked"]
+  ]
+}

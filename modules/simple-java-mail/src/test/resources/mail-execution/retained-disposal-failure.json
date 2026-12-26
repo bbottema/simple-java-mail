@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "retained-disposal-failure",
+  "model": "RetainedScope",
+  "variant": "chain",
+  "bounds": {"emails": 2},
+  "constants": {"Variant": "correct"},
+  "source": "RetainedScope-Lost",
+  "guarantee": "ReplacementReleased",
+  "driver": "retained",
+  "suite": "RetainedScopeTest",
+  "actors": ["A", "B", "C"],
+  "cycle": "none",
+  "coverage": ["cleanup", "suppressed"],
+  "inputs": ["batch", "first", "recover", "fail-release", "next", "finish"],
+  "checkpoints": ["first", "next", "finish"],
+  "histories": [
+    ["C", "cleanup", "released"]
+  ]
+}

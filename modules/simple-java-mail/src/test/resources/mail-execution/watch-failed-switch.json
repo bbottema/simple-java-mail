@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "watch-failed-switch",
+  "model": "WatchLifetime",
+  "variant": "correct",
+  "bounds": {"watches": 2},
+  "constants": {"Variant": "correct"},
+  "source": "WatchLifetime-Lost",
+  "guarantee": "SubscriptionsLive",
+  "driver": "watch",
+  "suite": "WatchLifetimeTest",
+  "actors": ["owner", "peer", "replacement"],
+  "cycle": "none",
+  "coverage": ["fallback", "membership"],
+  "inputs": ["switch", "failure", "join", "recover", "retire"],
+  "checkpoints": ["opening", "recovery", "detached"],
+  "histories": [
+    ["owner", "owner", "quiet"]
+  ]
+}

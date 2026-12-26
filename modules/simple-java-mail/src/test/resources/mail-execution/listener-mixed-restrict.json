@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "listener-mixed-restrict",
+  "model": "MixedListeners",
+  "variant": "correct",
+  "bounds": {"places": 1, "connections": 1},
+  "constants": {"Fault": "none", "Outside": false, "Stall": false},
+  "source": "MixedListeners-Safety",
+  "guarantee": "Authorized",
+  "driver": "mixed-listeners",
+  "suite": "MixedListenerReplayTest",
+  "actors": ["Orders", "Bulk", "borrower"],
+  "cycle": "none",
+  "coverage": ["one-place", "mixed", "restricted"],
+  "inputs": ["start", "hold", "read", "publish", "release", "offer", "restrict", "run"],
+  "checkpoints": ["first", "held", "returned", "next", "handler"],
+  "histories": [
+    ["Bulk", "both", "both", "Orders", "skipped"]
+  ]
+}

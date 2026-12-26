@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "incident-recovered",
+  "model": "Incident",
+  "variant": "correct",
+  "bounds": {"observations": 2},
+  "constants": {"Variant": "correct"},
+  "source": "Incident-Safety",
+  "guarantee": "CleanRecovery",
+  "driver": "incident",
+  "suite": "IncidentTest",
+  "actors": ["first", "second", "caller"],
+  "cycle": "none",
+  "coverage": ["policy", "recovered"],
+  "inputs": ["auth", "cert", "due", "recover", "ask-strict"],
+  "checkpoints": ["decision"],
+  "histories": [
+    ["ready"]
+  ]
+}

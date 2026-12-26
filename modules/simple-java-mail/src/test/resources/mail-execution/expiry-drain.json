@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "expiry-drain",
+  "model": "ReservationExpiry",
+  "variant": "callback",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct", "Callback": true},
+  "source": "ReservationExpiry-Callback",
+  "guarantee": "Conservation",
+  "driver": "expiry",
+  "suite": "ReservationExpiryTest",
+  "actors": ["owner", "timer", "successor"],
+  "cycle": "none",
+  "coverage": ["callback", "drain"],
+  "inputs": ["request", "install", "shutdown", "consume", "exit", "elapse", "fire"],
+  "checkpoints": ["installing", "installation", "shutdown", "transfer", "exit", "alarm"],
+  "histories": [
+    ["busy", "entered", "EXECUTOR_SHUT_DOWN", "EXECUTOR_SHUT_DOWN", "EXECUTOR_SHUT_DOWN", "EXECUTOR_SHUT_DOWN"]
+  ]
+}

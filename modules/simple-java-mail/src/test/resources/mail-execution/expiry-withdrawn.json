@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "expiry-withdrawn",
+  "model": "ReservationExpiry",
+  "variant": "callback",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct", "Callback": true},
+  "source": "ReservationExpiry-Detached",
+  "guarantee": "NoLateEntry",
+  "driver": "expiry",
+  "suite": "ReservationExpiryTest",
+  "actors": ["owner", "timer", "successor"],
+  "cycle": "none",
+  "coverage": ["callback", "withdrawn"],
+  "inputs": ["request", "retire", "install", "claim", "elapse", "fire", "release"],
+  "checkpoints": ["installing", "registration", "installation", "successor", "alarm", "released"],
+  "histories": [
+    ["busy", "closed", "skipped", "busy", "busy", "free"]
+  ]
+}

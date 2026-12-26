@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "replacement-idle",
+  "model": "WorkerReplacement",
+  "variant": "correct",
+  "bounds": {"workers": 1, "queue": 0},
+  "constants": {"QueueSize": 0, "Variant": "correct"},
+  "source": "WorkerReplacement-Direct",
+  "guarantee": "SoleOwner",
+  "driver": "replacement",
+  "suite": "WorkerReplacementTest",
+  "actors": ["owner", "sender", "competitor"],
+  "cycle": "none",
+  "coverage": ["direct", "idle"],
+  "inputs": ["restart", "finish"],
+  "checkpoints": ["result"],
+  "histories": [
+    ["accepted/1"]
+  ]
+}

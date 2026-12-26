@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "alarm-expired",
+  "model": "AlarmInstallation",
+  "variant": "correct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct"},
+  "source": "AlarmInstallation-Safety",
+  "guarantee": "Conservation",
+  "driver": "timer",
+  "suite": "AlarmInstallationConformanceTest",
+  "actors": ["direct"],
+  "cycle": "none",
+  "coverage": ["expiry", "late-alarm"],
+  "inputs": ["request", "install", "expire", "shutdown"],
+  "checkpoints": ["installing", "installed", "expired", "closed"],
+  "histories": [
+    ["held", "armed/held", "detached/free", "draining/free"]
+  ]
+}

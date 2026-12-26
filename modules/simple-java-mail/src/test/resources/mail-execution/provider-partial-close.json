@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "provider-partial-close",
+  "model": "ProviderEvidence",
+  "variant": "correct",
+  "bounds": {"attempts": 3},
+  "constants": {"Attempts": 3, "Variant": "correct"},
+  "source": "ProviderEvidence-Safety",
+  "guarantee": "CleanupStopsReplay",
+  "driver": "evidence",
+  "suite": "ProviderEvidenceTest",
+  "actors": ["sender", "provider"],
+  "cycle": "none",
+  "coverage": ["submission", "partial-close"],
+  "inputs": ["partial", "fail-close", "finish"],
+  "checkpoints": ["outcome"],
+  "histories": [
+    ["1/PARTIALLY_ACCEPTED/failure"]
+  ]
+}

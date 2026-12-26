@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "pool-time-twice",
+  "model": "PoolTime",
+  "variant": "correct",
+  "bounds": {"pool": 3, "deadline": 5},
+  "constants": {"Fault": "none"},
+  "source": "PoolTime-Bounded",
+  "guarantee": "TimeKept",
+  "driver": "pool-time",
+  "suite": "PoolTimeTest",
+  "actors": ["sender", "holder"],
+  "cycle": "none",
+  "coverage": ["borrow", "rate-wait", "repeated-miss"],
+  "inputs": ["miss", "wait", "miss", "wait", "borrow"],
+  "checkpoints": ["missed", "resumed", "missed", "resumed", "borrowed"],
+  "histories": [
+    ["3", "2", "2", "1", "1"]
+  ]
+}

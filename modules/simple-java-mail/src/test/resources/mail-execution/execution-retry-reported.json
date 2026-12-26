@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "execution-retry-reported",
+  "model": "SendRetry",
+  "variant": "late-retry",
+  "bounds": {"workers": 2, "queue": 0},
+  "constants": {"Workers": 2, "QueueCapacity": 0, "OtherPlaces": 1, "Guard": "All", "ReleaseBeforeReporting": false, "StopOverridesAcceptance": false},
+  "source": "SendRetry-Safety",
+  "guarantee": "StopAndReceipt",
+  "driver": "execution",
+  "suite": "ExecutionHandoffTest",
+  "actors": ["sender", "reporter", "competitor"],
+  "cycle": "none",
+  "coverage": ["refused", "before-publication", "reported", "worker-exit"],
+  "inputs": ["retry", "cancel", "finish", "pickup"],
+  "checkpoints": ["resuming", "reporting", "finished", "exited"],
+  "histories": [
+    ["pending/busy", "pending/busy", "cancelled-451/busy", "cancelled-451/free"]
+  ]
+}

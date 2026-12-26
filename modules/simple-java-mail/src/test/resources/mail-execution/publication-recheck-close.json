@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "publication-recheck-close",
+  "model": "Dispatch",
+  "variant": "current",
+  "bounds": {"places": 1},
+  "constants": {"Limit": 1, "Variant": "current"},
+  "source": "Dispatch-Parallel",
+  "guarantee": "NoLateEntry",
+  "driver": "publication",
+  "suite": "ListenerPublicationTest",
+  "actors": ["callback", "sibling", "successor"],
+  "cycle": "none",
+  "coverage": ["withdraw", "recheck-close"],
+  "inputs": ["schedule", "recheck", "close", "answer", "probe"],
+  "checkpoints": ["retirement", "answered", "probe"],
+  "histories": [
+    ["closed", "quiet", "quiet"]
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "fifo-withdraw",
+  "model": "Admission",
+  "variant": "correct",
+  "bounds": {"places": 1},
+  "constants": {"Places": 1, "Variant": "correct"},
+  "source": "Admission-Jump",
+  "guarantee": "Fifo",
+  "driver": "fifo",
+  "suite": "AdmissionConformanceTest",
+  "actors": ["send", "listener", "direct"],
+  "cycle": "none",
+  "coverage": ["withdrawal"],
+  "inputs": ["occupy", "queue-listener", "queue-direct", "withdraw", "release-worker", "release-last"],
+  "checkpoints": ["first", "released"],
+  "histories": [
+    ["direct", "free"]
+  ]
+}

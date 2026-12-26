@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "callbacks-wake",
+  "model": "Dispatch",
+  "variant": "current",
+  "bounds": {"places": 2, "parallelism": 2},
+  "constants": {"Limit": 2, "Variant": "current"},
+  "source": "Dispatch-Lost",
+  "guarantee": "NoLostWake",
+  "driver": "callbacks",
+  "suite": "CallbackOverlapTest",
+  "actors": ["old", "fresh"],
+  "cycle": "none",
+  "coverage": ["demand", "wake"],
+  "inputs": ["start", "wake", "old-empty", "probe", "opening", "recover", "restart"],
+  "checkpoints": ["first", "old-left", "probe", "opening", "recovery", "restart"],
+  "histories": [
+    ["1", "0", "entered", "quiet", "quiet", "entered"]
+  ]
+}

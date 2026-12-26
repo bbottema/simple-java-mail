@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "switch-cancel-cleanup",
+  "model": "BatchSwitch",
+  "variant": "correct",
+  "bounds": {"emails": 2, "leases": 2},
+  "constants": {"Variant": "correct"},
+  "source": "BatchSwitch-Safety",
+  "guarantee": "ReleaseBoth",
+  "driver": "switch",
+  "suite": "BatchSwitchTest",
+  "actors": ["A", "B", "C", "borrower"],
+  "cycle": "none",
+  "coverage": ["replacement", "cancel-cleanup"],
+  "inputs": ["acquire", "publish", "drain", "cancel", "release", "fail", "finish"],
+  "checkpoints": ["room", "middle", "result"],
+  "histories": [
+    ["busy", "waiting", "cleanup/one/free"]
+  ]
+}

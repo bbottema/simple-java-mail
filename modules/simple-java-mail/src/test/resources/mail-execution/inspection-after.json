@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "inspection-after",
+  "model": "Inspection",
+  "variant": "correct",
+  "bounds": {"listeners": 2},
+  "constants": {"Variant": "correct"},
+  "source": "Inspection-Safety",
+  "guarantee": "WakeStillOwned",
+  "driver": "inspection",
+  "suite": "InspectionHandoffTest",
+  "actors": ["billing", "orders"],
+  "cycle": "none",
+  "coverage": ["idle", "wake"],
+  "inputs": ["request", "empty", "wake", "offer", "settle"],
+  "checkpoints": ["scheduled", "empty", "pending", "callback", "settled"],
+  "histories": [
+    ["one", "idle", "one", "billing", "idle"]
+  ]
+}
