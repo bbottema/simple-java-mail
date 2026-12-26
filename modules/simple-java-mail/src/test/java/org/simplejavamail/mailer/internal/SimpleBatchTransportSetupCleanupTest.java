@@ -13,13 +13,24 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.simplejavamail.MailException;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
+import org.simplejavamail.api.internal.batchsupport.PoolConnectionObserver;
+import org.simplejavamail.api.internal.batchsupport.SelectedPoolTransport;
+import org.simplejavamail.api.mailer.MailFailureKind;
+import org.simplejavamail.api.mailer.MailSendHandlers;
+import org.simplejavamail.api.mailer.MailSendOutcome;
 import org.simplejavamail.api.mailer.MailSend;
 import org.simplejavamail.api.mailer.MailSendCancelledException;
 import org.simplejavamail.api.mailer.Mailer;
+import org.simplejavamail.api.mailer.MailerFromSessionBuilder;
 import org.simplejavamail.api.mailer.config.ConnectionPoolConfig;
+import org.simplejavamail.api.mailer.config.FailoverPolicy;
 import org.simplejavamail.api.mailer.spi.MailTransportLifecycleAdapter;
+import org.simplejavamail.internal.moduleloader.ModuleLoader;
+import org.simplejavamail.internal.util.concurrent.MailSendControl;
+import org.simplejavamail.mailer.internal.util.AcquiredMailTransport;
 import testutil.ConfigLoaderTestHelper;
 
 import java.io.IOException;
@@ -34,11 +45,18 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.ServiceConfigurationError;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 @Timeout(30)
 public class SimpleBatchTransportSetupCleanupTest {
@@ -118,6 +136,190 @@ public class SimpleBatchTransportSetupCleanupTest {
         assertThat(state.aborted.get()).isZero();
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aBatchKeepsOneAbortForTheRetainedConnection(final boolean pooled) throws Exception {
+        final State state = new State();
+        final CountDownLatch submitted = new CountDownLatch(1);
+        final CountDownLatch finish = new CountDownLatch(1);
+        state.duringSend = () -> {
+            if (state.sent.get() == 2) {
+                submitted.countDown();
+                ReplayBarrier.await(finish, "let the interrupted submission finish");
+            }
+        };
+        try (var services = new ServiceScope(AbortAdapter.class);
+             var modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
+            modules.when(ModuleLoader::batchModuleAvailable).thenReturn(pooled);
+            try (var fallback = mailer(new State());
+                 var sender = builder(state).withFailoverMailer(fallback, FailoverPolicy.builder().build()).buildMailer()) {
+                final var send = sender.async().sendMailsInSimpleBatch(List.of(email(), email(), email()));
+                try {
+                    ReplayBarrier.await(submitted, "second email on the same connection");
+                    send.requestCancellation();
+                    assertThat(state.aborted).as("abort invocations during one stop").hasValue(1);
+                } finally {
+                    finish.countDown();
+                }
+                assertThat(send.getCompletion().handle((v, failure) -> failure).get(8, SECONDS))
+                        .isInstanceOf(MailSendCancelledException.class);
+            }
+        }
+        assertThat(state.sent).hasValue(2);
+        assertThat(state.connected).hasValue(1);
+        assertThat(state.closed).hasValue(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aPinnedCallbackBindsEachEmailAfterOpeningEnds(final boolean pooled) throws Exception {
+        final State state = new State();
+        try (var services = new ServiceScope(AbortAdapter.class);
+             var modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
+            modules.when(ModuleLoader::batchModuleAvailable).thenReturn(pooled);
+            try (var fallback = mailer(new State());
+                 var sender = builder(state).withFailoverMailer(fallback, FailoverPolicy.builder().build()).buildMailer()) {
+                sender.withOpenConnection(open -> {
+                    final int opening = state.abortActions.get();
+                    open.sendMail(email());
+                    // A pooled send binds the email to the existing lease capability. Direct sends discover their own.
+                    assertThat(state.abortActions).hasValue(pooled ? opening : opening + 1);
+                    open.sendMail(email());
+                    assertThat(state.abortActions).hasValue(pooled ? opening : opening + 2);
+                });
+            }
+        }
+        assertThat(state.aborted).hasValue(0);
+        assertThat(state.sent).hasValue(2);
+    }
+
+    @Test
+    void disposalDuringPickupStillReportsCancellationAndMakesRoomForAnotherSend() throws Exception {
+        final State state = new State();
+        try (var services = new ServiceScope(AbortAdapter.class);
+             var sender = (MailerImpl) mailer(state);
+             var control = new MailSendControl(null, mock(ScheduledExecutorService.class))) {
+            final var selection = sender.poolModule().selectTransport(sender.getOperationalConfig().getClusterKey(),
+                    sender.getSession(), true, control);
+            final var paused = mock(SelectedPoolTransport.class);
+            when(paused.startBorrowing(any())).thenAnswer(call -> selection.startBorrowing(call.getArgument(0)));
+            when(paused.acquireTransport(any(), any(), any())).thenAnswer(call -> {
+                final var lease = selection.acquireTransport(control, call.getArgument(1), call.getArgument(2));
+                control.requestCancellation();
+                ReplayBarrier.await(state.closeEntered, "pool disposal overtook pickup");
+                return lease;
+            });
+            final Throwable failure = catchThrowable(() -> AcquiredMailTransport.acquire(sender.getSession(), paused, control,
+                    PoolConnectionObserver.NONE, MailSendDiagnosticsRecorder.unobserved()));
+            assertThat(failure).isInstanceOf(MailSendCancelledException.class);
+            assertThat(state.aborted).hasValue(1);
+            assertThat(state.closed).hasValue(1);
+            assertThat(state.sent).hasValue(0);
+            sender.sync().sendMail(email());
+            assertThat(state.connected).hasValue(2);
+            assertThat(state.sent).hasValue(1);
+        }
+        assertThat(state.closed).hasValue(2);
+    }
+
+    @Test
+    void anAbortOnTheCancellationThreadProtectsThePoolOnlyUntilItReturns() throws Exception {
+        final State state = new State();
+        final CountDownLatch submitted = new CountDownLatch(1);
+        final CountDownLatch finish = new CountDownLatch(1);
+        final AtomicReference<Throwable> refusal = new AtomicReference<>();
+        final AtomicReference<Thread> caller = new AtomicReference<>();
+        try (var services = new ServiceScope(AbortAdapter.class);
+             var other = mailer(new State());
+             var sender = mailer(state)) {
+            state.duringSend = () -> {
+                submitted.countDown();
+                ReplayBarrier.await(finish, "let the aborted send leave the provider");
+            };
+            state.duringAbort = () -> {
+                caller.set(Thread.currentThread());
+                refusal.set(catchThrowable(other::close));
+            };
+            final var send = sender.async().sendMail(email());
+            try {
+                ReplayBarrier.await(submitted, "provider submission");
+                send.requestCancellation();
+                assertThat(caller.get()).isSameAs(Thread.currentThread());
+                assertThat(refusal.get()).isInstanceOf(IllegalStateException.class).hasMessageContaining("closeAsync()");
+                assertThat(other.getAsyncQueueSnapshot().orElseThrow().isShutdown()).isFalse();
+                other.close();
+            } finally {
+                finish.countDown();
+            }
+            // This provider returns normally after abort. Its acceptance still wins the race.
+            final var receipt = send.getCompletion().get(8, SECONDS);
+            assertThat(receipt.isFullyAcceptedForSubmission()).isTrue();
+            assertThat(send.getOutcome().get(8, SECONDS).getSubmissionReceipt()).containsSame(receipt);
+        }
+        assertThat(state.aborted).hasValue(1);
+        assertThat(state.closed).hasValue(1);
+    }
+
+    @Test
+    void failedSharedDisposalCannotRevokeAnAcceptedEmail() throws Exception {
+        final State state = new State();
+        final MessagingException disposal = new MessagingException("cleanup failed");
+        final AtomicReference<MailSendOutcome> observed = new AtomicReference<>();
+        try (var services = new ServiceScope(AbortAdapter.class);
+             var fallback = mailer(new State());
+             var sender = builder(state).withMailSendTimeout(java.time.Duration.ofSeconds(2))
+                     .withSendHandlers(MailSendHandlers.builder().withResultObserver(observed::set).build())
+                     .withFailoverMailer(fallback, FailoverPolicy.builder().build()).buildMailer()) {
+            state.duringSend = () -> {
+                state.closeFailure = disposal;
+                ReplayBarrier.await(state.releaseClose, "deadline aborted the connection after submission");
+            };
+            final Throwable cleanup = catchThrowable(() -> sender.withOpenConnection(open -> {
+                final var receipt = open.sendMail(email());
+                assertThat(receipt.isFullyAcceptedForSubmission()).isTrue();
+                assertThat(observed.get().getSubmissionReceipt()).containsSame(receipt);
+            }));
+            state.closeFailure = null;
+            assertThat(cleanup).isInstanceOf(MailException.class).hasRootCause(disposal);
+            assertThat(((MailException) cleanup).getKind()).isEqualTo(MailFailureKind.CLEANUP);
+            assertThat(((MailException) cleanup).getSubmissionReceipt()).isEmpty();
+            assertThat(observed.get().getFailure()).isEmpty();
+            assertThat(state.sent).hasValue(1);
+            assertThat(state.aborted).hasValue(1);
+            // Provider discovery also closes disconnected transports. Only count the one that submitted.
+            assertThat(state.submittedConnectionCloses).hasValue(1);
+        }
+    }
+
+    @Test
+    void aPinnedPooledSendProtectsItsOwnAbortAfterTheOpeningControlRetires() throws Exception {
+        final State state = new State();
+        final AtomicReference<Throwable> refusal = new AtomicReference<>();
+        try (var services = new ServiceScope(AbortAdapter.class);
+             var other = mailer(new State());
+             var fallback = mailer(new State());
+             var sender = builder(state).withMailSendTimeout(java.time.Duration.ofSeconds(2))
+                     .withFailoverMailer(fallback, FailoverPolicy.builder().build()).buildMailer()) {
+            state.duringAbort = () -> refusal.set(catchThrowable(other::close));
+            state.duringSend = () -> ReplayBarrier.await(state.releaseClose, "pinned email's deadline requested abort");
+            sender.withOpenConnection(open -> {
+                final var receipt = open.sendMail(email());
+                assertThat(receipt.isFullyAcceptedForSubmission()).isTrue();
+                assertThat(refusal.get()).isInstanceOf(IllegalStateException.class).hasMessageContaining("closeAsync()");
+                assertThat(other.getAsyncQueueSnapshot().orElseThrow().isShutdown()).isFalse();
+                assertThat(catchThrowable(() -> open.sendMail(email()))).isInstanceOf(MailerException.class)
+                        .hasMessageContaining("aborted").hasMessageContaining("withOpenConnection");
+            });
+            assertThat(state.sent).hasValue(1);
+            assertThat(state.connected).hasValue(1);
+            state.duringSend = () -> { };
+            sender.sync().sendMail(email());
+            assertThat(state.connected).hasValue(2);
+        }
+        assertThat(state.aborted).hasValue(1);
+        assertThat(state.sent).hasValue(2);
+    }
+
     @Test
     void keepsAbortRegisteredWhileTransportCloseIsRunning() throws Exception {
         final State state = new State();
@@ -149,14 +351,18 @@ public class SimpleBatchTransportSetupCleanupTest {
     }
 
     private static Mailer mailer(final State state) throws Exception {
+        return builder(state).buildMailer();
+    }
+
+    private static MailerFromSessionBuilder<?> builder(final State state) throws Exception {
         final Properties properties = new Properties();
         properties.setProperty("mail.transport.protocol", "cleanup");
+        properties.setProperty("mail.host", "localhost");
         properties.put(STATE, state);
         final Session session = Session.getInstance(properties);
         session.setProvider(new Provider(Provider.Type.TRANSPORT, "cleanup", ProbeTransport.class.getName(), "test", null));
         return SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder(session)
-                .withConnectionPoolConfig(ConnectionPoolConfig.builder().withCoreSize(0).build())
-                .buildMailer();
+                .withConnectionPoolConfig(ConnectionPoolConfig.builder().withCoreSize(0).build());
     }
 
     private static Email email() {
@@ -194,8 +400,10 @@ public class SimpleBatchTransportSetupCleanupTest {
             if (!(transport instanceof ProbeTransport)) return Optional.empty();
             final State state = ((ProbeTransport) transport).state;
             rethrow(state.setupFailure);
+            state.abortActions.incrementAndGet();
             return Optional.of(() -> {
                 state.aborted.incrementAndGet();
+                state.duringAbort.run();
                 state.releaseClose.countDown();
             });
         }
@@ -207,6 +415,7 @@ public class SimpleBatchTransportSetupCleanupTest {
 
     public static final class ProbeTransport extends Transport {
         private final State state;
+        private volatile boolean submitted;
         public ProbeTransport(final Session session, final URLName urlName) {
             super(session, urlName);
             state = (State) session.getProperties().get(STATE);
@@ -219,10 +428,15 @@ public class SimpleBatchTransportSetupCleanupTest {
         }
 
         @Override public void sendMessage(final Message message, final Address[] addresses) {
+            submitted = true;
             state.sent.incrementAndGet();
+            state.duringSend.run();
         }
 
         @Override public void close() throws MessagingException {
+            if (submitted) {
+                state.submittedConnectionCloses.incrementAndGet();
+            }
             state.closed.incrementAndGet();
             state.closeEntered.countDown();
             if (state.blockClose) {
@@ -252,7 +466,11 @@ public class SimpleBatchTransportSetupCleanupTest {
         private final AtomicInteger connected = new AtomicInteger();
         private final AtomicInteger sent = new AtomicInteger();
         private final AtomicInteger closed = new AtomicInteger();
+        private final AtomicInteger submittedConnectionCloses = new AtomicInteger();
         private final AtomicInteger aborted = new AtomicInteger();
+        private final AtomicInteger abortActions = new AtomicInteger();
+        private Runnable duringSend = () -> { };
+        private Runnable duringAbort = () -> { };
         private final CountDownLatch closeEntered = new CountDownLatch(1);
         private final CountDownLatch releaseClose = new CountDownLatch(1);
         private Throwable setupFailure;

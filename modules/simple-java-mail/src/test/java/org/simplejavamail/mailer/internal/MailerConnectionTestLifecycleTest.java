@@ -5,9 +5,12 @@ import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.mailer.CustomMailer;
+import org.simplejavamail.api.mailer.MailSendRejectedException;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.config.OperationalConfig;
 import org.simplejavamail.config.ConfigLoader;
@@ -31,6 +34,53 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Timeout(15)
 class MailerConnectionTestLifecycleTest {
+
+    @Test
+    void alreadyClosedChecksDoNotCompeteForAnExecutorPlace() throws Exception {
+        final Mailer mailer = mail().mailerBuilder().withCustomMailer(new CountingCustomMailer()).buildMailer();
+        mailer.close();
+        assertShutdownFailure(mailer.async().testConnection());
+        assertThatThrownBy(mailer.async().probeConnection()::join).hasCauseInstanceOf(IllegalStateException.class);
+        assertThat(mailer.getAsyncQueueSnapshot().orElseThrow().getRejectionCounts().values()).containsOnly(0L);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void connectionCheckHandoffCannotWaitForItsOwnShutdown(final boolean probe) throws Exception {
+        try (Mailer mailer = mail().mailerBuilder().withCustomMailer(new CountingCustomMailer()).buildMailer()) {
+            final var workers = (MailSendExecutor) mailer.getOperationalConfig().getExecutorService();
+            final var factory = workers.getThreadFactory();
+            final var guarded = new CompletableFuture<Boolean>();
+            workers.setThreadFactory(task -> {
+                // Check the guard before attempting close so a regression cannot deadlock the test process.
+                if (((MailerImpl) mailer).operations().isCurrentOperation()) {
+                    assertThatThrownBy(mailer::close).isInstanceOf(IllegalStateException.class);
+                    guarded.complete(true);
+                } else {
+                    guarded.complete(false);
+                }
+                return factory.newThread(task);
+            });
+            final var check = probe ? mailer.async().probeConnection() : mailer.async().testConnection();
+            assertThat(guarded.get(3, SECONDS)).isTrue();
+            check.handle((report, failure) -> null).get(3, SECONDS);
+        }
+    }
+
+    @Test
+    void closedApplicationExecutorRejectsBothChecksAtTheSameBoundary() throws Exception {
+        final var executor = Executors.newSingleThreadExecutor();
+        try (Mailer mailer = mail().mailerBuilder().withCustomMailer(new CountingCustomMailer())
+                .withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(executor).build()).buildMailer()) {
+            executor.shutdown();
+            for (var check : List.of(mailer.async().testConnection(), mailer.async().probeConnection())) {
+                assertThatThrownBy(check::join).hasCauseInstanceOf(MailSendRejectedException.class)
+                        .hasRootCauseInstanceOf(RejectedExecutionException.class);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
 
     @Test
     void asynchronousTestAfterCloseDoesNotInvokeConnectionWorkOnAnApplicationExecutor() throws Exception {

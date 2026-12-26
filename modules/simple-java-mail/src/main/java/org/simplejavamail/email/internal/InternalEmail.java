@@ -7,22 +7,32 @@ import jakarta.mail.Session;
 import jakarta.mail.internet.InternetHeaders;
 import jakarta.mail.internet.MimeMessage;
 import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.api.email.Email;
+import org.simplejavamail.api.email.EmailInspection;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
+import org.simplejavamail.api.email.Recipient;
+import org.simplejavamail.api.email.SmtpDeliveryEnvelope;
+import org.simplejavamail.api.email.config.SmtpDeliveryOptions;
 import org.simplejavamail.api.mailer.config.EmailGovernance;
 import org.simplejavamail.api.mailer.spi.ContentRequirement;
 
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.UnsupportedEncodingException;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * @deprecated for internal use only. This class hides some methods from the public API that are used internally to implement the builder API.
  */
 @Deprecated
-@EqualsAndHashCode(callSuper = true, exclude = {"defaultsAndOverridesApplied", "deliveryStatusNotificationRequired", "publicSubject", "confidentialContentState"})
+@EqualsAndHashCode(callSuper = true, exclude = {"defaultsAndOverridesApplied", "submissionRestrictions", "deliveryStatusNotificationRequired", "envelopeOnlyBcc", "publicSubject", "confidentialContentState"})
 @SuppressWarnings("DeprecatedIsStillUsed")
 public class InternalEmail extends Email {
 
@@ -30,8 +40,12 @@ public class InternalEmail extends Email {
 
     @Nullable
     private InternalEmail userProvidedEmail;
+    private transient Object identityLock = new Object();
     private boolean defaultsAndOverridesApplied;
-    private boolean deliveryStatusNotificationRequired;
+    private SubmissionRestrictions submissionRestrictions = SubmissionRestrictions.none();
+    // Older serialized Emails stored these separately. Only readObject reads them.
+    @Deprecated private boolean deliveryStatusNotificationRequired;
+    @Deprecated private Set<String> envelopeOnlyBcc;
     @NotNull
     private EmailSource emailSource;
     private ConfidentialContentState confidentialContentState;
@@ -51,8 +65,27 @@ public class InternalEmail extends Email {
         if (builder instanceof InternalEmailPopulatingBuilder) {
             final InternalEmailPopulatingBuilder internal = (InternalEmailPopulatingBuilder) builder;
             this.confidentialContentState = internal.getConfidentialContentState();
+            this.submissionRestrictions = internal.getSubmissionRestrictions();
             this.publicSubject = internal.getPublicSubject();
         }
+    }
+
+    /** A send can write back a generated ID. Readers choosing an ID also need the inspection from that same instant. */
+    public MessageIdentity messageIdentity() {
+        synchronized (identityLock) {
+            return new MessageIdentity(id, getInspection());
+        }
+    }
+
+    @Getter
+    @RequiredArgsConstructor
+    public static final class MessageIdentity {
+        @Nullable private final String id;
+        private final EmailInspection inspection;
+    }
+
+    Map<String, Collection<String>> headersAt(final MessageIdentity identity) {
+        return headersForIdentity(identity.id);
     }
 
     public ConfidentialContentState getConfidentialContentState() {
@@ -120,6 +153,46 @@ public class InternalEmail extends Email {
         return emailSource instanceof ExactEmlSource;
     }
 
+    /** @see Email#getDeliveryEnvelope() */
+    @Override
+    @Nullable
+    public SmtpDeliveryEnvelope getDeliveryEnvelope() {
+        if (!isExactEml()) {
+            return null;
+        }
+        final Recipient sender = getBounceToRecipient();
+        return deliveryEnvelope(sender == null ? null : sender.getAddress(), getOverrideReceivers());
+    }
+
+    /** Exact input supplies its own addresses. Rehearsal supplies the addresses resolved from the rendered message. */
+    @NotNull
+    public SmtpDeliveryEnvelope deliveryEnvelope(@Nullable final String sender, final List<Recipient> recipients) {
+        final SmtpDeliveryOptions.Builder options = SmtpDeliveryOptions.builder()
+                .withDeliveryStatusNotification(getDeliveryStatusNotification());
+        if (isTlsRequiredForOnwardDelivery()) {
+            options.withTlsRequiredForOnwardDelivery();
+        }
+        if (getSendingToAcceptedRecipients() != null) {
+            options.withSendingToAcceptedRecipients(getSendingToAcceptedRecipients());
+        }
+        final SmtpDeliveryEnvelope.Builder envelope = SmtpDeliveryEnvelope.builder()
+                .withRecipients(recipients)
+                .withSmtpDeliveryOptions(options.build())
+                .withDeliveryStatusNotificationRequired(isDeliveryStatusNotificationRequired());
+        if (sender != null) {
+            envelope.withSender(sender);
+        }
+        return envelope.build();
+    }
+
+    public SubmissionRestrictions getSubmissionRestrictions() {
+        return submissionRestrictions;
+    }
+
+    public Set<String> getEnvelopeOnlyBcc() {
+        return submissionRestrictions.envelopeOnlyBcc();
+    }
+
     /** Detached original headers for lock verification; stops before the body without copying or changing the preserved bytes. */
     @NotNull
     public InternetHeaders readExactHeaders() throws MessagingException {
@@ -132,19 +205,14 @@ public class InternalEmail extends Email {
     /** Copies resolved envelope metadata without replacing the source that owns preserved MIME bytes. */
     public InternalEmail copyPreservingSource(@NotNull final EmailPopulatingBuilder builder) {
         final InternalEmail copy = new InternalEmail(builder, emailSource);
-        copy.deliveryStatusNotificationRequired = deliveryStatusNotificationRequired;
         copy.userProvidedEmail = userProvidedEmail;
         return copy;
     }
 
-    /** Internal preparation fact; public Email preferences remain unchanged. */
+    /** @see Email#isDeliveryStatusNotificationRequired() */
+    @Override
     public boolean isDeliveryStatusNotificationRequired() {
-        return deliveryStatusNotificationRequired;
-    }
-
-    /** Marks a governed attempt whose DSN request may not be silently omitted by an adapter. */
-    public void requireDeliveryStatusNotification() {
-        deliveryStatusNotificationRequired = true;
+        return submissionRestrictions.requiresNotification();
     }
 
     /**
@@ -152,6 +220,13 @@ public class InternalEmail extends Email {
      */
     private void readObject(final ObjectInputStream input) throws IOException, ClassNotFoundException {
         input.defaultReadObject();
+        identityLock = new Object();
+        if (submissionRestrictions == null) {
+            submissionRestrictions = SubmissionRestrictions.fromLegacyFields(deliveryStatusNotificationRequired,
+                    envelopeOnlyBcc == null ? Set.of() : envelopeOnlyBcc);
+            deliveryStatusNotificationRequired = false;
+            envelopeOnlyBcc = null;
+        }
         if (emailSource == null) {
             emailSource = ComposedEmailSource.INSTANCE;
         }
@@ -171,9 +246,13 @@ public class InternalEmail extends Email {
      * update the message id once a mail has been sent.
      */
     public void updateId(@NotNull final String id) {
-        final boolean generated = !java.util.Objects.equals(this.id, id);
-        this.id = id;
-        if (generated) recordGeneratedMessageId();
+        synchronized (identityLock) {
+            if (!id.equals(this.id)) {
+                recordGeneratedMessageId();
+                this.id = id;
+            }
+        }
+        // Never hold one Email's lock while updating another.
         if (this.userProvidedEmail != null) {
             this.userProvidedEmail.updateId(id);
         }

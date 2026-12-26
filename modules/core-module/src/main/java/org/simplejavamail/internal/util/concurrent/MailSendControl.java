@@ -12,7 +12,10 @@ import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -31,23 +34,23 @@ public final class MailSendControl implements AutoCloseable {
     private final ScheduledExecutorService watcher;
     private final boolean timed;
     private final List<Registration> registrations = new ArrayList<>();
-    @Nullable private StopReason stopReason;
+    @Nullable private volatile StopReason stopReason;
     @Nullable private StopReason stopAtFailure;
+    // Both final stop exceptions use identity equality. Weak keys keep a retained handle from retaining every cause.
+    @Nullable private Set<MailSendException> issuedStops;
     private boolean failureRecorded;
-    @Nullable private ScheduledFuture<?> alarm;
-    private long remainingNanos;
-    private long resumedAt;
-    private long alarmGeneration;
+    @Nullable private volatile Deadline deadline;
+    private long pausedBudget;
     private int deadlinePauses;
     private boolean finished;
 
     public MailSendControl(@Nullable final Duration timeout, @NotNull final ScheduledExecutorService watcher) {
         this.watcher = requireNonNull(watcher, "watcher");
         timed = timeout != null;
-        remainingNanos = timeout == null ? Long.MAX_VALUE : positiveTimeoutNanos(timeout);
-        resumedAt = System.nanoTime();
-        synchronized (this) {
-            scheduleAlarm();
+        if (timeout != null) {
+            final Deadline initial = new Deadline(System.nanoTime() + positiveTimeoutNanos(timeout));
+            deadline = initial;
+            scheduleAlarm(initial);
         }
     }
 
@@ -70,14 +73,12 @@ public final class MailSendControl implements AutoCloseable {
     }
 
     /** Remaining budget for acquisition/admission. Disabled or paused deadlines impose no additional wait limit. */
-    public synchronized long remainingNanos() {
-        if (!timed || deadlinePauses > 0) {
-            return Long.MAX_VALUE;
-        }
-        return Math.max(0, remainingNanos - (System.nanoTime() - resumedAt));
+    public long remainingNanos() {
+        final Deadline current = deadline;
+        return current == null ? Long.MAX_VALUE : current.remainingNanos();
     }
 
-    public synchronized boolean isStopRequested() {
+    public boolean isStopRequested() {
         return stopReason != null;
     }
 
@@ -90,10 +91,8 @@ public final class MailSendControl implements AutoCloseable {
         if (remainingNanos() == 0) {
             requestStop(StopReason.TIMED_OUT);
         }
-        synchronized (this) {
-            if (stopReason != null) {
-                throw stoppedFailure(null);
-            }
+        if (stopReason != null) {
+            throw stoppedFailure(null);
         }
     }
 
@@ -116,51 +115,91 @@ public final class MailSendControl implements AutoCloseable {
         return registration;
     }
 
-    /** Map a boundary failure once, before cleanup can race a later stop request. */
+    /** A failure before submission supplies no receipt, even when it came from another mail operation. */
     @NotNull
     public RuntimeException translateFailure(@NotNull final RuntimeException failure) {
+        return translateFailure(failure, null);
+    }
+
+    /** For a failure already established as this send's own result, such as a refusal pending retry. */
+    @NotNull
+    public RuntimeException translateKnownFailure(@NotNull final RuntimeException failure) {
+        return translateFailure(failure, receiptOf(failure));
+    }
+
+    /** A callback can propagate a different email's failure. Keep the cause, but use only this send's receipt on a new stop exception. */
+    @NotNull
+    public RuntimeException translateFailure(@NotNull final RuntimeException failure, @Nullable final MailSubmissionReceipt receipt) {
         if (remainingNanos() == 0) {
             requestStop(StopReason.TIMED_OUT);
         }
         synchronized (this) {
-            if (!failureRecorded) {
-                stopAtFailure = stopReason;
-                failureRecorded = true;
-            }
+            freezeFailure();
             // A stop request does not turn application callback failures or programming errors into library-owned failures.
-            return !(failure instanceof MailException) || stopAtFailure == null
-                    || failure instanceof MailSendCancelledException || failure instanceof MailSendTimeoutException
-                    ? failure : stoppedFailure(stopAtFailure, failure);
+            if (!(failure instanceof MailException) || stopAtFailure == null || ownsStop(failure)) {
+                return failure;
+            }
+            return stoppedFailure(stopAtFailure, failure, receipt);
         }
+    }
+
+    /**
+     * Decide stop versus failure at the same instant the operation retires a turn. A later
+     * translation can then attach evidence without changing the winner or running callbacks here.
+     * @return whether the stop preceded the failure
+     */
+    public synchronized boolean freezeFailure() {
+        if (!failureRecorded) {
+            stopAtFailure = stopReason == null && remainingNanos() == 0 ? StopReason.TIMED_OUT : stopReason;
+            failureRecorded = true;
+        }
+        return stopAtFailure != null;
     }
 
     @NotNull
-    public synchronized RuntimeException stoppedFailure(@Nullable final Throwable cause) {
+    public RuntimeException stoppedFailure(@Nullable final Throwable cause) {
         if (stopReason == null) {
             throw new IllegalStateException("No mail-send stop was requested");
         }
-        return stoppedFailure(stopReason, cause);
+        return stoppedFailure(stopReason, cause, receiptOf(cause));
     }
 
-    private RuntimeException stoppedFailure(final StopReason reason, @Nullable final Throwable cause) {
-        final MailSubmissionReceipt receipt = cause instanceof MailException
-                ? ((MailException) cause).getSubmissionReceipt().orElse(null) : null;
-        return reason == StopReason.TIMED_OUT
+    @Nullable
+    private static MailSubmissionReceipt receiptOf(@Nullable final Throwable cause) {
+        return cause instanceof MailException ? ((MailException) cause).getSubmissionReceipt().orElse(null) : null;
+    }
+
+    private boolean ownsStop(final RuntimeException failure) {
+        return issuedStops != null && (failure instanceof MailSendCancelledException || failure instanceof MailSendTimeoutException)
+                && issuedStops.contains(failure);
+    }
+
+    private synchronized RuntimeException stoppedFailure(final StopReason reason, @Nullable final Throwable cause,
+            @Nullable final MailSubmissionReceipt receipt) {
+        final MailSendException stopped = reason == StopReason.TIMED_OUT
                 ? new MailSendTimeoutException(cause, receipt) : new MailSendCancelledException(cause, receipt);
+        if (issuedStops == null) {
+            issuedStops = Collections.newSetFromMap(new WeakHashMap<>());
+        }
+        issuedStops.add(stopped);
+        return stopped;
     }
 
     /** Observer handoff/execution is outside the send budget, including between emails of a simple batch. */
     @NotNull
     public DeadlinePause pauseDeadline() {
         final boolean expired;
+        final ScheduledFuture<?> old;
         synchronized (this) {
-            expired = timed && !finished && deadlinePauses == 0 && remainingNanos() == 0;
-            if (deadlinePauses == 0 && timed) {
-                remainingNanos = remainingNanos();
-                cancelAlarm();
+            old = detachAlarm();
+            if (deadline != null) {
+                pausedBudget = deadline.remainingNanos();
+                deadline = null;
             }
+            expired = timed && !finished && deadlinePauses == 0 && pausedBudget == 0;
             deadlinePauses++;
         }
+        cancelAlarm(old);
         if (expired) {
             requestStop(StopReason.TIMED_OUT);
         }
@@ -168,57 +207,90 @@ public final class MailSendControl implements AutoCloseable {
     }
 
     private void resumeDeadline() {
+        final Deadline next;
         synchronized (this) {
-            if (--deadlinePauses == 0) {
-                resumedAt = System.nanoTime();
-                scheduleAlarm();
+            if (--deadlinePauses != 0 || !timed || finished || stopReason != null) {
+                return;
+            }
+            next = new Deadline(System.nanoTime() + pausedBudget);
+            deadline = next;
+        }
+        scheduleAlarm(next);
+    }
+
+    // Admission may inspect the immutable time bound while holding its own lock. Each resume
+    // publishes a fresh identity, so an alarm that was already running cannot affect a new budget.
+    private static final class Deadline {
+        private final long expiresAt;
+        @Nullable private ScheduledFuture<?> alarm;
+
+        private Deadline(final long expiresAt) { this.expiresAt = expiresAt; }
+        private long remainingNanos() { return Math.max(0, expiresAt - System.nanoTime()); }
+    }
+
+    private void scheduleAlarm(final Deadline expected) {
+        final ScheduledFuture<?> scheduled = watcher.schedule(() -> expire(expected), expected.remainingNanos(), TimeUnit.NANOSECONDS);
+        synchronized (this) {
+            if (deadline == expected && !finished && stopReason == null) {
+                expected.alarm = scheduled;
+                return;
             }
         }
+        scheduled.cancel(false);
     }
 
-    private void scheduleAlarm() {
-        if (timed && !finished && stopReason == null && deadlinePauses == 0) {
-            final long generation = ++alarmGeneration;
-            alarm = watcher.schedule(() -> expire(generation), remainingNanos, TimeUnit.NANOSECONDS);
-        }
-    }
-
-    private void expire(final long generation) {
+    private void expire(final Deadline expected) {
         final List<Registration> pending;
+        final Deadline next;
         synchronized (this) {
-            if (generation != alarmGeneration || finished || deadlinePauses > 0 || stopReason != null) {
+            if (deadline != expected || finished || stopReason != null) {
                 return;
             }
-            if (remainingNanos() > 0) {
-                remainingNanos = remainingNanos();
-                resumedAt = System.nanoTime();
-                scheduleAlarm();
-                return;
+            if (expected.remainingNanos() > 0) {
+                next = new Deadline(expected.expiresAt);
+                deadline = next;
+                pending = null;
+            } else {
+                next = null;
+                stopReason = StopReason.TIMED_OUT;
+                pending = new ArrayList<>(registrations);
             }
-            stopReason = StopReason.TIMED_OUT;
-            pending = new ArrayList<>(registrations);
         }
-        pending.forEach(Registration::fire);
+        if (next != null) {
+            scheduleAlarm(next);
+        } else {
+            pending.forEach(Registration::fire);
+        }
     }
 
     private void requestStop(final StopReason reason) {
-        final List<Registration> pending = new ArrayList<>();
+        final List<Registration> pending;
+        final ScheduledFuture<?> old;
         synchronized (this) {
             if (finished || stopReason != null) {
                 return;
             }
-            stopReason = reason;
-            cancelAlarm();
-            pending.addAll(registrations);
+            stopReason = stopAtFailure != null ? stopAtFailure : reason;
+            old = detachAlarm();
+            pending = new ArrayList<>(registrations);
         }
+        cancelAlarm(old);
         pending.forEach(Registration::fire);
     }
 
-    private void cancelAlarm() {
-        alarmGeneration++;
-        if (alarm != null) {
-            alarm.cancel(false);
-            alarm = null;
+    @Nullable
+    private ScheduledFuture<?> detachAlarm() {
+        if (deadline == null) {
+            return null;
+        }
+        final ScheduledFuture<?> old = deadline.alarm;
+        deadline.alarm = null;
+        return old;
+    }
+
+    private static void cancelAlarm(@Nullable final ScheduledFuture<?> old) {
+        if (old != null) {
+            old.cancel(false);
         }
     }
 
@@ -226,14 +298,16 @@ public final class MailSendControl implements AutoCloseable {
     @Override
     public void close() {
         final List<Registration> pending;
+        final ScheduledFuture<?> old;
         synchronized (this) {
             if (finished) {
                 return;
             }
             finished = true;
-            cancelAlarm();
+            old = detachAlarm();
             pending = new ArrayList<>(registrations);
         }
+        cancelAlarm(old);
         pending.forEach(Registration::close);
     }
 

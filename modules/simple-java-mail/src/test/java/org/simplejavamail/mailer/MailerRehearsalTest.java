@@ -15,6 +15,7 @@ import org.simplejavamail.api.mailer.MailRehearsal;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailerRegularBuilder;
 import org.simplejavamail.converter.EmailConverter;
+import org.simplejavamail.config.ConfigLoader;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
 import org.simplejavamail.internal.modules.DKIMModule;
 import org.simplejavamail.internal.util.FinalizedMimeMessage;
@@ -22,6 +23,7 @@ import testutil.ConfigLoaderTestHelper;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static jakarta.mail.Message.RecipientType.TO;
@@ -119,6 +121,39 @@ class MailerRehearsalTest {
 	}
 
 	@Test
+	void aMandatoryArchiveRecipientStaysInTheEnvelopeAndOutsideTheSignedHeaders() throws Exception {
+		final SimpleJavaMail company = SimpleJavaMail.withConfig(ConfigLoader.builder()
+				.withMap(Map.of("simplejavamail.locked.defaults.bcc.address", "archive@example.com")).load());
+		final Email draft = company.emailBuilder().copying(validEmail())
+				.bcc("archive@example.com")
+				.signWithDomainKey(DkimConfig.builder().dkimPrivateKeyData("unused-test-key")
+						.dkimSigningDomain("example.com").dkimSelector("test").build()).buildEmail();
+		final DKIMModule signer = mock(DKIMModule.class);
+		final AtomicReference<byte[]> protectedBytes = new AtomicReference<>();
+		when(signer.signMessageWithDKIM(any(Email.class), any(MimeMessage.class), any(DkimConfig.class), any(Recipient.class)))
+				.thenAnswer(invocation -> {
+					final MimeMessage base = invocation.getArgument(1);
+					assertThat(base.getHeader("Bcc")).isNull();
+					assertThat(((Email) invocation.getArgument(0)).getBccRecipients()).extracting(Recipient::getAddress)
+							.containsExactly("archive@example.com");
+					base.setHeader("X-Rehearsal-Security", "processed");
+					final FinalizedMimeMessage signed = FinalizedMimeMessage.finalizeMessage(base, FINAL_WIRE_SIGNED);
+					protectedBytes.set(signed.getSerializedBytes());
+					return signed;
+				});
+		try (Mailer mailer = company.mailerBuilder().withTransportModeLoggingOnly(true).buildMailer();
+			 MockedStatic<ModuleLoader> loader = Mockito.mockStatic(ModuleLoader.class, Mockito.CALLS_REAL_METHODS)) {
+			loader.when(ModuleLoader::loadDKIMModule).thenReturn(signer);
+			final MailRehearsal rehearsal = mailer.rehearse(draft);
+			final Email archived = company.integration().finalizeForQueue(rehearsal);
+			assertThat(rehearsal.getEmlBytes()).isEqualTo(protectedBytes.get());
+			assertThat(mailer.rehearse(archived).getEnvelopeRecipients()).containsExactly("recipient@example.com", "archive@example.com");
+			assertThat(company.converter().fromEmail(archived).toEmlBytes()).startsWith(protectedBytes.get());
+			Mockito.verify(signer).signMessageWithDKIM(any(Email.class), any(MimeMessage.class), any(DkimConfig.class), any(Recipient.class));
+		}
+	}
+
+	@Test
 	void fullRehearsalPreservesAuthoritativeBytesReturnedByTheSecurityPipeline() throws Exception {
 		final Email email = simpleJavaMail.emailBuilder().copying(validEmail())
 				.signWithDomainKey(DkimConfig.builder()
@@ -147,6 +182,13 @@ class MailerRehearsalTest {
 			assertThat(rehearsal.getEmlBytes()).containsExactly(authoritativeBytes.get());
 			assertThat(EmailConverter.emlToMimeMessage(new ByteArrayInputStream(rehearsal.getEmlBytes()))
 					.getHeader("X-Rehearsal-Security", null)).isEqualTo("processed");
+
+			final Email archived = simpleJavaMail.integration().finalizeForQueue(rehearsal);
+			final byte[] archiveBytes = simpleJavaMail.converter().fromEmail(archived).toEmlBytes();
+			assertThat(archiveBytes).startsWith(authoritativeBytes.get());
+			assertThat(mailer.rehearse(archived).getEmlBytes()).isEqualTo(archiveBytes);
+			assertThat(archived.getDkimConfig()).isNull();
+			Mockito.verify(dkimModule).signMessageWithDKIM(any(Email.class), any(MimeMessage.class), any(DkimConfig.class), any(Recipient.class));
 		}
 	}
 

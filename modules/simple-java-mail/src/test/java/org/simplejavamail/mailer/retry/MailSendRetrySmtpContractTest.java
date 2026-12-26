@@ -10,6 +10,8 @@ import jakarta.mail.Message.RecipientType;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import jakarta.activation.DataSource;
@@ -18,6 +20,8 @@ import org.simplejavamail.api.email.config.DkimConfig;
 import org.simplejavamail.api.email.config.SmimeSigningConfig;
 import org.simplejavamail.api.mailer.MailSend;
 import org.simplejavamail.api.mailer.MailSendOutcome;
+import org.simplejavamail.api.mailer.MailSubmission;
+import org.simplejavamail.api.mailer.PullResult;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailerRegularBuilder;
 import org.simplejavamail.api.mailer.MailSubmissionException;
@@ -48,7 +52,11 @@ import java.util.function.BiConsumer;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -105,6 +113,201 @@ class MailSendRetrySmtpContractTest {
                         assertThat(receipt.getRetryableRecipients()).isEmpty();
                     });
             assertThat(server.messages()).hasSize(2);
+        }
+    }
+
+    @Test
+    void aReturningRetryCannotTakeAPreviouslyGrantedPlace() throws Exception {
+        final CountDownLatch refused = new CountDownLatch(1);
+        final AsyncExecutionConfig directHandoff = AsyncExecutionConfig.builder()
+                .withThreadPoolSize(1)
+                .withQueueCapacity(0)
+                .build();
+        try (RecordingSmtpServer server = new RecordingSmtpServer((peer, connection) -> {
+            connection.greet(peer, "250 localhost");
+            connection.acceptMessages(peer, ignored -> {
+                refused.countDown();
+                return "451 retry later";
+            });
+        }); Mailer mailer = builder(server.port())
+                .withAsyncExecutionConfig(directHandoff)
+                .withMailSendRetryPolicy(policy(Duration.ofSeconds(1)))
+                .buildMailer()) {
+            final var send = mailer.async().sendMail(email());
+            assertThat(refused.await(3, SECONDS)).isTrue();
+            try (var place = mailer.async().sendReservation().waitUpTo(Duration.ofSeconds(3)).orElseThrow()) {
+                assertThatThrownBy(() -> send.getCompletion().get(5, SECONDS))
+                        .hasCauseInstanceOf(MailSubmissionException.class);
+                final MailSendOutcome outcome = send.getOutcome().get(5, SECONDS);
+                assertThat(outcome.getAdmissionRejectionReason()).isNull();
+                assertThat(outcome.getStartedAt()).isNotNull();
+                assertThat(outcome.getSubmissionReceipt().orElseThrow().getStatus()).isEqualTo(MailSubmissionStatus.REJECTED);
+                assertThat(mailer.getAsyncQueueSnapshot().orElseThrow().getReservedCount()).isOne();
+                assertThat(server.messages()).hasSize(1);
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ordinary", "reservation", "grant"})
+    void oneAdmittedEmailCanRetryTwiceWhileItsOnlyWorkerDrains(final String entry) throws Exception {
+        final AtomicInteger submissions = new AtomicInteger();
+        final CountDownLatch firstUpload = new CountDownLatch(1);
+        final CompletableFuture<Void> allowRefusal = new CompletableFuture<>();
+        final List<MailSendOutcome> observed = new CopyOnWriteArrayList<>();
+        try (RecordingSmtpServer server = new RecordingSmtpServer((peer, connection) -> {
+            connection.greet(peer, "250 localhost");
+            connection.acceptMessages(peer, ignored -> {
+                firstUpload.countDown();
+                allowRefusal.join();
+                return submissions.incrementAndGet() < 3 ? "451 try again" : "250 accepted";
+            });
+        }); Mailer mailer = builder(server.port())
+                .withAsyncExecutionConfig(AsyncExecutionConfig.builder()
+                        .withThreadPoolSize(1).withQueueCapacity(0).rejectWhenFull().build())
+                .withMailSendRetryPolicy(policy(Duration.ofNanos(1)))
+                .withSendHandlers(MailSendHandlers.builder().withResultObserver(observed::add).build())
+                .buildMailer()) {
+            final MailSubmission send;
+            final CompletableFuture<Void> closed;
+            try {
+                send = submitThrough(mailer, entry);
+                assertThat(firstUpload.await(5, SECONDS)).isTrue();
+                closed = mailer.closeAsync();
+                assertThat(closed).isNotDone();
+            } finally {
+                allowRefusal.complete(null);
+            }
+            final MailSendOutcome result = send.getOutcome().get(10, SECONDS);
+            closed.get(5, SECONDS);
+            assertThat(result.isSuccessfulAndFullyAccepted()).isTrue();
+            assertThat(result.getSubmissionReceipt()).containsSame(send.getCompletion().join());
+            assertThat(observed).singleElement().isSameAs(result);
+            assertThat(result.getDiagnostics().orElseThrow().getSubmissionHistory())
+                    .extracting(step -> step.getSubmissionStatus())
+                    .containsExactly(MailSubmissionStatus.REJECTED, MailSubmissionStatus.REJECTED, MailSubmissionStatus.ACCEPTED);
+            final List<byte[]> messages = server.messages();
+            assertThat(messages).hasSize(3).allSatisfy(bytes -> assertThat(bytes).isEqualTo(messages.get(0)));
+            final var queue = mailer.getAsyncQueueSnapshot().orElseThrow();
+            assertThat(queue.getQueuedCount()).isZero();
+            assertThat(queue.getReservedCount()).isZero();
+            assertThat(queue.getRejectionCounts().values()).containsOnly(0L);
+        }
+    }
+
+    private MailSubmission submitThrough(final Mailer mailer, final String entry) throws Exception {
+        if ("ordinary".equals(entry)) {
+            return mailer.async().sendMail(email());
+        }
+        if ("reservation".equals(entry)) {
+            try (var place = mailer.async().sendReservation().reserveIfPoolHasRoom().orElseThrow()) {
+                return place.sendMail(email());
+            }
+        }
+        final CompletableFuture<MailSubmission> submitted = new CompletableFuture<>();
+        try (var listener = mailer.capacity().listener().onAdmissionGrantedWhenPoolHasRoom(grant -> {
+            submitted.complete(grant.sendMail(email()));
+            return PullResult.WAIT_FOR_WORK;
+        }).register()) {
+            return submitted.get(5, SECONDS);
+        }
+    }
+
+    @Test
+    void aRejectedRetryHandoffProtectsEveryRetainedMailerAgainstSelfWait() throws Exception {
+        exerciseRetainedHandoff(false, true);
+    }
+
+    @Test
+    void directFailoverRetainsItsDestinationDuringRetryRejection() throws Exception {
+        exerciseRetainedHandoff(false, false);
+    }
+
+    @Test
+    void inlineResumptionCanCompleteBeforeItsHandoffThrows() throws Exception {
+        exerciseRetainedHandoff(true, true);
+    }
+
+    private void exerciseRetainedHandoff(final boolean inline, final boolean throughMiddle) throws Exception {
+        final var route = new AtomicReference<List<Mailer>>();
+        final var entered = new CompletableFuture<Thread>();
+        final var checks = new CompletableFuture<List<Throwable>>();
+        final var afterInline = new CompletableFuture<Throwable>();
+        final var handoffs = new AtomicInteger();
+        final var executor = new ThreadPoolExecutor(1, 1, 1, SECONDS, new LinkedBlockingQueue<>()) {
+            @Override public void execute(final Runnable command) {
+                if (handoffs.incrementAndGet() == 1) {
+                    super.execute(command);
+                    return;
+                }
+                entered.complete(Thread.currentThread());
+                final List<Throwable> results = new ArrayList<>();
+                for (Mailer candidate : route.get()) {
+                    final Throwable failure = catchThrowable(candidate::close);
+                    results.add(failure);
+                    if (failure instanceof InterruptedException) {
+                        break; // Let a broken self-wait unwind without trapping the test in the next close.
+                    }
+                }
+                checks.complete(results);
+                if (inline) {
+                    command.run();
+                    // The handoff has not yet returned, but the operation released every participant.
+                    afterInline.complete(catchThrowable(() -> {
+                        for (Mailer participant : route.get()) {
+                            participant.close();
+                        }
+                    }));
+                }
+                throw new RejectedExecutionException("retry handoff failed");
+            }
+        };
+        final var submissions = new AtomicInteger();
+        final var outcomes = new CopyOnWriteArrayList<MailSendOutcome>();
+        try (RecordingSmtpServer first = new RecordingSmtpServer((peer, connection) -> peer.close());
+             RecordingSmtpServer second = throughMiddle ? new RecordingSmtpServer((peer, connection) -> peer.close()) : null;
+             RecordingSmtpServer finalServer = new RecordingSmtpServer((peer, connection) -> {
+                 connection.greet(peer, "250 localhost");
+                 connection.acceptMessages(peer, ignored -> submissions.incrementAndGet() == 1 ? "451 temporary" : "250 queued");
+             });
+             Mailer destination = builder(finalServer.port()).withMailSendRetryPolicy(policy(Duration.ofMillis(1))).buildMailer();
+             Mailer middle = throughMiddle
+                     ? builder(second.port()).withFailoverMailer(destination, FailoverPolicy.builder().build()).buildMailer() : null;
+             Mailer source = builder(first.port()).withFailoverMailer(throughMiddle ? middle : destination, FailoverPolicy.builder().build())
+                     .withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(executor).build())
+                     .withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer();
+             Mailer unrelated = builder(first.port()).withTransportModeLoggingOnly(true).buildMailer()) {
+            route.set(throughMiddle ? List.of(source, middle, destination, unrelated) : List.of(source, destination, unrelated));
+            final MailSubmission send = source.async().sendMail(email());
+            final Thread dispatcher = entered.get(8, SECONDS);
+            try {
+                final var failures = checks.get(2, SECONDS);
+                final int retained = route.get().size() - 1;
+                assertThat(failures).hasSize(retained + 1);
+                assertThat(failures.subList(0, retained)).allSatisfy(failure ->
+                        assertThat(failure).isInstanceOf(IllegalStateException.class).hasMessageContaining("own shutdown"));
+                assertThat(failures.get(retained)).isNull();
+            } catch (TimeoutException selfWait) {
+                dispatcher.interrupt();
+                throw new AssertionError("A blocking close waited for its own retry handoff", selfWait);
+            }
+            final var outcome = send.getOutcome().get(5, SECONDS);
+            assertThat(outcomes).containsExactly(outcome);
+            assertThat(outcome.getAdmissionRejectionReason()).isNull();
+            assertThat(outcome.isSuccessful()).isEqualTo(inline);
+            assertThat(finalServer.messages()).hasSize(inline ? 2 : 1);
+            assertThat(handoffs).hasValue(2);
+            if (inline) {
+                assertThat(afterInline.get(5, SECONDS)).isNull();
+            } else {
+                final Throwable refusal = outcome.getFailure().orElseThrow();
+                assertThat(refusal).isInstanceOf(MailSubmissionException.class);
+                assertThat(refusal.getSuppressed()).anySatisfy(reason -> assertThat(reason).hasMessageContaining("could not resume"));
+                assertThat(outcome.getSubmissionReceipt()).containsSame(
+                        ((MailSubmissionException) refusal).getSubmissionReceipt().orElseThrow());
+            }
+        } finally {
+            executor.shutdownNow();
         }
     }
 
@@ -356,14 +559,27 @@ class MailSendRetrySmtpContractTest {
         }
     }
 
-    @Test
-    void retained421RefusalDoesNotWaitOrReplaceItsConnection() throws Exception {
-        try (RecordingSmtpServer server = new RecordingSmtpServer((peer, connection) -> {
-            connection.greet(peer, "250 localhost");
-            connection.acceptMessages(peer, "421 service closing");
-        }); Mailer mailer = builder(server.port()).withMailSendRetryPolicy(policy(Duration.ofHours(1))).buildMailer()) {
-            assertThatThrownBy(() -> mailer.sync().sendMailsInSimpleBatch(List.of(email(), email())))
-                    .isInstanceOf(MailSubmissionException.class);
+    @ParameterizedTest
+    @ValueSource(strings = {"direct batch", "direct callback", "routed batch", "routed callback"})
+    void retained421RefusalDoesNotWaitOrReplaceItsConnection(final String scope) throws Exception {
+        try (var unavailable = new RecordingSmtpServer((peer, connection) -> peer.close());
+             var server = new RecordingSmtpServer((peer, connection) -> {
+                 connection.greet(peer, "250 localhost");
+                 connection.acceptMessages(peer, "421 service closing");
+             });
+             var destination = builder(server.port()).withMailSendRetryPolicy(policy(Duration.ofHours(1))).buildMailer();
+             var source = builder(unavailable.port()).withFailoverMailer(destination, FailoverPolicy.builder().build()).buildMailer()) {
+            final Mailer mailer = scope.startsWith("routed") ? source : destination;
+            final var failure = catchThrowable(() -> {
+                if (scope.endsWith("batch")) {
+                    mailer.sync().sendMailsInSimpleBatch(List.of(email(), email()));
+                } else {
+                    mailer.withOpenConnection(sender -> sender.sendMail(email()));
+                }
+            });
+            assertThat(failure).isInstanceOf(MailSubmissionException.class);
+            final var receipt = ((MailSubmissionException) failure).getSubmissionReceipt().orElseThrow();
+            assertThat(receipt.getSmtpResponse().orElseThrow().getReturnCode()).isEqualTo(421);
             assertThat(server.messages()).hasSize(1);
             assertThat(server.connectionCount()).isEqualTo(1);
             assertThat(server.commands()).doesNotContain("NOOP");

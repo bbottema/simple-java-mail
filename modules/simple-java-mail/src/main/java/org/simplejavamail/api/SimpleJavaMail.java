@@ -102,7 +102,10 @@ public final class SimpleJavaMail {
 	}
 
 	/**
-	 * @return An entry point for binding application callbacks and Mailers to producers and workers.
+	 * Connect your application's queue to a Mailer. You can save a finished email now, turn a job
+	 * into an email later or let a worker prepare and send it in one call.
+	 *
+	 * @return The integration helpers for this factory.
 	 * @see MailIntegration
 	 */
 	@NotNull

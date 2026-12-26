@@ -9,7 +9,9 @@ import org.simplejavamail.api.email.AttachmentResource;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
 import org.simplejavamail.api.email.SignatureStatus;
+import org.simplejavamail.api.email.ValueAvailability;
 import org.simplejavamail.api.email.ValueOrigin;
+import org.simplejavamail.email.internal.InternalEmail;
 import org.simplejavamail.api.email.config.DeliveryStatusNotification;
 import org.simplejavamail.api.email.config.DkimConfig;
 import org.simplejavamail.api.email.config.EmailTemplateOptions;
@@ -33,7 +35,9 @@ import java.security.cert.X509Certificate;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.simplejavamail.api.email.config.DeliveryStatusNotification.NotifyOption.FAILURE;
 
 /** Completion keeps the submitted input's history; templates supply choices, never received proof. */
@@ -43,6 +47,36 @@ class EmailCompletionHistoryTest {
             + "Subject: =?X-NO-SUCH-CHARSET?Q?historical_subject?=\r\nX-Source: retained\r\n"
             + "Content-Type: text/plain; charset=UTF-8\r\n\r\nOriginal body").getBytes(StandardCharsets.US_ASCII);
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
+
+    @Test
+    void completingKeepsTheIdSelectedBeforeAnotherSendFinished() {
+        final var source = spy((InternalEmail) mail.emailBuilder().startingBlank().from("sender@example.org").fixingMessageId(null).buildEmail());
+        final var resolver = governance(null, null);
+        // Confidential content is restored after the outgoing fields have been selected.
+        doAnswer(call -> {
+            source.updateId("<sent@example.org>");
+            return call.callRealMethod();
+        }).when(source).getConfidentialContentState();
+        final Email completed = resolver.produceEmailApplyingDefaultsAndOverrides(source);
+        assertThat(source.getId()).isEqualTo("<sent@example.org>");
+        assertThat(completed.getId()).isNull();
+        assertThat(completed.getInspection().getId().getAvailability()).isEqualTo(ValueAvailability.ABSENT);
+    }
+
+    @Test
+    void copyingKeepsTheIdAndItsInspectionTogetherWhenASendAssignsAnIdMidCopy() {
+        final var source = spy((InternalEmail) mail.emailBuilder().startingBlank().from("sender@example.org").fixingMessageId(null).buildEmail());
+        doAnswer(call -> {
+            source.updateId("<sent@example.org>");
+            return call.callRealMethod();
+        }).when(source).getFromRecipient();
+
+        final var copy = mail.emailBuilder().copying(source).buildEmail();
+        assertThat(source.getId()).isEqualTo("<sent@example.org>");
+        assertThat(copy.getId()).isNull();
+        assertThat(copy.getHeaders()).doesNotContainKey("Message-ID");
+        assertThat(copy.getInspection().getId().getAvailability()).isEqualTo(ValueAvailability.ABSENT);
+    }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})

@@ -6,7 +6,7 @@ import org.simplejavamail.api.mailer.MailFailureKind;
 
 import static java.util.Objects.requireNonNull;
 
-/** A mail job could not produce its Email. The worker has not called its Mailer for this job. */
+/** A job could not produce its Email. If you're using a worker, it has yet to call the Mailer. */
 public final class MailJobPreparationException extends MailException {
 
 	private static final long serialVersionUID = 1L;

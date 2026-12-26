@@ -21,6 +21,8 @@ import java.util.Map;
 public interface InternalEmailPopulatingBuilder extends EmailPopulatingBuilder, CliEmailRecipientBuilder, org.simplejavamail.api.internal.clisupport.CliEmailConfigurationBuilder, org.simplejavamail.internal.email.EmailInspectionBuilder, org.simplejavamail.internal.email.HeaderCompositionBuilder {
 	ConfidentialContentState getConfidentialContentState();
 	void retainConfidentialContentState(ConfidentialContentState state);
+	SubmissionRestrictions getSubmissionRestrictions();
+	void retainSubmissionRestrictions(SubmissionRestrictions restrictions);
 	String getPublicSubject();
 	void retainPublicSubject(String subject);
 	void retainOriginalMessageProtection(org.simplejavamail.internal.email.OriginalMessageProtection protection);

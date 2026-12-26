@@ -132,9 +132,10 @@ public interface EmailPopulatingBuilder {
     EmailPopulatingBuilder useConfiguredTemplateOptions();
 
     /**
-     * Replaces the complete supplied SmtpDeliveryOptions group; earlier choices from that group are discarded.
-     * Unset fields permit ordinary Email governance and provider fallback; this does not apply defaults eagerly.
-     * Mandatory configuration locks still apply. Configuration sources and borrowed content are not read by this call.
+     * Replace all SMTP delivery choices for this draft. Leave a field unset to let the Mailer or provider decide later.
+     * On a copy of an approved message, a mandatory notification stays mandatory while these options supply a request.
+     * Removing the request also clears the copied requirement. The sending Mailer still applies its own locks.
+     * This call reads neither configuration sources nor borrowed content.
      * @param config Immutable choices to apply.
      * @return This builder.
      */
@@ -1137,9 +1138,10 @@ public interface EmailPopulatingBuilder {
 	EmailPopulatingBuilder withOverrideReceivers(@NotNull Recipient ...recipients);
 
 	/**
-	 * When provided, Simple Java Mail will ignore all recipients set on the email and instead send to the provided recipients only (when calling
-	 * {@link jakarta.mail.Transport#sendMessage(Message, Address[])}). The actual Message will still contain the original recipients, but won't receive a
-	 * copy. This is useful for testing purposes.
+	 * Supply a separate delivery list for {@link jakarta.mail.Transport#sendMessage(Message, Address[])}. The original To and Cc
+	 * headers stay in the message. Mandatory destinations still apply, including archive copies carried by the submitted Email
+	 * or selected from a completed template. Before redirecting test mail, inspect the effective destinations with
+	 * {@link Mailer#rehearse(Email) mailer.rehearse(email).getEnvelopeRecipients()}.
 	 * Appends to the existing delivery-recipient overrides, retaining order, duplicate occurrences and supplied recipient metadata without reparsing.
 	 * Repeated calls accumulate, including on a copied Email. Use {@link #clearOverrideReceivers()} before adding replacements;
 	 * an empty list is rejected rather than clearing existing entries. The provided list's structure is not retained.

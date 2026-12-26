@@ -40,6 +40,26 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 class BatchSupportTest {
 
 	@Test
+	void retiringBetweenSelectionAndBindingIsACapacityFailure() throws Exception {
+		final BatchSupport batch = new BatchSupport();
+		final Session session = session();
+		final UUID cluster = UUID.randomUUID();
+		final var selected = mock(org.simplejavamail.smtpconnectionpool.SmtpTransportSelection.class);
+		when(selected.getSession()).thenReturn(session);
+		when(selected.isCurrent()).thenReturn(false);
+		final var engine = mock(BatchTransportEngine.class);
+		when(engine.select(cluster, session, null, null)).thenReturn(selected);
+		final Field field = BatchSupport.class.getDeclaredField("batchTransportEngine");
+		field.setAccessible(true);
+		field.set(batch, engine);
+		assertThatThrownBy(() -> batch.selectTransport(cluster, session, true, null))
+				.isInstanceOfSatisfying(BatchTransportException.class, failure -> {
+					assertThat(failure.getKind()).isEqualTo(org.simplejavamail.api.mailer.MailFailureKind.CAPACITY);
+					assertThat(failure.getSubmissionReceipt()).isEmpty();
+				});
+	}
+
+	@Test
 	void shutdownBeforeAnyRegistrationCompletesWithoutCreatingPoolResources() throws Exception {
 		final BatchSupport batch = new BatchSupport();
 		final Future<Void> shutdown = batch.shutdownConnectionPools(session());

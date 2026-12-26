@@ -164,8 +164,9 @@ class RecipientDsnSubmissionTest {
         }
     }
 
-    @Test
-    void exactEnvelopeRecipientsHavePoliciesWithoutRewritingHeadersOrBytes() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void exactEnvelopeRecipientsHavePoliciesWithoutRewritingHeadersOrBytes(final boolean finalizeForQueue) throws Exception {
         final byte[] eml = ("From: sender@example.test\r\nTo: visible@example.test\r\nMessage-ID: <exact@example.test>\r\n"
                 + "X-Spacing:   keep\r\n\r\nExact payload.\r\n").getBytes(US_ASCII);
         try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, peer -> {
@@ -178,7 +179,8 @@ class RecipientDsnSubmissionTest {
             final Email exact = mail.emailBuilder().startingFromExactEml(eml)
                     .withEnvelopeRecipients(recipient(RecipientType.TO, NEVER), recipient(RecipientType.TO, SUCCESS))
                     .withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withDeliveryStatusNotificationReturnOption(ReturnOption.HEADERS_ONLY).build()).buildEmail();
-            assertThat(mailer.sync().sendMail(exact).getAcceptedRecipients()).containsExactly(ADDRESS, ADDRESS);
+            final Email submitted = finalizeForQueue ? mail.integration().finalizeForQueue(mailer, exact) : exact;
+            assertThat(mailer.sync().sendMail(submitted).getAcceptedRecipients()).containsExactly(ADDRESS, ADDRESS);
         }
     }
 
@@ -438,10 +440,14 @@ class RecipientDsnSubmissionTest {
     void recipientPolicyUsesTheMailboxSpellingAfterMimeHeaderParsing() throws Exception {
         final Email email = email(new Recipient(null, "  receiver@example.test  ", RecipientType.TO, null, List.of(NEVER)));
         try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true).withValidationConfig(ValidationConfig.builder().withClientValidationWarningsOnly(true).build()).buildMailer()) {
-            final Email effectiveEmail = mailer.rehearse(email).getEffectiveEmail();
-            final PreparedMail prepared = SessionBasedEmailToMimeMessageConverter.convertAndLogPreparedMail(mailer.getSession(), effectiveEmail);
+            final var rehearsal = mailer.rehearse(email);
+            final PreparedMail prepared = SessionBasedEmailToMimeMessageConverter.convertAndLogPreparedMail(mailer.getSession(), rehearsal.getEffectiveEmail());
             final String address = ((InternetAddress) prepared.getRecipients()[0]).getAddress();
             assertThat(address).isEqualTo("receiver@example.test");
+            assertThat(rehearsal.getDeliveryEnvelope().getRecipients()).singleElement().satisfies(recipient -> {
+                assertThat(recipient.getAddress()).isEqualTo(address);
+                assertThat(recipient.getDeliveryStatusNotificationNotifyOptions()).containsExactly(NEVER);
+            });
             assertThat(prepared.getDeliveryEnvelope().getRecipientOptions()).singleElement().satisfies(recipient -> {
                 assertThat(recipient.getAddress()).isEqualTo(address);
                 assertThat(recipient.getNotifyOptions()).containsExactly(NEVER);

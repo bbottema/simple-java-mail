@@ -9,22 +9,80 @@ import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.Recipient;
 import org.simplejavamail.api.email.config.DeliveryStatusNotification;
 import org.simplejavamail.api.email.config.DkimConfig;
+import org.simplejavamail.api.email.config.SmtpDeliveryOptions;
 import org.simplejavamail.api.mailer.MailRehearsal;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.config.ConfigLoader;
 import org.simplejavamail.email.internal.InternalEmail;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.simplejavamail.api.email.EmailProperty.SUBJECT;
+import static org.simplejavamail.api.email.EmailProperty.BCC_RECIPIENTS;
+import static org.simplejavamail.api.email.config.DeliveryStatusNotification.NotifyOption.FAILURE;
+import static org.simplejavamail.api.email.config.DeliveryStatusNotification.NotifyOption.NEVER;
+import static jakarta.mail.Message.RecipientType.BCC;
 
 class LockedEmailConfigurationTest {
 
 	private final SimpleJavaMail ordinary = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
+
+	/** One private copy used to be covered by To. The other belongs to a separately approved template. */
+	static final class RedirectedArchive {
+		static final String ARCHIVE = "archive@example.org";
+		static final String BUYER = "buyer@example.org";
+		final Email edited;
+		final Email template;
+
+		RedirectedArchive(final SimpleJavaMail mail) {
+			final var owner = locked(Map.of("defaults.bcc.address", ARCHIVE));
+			final var skip = EmailTemplateOptions.builder().dontApplyDefaultValueFor(BCC_RECIPIENTS).build();
+			final Email visible = owner.emailBuilder().startingBlank().from("billing@example.org").withHeader("To", ARCHIVE)
+					.withTemplateOptions(skip).fixingMessageId("<visible@example.org>").withPlainText("Invoice")
+					.withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withDeliveryStatusNotificationNotifyOptions(FAILURE).build())
+					.buildEmailCompletedWithDefaultsAndOverrides();
+			assertThat(visible.getBccRecipients()).isEmpty();
+			edited = mail.emailBuilder().copying(visible).useConfiguredTemplateOptions().withHeader("To", BUYER, true).buildEmail();
+			template = owner.emailBuilder().startingBlank().withRecipients(new Recipient(null, ARCHIVE, BCC, null, List.of(NEVER)))
+					.withTemplateOptions(skip).buildEmailCompletedWithDefaultsAndOverrides();
+		}
+	}
+
+	@ParameterizedTest
+	@CsvSource({"false,false", "false,true", "true,false", "true,true"})
+	void restoringAnArchivePreservesTheOtherOccurrencesNotificationChoice(final boolean override, final boolean separateList) throws Exception {
+		final var scenario = new RedirectedArchive(ordinary);
+		final var builder = ordinary.mailerBuilder().withTransportModeLoggingOnly(true);
+		if (override) {
+			builder.withEmailOverrides(scenario.template);
+		} else {
+			builder.withEmailDefaults(scenario.template);
+		}
+		final var draft = ordinary.emailBuilder().copying(scenario.edited);
+		final Recipient selected = new Recipient(null, RedirectedArchive.ARCHIVE, null, null, List.of(NEVER));
+		if (separateList) {
+			draft.withOverrideReceivers(ordinary.recipientBuilder().to(RedirectedArchive.BUYER), selected);
+		}
+		try (Mailer worker = builder.buildMailer()) {
+			final var preview = worker.rehearse(draft.buildEmail());
+			assertThat(preview.getDeliveryEnvelope().getRecipients()).containsExactly(
+					new Recipient(null, RedirectedArchive.BUYER, null, null), selected,
+					new Recipient(null, RedirectedArchive.ARCHIVE, null, null));
+			assertThat(preview.getEffectiveEmail().getDeliveryStatusNotification().getNotifyOptions()).containsExactly(FAILURE);
+			assertThat(worker.rehearse(preview.getEffectiveEmail()).getDeliveryEnvelope()).isEqualTo(preview.getDeliveryEnvelope());
+
+			final var suppression = EmailTemplateOptions.builder();
+			final Email suppressed = draft.clearOverrideReceivers().withTemplateOptions((override
+					? suppression.dontApplyOverrideValueFor(BCC_RECIPIENTS) : suppression.dontApplyDefaultValueFor(BCC_RECIPIENTS)).build())
+					.buildEmail();
+			assertThat(worker.rehearse(suppressed).getEnvelopeRecipients()).containsExactly(RedirectedArchive.BUYER, RedirectedArchive.ARCHIVE);
+		}
+	}
 
 	@Test
 	void singleValueLocksSurviveSuppressionAndTemplateReplacementButRejectExplicitConflicts() throws Exception {
@@ -167,6 +225,22 @@ class LockedEmailConfigurationTest {
 			final DkimConfig conflict = DkimConfig.builder().dkimPrivateKeyData("key").dkimSigningDomain("example.org").dkimSelector("other").build();
 			assertThatThrownBy(() -> mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(
 					ordinary.emailBuilder().startingBlank().signWithDomainKey(conflict).buildEmail())).hasMessageContaining("locked.dkim.signing.selector");
+		}
+	}
+
+	@Test
+	void aQueuedEmailRetainsTheMandatoryNotificationRequestEvenOnAnotherMailer() throws Exception {
+		final Email draft = ordinary.emailBuilder().startingBlank().from("sender@example.org").to("buyer@example.org")
+				.withPlainText("Invoice").buildEmail();
+		final Email queued;
+		try (Mailer mailer = locked(Map.of("defaults.delivery.status.notification.notify", "FAILURE"))
+				.mailerBuilder().withTransportModeLoggingOnly(true).buildMailer()) {
+			queued = ordinary.integration().finalizeForQueue(mailer, draft);
+		}
+		try (Mailer other = ordinary.mailerBuilder().withTransportModeLoggingOnly(true).buildMailer()) {
+			final Email effective = other.rehearse(queued).getEffectiveEmail();
+			assertThat(InternalEmail.requireInternalEmail(effective).isDeliveryStatusNotificationRequired()).isTrue();
+			assertThat(effective.getDeliveryStatusNotification().getNotifyOptions()).containsExactly(DeliveryStatusNotification.NotifyOption.FAILURE);
 		}
 	}
 

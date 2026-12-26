@@ -224,6 +224,9 @@ public interface OperationalConfig {
 	UUID getClusterKey();
 
 	/**
+	 * Inspect which executor runs this Mailer's asynchronous work. Leave the built-in executor's queue, workers,
+	 * rejection policy and lifetime to the Mailer. To control those details yourself, supply your own executor.
+	 *
 	 * @see org.simplejavamail.api.mailer.config.AsyncExecutionConfig.Builder#withExecutorService(ExecutorService)
 	 */
 	@NotNull

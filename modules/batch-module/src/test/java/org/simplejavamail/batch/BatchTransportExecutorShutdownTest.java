@@ -8,13 +8,16 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedConstruction;
+import org.simplejavamail.api.internal.batchsupport.PoolCallbackScope;
 import org.simplejavamail.api.mailer.MailFailureKind;
 import org.simplejavamail.internal.batchsupport.BatchTransportEngine;
+import org.simplejavamail.internal.batchsupport.concurrent.NonJvmBlockingThreadPoolExecutor;
 
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -27,6 +30,8 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -45,9 +50,420 @@ import static org.mockito.Mockito.when;
 
 class BatchTransportExecutorShutdownTest {
 
+	@Test
+	void theLauncherCanObserveShutdownButCannotWaitForItsOwnWorker() throws Exception {
+		final var configuration = BatchTransportPoolConfiguration.builder().withCorePoolSize(0).withMaxPoolSize(1).build();
+		final AtomicReference<BatchTransportExecutor<String>> owner = new AtomicReference<>();
+		final AtomicReference<CompletableFuture<Void>> nested = new AtomicReference<>();
+		final AtomicReference<Throwable> refused = new AtomicReference<>();
+		try (var independent = BatchTransportExecutor.<String>builder().withCorePoolSize(0).build()) {
+			final var pool = new BatchTransportExecutor<String>(configuration, Map.of(), null, 1, 0, task -> {
+				// Thread construction may run user code before Thread.start can launch cleanup.
+				nested.set(owner.get().shutdown());
+				independent.close();
+				refused.set(catchThrowable(owner.get()::close));
+				new Thread(null, task, "standalone cleanup", 0, false).start();
+			});
+			owner.set(pool);
+			onBoundedCaller(() -> {
+				pool.shutdown().get(2, SECONDS);
+				pool.close();
+				return null;
+			});
+			assertThat(refused.get()).isInstanceOf(IllegalStateException.class).hasMessageContaining("shutdown()");
+			nested.get().get(2, SECONDS);
+			assertThat(independent.isShutdown()).isTrue();
+		}
+	}
+
+	@Test
+	void publicationCannotWaitForCleanupThatNeedsItsRegistrationMonitor() throws Exception {
+		final TestSession fixture = new TestSession();
+		final CompletableFuture<Throwable> result = new CompletableFuture<>();
+		final AtomicBoolean publishing = new AtomicBoolean();
+		try (var facade = BatchTransportExecutor.<Object>builder().withCorePoolSize(0).build()) {
+			// Preflight closes its disconnected transport before publication enters the lifecycle monitor.
+			doAnswer(call -> { publishing.set(true); return null; }).when(fixture.probe).close();
+			final Object key = new Object() {
+				@Override public int hashCode() {
+					if (publishing.compareAndSet(true, false)) {
+						result.complete(catchThrowable(facade::close));
+					}
+					return 17;
+				}
+			};
+			onBoundedCaller(() -> facade.registerSession(key, fixture.session));
+			assertThat(result.get(2, SECONDS)).isInstanceOf(IllegalStateException.class).hasMessageContaining("shutdown()");
+			assertThat(facade.isShutdown()).isFalse();
+		}
+	}
+
+	@Test
+	void publicationCannotInheritApplicationContextWhileCreatingPoolWorkers() throws Exception {
+		final TestSession first = new TestSession();
+		final TestSession second = new TestSession();
+		final InheritableThreadLocal<String> context = new InheritableThreadLocal<>() {
+			@Override protected String childValue(final String parent) {
+				throw new IllegalStateException("application code inside pool publication");
+			}
+		};
+		try (var pool = builder().build()) {
+			// Prime provider discovery before exercising only registration and pool startup.
+			pool.registerSession("cluster", first.session);
+			context.set("application");
+			try {
+				pool.registerSession("cluster", second.session);
+			} finally {
+				context.remove();
+			}
+			final Session selected = pool.execute("cluster", second.session, (session, transport) -> session);
+			assertThat(selected).isSameAs(second.session);
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void providerCloseCannotStartAnotherFacadeShutdownEvenDuringForce(final boolean force) throws Exception {
+		final TestSession fixture = new TestSession();
+		final CompletableFuture<Throwable> caught = new CompletableFuture<>();
+		final CountDownLatch running = new CountDownLatch(1);
+		final CountDownLatch finish = new CountDownLatch(1);
+		try (var target = builder().build();
+		     var source = builder().build().registerSession("cluster", fixture.session)) {
+			doAnswer(call -> {
+				caught.complete(catchThrowable(target::close));
+				return null;
+			}).when(fixture.transport).close();
+			final var operation = source.submit("cluster", (session, transport) -> {
+				running.countDown();
+				finish.await(5, SECONDS);
+				return "done";
+			});
+			try {
+				assertThat(running.await(5, SECONDS)).isTrue();
+				if (force) {
+					source.shutdownNow();
+				} else {
+					finish.countDown();
+					operation.get(5, SECONDS);
+					source.shutdown();
+				}
+				assertThat(caught.get(5, SECONDS)).isInstanceOf(IllegalStateException.class).hasMessageContaining("shutdown()");
+				assertThat(target.isShutdown()).isFalse();
+			} finally {
+				finish.countDown();
+			}
+		}
+	}
+
+	@Test
+	void latePoolCallbackSeesTheOriginalCompletedFailure() throws Exception {
+		final TestSession fixture = new TestSession();
+		final AssertionError failure = new AssertionError("executor shutdown");
+		final CompletableFuture<Throwable> result = new CompletableFuture<>();
+		try (var source = builder().build().registerSession("cluster", fixture.session);
+		     var owned = mockConstruction(NonJvmBlockingThreadPoolExecutor.class, (executor, ignored) ->
+				     doThrow(failure).when(executor).shutdown())) {
+			final var target = builder().build();
+			final Throwable reported = catchThrowable(() -> target.shutdown().get(5, SECONDS));
+			assertThat(reported).hasRootCause(failure);
+			doAnswer(call -> {
+				result.complete(catchThrowable(target::close));
+				return null;
+			}).when(fixture.transport).connect();
+			source.execute("cluster", (session, transport) -> null);
+			assertThat(result.get(5, SECONDS)).isSameAs(reported.getCause());
+		}
+	}
+
 	private enum ViewMutation { COMPLETE, FAIL, CANCEL, TIME_OUT, COMPLETE_ON_TIMEOUT, OBTRUDE_VALUE, OBTRUDE_FAILURE }
 
 	private enum ExecutionMode { OWNED, SUPPLIED, DIRECT }
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void handoffCannotWaitForTheWorkItHasYetToSubmit(final boolean reject) throws Exception {
+		final TestSession session = new TestSession();
+		final ExecutorService supplied = mock(ExecutorService.class);
+		final var rejection = new RejectedExecutionException("deliberate rejection after checking the guard");
+		final var pool = builder().withExecutorService(supplied).build().registerSession("cluster", session.session);
+		doAnswer(invocation -> {
+			assertSelfCloseRejected(pool);
+			assertThat(pool.isShutdown()).isFalse();
+			if (reject) {
+				throw rejection;
+			}
+			invocation.<Runnable>getArgument(0).run();
+			return null;
+		}).when(supplied).execute(any(Runnable.class));
+		try {
+			onBoundedCaller(() -> {
+				final var work = pool.submit("cluster", (selected, transport) -> "finished");
+				if (reject) {
+					assertThat(catchThrowable(() -> work.get(2, SECONDS))).hasRootCause(rejection);
+				} else {
+					assertThat(work.get(2, SECONDS)).isEqualTo("finished");
+				}
+				pool.close();
+				return null;
+			});
+			verify(supplied, never()).shutdown();
+			verify(supplied, never()).shutdownNow();
+		} finally {
+			pool.shutdownNow().get(5, SECONDS);
+		}
+	}
+
+	@Test
+	void executorCanCloseAfterItsInlineOperationHasLeft() throws Exception {
+		final TestSession session = new TestSession();
+		final ExecutorService supplied = mock(ExecutorService.class);
+		try (var pool = builder().withExecutorService(supplied).build().registerSession("cluster", session.session)) {
+			doAnswer(invocation -> {
+				invocation.<Runnable>getArgument(0).run();
+				pool.close();
+				assertThat(pool.isShutdown()).isTrue();
+				return null;
+			}).when(supplied).execute(any(Runnable.class));
+			assertThat(onBoundedCaller(() -> pool.submit("cluster", (selected, transport) -> "finished").get(2, SECONDS)))
+					.isEqualTo("finished");
+		}
+	}
+
+	@Test
+	void executorThrowingAfterPickupCannotReplaceTheCallbackResult() throws Exception {
+		final TestSession session = new TestSession();
+		final ExecutorService worker = Executors.newSingleThreadExecutor();
+		final ExecutorService supplied = mock(ExecutorService.class);
+		final CountDownLatch started = new CountDownLatch(1);
+		final CountDownLatch release = new CountDownLatch(1);
+		doAnswer(invocation -> {
+			worker.execute(invocation.getArgument(0));
+			assertThat(started.await(5, SECONDS)).isTrue();
+			throw new RejectedExecutionException("deliberate rejection after pickup");
+		}).when(supplied).execute(any(Runnable.class));
+		try (var pool = builder().withExecutorService(supplied).build().registerSession("cluster", session.session)) {
+			try {
+				final var work = pool.submit("cluster", (selected, transport) -> {
+					started.countDown();
+					assertThat(release.await(5, SECONDS)).isTrue();
+					return "accepted result";
+				});
+				assertThat(work).isNotDone();
+				final var closing = pool.shutdown();
+				assertThat(closing).isNotDone();
+				release.countDown();
+				assertThat(work.get(5, SECONDS)).isEqualTo("accepted result");
+				closing.get(5, SECONDS);
+			} finally {
+				release.countDown();
+			}
+		} finally {
+			worker.shutdownNow();
+			assertThat(worker.awaitTermination(5, SECONDS)).isTrue();
+		}
+	}
+
+	@Test
+	void closingDuringProviderInspectionRefusesTheUnpublishedRegistration() throws Exception {
+		final TestSession session = new TestSession();
+		final Transport probe = session.probe;
+		try (var pool = builder().build()) {
+			doAnswer(invocation -> {
+				pool.close();
+				return null;
+			}).when(probe).close();
+			final Throwable failure = onBoundedCaller(() -> catchThrowable(() -> pool.registerSession("cluster", session.session)));
+			assertThat(failure).isInstanceOf(BatchTransportException.class).hasMessageContaining("after shutdown has begun");
+			assertThat(pool.shutdown()).isCompletedWithValue(null);
+			verify(probe).close();
+			verify(session.transport, never()).connect();
+		}
+	}
+
+	@Test
+	void unrelatedSendsAndShutdownCanFinishWhileProviderInspectionIsPaused() throws Exception {
+		final TestSession registered = new TestSession();
+		final TestSession inspecting = new TestSession();
+		final ExecutorService registrationCaller = Executors.newSingleThreadExecutor();
+		final CountDownLatch inspectingProvider = new CountDownLatch(1);
+		final CountDownLatch release = new CountDownLatch(1);
+		try (var pool = builder().build().registerSession("cluster", registered.session)) {
+			doAnswer(invocation -> {
+				inspectingProvider.countDown();
+				assertThat(release.await(5, SECONDS)).isTrue();
+				return null;
+			}).when(inspecting.probe).close();
+			try {
+				final Future<Throwable> registration = registrationCaller.submit(
+						() -> catchThrowable(() -> pool.registerSession("cluster", inspecting.session)));
+				assertThat(inspectingProvider.await(5, SECONDS)).isTrue();
+				onBoundedCaller(() -> {
+					final Session selectedSession = pool.execute("cluster", registered.session, (selected, transport) -> selected);
+					assertThat(selectedSession).isSameAs(registered.session);
+					pool.shutdown().get(2, SECONDS);
+					assertThat(registration.isDone()).isFalse();
+					return null;
+				});
+				release.countDown();
+				assertThat(registration.get(5, SECONDS)).isInstanceOf(BatchTransportException.class)
+						.hasMessageContaining("after shutdown has begun");
+				verify(inspecting.session).getTransport();
+			} finally {
+				release.countDown();
+			}
+		} finally {
+			registrationCaller.shutdownNow();
+			assertThat(registrationCaller.awaitTermination(5, SECONDS)).isTrue();
+		}
+	}
+
+	@Test
+	void shutdownDoesNotCopyInheritableApplicationState() throws Exception {
+		final TestSession session = new TestSession();
+		final var context = new InheritableThreadLocal<String>() {
+			@Override
+			protected String childValue(final String parentValue) {
+				throw new IllegalStateException("application thread context copy failed");
+			}
+		};
+		final var pool = builder().build().registerSession("cluster", session.session);
+		pool.execute("cluster", (selected, transport) -> null);
+		try {
+			context.set("application context");
+			pool.shutdown().get(5, SECONDS);
+			assertThat(context.get()).isEqualTo("application context");
+		} finally {
+			context.remove();
+			if (!pool.isShutdown()) {
+				pool.shutdownNow().get(5, SECONDS);
+			}
+		}
+		verify(session.transport).close();
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void failedWorkerStartFailsEveryCurrentViewAndALaterCallCanFinishCleanup(final boolean forceFirst) throws Exception {
+		final TestSession session = new TestSession();
+		final CountDownLatch starting = new CountDownLatch(1);
+		final CountDownLatch failStart = new CountDownLatch(1);
+		final AtomicInteger starts = new AtomicInteger();
+		final AssertionError startupFailure = new AssertionError("cleanup thread could not start");
+		final ExecutorService caller = Executors.newSingleThreadExecutor();
+		final var configuration = BatchTransportPoolConfiguration.builder().withCorePoolSize(0).withMaxPoolSize(1).build();
+		final var pool = new BatchTransportExecutor<String>(configuration, Map.of(), null, 1, 0,
+				task -> {
+					if (starts.incrementAndGet() == 1) {
+						starting.countDown();
+						try {
+							assertThat(failStart.await(5, SECONDS)).isTrue();
+						} catch (InterruptedException interrupted) {
+							Thread.currentThread().interrupt();
+							throw new AssertionError(interrupted);
+						}
+						throw startupFailure;
+					}
+					final Thread worker = new Thread(null, task, "batch cleanup test", 0, false);
+					worker.start();
+				});
+		pool.registerSession("cluster", session.session);
+		pool.submit("cluster", (selected, transport) -> null).get(5, SECONDS);
+		try {
+			final var initiator = caller.submit(() -> forceFirst ? pool.shutdownNow() : pool.shutdown());
+			assertThat(starting.await(5, SECONDS)).isTrue();
+			assertThat(pool.isShutdown()).isTrue();
+			final var concurrent = pool.shutdown();
+			final var forced = pool.shutdownNow();
+			assertThat(concurrent).isNotDone().isNotSameAs(forced);
+			failStart.countDown();
+			final var first = initiator.get(5, SECONDS);
+			final Throwable failure = catchThrowable(() -> first.get(5, SECONDS));
+			assertThat(failure).hasCauseInstanceOf(BatchTransportException.class).hasRootCause(startupFailure);
+			assertThat(((BatchTransportException) failure.getCause()).getKind()).isEqualTo(MailFailureKind.CLEANUP);
+			for (final CompletableFuture<Void> view : List.of(concurrent, forced)) {
+				assertThat(catchThrowable(() -> view.get(5, SECONDS))).hasCause(failure.getCause());
+			}
+			assertThat(starts).hasValue(1);
+			assertThatThrownBy(() -> pool.submit("cluster", (selected, transport) -> null))
+					.isInstanceOf(BatchTransportException.class).hasMessageContaining("after shutdown");
+			verify(session.transport, never()).close();
+
+			// A failed attempt is observable by its original callers. The facade itself still owes cleanup.
+			try (PoolCallbackScope ignored = PoolCallbackScope.enter()) {
+				assertThatThrownBy(pool::close).isInstanceOf(IllegalStateException.class).hasMessageContaining("shutdown()");
+			}
+			assertThat(starts).hasValue(1);
+			pool.shutdown().get(5, SECONDS);
+			pool.close();
+			assertThat(starts).hasValue(2);
+			assertThat(first).hasFailedWithThrowableThat().isSameAs(failure.getCause());
+			verify(session.transport).close();
+		} finally {
+			failStart.countDown();
+			caller.shutdownNow();
+			assertThat(caller.awaitTermination(5, SECONDS)).isTrue();
+			pool.shutdownNow().get(5, SECONDS);
+		}
+	}
+
+	@Test
+	@SuppressWarnings("rawtypes")
+	void anEscalationInProgressKeepsCleanupFromFinishingEvenIfTheWorkerIsRetried() throws Exception {
+		final CountDownLatch forcing = new CountDownLatch(1);
+		final CountDownLatch release = new CountDownLatch(1);
+		final ExecutorService caller = Executors.newSingleThreadExecutor();
+		final AtomicInteger starts = new AtomicInteger();
+		final var startupFailure = new AssertionError("cleanup worker could not start");
+		final var configuration = BatchTransportPoolConfiguration.builder().withCorePoolSize(0).build();
+		try (MockedConstruction<BatchTransportEngine> engines = mockConstruction(BatchTransportEngine.class, (engine, ignored) -> {
+			doAnswer(invocation -> {
+				forcing.countDown();
+				assertThat(release.await(5, SECONDS)).isTrue();
+				return null;
+			}).when(engine).stopClaimsAndInvalidateActiveLeases();
+			when(engine.shutdown()).thenReturn(CompletableFuture.completedFuture(null));
+		}); var pool = new BatchTransportExecutor<String>(configuration, Map.of(), caller, 1, 0,
+				task -> {
+					if (starts.incrementAndGet() == 1) {
+						throw startupFailure;
+					}
+					final Thread worker = new Thread(null, task, "batch cleanup test", 0, false);
+					worker.start();
+				})) {
+			assertThat(catchThrowable(() -> pool.shutdown().get(5, SECONDS))).hasRootCause(startupFailure);
+			final var forced = caller.submit(pool::shutdownNow);
+			try {
+				assertThat(forcing.await(5, SECONDS)).isTrue();
+				assertThat(pool.shutdown()).isNotDone();
+			} finally {
+				release.countDown();
+			}
+			forced.get(5, SECONDS).get(5, SECONDS);
+			verify(engines.constructed().get(0)).shutdown();
+			assertThat(caller.isShutdown()).isFalse();
+		} finally {
+			release.countDown();
+			caller.shutdownNow();
+			assertThat(caller.awaitTermination(5, SECONDS)).isTrue();
+		}
+	}
+
+	@Test
+	void aShutdownEffectErrorSettlesTheFutureAndStillClosesThePool() throws Exception {
+		final AssertionError failure = new AssertionError("owned executor failed during shutdown");
+		final TestSession session = new TestSession();
+		try (var owned = mockConstruction(NonJvmBlockingThreadPoolExecutor.class, (executor, ignored) ->
+				doThrow(failure).when(executor).shutdown())) {
+			final var pool = builder().build().registerSession("cluster", session.session);
+			pool.execute("cluster", (selected, transport) -> null);
+			final Throwable reported = catchThrowable(() -> pool.shutdown().get(5, SECONDS));
+			assertThat(reported).hasCauseInstanceOf(BatchTransportException.class).hasRootCause(failure);
+			assertThat(catchThrowable(pool::close)).isSameAs(reported.getCause());
+			verify(owned.constructed().get(0)).shutdown();
+			verify(session.transport).close();
+		}
+	}
 
 	@Test
 	void callerMutationCannotChangeAnotherShutdownViewOrReleaseBlockingClose() throws Exception {
@@ -464,10 +880,10 @@ class BatchTransportExecutorShutdownTest {
 
 	private static final class TestSession {
 		private final Session session = mock(Session.class);
+		private final Transport probe = mock(Transport.class);
 		private final Transport transport = mock(Transport.class);
 
 		private TestSession() throws Exception {
-			final Transport probe = mock(Transport.class);
 			when(session.getProperties()).thenReturn(new Properties());
 			when(probe.getURLName()).thenReturn(new URLName("smtp", "localhost", 25, null, null, null));
 			when(transport.getURLName()).thenReturn(new URLName("smtp", "localhost", 25, null, null, null));

@@ -1,7 +1,9 @@
 package org.simplejavamail.mailer.internal;
 
 import org.simplejavamail.api.mailer.config.AsyncExecutionConfig;
+import org.simplejavamail.api.internal.batchsupport.LifecycleDelegatingTransport;
 import org.simplejavamail.api.mailer.config.ConnectionPoolConfig;
+import org.simplejavamail.api.mailer.config.LoadBalancingStrategy;
 import org.simplejavamail.api.mailer.config.SendingLimitsConfig;
 import org.simplejavamail.api.mailer.MailSendHandlers;
 import jakarta.mail.Message.RecipientType;
@@ -33,6 +35,8 @@ import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailSender;
 import org.simplejavamail.api.mailer.config.FailoverPolicy;
 import org.simplejavamail.api.mailer.config.OperationalConfig;
+import org.simplejavamail.api.mailer.config.MailSendRetryPolicy;
+import testutil.retry.RetryProviderTransport;
 import org.simplejavamail.config.ConfigLoader;
 import org.simplejavamail.config.SimpleJavaMailConfig;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
@@ -49,12 +53,14 @@ import java.time.Duration;
 import java.security.cert.CertificateException;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.Properties;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -80,6 +86,178 @@ import static org.mockito.Mockito.verify;
 @Timeout(20)
 class ConnectionFailoverTest {
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void failedRecheckCannotUseAnOutageToBypassAnEarlierRejection(final boolean pooled) throws Exception {
+        final var clock = new AtomicLong();
+        final var runtime = new FactoryMailerRuntime(mail.getConfig(), new FactorySendingLimits(), clock::get);
+        final var primary = new State();
+        final var alternative = new State();
+        final var denied = new AuthenticationFailedException("rejected");
+        primary.connectFailure = new MessagingException("unavailable", new ConnectException());
+        try (var modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
+            modules.when(ModuleLoader::batchModuleAvailable).thenReturn(pooled);
+            try (var next = builder(alternative).buildMailer();
+                 var sender = builder(primary, runtime).withFailoverMailer(next, FailoverPolicy.builder().build()).buildMailer()) {
+                sender.connectionObserver().connectionStarting().failed(denied);
+                clock.set(Duration.ofSeconds(30).toNanos());
+                if (pooled) {
+                    assertThat(sender.capacity().hasPoolCapacity()).as("the original destination is due").isTrue();
+                }
+                assertThatThrownBy(() -> sender.sync().sendMail(email())).hasRootCause(denied);
+                assertThat(primary.connections).hasValue(1);
+                assertThat(alternative.connections).hasValue(0);
+                if (pooled) {
+                    assertThat(sender.capacity().hasPoolCapacity()).isFalse();
+                }
+                assertThatThrownBy(() -> sender.sync().sendMail(email())).hasRootCause(denied);
+                primary.connectFailure = null;
+                clock.set(Duration.ofSeconds(60).toNanos());
+                sender.sync().sendMail(email());
+                assertThat(primary.messages).hasSize(1);
+                assertThat(alternative.connections).hasValue(0);
+            }
+        }
+    }
+
+    @Test
+    void aLiveRefusalStillRestrictsTheSameTraversalAfterAnotherConnectionRecovers() throws Exception {
+        final var shared = ConnectionPoolConfig.builder().withClusterKey(UUID.randomUUID()).withCoreSize(0)
+                .withMaxSize(1).withLoadBalancingStrategy(LoadBalancingStrategy.ROUND_ROBIN).build();
+        final var first = new State();
+        final var second = new State();
+        final var outside = new State();
+        final var refusal = new AuthenticationFailedException("rejected by A");
+        first.connectFailure = refusal;
+        second.connectFailure = new MessagingException("offline", new ConnectException());
+        try (var next = builder(outside).buildMailer();
+             var strict = builder(second).withConnectionPoolConfig(shared).withFailoverMailer(next, FailoverPolicy.builder().build()).buildMailer();
+             var sender = builder(first).withConnectionPoolConfig(shared)
+                     .withFailoverMailer(strict, FailoverPolicy.builder().withFailoverOnAuthenticationFailure(true).build()).buildMailer()) {
+            // Complete the other observation after the refusal publishes and before this visit moves on.
+            final var recovered = new AtomicBoolean();
+            final var recovery = sender.definition().recovery;
+            final var detach = recovery.observeChanges(() -> {
+                if (recovered.compareAndSet(false, true)) {
+                    sender.connectionObserver().connectionStarting().connected();
+                }
+            });
+            try {
+                assertThatThrownBy(() -> sender.sync().sendMail(email())).hasRootCause(refusal);
+                assertThat(recovered).isTrue();
+                assertThat(first.connections).hasValue(1);
+                assertThat(second.connections).hasValue(1);
+                assertThat(outside.connections).hasValue(0);
+            } finally {
+                detach.run();
+            }
+        }
+    }
+
+    @Test
+    void aStricterSecondStageReceivesAllTheKindsBehindOneSkip() throws Exception {
+        final var shared = ConnectionPoolConfig.builder().withClusterKey(UUID.randomUUID()).withCoreSize(0).withMaxSize(1).build();
+        final var both = FailoverPolicy.builder().withFailoverOnAuthenticationFailure(true)
+                .withFailoverOnCertificateVerificationFailure(true).build();
+        final var certificateOnly = FailoverPolicy.builder().withFailoverOnCertificateVerificationFailure(true).build();
+        final var outside = new State();
+        final var denied = new AuthenticationFailedException("rejected");
+        try (var next = builder(outside).buildMailer();
+             var second = builder(new State()).withConnectionPoolConfig(shared).withFailoverMailer(next, certificateOnly).buildMailer();
+             var first = builder(new State()).withConnectionPoolConfig(shared).withFailoverMailer(second, both).buildMailer()) {
+            first.connectionObserver().connectionStarting().failed(denied);
+            first.connectionObserver().connectionStarting().failed(new CertificateException());
+            second.connectionObserver().connectionStarting().failed(new ConnectException());
+            assertThat(first.capacity().hasPoolCapacity()).isFalse();
+            assertThatThrownBy(() -> first.sync().sendMail(email())).hasRootCause(denied);
+            assertThat(outside.connections).hasValue(0);
+        }
+    }
+
+    @Test
+    void anAllowedFailedRecheckAlsoCarriesEarlierEvidenceToTheNextStage() throws Exception {
+        final var clock = new AtomicLong();
+        final var runtime = new FactoryMailerRuntime(mail.getConfig(), new FactorySendingLimits(), clock::get);
+        final var shared = ConnectionPoolConfig.builder().withClusterKey(UUID.randomUUID()).withCoreSize(0).withMaxSize(1).build();
+        final var primary = new State();
+        primary.connectFailure = new MessagingException("unavailable", new ConnectException());
+        final var outside = new State();
+        final var denied = new AuthenticationFailedException("rejected");
+        try (var next = builder(outside).buildMailer();
+             var second = builder(new State()).withConnectionPoolConfig(shared).withFailoverMailer(next, FailoverPolicy.builder().build()).buildMailer();
+             var first = builder(primary, runtime).withConnectionPoolConfig(shared)
+                     .withFailoverMailer(second, FailoverPolicy.builder().withFailoverOnAuthenticationFailure(true).build()).buildMailer()) {
+            first.connectionObserver().connectionStarting().failed(denied);
+            clock.set(Duration.ofSeconds(30).toNanos());
+            second.connectionObserver().connectionStarting().failed(new ConnectException());
+            assertThatThrownBy(() -> first.sync().sendMail(email())).hasRootCause(denied);
+            assertThat(primary.connections).hasValue(1);
+            assertThat(outside.connections).hasValue(0);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aDepartingPeerCannotEraseTheAuthenticationFailureSeenByAnEarlierStage(final boolean duringSelection) throws Exception {
+        final var shared = ConnectionPoolConfig.builder().withClusterKey(UUID.randomUUID()).withCoreSize(0).withMaxSize(1)
+                .withLoadBalancingStrategy(LoadBalancingStrategy.ROUND_ROBIN).build();
+        final var initial = new State();
+        final var strict = new State();
+        final var denied = new State();
+        final var outside = new State();
+        final var clock = new SelectionClock();
+        final var runtime = new FactoryMailerRuntime(mail.getConfig(), new FactorySendingLimits(), clock::now);
+        final var rejected = new AuthenticationFailedException("rejected credentials");
+        initial.connectFailure = new MessagingException("refused", new ConnectException());
+        strict.connectFailure = new MessagingException("refused", new ConnectException());
+        try (var next = builder(outside).buildMailer();
+             var second = builder(strict).withConnectionPoolConfig(shared).withFailoverMailer(next, FailoverPolicy.builder().build()).buildMailer();
+             var peer = builder(denied).withConnectionPoolConfig(shared).buildMailer();
+             var sender = builder(initial, runtime).withConnectionPoolConfig(shared)
+                     .withFailoverMailer(second, FailoverPolicy.builder().withFailoverOnAuthenticationFailure(true).build()).buildMailer()) {
+            peer.connectionObserver().connectionStarting().failed(rejected);
+            if (duringSelection) {
+                assertThat(sendWhilePeerRetires(sender, peer, clock)).isInstanceOf(MailException.class).hasRootCause(rejected);
+            } else {
+                strict.onConnect = () -> peer.closeAsync().join();
+                assertThatThrownBy(() -> sender.sync().sendMail(email())).isInstanceOf(MailException.class).hasRootCause(rejected);
+            }
+            assertThat(strict.connections).hasValue(1);
+            assertThat(initial.connections).hasValue(1);
+            assertThat(denied.connections).hasValue(0);
+            assertThat(outside.connections).hasValue(0);
+        }
+    }
+
+    private Throwable sendWhilePeerRetires(final MailerImpl sender, final Mailer peer, final SelectionClock clock) throws Exception {
+        sender.connectionObserver().connectionStarting().failed(new ConnectException());
+        clock.pauseNextReading.set(true);
+        final var pending = new FutureTask<>(() -> catchThrowable(() -> sender.sync().sendMail(email())));
+        new Thread(pending, "selecting-cluster-member").start();
+        try {
+            await(clock.checkingLastMember);
+            peer.closeAsync().get(2, TimeUnit.SECONDS);
+        } finally {
+            clock.continueSelection.countDown();
+        }
+        return pending.get(5, TimeUnit.SECONDS);
+    }
+
+    /** Hold the last member's due recheck after the refusal was seen but before the pool binds the surviving members. */
+    private static final class SelectionClock {
+        private final CountDownLatch checkingLastMember = new CountDownLatch(1);
+        private final CountDownLatch continueSelection = new CountDownLatch(1);
+        private final AtomicBoolean pauseNextReading = new AtomicBoolean();
+
+        long now() {
+            if (pauseNextReading.getAndSet(false)) {
+                checkingLastMember.countDown();
+                await(continueSelection);
+            }
+            return checkingLastMember.getCount() == 0 ? TimeUnit.MINUTES.toNanos(1) : 0L;
+        }
+    }
 
     @ParameterizedTest
     // Both public result paths check pooled and direct acquisition and both failover states.
@@ -477,7 +655,7 @@ class ConnectionFailoverTest {
     void failedConstructionClosesOnlyItsOwnedNamedRouteAndExecutor() throws Exception {
         final SimpleJavaMailConfig config = ConfigLoader.builder().withMap(Map.of(
                 "simplejavamail.failover.mailer", "secondary",
-                "simplejavamail.mailers.secondary.transport.mode.logging.only", "true")).load();
+                "simplejavamail.mailers.secondary.smtp.host", "secondary.example.test")).load();
         final FactoryMailerRuntime runtime = new FactoryMailerRuntime(config);
         final SendingLimitsConfig shared = SendingLimitsConfig.builder().withRateLimitGroup("shared")
                 .withMessageRateLimit(1, Duration.ofSeconds(1)).build();
@@ -502,7 +680,7 @@ class ConnectionFailoverTest {
                 }).when(batch).registerToCluster(any(), any(), any(), any(), any(), any());
                 when(batch.shutdownConnectionPools(any())).thenReturn(CompletableFuture.completedFuture(null));
                 final MailerRegularBuilderImpl failing = new MailerRegularBuilderImpl(config, runtime);
-                assertThatThrownBy(() -> failing.withTransportModeLoggingOnly(true).withSendingLimitsConfig(shared)
+                assertThatThrownBy(() -> failing.withSMTPServer("primary.example.test", 25).withSendingLimitsConfig(shared)
                         .withProperty("application.fail.primary", true).buildMailer()).isSameAs(failure);
                 assertThat(initializedChildren).hasValue(1);
                 assertThat(executors.constructed()).hasSize(2);
@@ -600,6 +778,70 @@ class ConnectionFailoverTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"sync", "async", "batch", "callback"})
+    void everyProviderInvocationProtectsTheEntireRouteUntilItReturns(final String path) throws Exception {
+        final var provider = new RetryProviderTransport.State();
+        final var first = new State();
+        final var middle = new State();
+        first.connectFailure = new MessagingException("refused", new ConnectException());
+        middle.connectFailure = new MessagingException("refused", new ConnectException());
+        final var policy = FailoverPolicy.builder().build();
+        final var retry = MailSendRetryPolicy.builder().withMaximumAttempts(2).withRetryDelay(Duration.ofMillis(1)).build();
+        try (var destination = (MailerImpl) mail.mailerBuilder(RetryProviderTransport.session(provider))
+                     .withConnectionPoolConfig(ConnectionPoolConfig.builder().withCoreSize(0).build())
+                     .withMailSendRetryPolicy(retry).buildMailer();
+             var via = builder(middle).withFailoverMailer(destination, policy).buildMailer();
+             var sender = builder(first).withFailoverMailer(via, policy).buildMailer()) {
+            final var owners = List.of(sender, via, destination);
+            final var observed = new CopyOnWriteArrayList<Integer>();
+            // Exercise both the first attempt and the actual retry. A missing guard would let close wait on itself.
+            provider.duringAdapterSelection = () -> {
+                assertThat(owners).allMatch(owner -> owner.operations().isCurrentOperation());
+                observed.add(provider.invocations.get());
+            };
+            switch (path) {
+                case "sync": sender.sync().sendMail(email()); break;
+                case "async": sender.async().sendMail(email()).getCompletion().get(8, TimeUnit.SECONDS); break;
+                case "batch": sender.sync().sendMailsInSimpleBatch(List.of(email())); break;
+                case "callback": sender.withOpenConnection(open -> open.sendMail(email())); break;
+                default: throw new AssertionError(path);
+            }
+            assertThat(observed).contains(0, 1);
+            assertThat(provider.invocations).hasValue(2);
+            assertThat(owners).noneMatch(owner -> owner.operations().isCurrentOperation());
+        }
+    }
+
+    @Test
+    void aLazySourceCannotWaitForItsOwnRetainedFailoverMailerToClose() throws Exception {
+        final State primary = new State();
+        primary.connectFailure = new MessagingException("refused", new ConnectException());
+        final State secondary = new State();
+        try (Mailer b = builder(secondary).buildMailer();
+             Mailer a = builder(primary).withFailoverMailer(b, FailoverPolicy.builder().build()).buildMailer()) {
+            final AtomicInteger reads = new AtomicInteger();
+            final Iterable<Email> source = () -> new java.util.Iterator<>() {
+                @Override public boolean hasNext() {
+                    if (reads.get() > 0) {
+                        assertThatThrownBy(b::close).isInstanceOf(IllegalStateException.class).hasMessageContaining("own shutdown");
+                    }
+                    return reads.get() < 2;
+                }
+
+                @Override public Email next() {
+                    assertThatThrownBy(b::close).isInstanceOf(IllegalStateException.class).hasMessageContaining("own shutdown");
+                    reads.incrementAndGet();
+                    return email();
+                }
+            };
+            org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(Duration.ofSeconds(4),
+                    () -> a.sync().sendMailsInSimpleBatch(source));
+            assertThat(reads).hasValue(2);
+            assertThat(secondary.messages).hasSize(2);
+        }
+    }
+
     @Test
     void aBatchObserverCannotWaitForItsOwnRetainedFailoverMailerToClose() throws Exception {
         final State primary = new State();
@@ -643,18 +885,28 @@ class ConnectionFailoverTest {
         }
     }
 
-    @Test
-    void incompleteDisposalStopsRoutingAndRetainsTheSuppressedFailure() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void incompleteDisposalStopsRoutingAndRetainsTheSuppressedFailure(final boolean usePooling) throws Exception {
         final State primary = new State();
         primary.connectFailure = new MessagingException("refused", new ConnectException());
         primary.closeFailure = new MessagingException("could not close");
         final State secondary = new State();
-        try (Mailer b = builder(secondary).buildMailer();
-             Mailer a = builder(primary).withFailoverMailer(b, FailoverPolicy.builder().build()).buildMailer()) {
-            assertThatThrownBy(() -> a.sync().sendMail(email())).isInstanceOf(MailerException.class)
-                    .hasMessageContaining("cleaning it up also failed").satisfies(failure ->
-                            assertThat(failure.getCause().getCause().getSuppressed()).containsExactly(primary.closeFailure));
-            assertThat(secondary.connections).hasValue(0);
+        try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
+            modules.when(ModuleLoader::batchModuleAvailable).thenReturn(usePooling);
+            try (Mailer b = builder(secondary).buildMailer();
+                 Mailer a = builder(primary).withFailoverMailer(b, FailoverPolicy.builder().build()).buildMailer()) {
+                assertThatThrownBy(() -> a.sync().sendMail(email())).isInstanceOf(MailerException.class)
+                        .hasMessageContaining("cleaning it up also failed").satisfies(failure ->
+                                assertThat((usePooling ? failure.getCause().getCause() : failure.getCause()).getSuppressed())
+                                        .containsExactly(primary.closeFailure));
+                // The next send sees the settled incident, including the failed disposal.
+                assertThatThrownBy(() -> a.sync().sendMail(email())).isInstanceOf(MailerException.class)
+                        .hasMessageContaining("earlier connection attempt").hasMessageContaining("cleanup")
+                        .hasMessageNotContaining("authentication/certificate");
+                assertThat(primary.connections).hasValue(1);
+                assertThat(secondary.connections).hasValue(0);
+            }
         }
     }
 
@@ -719,8 +971,11 @@ class ConnectionFailoverTest {
                      .withFailoverMailer(b, FailoverPolicy.builder().build()).buildMailer()) {
             a.sync().sendMail(email());
             assertThat(secondary.messages).hasSize(1);
-            assertThat(secondary.messages.get(0).getAllRecipients()).extracting(Object::toString)
+            // A locked archive copy belongs to the SMTP envelope and must stay out of the signed message.
+            assertThat(secondary.envelopes.get(0)).extracting(Object::toString)
                     .containsExactlyInAnyOrder("customer@example.org", "b-maintainer@example.org", "archive@example.org");
+            assertThat(secondary.messages.get(0).getAllRecipients()).extracting(Object::toString)
+                    .containsExactlyInAnyOrder("customer@example.org", "b-maintainer@example.org");
             assertThat(secondary.messages.get(0).getHeader("X-Relay")).containsExactly("b");
         }
     }
@@ -795,6 +1050,164 @@ class ConnectionFailoverTest {
         values.setProperty("simplejavamail.mailers.b.failover.mailer", "a");
         assertThatThrownBy(() -> SimpleJavaMail.withConfig(ConfigLoader.builder().withProperties(values).load()).mailerBuilder().buildMailer())
                 .hasMessageContaining("cycle");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void primaryRecoveryStillOwnsTheRetainedConnectionWhileChoosingTheNextRoute(final boolean pooled) {
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(Duration.ofSeconds(6), () -> {
+            try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
+                modules.when(ModuleLoader::batchModuleAvailable).thenReturn(pooled);
+                verifyRetainedOwnerDuringRecheck(pooled);
+            }
+        });
+    }
+
+    private void verifyRetainedOwnerDuringRecheck(final boolean pooled) throws Exception {
+        final AtomicLong clock = new AtomicLong();
+        final FactoryMailerRuntime runtime = new FactoryMailerRuntime(mail.getConfig(), new FactorySendingLimits(), clock::get);
+        final State primary = new State();
+        primary.connectFailure = new MessagingException("refused", new ConnectException());
+        final State secondary = new State();
+        try (Mailer b = builder(secondary, runtime).buildMailer();
+             Mailer a = builder(primary, runtime).withFailoverMailer(b, FailoverPolicy.builder().build()).buildMailer()) {
+            secondary.onSend = () -> {
+                primary.connectFailure = null;
+                primary.onConnect = () -> {
+                    // The pool-wide refusal alone cannot prove that the retained participant is still active.
+                    assertThat(((MailerImpl) b).operations().isCurrentOperation()).isTrue();
+                    assertThatThrownBy(b::close).isInstanceOf(IllegalStateException.class)
+                            .hasMessageContaining(pooled ? "connection pool callback" : "own shutdown");
+                };
+                clock.set(Duration.ofMinutes(1).toNanos());
+            };
+            a.sync().sendMailsInSimpleBatch(List.of(email(), email()));
+            assertThat(secondary.messages).hasSize(1);
+            assertThat(primary.messages).hasSize(1);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0,false", "1,false", "2,false", "0,true", "1,true", "2,true"})
+    void eachAdmittedParticipantDrainsTheRestOfTheRetainedBatch(final int closingIndex, final boolean pooled) throws Exception {
+        try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
+            modules.when(ModuleLoader::batchModuleAvailable).thenReturn(pooled);
+            verifyParticipantDrain(closingIndex, pooled);
+        }
+    }
+
+    private void verifyParticipantDrain(final int closingIndex, final boolean pooled) throws Exception {
+        final State first = new State();
+        final State middle = new State();
+        final State last = new State();
+        first.connectFailure = new MessagingException("first unavailable", new ConnectException());
+        middle.connectFailure = new MessagingException("second unavailable", new ConnectException());
+        final var clock = new AtomicLong();
+        final var runtime = new FactoryMailerRuntime(mail.getConfig(), new FactorySendingLimits(), clock::get);
+        final var policy = FailoverPolicy.builder().build();
+        try (Mailer c = builder(last, runtime).buildMailer();
+             Mailer b = builder(middle, runtime).withFailoverMailer(c, policy).buildMailer();
+             Mailer a = builder(first, runtime).withFailoverMailer(b, policy).buildMailer()) {
+            final Mailer retiring = List.of(a, b, c).get(closingIndex);
+            final var closing = new AtomicReference<CompletableFuture<Void>>();
+            last.onSend = () -> {
+                if (last.messages.size() == 1) {
+                    closing.set(retiring.closeAsync());
+                }
+                assertThat(closing.get()).isNotDone();
+            };
+            final List<Email> batch = List.of(email(), email());
+            if (pooled) {
+                a.async().sendMailsInSimpleBatch(batch).getCompletion().get(6, TimeUnit.SECONDS);
+            } else {
+                // The optional-module override belongs to the test thread.
+                a.sync().sendMailsInSimpleBatch(batch);
+            }
+            closing.get().get(5, TimeUnit.SECONDS);
+            assertThat(last.messages).hasSize(2);
+            assertThat(last.connections).hasValue(1);
+            assertThat(middle.connections).hasValue(1);
+            assertThat(first.connections).hasValue(1);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void retainedBatchRechecksBothRoomAndPermissionAcrossTheOriginalCluster(final boolean blockedPeer) throws Exception {
+        final var clock = new AtomicLong();
+        final var runtime = new FactoryMailerRuntime(mail.getConfig(), new FactorySendingLimits(), clock::get);
+        final var first = new State();
+        final var peer = new State();
+        final var fallback = new State();
+        first.connectFailure = new MessagingException("first unavailable", new ConnectException());
+        peer.connectFailure = new MessagingException("peer unavailable", new ConnectException());
+        final var pool = ConnectionPoolConfig.builder().withClusterKey(UUID.randomUUID()).withCoreSize(0).withMaxSize(1)
+                .withLoadBalancingStrategy(LoadBalancingStrategy.ROUND_ROBIN).withClaimTimeout(Duration.ZERO).build();
+        final var busy = new AtomicReference<LifecycleDelegatingTransport>();
+        try (Mailer c = builder(fallback, runtime).buildMailer();
+             Mailer a = builder(first, runtime).withConnectionPoolConfig(pool).withFailoverMailer(c, FailoverPolicy.builder().build()).buildMailer();
+             Mailer b = builder(peer, runtime).withConnectionPoolConfig(pool).buildMailer()) {
+            fallback.onSend = () -> {
+                first.connectFailure = null;
+                peer.connectFailure = null;
+                clock.addAndGet(Duration.ofMinutes(1).toNanos());
+                if (blockedPeer) {
+                    ((MailerImpl) b).connectionObserver().connectionStarting().failed(new AuthenticationFailedException("rejected"));
+                } else {
+                    busy.set(ModuleLoader.loadBatchModule().acquireTransport(pool.getClusterKey(), a.getSession(), true, null));
+                }
+            };
+            final List<Email> batch = List.of(email(), email());
+            try {
+                if (blockedPeer) {
+                    assertThatThrownBy(() -> a.sync().sendMailsInSimpleBatch(batch)).hasRootCauseInstanceOf(AuthenticationFailedException.class);
+                    assertThat(peer.messages).isEmpty();
+                } else {
+                    a.sync().sendMailsInSimpleBatch(batch);
+                    assertThat(peer.messages).hasSize(1);
+                }
+                assertThat(first.messages).isEmpty();
+                assertThat(fallback.messages).hasSize(1);
+            } finally {
+                if (busy.get() != null) {
+                    busy.get().signalTransportUsed();
+                }
+            }
+        }
+    }
+
+    @Test
+    void reusingAPeersSessionCannotBringItsReplacementIntoAnExistingBatch() throws Exception {
+        final var runtime = new FactoryMailerRuntime(mail.getConfig(), new FactorySendingLimits(), () -> 0);
+        final var first = new State();
+        final var retired = new State();
+        final var fallback = new State();
+        first.connectFailure = new MessagingException("first unavailable", new ConnectException());
+        retired.connectFailure = new MessagingException("peer unavailable", new ConnectException());
+        final var pool = ConnectionPoolConfig.builder().withClusterKey(UUID.randomUUID()).withCoreSize(0).withMaxSize(1).build();
+        final var replacement = new AtomicReference<Mailer>();
+        try (Mailer c = builder(fallback, runtime).buildMailer();
+             Mailer a = builder(first, runtime).withConnectionPoolConfig(pool).withFailoverMailer(c, FailoverPolicy.builder().build()).buildMailer();
+             Mailer b = builder(retired, runtime).withConnectionPoolConfig(pool).buildMailer()) {
+            fallback.onSend = () -> {
+                if (fallback.messages.size() == 1) {
+                    b.closeAsync().join();
+                    retired.connectFailure = null;
+                    replacement.set(mail.mailerBuilder(b.getSession()).withConnectionPoolConfig(pool).buildMailer());
+                }
+            };
+            try {
+                a.sync().sendMailsInSimpleBatch(List.of(email(), email()));
+                assertThat(fallback.messages).hasSize(2);
+                assertThat(retired.messages).isEmpty();
+                a.sync().sendMail(email());
+                assertThat(retired.messages).hasSize(1);
+            } finally {
+                if (replacement.get() != null) {
+                    replacement.get().close();
+                }
+            }
+        }
     }
 
     @Test
@@ -1135,6 +1548,7 @@ class ConnectionFailoverTest {
     private static final class State {
         final AtomicInteger connections = new AtomicInteger();
         final List<Message> messages = new CopyOnWriteArrayList<>();
+        final List<List<Address>> envelopes = new CopyOnWriteArrayList<>();
         volatile MessagingException connectFailure;
         MessagingException sendFailure;
         MessagingException closeFailure;
@@ -1173,6 +1587,7 @@ class ConnectionFailoverTest {
 
         @Override
         public void sendMessage(final Message message, final Address[] recipients) throws MessagingException {
+            state.envelopes.add(List.of(recipients));
             state.messages.add(message);
             if (state.serialize) {
                 try {

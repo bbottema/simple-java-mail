@@ -155,6 +155,10 @@ final class MailSendTelemetryRecorder {
 
     private static void warn(final String operation) {
         // Do not log the SDK throwable: exporter messages can contain endpoint URLs, authentication material or application data.
-        LOGGER.warn("Mail-send telemetry failed while {}; leaving the send result unchanged", operation);
+        try {
+            LOGGER.warn("Mail-send telemetry failed while {}. The send result is unchanged.", operation);
+        } catch (RuntimeException ignored) {
+            // A broken logging backend must not turn a telemetry outage into a send failure.
+        }
     }
 }

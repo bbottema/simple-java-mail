@@ -54,6 +54,10 @@ public final class FailoverTestProvider implements MailTransportAdapter {
         volatile MessagingException connectionFailure;
         volatile MessagingException submissionFailure;
         volatile MessagingException cleanupFailure;
+        volatile Runnable onCreate = () -> { };
+        volatile Runnable beforeConnect = () -> { };
+        volatile Runnable onValidation = () -> { };
+        volatile Runnable beforeSend = () -> { };
         volatile Runnable beforeClose = () -> { };
     }
 
@@ -63,11 +67,19 @@ public final class FailoverTestProvider implements MailTransportAdapter {
         public ContractTransport(final Session session, final URLName name) {
             super(session, name);
             state = (State) session.getProperties().get("test.provider.state");
+            state.onCreate.run();
+        }
+
+        @Override
+        public synchronized boolean isConnected() {
+            state.onValidation.run();
+            return super.isConnected();
         }
 
         @Override
         protected boolean protocolConnect(final String host, final int port, final String user, final String password) throws MessagingException {
             state.connections.incrementAndGet();
+            state.beforeConnect.run();
             if (state.connectionFailure != null) {
                 throw state.connectionFailure;
             }
@@ -77,6 +89,7 @@ public final class FailoverTestProvider implements MailTransportAdapter {
         @Override
         public void sendMessage(final Message message, final Address[] recipients) throws MessagingException {
             state.invocations.incrementAndGet();
+            state.beforeSend.run();
             if (state.submissionFailure != null) {
                 throw state.submissionFailure;
             }

@@ -332,6 +332,9 @@ public interface EmailStartingBuilder {
 	 * Preconfigures the builder with all the properties from the given email that are non-null.
 	 * This includes its choices to ignore defaults or overrides and its per-property suppression settings.
 	 * Visible recipients and delivery-recipient overrides remain separate; the copy retains their order, repeated recipients and recipient options.
+	 * A copied archive mailbox stays out of Bcc headers until you replace the Bcc list or clear the recipients.
+	 * If a saved message requires delivery notifications, that requirement follows its request. Removing the shared
+	 * request from this editable copy also removes its copied requirement. The sending Mailer applies its own locks.
 	 * Collections, including Reply-To, are already populated. Later additive calls such as {@code to}, {@code withRecipients}, {@code withReplyTo}
 	 * and resource additions retain existing entries unless explicitly cleared; an empty additive Reply-To/recipient collection does nothing.
 	 * For example, {@code mail.emailBuilder().copying(original).clearReplyTo().withReplyTo("support@example.org")} replaces the local reply

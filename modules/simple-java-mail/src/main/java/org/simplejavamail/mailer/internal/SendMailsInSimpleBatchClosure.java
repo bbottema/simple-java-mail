@@ -103,7 +103,9 @@ class SendMailsInSimpleBatchClosure implements Runnable {
 			currentDiagnostics().startMimePreparation();
 			final MimeMessage message = SessionBasedEmailToMimeMessageConverter.convertAndLogMimeMessage(session, email);
 			control.checkStopped();
-			completeCurrentSendSuccessfully(TransportRunner.buildPreparedReceipt(email, TransportRunner.capturePreparedRecipients(email, message)));
+			final MailSubmissionReceipt receipt = TransportRunner.buildPreparedReceipt(email, TransportRunner.capturePreparedRecipients(email, message));
+			currentAttempt().preparedReceipt(receipt);
+			completeCurrentSendSuccessfully(receipt);
 		}
 		checkedFailureKind = MailFailureKind.CLEANUP;
 	}
@@ -117,14 +119,12 @@ class SendMailsInSimpleBatchClosure implements Runnable {
 			try (SendingAllowance.Reservation allowance = EmailSendingAllowance.reserve(sendingAllowance, session, email, control, currentDiagnostics())) {
 				currentDiagnostics().startMimePreparation();
 				final MimeMessage message = SessionBasedEmailToMimeMessageConverter.convertAndLogMimeMessage(session, email);
-				currentDiagnostics().effectiveMessageId(email.getId());
+				currentDiagnostics().updateProgressMessageId(email);
 				control.checkStopped();
 				final MailTransportResult recipients = TransportRunner.capturePreparedRecipients(email, message);
-				currentDiagnostics().startSubmission();
-				allowance.commit(control);
-				TransportRunner.invokeCustomMailer(operationalConfig, session, email, message, currentDiagnostics());
+				TransportRunner.invokeCustomMailer(operationalConfig, session, email, message, currentAttempt(), allowance, control);
 				receipt = TransportRunner.buildPreparedReceipt(email, recipients);
-				currentDiagnostics().receiptProduced(receipt);
+				currentAttempt().preparedReceipt(receipt);
 			} catch (RuntimeException failure) {
 				if (receipt != null) { throw new MailSendCleanupException("Individual send cleanup failed in the simple batch", failure, receipt); }
 				throw failure;
@@ -147,12 +147,12 @@ class SendMailsInSimpleBatchClosure implements Runnable {
 						control.checkStopped();
 						if (operationalConfig.getMailSendRetryPolicy().isRetryEnabled()) {
 							completeCurrentSendSuccessfully(RetainedMailSendRetry.send(session, ownedTransport, email,
-									sendingAllowance, control, currentDiagnostics()));
+									sendingAllowance, control, currentAttempt()));
 							continue;
 						}
 						MailSubmissionReceipt receipt = null;
 						try (SendingAllowance.Reservation allowance = EmailSendingAllowance.reserve(sendingAllowance, session, email, control, currentDiagnostics())) {
-							receipt = TransportRunner.sendMessageOnTransport(ownedTransport, session, email, control, currentDiagnostics(), allowance);
+							receipt = TransportRunner.sendMessageOnTransport(ownedTransport, session, email, control, currentAttempt(), allowance);
 						} catch (RuntimeException failure) {
 							if (receipt != null) { throw new MailSendCleanupException("Individual send cleanup failed in the simple batch", failure, receipt); }
 							throw failure;
@@ -220,14 +220,17 @@ class SendMailsInSimpleBatchClosure implements Runnable {
 		return currentEmail;
 	}
 
+	private MailSendAttempt currentAttempt() {
+		return checkNonEmptyArgument(currentMailSendAttempt, "currentMailSendAttempt");
+	}
+
 	private MailSendDiagnosticsRecorder currentDiagnostics() {
-		return checkNonEmptyArgument(currentMailSendAttempt, "currentMailSendAttempt").diagnostics();
+		return currentAttempt().diagnostics();
 	}
 
 	private void completeCurrentSendSuccessfully(@NotNull final MailSubmissionReceipt submissionReceipt) {
-		currentDiagnostics().receiptProduced(submissionReceipt);
 		closeCurrentTelemetryScope();
-		checkNonEmptyArgument(currentMailSendAttempt, "currentMailSendAttempt").completeSuccessfully(submissionReceipt);
+		currentAttempt().completeSuccessfully(submissionReceipt);
 	}
 
 	private void completeCurrentSendWithFailure(@NotNull final Throwable failure) {
@@ -247,8 +250,9 @@ class SendMailsInSimpleBatchClosure implements Runnable {
 	/** Freeze the failure before connection cleanup, then notify while the shared transport is still in scope. */
 	private RuntimeException reportFailure(@NotNull final Exception cause) {
 		if (cause == handlerInitializationFailure) { return handlerInitializationFailure; }
-		final RuntimeException failure = control.translateFailure(cause instanceof RuntimeException
-				? (RuntimeException) cause : createMailerException(cause));
+		final RuntimeException problem = cause instanceof RuntimeException ? (RuntimeException) cause : createMailerException(cause);
+		final RuntimeException failure = currentMailSendAttempt == null ? control.translateFailure(problem)
+				: currentMailSendAttempt.translateSubmissionFailure(control, problem);
 		completeCurrentSendWithFailure(failure);
 		return failure;
 	}

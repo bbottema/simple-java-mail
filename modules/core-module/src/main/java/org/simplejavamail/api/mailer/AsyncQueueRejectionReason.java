@@ -11,5 +11,11 @@ public enum AsyncQueueRejectionReason {
     /** The executor stopped accepting work before this task was admitted. */
     EXECUTOR_SHUT_DOWN,
     /** A borrowed executor rejected admission without exposing a more specific built-in queue reason. Its original rejection is the cause. */
-    EXECUTOR_REJECTED
+    EXECUTOR_REJECTED,
+    /**
+     * The reservation expired before the caller submitted the email. For example, signing an invoice
+     * may have taken longer than the time allowed by {@link SendReservationBuilder#withExpiry(java.time.Duration)}
+     * or {@link CapacityListenerBuilder#withGrantExpiry(java.time.Duration)}.
+     */
+    RESERVATION_EXPIRED
 }

@@ -267,6 +267,7 @@ class MailSendDiagnosticsTest {
 			.failure(failure)
 			.build();
 		assertThat(roundTrip(legacyConstructor).getDiagnostics()).isEmpty();
+		assertThat(roundTrip(legacyConstructor).getAdmissionRejectionReason()).isNull();
 		final MailSendDiagnostics diagnostics = report(measured(), measured(), null, null);
 		final MailSendOutcome outcome = MailSendOutcomeImpl.builder()
 			.initialMessageId(null)
@@ -283,6 +284,21 @@ class MailSendDiagnosticsTest {
 			.build();
 		assertThat(outcome.getDiagnostics()).containsSame(diagnostics);
 		assertThat(roundTrip(outcome).getDiagnostics().orElseThrow().toString()).isEqualTo(diagnostics.toString());
+	}
+
+	@Test
+	void onlyUnstartedSendsWithAMatchingFailureCanReportAdmissionRejection() throws Exception {
+		final var reason = AsyncQueueRejectionReason.QUEUE_FULL;
+		final var builder = MailSendOutcomeImpl.builder()
+			.requestedAt(Instant.EPOCH)
+			.readyAt(Instant.EPOCH)
+			.completedAt(Instant.EPOCH)
+			.failure(new MailSendRejectedException(reason))
+			.admissionRejectionReason(reason);
+		assertThat(roundTrip(builder.build()).getAdmissionRejectionReason()).isEqualTo(reason);
+		assertThatThrownBy(() -> builder.startedAt(Instant.EPOCH).build()).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> builder.startedAt(null).admissionRejectionReason(AsyncQueueRejectionReason.EXECUTOR_REJECTED).build())
+			.isInstanceOf(IllegalArgumentException.class);
 	}
 
 	private static MailSendDiagnostics report(final MailSendMeasurement preparation, final MailSendMeasurement cleanup, final String host, final Integer port) {

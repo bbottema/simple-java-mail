@@ -3,6 +3,7 @@ package org.simplejavamail.mailer.internal.ratelimit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.simplejavamail.api.internal.batchsupport.SendingAllowance;
 import org.simplejavamail.api.mailer.MailFailureKind;
 import org.simplejavamail.api.mailer.MailSendCancelledException;
 import org.simplejavamail.api.mailer.config.SendingRateLimit;
@@ -13,6 +14,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -31,6 +33,12 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 @Timeout(15)
 class MailSendRateLimiterTest {
+	private static final SendingAllowance.PoolWait FULL = new SendingAllowance.PoolWait() {
+		@Override public long precedenceNanos() { return 0; }
+		@Override public boolean tryRejoin() { return true; }
+		@Override public void rateGranted() { }
+	};
+
 
 	private static final long PERIOD = SECONDS.toNanos(10);
 	private final ExecutorService workers = Executors.newFixedThreadPool(8);
@@ -40,6 +48,92 @@ class MailSendRateLimiterTest {
 	void stopWorkers() throws Exception {
 		workers.shutdownNow();
 		assertThat(workers.awaitTermination(5, SECONDS)).isTrue();
+	}
+
+	@Test
+	void aMissPreservesAgeWithoutTakingBackAnAlreadyGrantedTurn() throws Exception {
+		final TestClock clock = new TestClock();
+		final MailSendRateLimiter limiter = limiter(3, 5, true, clock);
+		final MailSendControl control = control();
+		try (var invoice = limiter.reserve(2, control)) {
+			for (int miss = 0; miss < 2; miss++) {
+				invoice.yieldForPool(FULL);
+				final var holder = queued(limiter, 1, control, clock).get(5, SECONDS);
+				final var later = control();
+				final var younger = queued(limiter, 1, later, clock);
+				clock.resetReadBarrier();
+				final var resume = workers.submit(() -> invoice.resumeAfterPool(control, () -> { }));
+				clock.awaitRead();
+				assertThat(resume.isDone()).isFalse();
+				assertThat(younger.isDone()).isFalse();
+				holder.commit(control);
+				resume.get(5, SECONDS);
+				assertThat(younger.isDone()).isFalse();
+				later.requestCancellation();
+				assertThatThrownBy(() -> younger.get(5, SECONDS)).hasCauseInstanceOf(MailSendCancelledException.class);
+			}
+			invoice.commit(control);
+			assertThatThrownBy(() -> invoice.yieldForPool(FULL)).isInstanceOf(IllegalStateException.class);
+		}
+	}
+
+	@Test
+	void publishedRoomProtectsAnExpensiveInvoiceEvenBeforeItRejoins() throws Exception {
+		final TestClock clock = new TestClock();
+		final var limiter = limiter(10, 2, true, clock);
+		final var available = new AtomicBoolean();
+		final var delayed = new SendingAllowance.PoolWait() {
+			@Override public long precedenceNanos() { return available.get() ? PERIOD : 0; }
+			@Override public boolean tryRejoin() { return available.get(); }
+			@Override public void rateGranted() { }
+		};
+		try (var sender = control(); var other = control(); var invoice = limiter.reserve(2, sender)) {
+			invoice.yieldForPool(delayed);
+			try (var first = limiter.reserve(1, other)) {
+				available.set(true);
+				first.commit(other);
+			}
+			final var next = queued(limiter, 1, other, clock);
+			assertThat(next.isDone()).isFalse();
+			final var rateWait = new CountDownLatch(1);
+			final var resume = workers.submit(() -> invoice.resumeAfterPool(sender, rateWait::countDown));
+			assertThat(rateWait.await(5, SECONDS)).isTrue();
+			assertThat(next.isDone()).isFalse();
+
+			// A stale signal changes neither the charge nor the original order.
+			limiter.wakeWaiters();
+			assertThat(resume.isDone()).isFalse();
+			clock.now.addAndGet(PERIOD);
+			limiter.wakeWaiters();
+			assertThat(resume.get(5, SECONDS)).isTrue();
+			assertThat(next.isDone()).isFalse();
+			invoice.commit(sender);
+			clock.now.addAndGet(PERIOD);
+			limiter.wakeWaiters();
+			next.get(5, SECONDS).commit(other);
+		}
+	}
+
+	@Test
+	void rateReentryChecksTheRecipientWindowAndCanBeCancelled() throws Exception {
+		final TestClock clock = new TestClock();
+		final MailSendRateLimiter limiter = limiter(10, 2, true, clock);
+		final var control = control();
+		final var invoice = limiter.reserve(2, control);
+		invoice.yieldForPool(FULL);
+		try (var other = limiter.reserve(1, control())) {
+			other.commit(control());
+		}
+		clock.resetReadBarrier();
+		final var resume = workers.submit(() -> invoice.resumeAfterPool(control, () -> { }));
+		clock.awaitRead();
+		assertThat(resume.isDone()).isFalse();
+		control.requestCancellation();
+		assertThatThrownBy(() -> resume.get(5, SECONDS)).hasCauseInstanceOf(MailSendCancelledException.class);
+		invoice.close();
+		try (var last = limiter.reserve(1, control())) {
+			last.commit(control());
+		}
 	}
 
 	@Test

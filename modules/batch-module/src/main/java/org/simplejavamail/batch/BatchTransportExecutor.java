@@ -1,8 +1,9 @@
 package org.simplejavamail.batch;
 
-import org.simplejavamail.api.mailer.MailFailureKind;
-
 import jakarta.mail.Session;
+import org.jetbrains.annotations.Nullable;
+import org.simplejavamail.api.internal.batchsupport.PoolCallbackScope;
+import org.simplejavamail.api.mailer.MailFailureKind;
 import org.simplejavamail.internal.batchsupport.BatchTransportEngine;
 import org.simplejavamail.internal.batchsupport.concurrent.NonJvmBlockingThreadPoolExecutor;
 import org.simplejavamail.internal.configresolution.ConfigurationChoice;
@@ -20,9 +21,9 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /**
  * Managed callback, asynchronous-execution, and lifecycle facade over {@code smtp-connection-pool}.
@@ -58,16 +59,25 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 	private final Map<K, BatchTransportPoolConfiguration> clusterConfigurations;
 	private final ExecutorService executorService;
 	private final boolean ownsExecutorService;
+	private final Consumer<Runnable> launchCleanup;
 	private final Set<AsyncSubmission<?>> asyncSubmissions = new HashSet<>();
-	private State state = State.OPEN;
+	private volatile State state = State.OPEN;
 	private int acceptedOperations;
 	private boolean forceRequested;
-	private CompletableFuture<Void> shutdownCompletion;
+	@Nullable private CompletableFuture<Void> shutdownCompletion;
 
 	BatchTransportExecutor(final BatchTransportPoolConfiguration defaultPoolConfiguration,
 			final Map<K, BatchTransportPoolConfiguration> clusterConfigurations,
 			final ExecutorService suppliedExecutorService, final int threadPoolSize,
 			final int threadPoolKeepAliveMillis) {
+		this(defaultPoolConfiguration, clusterConfigurations, suppliedExecutorService, threadPoolSize,
+				threadPoolKeepAliveMillis, cleanupLauncher());
+	}
+
+	BatchTransportExecutor(final BatchTransportPoolConfiguration defaultPoolConfiguration,
+			final Map<K, BatchTransportPoolConfiguration> clusterConfigurations,
+			final ExecutorService suppliedExecutorService, final int threadPoolSize,
+			final int threadPoolKeepAliveMillis, final Consumer<Runnable> launchCleanup) {
 		this.defaultPoolConfiguration = defaultPoolConfiguration;
 		this.clusterConfigurations = clusterConfigurations;
 		this.engine = new BatchTransportEngine<>(defaultPoolConfiguration);
@@ -75,6 +85,19 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 		this.executorService = ownsExecutorService
 				? new NonJvmBlockingThreadPoolExecutor(threadPoolSize, threadPoolKeepAliveMillis)
 				: suppliedExecutorService;
+		this.launchCleanup = launchCleanup;
+	}
+
+	private static Consumer<Runnable> cleanupLauncher() {
+		final ClassLoader providerLoader = Thread.currentThread().getContextClassLoader();
+		return cleanup -> {
+			// A borrowed Session's provider still needs its class loader. Inheritable
+			// application state could run code before the shutdown worker even starts.
+			final Thread worker = new Thread(null, cleanup, "Simple Java Mail batch transport shutdown", 0, false);
+			worker.setContextClassLoader(providerLoader);
+			worker.setDaemon(false);
+			worker.start();
+		};
 	}
 
 	/**
@@ -98,6 +121,7 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 	 * present legacy callback still takes precedence over a fixed token. Without a callback, a canonical fixed String token
 	 * precedes the legacy pool token. Ordinary Session authentication applies when neither source is present. The caller
 	 * keeps ownership of the Session, its property storage and any callback; configuration should remain stable while registered.
+	 * Shutdown may finish while the provider is being inspected. In that case this call rejects the registration.
 	 *
 	 * @param clusterKey cluster to register with
 	 * @param session caller-owned Jakarta Mail Session
@@ -109,7 +133,13 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 		Objects.requireNonNull(session, "session");
 		synchronized (lifecycleMonitor) {
 			ensureOpen("register a Session");
-			engine.register(clusterKey, session, resolveClusterConfiguration(clusterKey));
+		}
+		// Looking up and closing the disconnected provider can call application code.
+		// Only the checked registration is published, and shutdown may win in between.
+		final var registration = engine.prepareRegistration(clusterKey, session, resolveClusterConfiguration(clusterKey));
+		synchronized (lifecycleMonitor) {
+			ensureOpen("register a Session");
+			engine.registerPrepared(registration);
 		}
 		return this;
 	}
@@ -192,12 +222,15 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 
 	/**
 	 * Stops accepting new registration and work, waits for already accepted work, closes all physical pools, and shuts
-	 * down the module-owned executor. Repeated calls observe the same cleanup operation through fresh, detached futures.
+	 * down the module-owned executor. Calls to the same cleanup attempt return fresh, detached futures.
 	 * Completing normally or exceptionally, cancelling, or timing out a returned future affects only that caller's view, not resource cleanup,
 	 * other views, or {@link #close()}.
 	 * <p>
 	 * An operation or inline completion callback may initiate shutdown, but must not wait for it: cleanup waits for
 	 * that work to finish. Wait from the owning application thread instead.
+	 * <p>
+	 * If the cleanup thread cannot start, the futures for that attempt report the startup failure. A later call can
+	 * retry cleanup. The facade stays closed to new work between attempts.
 	 *
 	 * @return a new detached view that completes when resource cleanup finishes, retaining any cleanup failure
 	 */
@@ -206,9 +239,9 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 	}
 
 	/**
-	 * Escalates shutdown by rejecting further transport claims, invalidating active leases, interrupting module-owned
-	 * workers, and cancelling queued facade submissions. A forced call can escalate an existing graceful shutdown.
-	 * Each call returns a fresh, detached view of the same cleanup operation, as described by {@link #shutdown()}.
+	 * Use this to stop queued work and invalidate active connections during shutdown. It interrupts module-owned
+	 * workers and can escalate an existing graceful shutdown. Each call returns a fresh view of the current attempt
+	 * and can retry a failed cleanup launch, as described by {@link #shutdown()}.
 	 * Caller-owned executors remain running, and cleanup still waits for active callbacks to finish.
 	 * <p>
 	 * An operation or inline completion callback may initiate forced shutdown, but must not wait for it.
@@ -235,22 +268,44 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 	 * credential-safe {@link BatchTransportException}. Mutating a future returned by {@link #shutdown()} or
 	 * {@link #shutdownNow()} cannot change this wait.
 	 * <p>
-	 * Calling this method from this facade's own operation or inline completion callback would wait for itself. Such
-	 * calls are rejected before initiating shutdown, including operations on supplied or direct executors. Close from
-	 * the owning application thread, or initiate {@link #shutdown()} without waiting inside the callback.
+	 * This method rejects calls that would wait for their own operation to finish. That includes calls from a
+	 * supplied executor while handing it an operation that still needs to run, and from an inline completion
+	 * callback before the operation leaves. The same applies if thread creation calls your code while
+	 * this executor is starting its cleanup worker. To start shutdown from one of those calls, use {@link #shutdown()}
+	 * and return. The owning application thread can wait for cleanup.
+	 * <p>
+	 * Another facade may need the same pool to finish its work. If the pool calls your code while
+	 * registering its workers or opening, checking or closing a connection, use {@link #shutdown()}
+	 * even for a different facade. Blocking close can still observe a completed shutdown, including its failure.
 	 *
-	 * @throws IllegalStateException when called from this facade's own operation or worker
+	 * @throws IllegalStateException when called from this facade's own operation or worker, or when shutdown
+	 * is unfinished and the caller is doing physical connection pool work
 	 * @throws BatchTransportException when interrupted or resource cleanup fails
 	 */
 	@Override
 	public void close() {
+		if (PoolCallbackScope.isActive()) {
+			// A refused launch also settles a future, but another caller can still retry cleanup.
+			// Only CLOSED publishes a final, irreplaceable future to a reader outside the monitor.
+			final CompletableFuture<Void> completion = state == State.CLOSED ? shutdownCompletion : null;
+			if (completion == null || !completion.isDone()) {
+				throw new IllegalStateException("A connection pool callback cannot wait for batch executor shutdown. "
+						+ "Call shutdown() and return from the callback. Wait for cleanup on an independent thread.");
+			}
+			awaitShutdown(completion);
+			return;
+		}
 		for (ExecutionContext context = CURRENT_EXECUTION.get(); context != null; context = context.previous) {
-			if (context.owner == this) {
-				throw new IllegalStateException("A batch transport operation cannot wait for its own shutdown; close the facade from its owning application thread");
+			if (context.owner == this && context.retainsOperation()) {
+				throw new IllegalStateException("This caller cannot wait for its own shutdown. Call shutdown() and return, then wait on an independent application thread.");
 			}
 		}
+		awaitShutdown(beginShutdown(false));
+	}
+
+	private void awaitShutdown(final CompletableFuture<Void> completion) {
 		try {
-			beginShutdown(false).get();
+			completion.get();
 		} catch (InterruptedException interrupted) {
 			Thread.currentThread().interrupt();
 			throw new BatchTransportException(MailFailureKind.CLEANUP, "Interrupted while shutting down batch transport resources", interrupted);
@@ -278,8 +333,12 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 	}
 
 	private ExecutionContext enterExecution() {
+		return enterExecution(null);
+	}
+
+	private ExecutionContext enterExecution(@Nullable final AtomicBoolean handoffFinished) {
 		final ExecutionContext previous = CURRENT_EXECUTION.get();
-		CURRENT_EXECUTION.set(new ExecutionContext(this, previous));
+		CURRENT_EXECUTION.set(new ExecutionContext(this, previous, handoffFinished));
 		return previous;
 	}
 
@@ -294,10 +353,17 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 	private static final class ExecutionContext {
 		private final BatchTransportExecutor<?> owner;
 		private final ExecutionContext previous;
+		@Nullable private final AtomicBoolean handoffFinished;
 
-		private ExecutionContext(final BatchTransportExecutor<?> owner, final ExecutionContext previous) {
+		private ExecutionContext(final BatchTransportExecutor<?> owner, final ExecutionContext previous,
+				@Nullable final AtomicBoolean handoffFinished) {
 			this.owner = owner;
 			this.previous = previous;
+			this.handoffFinished = handoffFinished;
+		}
+
+		boolean retainsOperation() {
+			return handoffFinished == null || !handoffFinished.get();
 		}
 	}
 
@@ -311,13 +377,17 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 			acceptedOperations++;
 			asyncSubmissions.add(submission);
 		}
+		final ExecutionContext previous = enterExecution(submission.operationFinished);
 		try {
 			executorService.execute(submission);
 		} catch (RuntimeException schedulingFailure) {
-			submission.cancel(new BatchTransportException(MailFailureKind.CAPACITY, "Unable to schedule batch transport work", schedulingFailure));
+			submission.rejectUnstarted(new BatchTransportException(MailFailureKind.CAPACITY,
+					"Unable to schedule batch transport work", schedulingFailure));
 		} catch (Error schedulingFailure) {
-			submission.cancel(schedulingFailure);
+			submission.rejectUnstarted(schedulingFailure);
 			throw schedulingFailure;
+		} finally {
+			restoreExecution(previous);
 		}
 		return submission.future;
 	}
@@ -338,39 +408,84 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 
 	private CompletableFuture<Void> beginShutdown(final boolean force) {
 		final boolean startWorker;
+		final CompletableFuture<Void> completion;
 		final ArrayList<AsyncSubmission<?>> submissionsToCancel;
 		synchronized (lifecycleMonitor) {
-			startWorker = state == State.OPEN;
+			startWorker = shutdownCompletion == null;
 			if (startWorker) {
 				state = State.CLOSING;
 				shutdownCompletion = new CompletableFuture<>();
 			}
+			completion = shutdownCompletion;
 			if (force && !forceRequested && state != State.CLOSED) {
-				forceRequested = true;
 				submissionsToCancel = new ArrayList<>(asyncSubmissions);
+				forceRequested = true;
+				// Cleanup cannot retire pools while the force path still owes cancellation.
+				acceptedOperations++;
 			} else {
 				submissionsToCancel = null;
 			}
 		}
 
-		if (submissionsToCancel != null) {
-			engine.stopClaimsAndInvalidateActiveLeases();
-			final BatchTransportException cancellation = new BatchTransportException(MailFailureKind.CANCELLED, "Batch transport work was cancelled by forced shutdown", null);
-			for (AsyncSubmission<?> submission : submissionsToCancel) {
-				submission.cancel(cancellation);
+		try {
+			if (submissionsToCancel != null) {
+				cancelAcceptedWork(submissionsToCancel);
 			}
-			if (ownsExecutorService) {
-				executorService.shutdownNow();
+		} finally {
+			if (startWorker) {
+				startCleanup(completion);
 			}
 		}
+		return completion;
+	}
 
-		if (startWorker) {
-			final Thread shutdownThread = new Thread(this::completeShutdown, "Simple Java Mail batch transport shutdown");
-			shutdownThread.setDaemon(false);
-			shutdownThread.start();
+	private void cancelAcceptedWork(final List<AsyncSubmission<?>> submissions) {
+		final ExecutionContext previous = enterExecution();
+		try {
+			try {
+				engine.stopClaimsAndInvalidateActiveLeases();
+			} finally {
+				cancelSubmissions(submissions);
+			}
+		} finally {
+			finishOperation();
+			restoreExecution(previous);
 		}
-		synchronized (lifecycleMonitor) {
-			return shutdownCompletion;
+	}
+
+	private void cancelSubmissions(final List<AsyncSubmission<?>> submissions) {
+		final BatchTransportException cancellation = new BatchTransportException(MailFailureKind.CANCELLED,
+				"Batch transport work was cancelled by forced shutdown", null);
+		for (AsyncSubmission<?> submission : submissions) {
+			submission.cancel(cancellation);
+		}
+		if (ownsExecutorService) {
+			executorService.shutdownNow();
+		}
+	}
+
+	private void startCleanup(final CompletableFuture<Void> completion) {
+		try {
+			launchCleanupWorker();
+		} catch (RuntimeException | Error startupFailure) {
+			// Entry stays closed. Existing views settle, and a later call can take
+			// responsibility for launching cleanup. A callback must never drain inline.
+			synchronized (lifecycleMonitor) {
+				shutdownCompletion = null;
+			}
+			completion.completeExceptionally(new BatchTransportException(MailFailureKind.CLEANUP,
+					"Unable to start batch transport cleanup. Call shutdown again to retry cleanup.", startupFailure));
+		}
+	}
+
+	private void launchCleanupWorker() {
+		// Thread construction can call the launching thread's getContextClassLoader(). It cannot
+		// wait for the worker it has yet to start. Leave this scope before completing a failed launch.
+		final ExecutionContext previous = enterExecution();
+		try {
+			launchCleanup.accept(this::completeShutdown);
+		} finally {
+			restoreExecution(previous);
 		}
 	}
 
@@ -388,29 +503,53 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 
 	private void completeShutdown() {
 		try {
-			synchronized (lifecycleMonitor) {
-				while (acceptedOperations != 0) {
-					lifecycleMonitor.wait();
-				}
-			}
-			if (ownsExecutorService) {
-				executorService.shutdown();
-				while (!executorService.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS)) {
-					// Continue waiting until the module-owned workers have terminated.
-				}
-			}
-			final Future<?> poolShutdown = engine.shutdown();
-			poolShutdown.get();
+			awaitAcceptedWork();
+			closeOwnedResources();
 			completeShutdownFuture(null);
 		} catch (InterruptedException interrupted) {
 			Thread.currentThread().interrupt();
 			completeShutdownFuture(new BatchTransportException(MailFailureKind.CLEANUP, "Batch transport shutdown was interrupted", interrupted));
 		} catch (ExecutionException failure) {
 			completeShutdownFuture(new BatchTransportException(MailFailureKind.CLEANUP, "Unable to close all SMTP connection pools", failure.getCause()));
-		} catch (RuntimeException failure) {
+		} catch (RuntimeException | Error failure) {
 			completeShutdownFuture(failure instanceof BatchTransportException
 					? failure
 					: new BatchTransportException(MailFailureKind.CLEANUP, "Unable to close batch transport resources", failure));
+		}
+	}
+
+	private void awaitAcceptedWork() throws InterruptedException {
+		synchronized (lifecycleMonitor) {
+			while (acceptedOperations != 0) {
+				lifecycleMonitor.wait();
+			}
+		}
+	}
+
+	private void closeOwnedResources() throws InterruptedException, ExecutionException {
+		try {
+			stopOwnedExecutor();
+		} catch (InterruptedException | RuntimeException | Error failure) {
+			// Pool cleanup is still owed if terminating the executor fails.
+			try {
+				engine.shutdown().get();
+			} catch (InterruptedException | ExecutionException | RuntimeException | Error cleanupFailure) {
+				if (cleanupFailure != failure) {
+					failure.addSuppressed(cleanupFailure);
+				}
+			}
+			throw failure;
+		}
+		engine.shutdown().get();
+	}
+
+	private void stopOwnedExecutor() throws InterruptedException {
+		if (!ownsExecutorService) {
+			return;
+		}
+		executorService.shutdown();
+		while (!executorService.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS)) {
+			// Continue waiting until the module-owned workers have terminated.
 		}
 	}
 
@@ -466,12 +605,24 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 		}
 
 		private void cancel(final Throwable failure) {
+			// Forced shutdown may report cancellation before a running callback returns.
+			completeExceptionally(failure, executionClaimed.compareAndSet(false, true));
+		}
+
+		private void rejectUnstarted(final Throwable failure) {
+			// The executor can throw after another thread has already taken the task.
+			if (executionClaimed.compareAndSet(false, true)) {
+				completeExceptionally(failure, true);
+			}
+		}
+
+		private void completeExceptionally(final Throwable failure, final boolean canRetire) {
 			// Cancellation may invoke user continuations inline, before this submission releases its accepted operation.
 			final ExecutionContext previous = enterExecution();
 			try {
 				future.completeExceptionally(failure);
 			} finally {
-				if (executionClaimed.compareAndSet(false, true)) {
+				if (canRetire) {
 					finish();
 				}
 				restoreExecution(previous);

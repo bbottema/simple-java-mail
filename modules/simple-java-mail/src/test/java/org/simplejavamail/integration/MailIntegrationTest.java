@@ -11,6 +11,7 @@ import org.simplejavamail.api.email.Recipient;
 import org.simplejavamail.api.email.config.SmtpDeliveryOptions;
 import org.simplejavamail.api.integration.MailIntegration;
 import org.simplejavamail.api.integration.MailJobPreparationException;
+import org.simplejavamail.api.integration.MailJobPreparer;
 import org.simplejavamail.api.mailer.MailFailureKind;
 import org.simplejavamail.api.mailer.MailSubmissionException;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
@@ -48,6 +49,48 @@ class MailIntegrationTest {
 	@BeforeEach
 	void supplyMailerView() {
 		when(mailer.sync()).thenReturn(sender);
+	}
+
+	@Test
+	void preparingAJobLeavesSubmissionToTheCaller() {
+		final List<String> claims = new ArrayList<>();
+		final MailJobPreparer<String> composer = integration.preparer(job -> {
+			claims.add(job);
+			return email;
+		});
+		assertThat(claims).isEmpty();
+		assertThat(composer.prepare("invoice-42")).isSameAs(email);
+		assertThat(claims).containsExactly("invoice-42");
+		final MailJobPreparer<String> imported = integration.preparerForEditableEml(job -> EML);
+		final MailJobPreparer<String> edited = integration.preparerForEditableEml(job -> EML,
+				(job, draft) -> draft.withSubject(draft.getSubject() + " " + job));
+		assertThat(edited.prepare("42").getSubject()).isEqualTo("Invoice 42");
+		assertThat(edited.prepare("43").getSubject()).isEqualTo("Invoice 43");
+		assertThat(imported.prepare("42").getSubject()).isEqualTo("Invoice");
+		verifyNoInteractions(mailer, sender);
+	}
+
+	@Test
+	void exactPreparationKeepsTheMessageAndBuildsAFreshEnvelopePerJob() {
+		final MailJobPreparer<String> exact = integration.preparerForExactEml(job -> EML,
+				(address, envelope) -> envelope.withEnvelopeRecipients(address));
+		assertThat(exact.prepare("first@example.test").getOverrideReceivers())
+				.extracting(Recipient::getAddress).containsExactly("first@example.test");
+		final Email second = exact.prepare("second@example.test");
+		assertThat(second.getOverrideReceivers()).extracting(Recipient::getAddress).containsExactly("second@example.test");
+		assertThat(mail.converter().fromEmail(second).toEmlBytes()).isEqualTo(EML);
+		verifyNoInteractions(mailer, sender);
+	}
+
+	@Test
+	void aWorkerPreservesAnExistingPreparationFailureAndItsOriginalCause() {
+		final var failure = new IllegalArgumentException("Invoice is missing");
+		final var rejection = new MailJobPreparationException(failure);
+		final MailJobPreparer<String> prepare = integration.preparer(job -> { throw rejection; });
+		assertThat(catchThrowable(() -> integration.worker(mailer, prepare::prepare).send("42"))).isSameAs(rejection);
+		assertThat(catchThrowable(() -> integration.preparerForEditableEml(job -> { throw failure; }).prepare(42)))
+				.isInstanceOf(MailJobPreparationException.class).hasCause(failure);
+		verifyNoInteractions(mailer, sender);
 	}
 
 	@Test

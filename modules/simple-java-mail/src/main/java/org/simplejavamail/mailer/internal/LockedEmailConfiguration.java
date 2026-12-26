@@ -18,6 +18,7 @@ import org.simplejavamail.api.email.config.DeliveryStatusNotification;
 import org.simplejavamail.config.ConfigLoader.Property;
 import org.simplejavamail.config.SimpleJavaMailConfig;
 import org.simplejavamail.email.internal.InternalEmail;
+import org.simplejavamail.email.internal.SubmissionRestrictions;
 import org.simplejavamail.internal.config.ConfigurationLocks;
 import org.simplejavamail.recipient.internal.MailboxInterpretation;
 
@@ -124,8 +125,34 @@ final class LockedEmailConfiguration {
 		this.protection = new LockedMessageProtection(config, configuredDefaults);
 	}
 
-	void apply(final EmailPopulatingBuilder target, final Email... inputs) {
+	void applyToComposed(final InternalEmailPopulatingBuilder target, final SubmissionRestrictions inherited, final Email... inputs) {
+		applyLocks(target, inherited.archiveRecipients(), inputs);
+		final SubmissionRestrictions selected = locks.contains(DEFAULT_BCC_NAME)
+				? inherited.withArchiveDisplayName(config.get(ConfigKeys.DEFAULT_BCC_NAME)) : inherited;
+		final SubmissionRestrictions required = locks.contains(DEFAULT_BCC_ADDRESS)
+				? selected.withLocalArchives(target.getRecipients(), configuredDefaults.getBccRecipients()) : selected;
+		completeDeliveryList(target, required.archiveRecipients());
+		target.retainSubmissionRestrictions(requiresNotification() ? required.requiringNotification() : required);
+	}
+
+	void applyToExact(final InternalEmailPopulatingBuilder target, final Email email) {
+		applyLocks(target, List.of(), email);
+		completeDeliveryList(target, locks.contains(DEFAULT_BCC_ADDRESS) ? configuredDefaults.getBccRecipients() : List.of());
+		// Exact content already owns its headers. Only delivery instructions can change.
+		target.clearRecipients().withRecipients(email.getRecipients());
+		final SubmissionRestrictions inherited = InternalEmail.requireInternalEmail(email).getSubmissionRestrictions();
+		target.retainSubmissionRestrictions(requiresNotification() ? inherited.requiringNotification() : inherited);
+	}
+
+	private boolean requiresNotification() {
+		return locks.contains(DEFAULT_DELIVERY_STATUS_NOTIFICATION_NOTIFY) || locks.contains(DEFAULT_DELIVERY_STATUS_NOTIFICATION_RETURN_OPTION);
+	}
+
+	private void applyLocks(final EmailPopulatingBuilder target, final List<Recipient> inheritedArchives, final Email... inputs) {
 		if (locks.isEmpty()) {
+			if (!inheritedArchives.isEmpty()) {
+				completeRecipients(target, inheritedArchives);
+			}
 			return;
 		}
 		for (Email input : inputs) {
@@ -135,7 +162,8 @@ final class LockedEmailConfiguration {
 			}
 		}
 		applySingleValueSettings(target);
-		applyRecipients(target);
+		completeRecipients(target, inheritedArchives);
+		applyReplyTo(target);
 		protection.apply(target);
 	}
 
@@ -281,43 +309,50 @@ final class LockedEmailConfiguration {
 		return Objects.requireNonNull(configured, "Locked sender has no configured mailbox").getAddress();
 	}
 
-	private void applyRecipients(final EmailPopulatingBuilder target) {
+	private void completeRecipients(final EmailPopulatingBuilder target, final List<Recipient> inheritedArchives) {
 		final List<Recipient> recipients = new ArrayList<>(target.getRecipients());
-		includeRequired(recipients, configuredDefaults.getToRecipients(), DEFAULT_TO_ADDRESS);
-		includeRequired(recipients, configuredDefaults.getCcRecipients(), DEFAULT_CC_ADDRESS);
+		// Editing To or Cc can remove the only occurrence that satisfied an earlier archive requirement.
+		SubmissionRestrictions.includeMissing(recipients, inheritedArchives);
+		includeLockedVisibleDestinations(recipients);
 		includeRequired(recipients, configuredDefaults.getBccRecipients(), DEFAULT_BCC_ADDRESS);
 		applyNames(recipients, RecipientType.TO, DEFAULT_TO_NAME);
 		applyNames(recipients, RecipientType.CC, DEFAULT_CC_NAME);
 		applyNames(recipients, RecipientType.BCC, DEFAULT_BCC_NAME);
 		target.clearRecipients().withRecipients(recipients);
+	}
 
+	private void applyReplyTo(final EmailPopulatingBuilder target) {
 		final List<Recipient> replyTo = new ArrayList<>(target.getReplyToRecipients());
 		includeRequired(replyTo, configuredDefaults.getReplyToRecipients(), DEFAULT_REPLYTO_ADDRESS);
 		applyNames(replyTo, null, DEFAULT_REPLYTO_NAME);
 		target.clearReplyTo().withReplyTo(replyTo);
+	}
 
-		if (!target.getOverrideReceivers().isEmpty()) {
-			final List<Recipient> envelope = new ArrayList<>(target.getOverrideReceivers());
-			includeRequired(envelope, configuredDefaults.getToRecipients(), DEFAULT_TO_ADDRESS);
-			includeRequired(envelope, configuredDefaults.getCcRecipients(), DEFAULT_CC_ADDRESS);
-			includeRequired(envelope, configuredDefaults.getBccRecipients(), DEFAULT_BCC_ADDRESS);
+	/** Overrides replace the header-derived list. A selected archive remains required even on a Mailer without local locks. */
+	private void completeDeliveryList(final EmailPopulatingBuilder target, final List<Recipient> archives) {
+		if (locks.isEmpty() && archives.isEmpty()) {
+			return;
+		}
+		final List<Recipient> envelope = target.getOverrideReceivers();
+		if (envelope.isEmpty()) {
+			return;
+		}
+		final int supplied = envelope.size();
+		includeLockedVisibleDestinations(envelope);
+		SubmissionRestrictions.includeMissing(envelope, archives);
+		if (envelope.size() != supplied) {
 			target.clearOverrideReceivers().withOverrideReceivers(envelope);
 		}
 	}
 
-	/** Keep existing occurrences. Add only missing required occurrences, so preparation remains idempotent. */
+	private void includeLockedVisibleDestinations(final List<Recipient> recipients) {
+		includeRequired(recipients, configuredDefaults.getToRecipients(), DEFAULT_TO_ADDRESS);
+		includeRequired(recipients, configuredDefaults.getCcRecipients(), DEFAULT_CC_ADDRESS);
+	}
+
 	private void includeRequired(final List<Recipient> target, final List<Recipient> required, final Property property) {
-		if (!locks.contains(property)) {
-			return;
-		}
-		final List<Recipient> unmatched = new ArrayList<>(target);
-		for (Recipient recipient : required) {
-			final Recipient existing = unmatched.stream().filter(candidate -> candidate.getAddress().equals(recipient.getAddress())).findFirst().orElse(null);
-			if (existing == null) {
-				target.add(recipient);
-			} else {
-				unmatched.remove(existing);
-			}
+		if (locks.contains(property)) {
+			SubmissionRestrictions.includeMissing(target, required);
 		}
 	}
 

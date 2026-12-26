@@ -109,6 +109,12 @@ public final class RecordingSmtpServer implements AutoCloseable {
         }
 
         public void acceptMessages(final SmtpConversation peer, final IntFunction<String> responseAfterMessage) throws Exception {
+            acceptMessages(peer, responseAfterMessage, () -> { });
+        }
+
+        /** Hold a specific connection's final reply while observing pool cleanup. */
+        public void acceptMessages(final SmtpConversation peer, final IntFunction<String> responseAfterMessage,
+                final Runnable beforeQuitReply) throws Exception {
             String command;
             while ((command = readCommand(peer)) != null) {
                 if (command.startsWith("MAIL FROM:") || command.startsWith("RCPT TO:") || command.equals("RSET") || command.equals("NOOP")) {
@@ -123,6 +129,7 @@ public final class RecordingSmtpServer implements AutoCloseable {
                     }
                     peer.reply(finalReply);
                 } else if (command.equals("QUIT")) {
+                    beforeQuitReply.run();
                     peer.reply("221 bye");
                     return;
                 } else {

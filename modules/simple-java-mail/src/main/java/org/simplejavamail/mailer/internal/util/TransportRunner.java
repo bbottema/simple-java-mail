@@ -19,7 +19,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.internal.batchsupport.LifecycleDelegatingTransport;
-import org.simplejavamail.api.internal.batchsupport.SelectedPoolTransport;
 import org.simplejavamail.api.internal.batchsupport.SendingAllowance;
 import org.simplejavamail.api.mailer.MailFailureKind;
 import org.simplejavamail.api.mailer.MailSubmissionException;
@@ -32,6 +31,7 @@ import org.simplejavamail.api.mailer.spi.PreparedMail;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
 import org.simplejavamail.internal.modules.BatchModule;
 import org.simplejavamail.internal.util.concurrent.MailSendControl;
+import org.simplejavamail.mailer.internal.MailSendAttempt;
 import org.simplejavamail.mailer.internal.MailSendDiagnosticsRecorder;
 import org.simplejavamail.mailer.internal.MailSendProgressScope;
 import org.simplejavamail.mailer.internal.MailerException;
@@ -57,62 +57,41 @@ public class TransportRunner {
 
 	private static final Logger LOGGER = getLogger(TransportRunner.class);
 
-	/** Selects a registered destination without borrowing a connection; the Mailer can now apply that destination's sending limits. */
-	@Nullable
-	public static SelectedPoolTransport selectTransport(final UUID clusterKey, final Session session, final MailSendControl control) {
-		control.checkStopped();
-		return ModuleLoader.batchModuleAvailable() ? ModuleLoader.loadBatchModule().selectTransport(clusterKey, session, false, control) : null;
-	}
-
 	/** Sends through an already-acquired connection. The owning connection route has returned before this method can be invoked. */
 	public static MailSubmissionReceipt sendMessageOnTransport(final Transport transport, final Session actualSessionUsed, final Email email,
-			final MailSendControl control, final MailSendDiagnosticsRecorder diagnostics, final SendingAllowance.Reservation allowance)
+			final MailSendControl control, final MailSendAttempt attempt, final SendingAllowance.Reservation allowance)
 			throws MessagingException {
-		return sendMessageOnTransport(transport, actualSessionUsed, email, control, diagnostics, allowance, null);
+		return sendMessageOnTransport(transport, actualSessionUsed, email, control, attempt, allowance, null);
 	}
 
 	/** A lease owner supplies private invocation identity so an earlier local failure cannot attest to this call's connection health. */
 	static MailSubmissionReceipt sendMessageOnTransport(final Transport transport, final Session actualSessionUsed, final Email email,
-			final MailSendControl control, final MailSendDiagnosticsRecorder diagnostics, final SendingAllowance.Reservation allowance,
+			final MailSendControl control, final MailSendAttempt attempt, final SendingAllowance.Reservation allowance,
 			@Nullable final Object preparationOwner) throws MessagingException {
+		final MailSendDiagnosticsRecorder diagnostics = attempt.diagnostics();
+		final PreparedMail preparedMail;
 		try {
 			diagnostics.connectionAcquired(transport);
 			control.checkStopped();
 			diagnostics.startMimePreparation();
-			final PreparedMail preparedMail = prepareMailForSubmission(actualSessionUsed, email, preparationOwner);
-			diagnostics.effectiveMessageId(email.getId());
-			control.checkStopped();
-			diagnostics.startSubmission();
-			final MailTransportResult transportResult;
-			try (MailSendProgressScope progress = diagnostics.openProgressScope(false, control)) {
-				transportResult = MailTransportAdapterResolver.sendMessage(transport, preparedMail, () -> {
-					allowance.commit(control);
-					diagnostics.submissionInvoked();
-				}, progress).withEnvelopeRecipients(preparedMail.getRecipients());
-			}
-			final MailSubmissionReceipt receipt = buildReceipt(email, transportResult);
-			diagnostics.submissionReturned(receipt, transportResult.isSuccessful());
-			if (!transportResult.isSuccessful()) {
-				throw buildSubmissionException(email.getId(), email.getSubject(), transportResult, receipt);
-			}
-			LOGGER.trace("...email sent");
-			return receipt;
-		} catch (final MailSubmissionException failure) {
-			diagnostics.submissionFailed(failure);
-			diagnostics.failed();
-			throw control.translateFailure(failure);
-		} catch (final MessagingException failure) {
-			diagnostics.submissionFailed(failure);
-			diagnostics.failed();
-			throw control.translateFailure(buildSubmissionException(email, MailTransportResult.failed(failure, null)));
+			preparedMail = prepareMailForSubmission(actualSessionUsed, email, preparationOwner);
 		} catch (final RuntimeException failure) {
-			diagnostics.submissionFailed(failure);
+			attempt.submissionFailed(failure);
 			diagnostics.failed();
-			throw control.translateFailure(failure);
+			throw attempt.translateSubmissionFailure(control, failure);
 		} catch (final Error failure) {
-			diagnostics.submissionFailed(failure);
+			attempt.submissionFailed(failure);
 			diagnostics.failed();
 			throw failure;
+		}
+		// An adapter refusal describes the prepared delivery list, including any mailbox normalization by Jakarta Mail.
+		try {
+			final MailSubmissionReceipt receipt = sendPreparedMessageOnTransport(transport, preparedMail, email.getId(), email.getSubject(),
+					control, attempt, allowance);
+			LOGGER.trace("...email sent");
+			return receipt;
+		} catch (final RuntimeException failure) {
+			throw attempt.translateSubmissionFailure(control, failure);
 		}
 	}
 
@@ -153,28 +132,30 @@ public class TransportRunner {
 	 * refusal is intermediate; ordinary sending retains its existing translating boundary above.
 	 */
 	public static MailSubmissionReceipt sendPreparedMessageOnTransport(final Transport transport, final PreparedMail preparedMail,
-			@Nullable final String messageId, @Nullable final String subject, final MailSendControl control, final MailSendDiagnosticsRecorder diagnostics,
-			final SendingAllowance.Reservation allowance, final Runnable invocationStarted) throws MessagingException {
+			@Nullable final String messageId, @Nullable final String subject, final MailSendControl control, final MailSendAttempt attempt,
+			final SendingAllowance.Reservation allowance) throws MessagingException {
+		final MailSendDiagnosticsRecorder diagnostics = attempt.diagnostics();
 		try {
 			diagnostics.effectiveMessageId(messageId);
-			final MailTransportResult result = invokePreparedSubmission(transport, preparedMail, control, diagnostics, allowance, invocationStarted);
-			final MailSubmissionReceipt receipt = recordSubmissionReceipt(messageId, preparedMail, result, diagnostics);
+			final MailTransportResult result = invokePreparedSubmission(transport, preparedMail, control, attempt, allowance);
+			final MailSubmissionReceipt receipt = recordSubmissionReceipt(messageId, preparedMail, result, attempt);
 			if (!result.isSuccessful()) {
 				throw buildSubmissionException(messageId, subject, result, receipt);
 			}
 			return receipt;
-		} catch (MailSubmissionException failure) {
-			diagnostics.submissionFailed(failure);
-			diagnostics.failed();
-			throw failure;
 		} catch (MessagingException failure) {
-			diagnostics.submissionFailed(failure);
+			attempt.submissionFailed(failure);
 			diagnostics.failed();
+			final MailSubmissionReceipt previous = attempt.previousRefusalReceipt();
+			if (previous != null) {
+				throw new MailSubmissionException("The next submission could not start. The receipt describes the previous SMTP refusal.",
+						failure, previous);
+			}
 			final MailTransportResult result = MailTransportResult.failed(failure, null).withEnvelopeRecipients(preparedMail.getRecipients());
-			final MailSubmissionReceipt receipt = recordSubmissionReceipt(messageId, preparedMail, result, diagnostics);
+			final MailSubmissionReceipt receipt = recordSubmissionReceipt(messageId, preparedMail, result, attempt);
 			throw buildSubmissionException(messageId, subject, result, receipt);
 		} catch (RuntimeException | Error failure) {
-			diagnostics.submissionFailed(failure);
+			attempt.submissionFailed(failure);
 			diagnostics.failed();
 			throw failure;
 		}
@@ -182,42 +163,53 @@ public class TransportRunner {
 
 	/** Observe the opaque callback itself, without inventing SMTP acceptance or connection details for its implementation. */
 	public static void invokeCustomMailer(final OperationalConfig operationalConfig, final Session session, final Email email,
-			final MimeMessage message, final MailSendDiagnosticsRecorder diagnostics) {
-		diagnostics.submissionInvoked(true);
+			final MimeMessage message, final MailSendAttempt attempt,
+			final SendingAllowance.Reservation allowance, final MailSendControl control) {
+		attempt.diagnostics().startSubmission();
+		enterSubmission(control, allowance, attempt, true);
 		try {
 			operationalConfig.getCustomMailer().sendMessage(operationalConfig, session, email, message);
-			diagnostics.customSubmissionReturned();
-		} catch (RuntimeException | Error failure) {
-			diagnostics.submissionFailed(failure);
+			attempt.diagnostics().customSubmissionReturned();
+		} catch (RuntimeException failure) {
+			attempt.submissionFailed(failure);
+			throw attempt.translateSubmissionFailure(control, failure);
+		} catch (Error failure) {
+			attempt.submissionFailed(failure);
 			throw failure;
 		}
 	}
 
 	private static MailTransportResult invokePreparedSubmission(final Transport transport, final PreparedMail preparedMail, final MailSendControl control,
-			final MailSendDiagnosticsRecorder diagnostics, final SendingAllowance.Reservation allowance, final Runnable invocationStarted)
+			final MailSendAttempt attempt, final SendingAllowance.Reservation allowance)
 			throws MessagingException {
 		control.checkStopped();
+		final MailSendDiagnosticsRecorder diagnostics = attempt.diagnostics();
 		diagnostics.startSubmission();
 		try (MailSendProgressScope progress = diagnostics.openProgressScope(false, control)) {
-			return MailTransportAdapterResolver.sendMessage(transport, preparedMail, () -> {
-				// Charge allowance and the attempt count at provider entry, not for resolver failures before an invocation starts.
-				allowance.commit(control);
-				diagnostics.submissionInvoked();
-				invocationStarted.run();
-			}, progress).withEnvelopeRecipients(preparedMail.getRecipients());
+			return MailTransportAdapterResolver.sendMessage(transport, preparedMail,
+					() -> enterSubmission(control, allowance, attempt, false), progress)
+					.withEnvelopeRecipients(preparedMail.getRecipients());
 		}
 	}
 
+	/** Adapter selection can take time. Even an unlimited send must honor a stop before committing this attempt. */
+	private static void enterSubmission(final MailSendControl control, final SendingAllowance.Reservation allowance,
+			final MailSendAttempt attempt, final boolean customMailer) {
+		control.checkStopped();
+		allowance.commit(control);
+		attempt.submissionInvoked(customMailer);
+	}
+
 	private static MailSubmissionReceipt recordSubmissionReceipt(@Nullable final String messageId, final PreparedMail preparedMail,
-			final MailTransportResult result, final MailSendDiagnosticsRecorder diagnostics) {
+			final MailTransportResult result, final MailSendAttempt attempt) {
 		final MailSubmissionReceipt receipt = buildReceipt(messageId, preparedMail.getRecipients(), result);
-		diagnostics.submissionReturned(receipt, result.isSuccessful());
+		attempt.submissionReturned(receipt, result.isSuccessful());
 		return receipt;
 	}
 
-	public static void connect(@NotNull final UUID clusterKey, @NotNull final Session session)
+	public static void connect(@NotNull final OperationalConfig configuration, @NotNull final Session session)
 			throws MessagingException {
-		runOnSessionTransport(clusterKey, session, true, (transport, actualSessionUsed) -> {
+		runOnSessionTransport(configuration, session, (transport, actualSessionUsed) -> {
 			// the fact that we reached here means a connection was made successfully
 			LOGGER.debug("...connection successful");
 			return null;
@@ -289,11 +281,6 @@ public class TransportRunner {
 			.build();
 	}
 
-	@NotNull
-	private static MailSubmissionException buildSubmissionException(@NotNull final Email email, @NotNull final MailTransportResult transportResult) {
-		return buildSubmissionException(email.getId(), email.getSubject(), transportResult, buildReceipt(email, transportResult));
-	}
-
 	private static MailSubmissionException buildSubmissionException(@Nullable final String messageId, @Nullable final String subject,
 			final MailTransportResult transportResult, final MailSubmissionReceipt receipt) {
 		final MessagingException failure = transportResult.getFailure()
@@ -303,11 +290,12 @@ public class TransportRunner {
 				failure, receipt);
 	}
 
-	private static <T> T runOnSessionTransport(@NotNull final UUID clusterKey, @NotNull final Session session,
-			final boolean stickySession, @NotNull final TransportOperation<T> operation)
+	private static <T> T runOnSessionTransport(@NotNull final OperationalConfig configuration, @NotNull final Session session,
+			@NotNull final TransportOperation<T> operation)
 			throws MessagingException {
-		if (ModuleLoader.batchModuleAvailable()) {
-			return sendUsingConnectionPool(ModuleLoader.loadBatchModule(), clusterKey, session, stickySession, null,
+		// Logging-only Mailers can test their own connection without joining a live SMTP cluster.
+		if (!configuration.isTransportModeLoggingOnly() && ModuleLoader.batchModuleAvailable()) {
+			return sendUsingConnectionPool(ModuleLoader.loadBatchModule(), configuration.getClusterKey(), session, true, null,
 					MailSendDiagnosticsRecorder.unobserved(), operation);
 		}
 		boolean operationCompleted = false;
@@ -372,7 +360,7 @@ public class TransportRunner {
 		return result;
 	}
 
-	private static boolean isTransportCompatibilityFailure(@NotNull final Throwable failure) {
+	static boolean isTransportCompatibilityFailure(@NotNull final Throwable failure) {
 		return failure instanceof MailSubmissionException
 				&& failure.getCause() instanceof MailTransportCompatibilityException;
 	}

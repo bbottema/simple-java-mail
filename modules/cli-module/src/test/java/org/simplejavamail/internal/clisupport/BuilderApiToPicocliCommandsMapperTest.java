@@ -283,7 +283,7 @@ public class BuilderApiToPicocliCommandsMapperTest {
 
 	@Test
 	public void mailerFacadeSendApisAreNotGeneratedAsCliBuilderOption() throws Exception {
-		for (Class<?> view : List.of(Mailer.Sync.class, Mailer.Async.class)) {
+		for (Class<?> view : List.of(Mailer.Sync.class, Mailer.Async.class, Mailer.Capacity.class)) {
 			for (Method operation : view.getMethods()) {
 				assertThat(methodIsCliCompatible(operation).isCompatible()).isFalse();
 				assertThat(methodIsCliCompatible(operation).getReason()).contains("@BuilderApiNode missing");
@@ -297,7 +297,8 @@ public class BuilderApiToPicocliCommandsMapperTest {
 				new Class<?>[] { EmailStartingBuilder.class, MailerRegularBuilder.class, MailerFromSessionBuilder.class });
 		assertThat(declaredOptions).extracting(CliDeclaredOptionSpec::getName)
 				.doesNotContain("--mailer:sendMailsInSimpleBatch", "--mailer:withOpenConnection", "--mailer:sendMail", "--mailer:sendMailAndGetReceipt",
-						"--mailer:sync", "--mailer:async");
+						"--mailer:sync", "--mailer:async", "--mailer:capacity", "--mailer:listener",
+						"--mailer:hasAsyncCapacity", "--mailer:hasPoolCapacity", "--mailer:sendReservation");
 	}
 
 	@Test

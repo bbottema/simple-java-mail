@@ -34,6 +34,19 @@ class MailSendTelemetryResolutionTest {
             0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0, 30.0, 60.0, 120.0, 300.0);
 
     @Test
+    void missingTimingsStillEndTheSpanAndCountTheSendWithoutRecordingZero() {
+        try (TelemetryTestSdk telemetry = new TelemetryTestSdk()) {
+            runtime(telemetry.sdk).captureContext().beginSend(UUID.randomUUID(), java.time.Instant.now()).complete(
+                    MailSendTelemetryReport.builder().successful(true).submissionStatus(MailSubmissionStatus.ACCEPTED).build());
+            assertThat(telemetry.sends()).hasSize(1);
+            assertThat(telemetry.sum(METRIC_PREFIX + "send.completed")).isEqualTo(1);
+            assertThat(telemetry.sum(METRIC_PREFIX + "send.active")).isZero();
+            assertThat(telemetry.metrics.collectAllMetrics()).extracting(MetricData::getName)
+                    .doesNotContain(METRIC_PREFIX + "send.duration", METRIC_PREFIX + "send.phase.duration");
+        }
+    }
+
+    @Test
     void durationHistogramsSeparateShortSendsAndIncludeMultiMinuteWaits() {
         try (TelemetryTestSdk telemetry = new TelemetryTestSdk()) {
             final MailSendTelemetryBridge.Runtime runtime = runtime(telemetry.sdk);

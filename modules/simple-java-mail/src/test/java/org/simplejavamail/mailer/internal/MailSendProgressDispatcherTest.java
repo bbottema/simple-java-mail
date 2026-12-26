@@ -2,6 +2,8 @@ package org.simplejavamail.mailer.internal;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.mailer.MailSendProgress;
 import org.simplejavamail.api.mailer.MailSendProgressStage;
 
@@ -23,6 +25,94 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @Timeout(15)
 class MailSendProgressDispatcherTest {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void inlineObserverInterruptDoesNotStopDispatching(final boolean directExecutor) throws Exception {
+        final BlockingQueue<UUID> delivered = new LinkedBlockingQueue<>();
+        final AtomicReference<Boolean> secondInterrupted = new AtomicReference<>();
+        final UUID first = UUID.randomUUID();
+        final UUID second = UUID.randomUUID();
+        try (var dispatcher = new MailSendProgressDispatcher(progress -> {
+            if (first.equals(progress.getObservationId())) {
+                delivered.add(first);
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("I/O interrupted");
+            }
+            secondInterrupted.set(Thread.currentThread().isInterrupted());
+            delivered.add(progress.getObservationId());
+        }, directExecutor ? Runnable::run : null)) {
+            dispatcher.offer(snapshot(first, 1));
+            assertThat(take(delivered)).isEqualTo(first);
+            dispatcher.offer(snapshot(second, 1));
+            assertThat(take(delivered)).isEqualTo(second);
+            assertThat(secondInterrupted.get()).isFalse();
+        }
+    }
+
+    @Test
+    void interruptedExecutorRejectionDoesNotStopTheOwnedDispatcher() throws Exception {
+        final BlockingQueue<UUID> delivered = new LinkedBlockingQueue<>();
+        final CountDownLatch rejecting = new CountDownLatch(1);
+        final AtomicInteger handoffs = new AtomicInteger();
+        final UUID next = UUID.randomUUID();
+        try (var dispatcher = new MailSendProgressDispatcher(progress -> delivered.add(progress.getObservationId()), task -> {
+            if (handoffs.incrementAndGet() == 1) {
+                rejecting.countDown();
+                Thread.currentThread().interrupt();
+                throw new RejectedExecutionException("handoff was interrupted");
+            }
+            task.run();
+        })) {
+            dispatcher.offer(snapshot(UUID.randomUUID(), 1));
+            await(rejecting);
+            dispatcher.offer(snapshot(next, 1));
+            assertThat(take(delivered)).isEqualTo(next);
+            assertThat(delivered).isEmpty();
+        }
+    }
+
+    @Test
+    void progressDoesNotClearAnApplicationExecutorThreadsInterruptFlag() throws Exception {
+        final BlockingQueue<Runnable> executor = new LinkedBlockingQueue<>();
+        try (var dispatcher = new MailSendProgressDispatcher(ignored -> Thread.currentThread().interrupt(), executor::add)) {
+            dispatcher.offer(snapshot(UUID.randomUUID(), 1));
+            final Runnable notification = take(executor);
+            try {
+                notification.run();
+                assertThat(Thread.currentThread().isInterrupted()).isTrue();
+            } finally {
+                Thread.interrupted();
+            }
+            dispatcher.offer(snapshot(UUID.randomUUID(), 1));
+            final Runnable next = take(executor);
+            try {
+                next.run();
+            } finally {
+                Thread.interrupted();
+            }
+        }
+    }
+
+    @Test
+    void itsWorkerDoesNotInheritThePublishingThreadsApplicationContext() throws Exception {
+        final InheritableThreadLocal<String> context = new InheritableThreadLocal<>();
+        final CountDownLatch delivered = new CountDownLatch(1);
+        final AtomicReference<String> observed = new AtomicReference<>("unset");
+        try (MailSendProgressDispatcher dispatcher = new MailSendProgressDispatcher(progress -> {
+            observed.set(context.get());
+            delivered.countDown();
+        }, null)) {
+            context.set("sender-private-context");
+            try {
+                dispatcher.offer(snapshot(UUID.randomUUID(), 1));
+            } finally {
+                context.remove();
+            }
+            assertThat(delivered.await(5, SECONDS)).isTrue();
+            assertThat(observed).hasNullValue();
+        }
+    }
+
     @Test
     void coalescesPerIdAndNeverHandsOffASecondCallbackWhileOneIsOutstanding() throws Exception {
         final BlockingQueue<Runnable> executor = new LinkedBlockingQueue<>();

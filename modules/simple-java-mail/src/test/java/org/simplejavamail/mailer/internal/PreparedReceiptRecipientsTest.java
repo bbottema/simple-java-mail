@@ -25,6 +25,8 @@ import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
 import org.simplejavamail.api.email.Recipient;
+import org.simplejavamail.api.email.SmtpDeliveryEnvelope;
+import org.simplejavamail.api.email.config.SmtpDeliveryOptions;
 import org.simplejavamail.api.email.config.DeliveryStatusNotification.NotifyOption;
 import org.simplejavamail.api.email.config.DkimConfig;
 import org.simplejavamail.api.mailer.CustomMailer;
@@ -34,16 +36,21 @@ import org.simplejavamail.api.mailer.MailRetryDisposition;
 import org.simplejavamail.api.mailer.MailSendHandlers;
 import org.simplejavamail.api.mailer.MailSendOutcome;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
+import org.simplejavamail.api.mailer.MailSubmissionException;
 import org.simplejavamail.api.mailer.MailSubmissionStatus;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailerGenericBuilder;
 import org.simplejavamail.api.mailer.config.ConnectionPoolConfig;
 import org.simplejavamail.api.mailer.config.FailoverPolicy;
 import org.simplejavamail.api.mailer.config.OperationalConfig;
+import org.simplejavamail.api.mailer.config.ValidationConfig;
+import org.simplejavamail.api.mailer.spi.MailTransportCompatibilityException;
+import org.simplejavamail.config.ConfigLoader;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
 import org.simplejavamail.internal.modules.DKIMModule;
 import org.simplejavamail.internal.util.FinalizedMimeMessage;
 import testutil.ConfigLoaderTestHelper;
+import testutil.retry.RetryProviderTransport;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -114,6 +121,27 @@ public class PreparedReceiptRecipientsTest {
         assertUnknownFacts(receipt);
         assertThat(custom.calls.get()).isEqualTo(mode == Mode.CUSTOM ? 1 : 0);
         assertThat(TRANSPORTS.get()).isZero();
+    }
+
+    @Test
+    void adapterRefusalUsesThePreparedMailboxesInTransportOrder() throws Exception {
+        final var state = new RetryProviderTransport.State();
+        final Email input = MAIL.emailBuilder().startingBlank().from("sender@example.org").fixingMessageId("<declined@example.org>")
+                .withRecipients(new Recipient(null, BOB, Message.RecipientType.CC, null), new Recipient(null, "  " + ALICE + "  ", TO, null))
+                .withPlainText("Invoice").withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withSendingToAcceptedRecipients(false).build())
+                .buildEmail();
+        try (Mailer sender = MAIL.mailerBuilder(RetryProviderTransport.session(state))
+                .withValidationConfig(ValidationConfig.builder().withClientValidationWarningsOnly(true).build()).buildMailer()) {
+            final var prepared = sender.rehearse(input);
+            assertThat(prepared.getEnvelopeRecipients()).containsExactly(ALICE, BOB);
+            final Throwable failure = catchThrowable(() -> sender.sync().sendMail(input));
+            assertThat(failure).isInstanceOf(MailSubmissionException.class).hasCauseInstanceOf(MailTransportCompatibilityException.class);
+            assertThat(state.invocations).hasValue(0);
+            final var receipt = ((MailSubmissionException) failure).getSubmissionReceipt().orElseThrow();
+            assertRecipients(receipt, prepared.getEnvelopeRecipients());
+            assertThat(receipt.getRecipientResults()).extracting(MailRecipientResult::getDisposition)
+                    .containsExactly(MailRecipientDisposition.VALID_UNSENT, MailRecipientDisposition.VALID_UNSENT);
+        }
     }
 
     private static Stream<Arguments> recipientProjections() {
@@ -328,6 +356,81 @@ public class PreparedReceiptRecipientsTest {
     }
 
     @Test
+    void aCustomGatewayCanReadTheRehearsedEnvelopeWithoutRereadingAttachments() throws Exception {
+        final CountingDataSource payload = new CountingDataSource();
+        final var received = new CopyOnWriteArrayList<SmtpDeliveryEnvelope>();
+        final RecordingCustomMailer custom = new RecordingCustomMailer() {
+            @Override
+            public void sendMessage(final OperationalConfig config, final Session session, final Email email, final MimeMessage prepared) {
+                final int reads = payload.opens.get();
+                received.add(MAIL.integration().resolveDeliveryEnvelope(email, prepared));
+                assertThat(payload.opens).hasValue(reads);
+            }
+        };
+        final var options = SmtpDeliveryOptions.builder().withDeliveryStatusNotificationNotifyOptions(NotifyOption.FAILURE)
+                .fixingEnvelopeId("invoice-42").withTlsRequiredForOnwardDelivery().withSendingToAcceptedRecipients(false).build();
+        final Email invoice = message().withBounceTo("bounce@example.org")
+                .withSmtpDeliveryOptions(options)
+                .withOverrideReceivers(new Recipient(null, BOB, null, null, Set.of(NotifyOption.NEVER)),
+                        override(ALICE), new Recipient(null, BOB, null, null, Set.of(NotifyOption.SUCCESS)))
+                .withAttachment("invoice.txt", payload).buildEmail();
+        try (Mailer gateway = builder(Mode.CUSTOM, custom).buildMailer()) {
+            final var rehearsal = gateway.rehearse(invoice);
+            final Email stored = MAIL.integration().finalizeForQueue(rehearsal);
+            gateway.sync().sendMail(invoice);
+            gateway.async().sendMail(stored).getCompletion().get(5, TimeUnit.SECONDS);
+            assertThat(received).containsExactly(rehearsal.getDeliveryEnvelope(), stored.getDeliveryEnvelope());
+            assertThat(received.get(0).getRecipients()).extracting(Recipient::getAddress).containsExactly(BOB, ALICE, BOB);
+            assertThat(received.get(0).getRecipients().get(2).getDeliveryStatusNotificationNotifyOptions()).containsExactly(NotifyOption.SUCCESS);
+            assertThat(received.get(0).getSmtpDeliveryOptions()).isEqualTo(options);
+        }
+        assertThat(TRANSPORTS.get()).isZero();
+    }
+
+    @Test
+    void aCustomGatewaySeesPrivateCopiesThatOnlyExistInTheGovernedEnvelope() throws Exception {
+        final SimpleJavaMail required = SimpleJavaMail.withConfig(org.simplejavamail.config.ConfigLoader.builder()
+                .withMap(java.util.Map.of("simplejavamail.locked.defaults.bcc.address", BOB)).load());
+        final Email approved;
+        try (Mailer approving = required.mailerBuilder().withTransportModeLoggingOnly(true).buildMailer()) {
+            approved = approving.rehearse(message().buildEmail()).getEffectiveEmail();
+        }
+        final RecordingCustomMailer custom = new RecordingCustomMailer() {
+            @Override public void sendMessage(final OperationalConfig config, final Session session, final Email email, final MimeMessage prepared) {
+                final SmtpDeliveryEnvelope envelope = MAIL.integration().resolveDeliveryEnvelope(email, prepared);
+                assertThat(envelope.getRecipients()).extracting(Recipient::getAddress).containsExactly(ALICE, BOB);
+                super.sendMessage(config, session, email, prepared);
+            }
+
+            @Override protected void receive(final MimeMessage message) throws MessagingException {
+                assertThat(message.getHeader("Bcc")).isNull();
+                assertThat(message.getAllRecipients()).extracting(Object::toString).containsExactly(ALICE);
+            }
+        };
+        try (Mailer gateway = builder(Mode.CUSTOM, custom).buildMailer()) {
+            assertRecipients(gateway.sync().sendMail(approved), List.of(ALICE, BOB));
+        }
+        assertThat(custom.calls).hasValue(1);
+    }
+
+    @Test
+    void gatewayReadsTheFinalAddressHeadersAndRejectsUnreadableOrNonSmtpRecipientsOnlyOnRequest() throws Exception {
+        final Email email = message().bcc("hidden@example.org").cc(BOB).buildEmail();
+        final MimeMessage prepared = MAIL.converter().fromEmail(email).toMimeMessage();
+        final var gateway = MAIL.integration();
+        final var envelope = gateway.resolveDeliveryEnvelope(email, prepared);
+        assertThat(envelope.getRecipients()).extracting(Recipient::getAddress).containsExactly(ALICE, BOB, "hidden@example.org");
+        prepared.setHeader("Newsgroups", "news@example.org");
+        assertThatThrownBy(() -> gateway.resolveDeliveryEnvelope(email, prepared))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("non-SMTP");
+        prepared.removeHeader("Newsgroups");
+        prepared.setHeader("Cc", "broken <");
+        assertThatThrownBy(() -> gateway.resolveDeliveryEnvelope(email, prepared))
+                .isInstanceOf(IllegalArgumentException.class).hasCauseInstanceOf(AddressException.class);
+        assertThat(envelope.getRecipients()).extracting(Recipient::getAddress).containsExactly(ALICE, BOB, "hidden@example.org");
+    }
+
+    @Test
     void receiptDoesNotReadAnAttachmentAfterTheCustomMailerReturns() throws Exception {
         final CountingDataSource payload = new CountingDataSource();
         final AtomicInteger preparedReads = new AtomicInteger();
@@ -360,6 +463,24 @@ public class PreparedReceiptRecipientsTest {
         }
         assertThat(securityPasses.get()).isEqualTo(1);
         assertThat(TRANSPORTS.get()).isZero();
+    }
+
+    @Test
+    void hiddenArchivesSupplementTheActualRecipientsAfterProtection() throws Exception {
+        final var config = ConfigLoader.builder().withMap(java.util.Map.of(
+                "simplejavamail.locked.defaults.bcc.address", "archive@example.org")).load();
+        final var mail = SimpleJavaMail.withConfig(config);
+        final var email = message().cc(BOB).bcc("first@example.org").bcc("archive@example.org")
+                .bcc("last@example.org").signWithDomainKey(SIGNING_FIXTURE).buildEmail();
+        final var passes = new AtomicInteger();
+        final var signer = signingModuleWithCc("adjusted@example.org", passes);
+        try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true).buildMailer();
+             var modules = Mockito.mockStatic(ModuleLoader.class, Mockito.CALLS_REAL_METHODS)) {
+            modules.when(ModuleLoader::loadDKIMModule).thenReturn(signer);
+            assertRecipients(mailer.sync().sendMail(email), List.of(ALICE, "adjusted@example.org",
+                    "first@example.org", "archive@example.org", "last@example.org"));
+        }
+        assertThat(passes).hasValue(1);
     }
 
     private static DKIMModule signingModuleWithCc(final String cc, final AtomicInteger securityPasses) {

@@ -31,15 +31,18 @@ import org.simplejavamail.config.SimpleJavaMailConfig;
 import org.simplejavamail.email.internal.EmailStartingBuilderImpl;
 import org.simplejavamail.email.internal.ConfidentialContentState;
 import org.simplejavamail.email.internal.GovernedEmailInspection;
+import org.simplejavamail.email.internal.EmailConfigurationResolver.CollectionOccurrence;
 import org.simplejavamail.email.internal.EmailConfigurationResolver.CollectionSelection;
 import org.simplejavamail.email.internal.EmailConfigurationResolver;
 import org.simplejavamail.email.internal.InternalEmail;
 import org.simplejavamail.email.internal.InternalEmailPopulatingBuilder;
+import org.simplejavamail.email.internal.SubmissionRestrictions;
 import org.simplejavamail.api.email.EmailProperty;
 import org.simplejavamail.internal.configresolution.ConfigurationResolution;
 import org.simplejavamail.internal.configresolution.ConfigurationOrigin;
 import org.simplejavamail.internal.email.HeaderSettings;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -302,13 +305,30 @@ public class EmailGovernanceImpl implements EmailGovernance {
 
 	/** Earlier owners contribute mandatory comparison context only; this destination still owns all ordinary templates. */
 	Email produceEmailApplyingDefaultsAndOverrides(@Nullable final Email provided, final List<EmailGovernanceImpl> additionalLockOwners) {
-		final MimeMessage emailToForward = resolveEmailProperty(provided, EmailProperty.MAIL_TO_FORWARD, Email::getEmailToForward);
-		val builder = emailToForward == null
-				? emailBuilder.startingBlank()
-				: emailBuilder.forwarding(emailToForward);
-		retainTemplateSuppression(provided, (InternalEmailPopulatingBuilder) builder);
-		final Map<EmailProperty, CollectionSelection<?>> collectionSelections = new EnumMap<>(EmailProperty.class);
+		final InternalEmailPopulatingBuilder builder = startCompletion(provided);
+		final Map<EmailProperty, CollectionSelection<?>> selections = new EnumMap<>(EmailProperty.class);
+		final SubmissionRestrictions archives = selectAddressHeaders(provided, builder, selections, additionalLockOwners);
+		final List<ConfigurationResolution<List<String>>> headers = selectMessageContent(provided, builder, selections);
+		selectReceiptRequests(provided, builder);
+		selectContentEncodingAndProtection(provided, builder);
+		final SubmissionRestrictions inherited = selectDeliveryEnvelope(provided, builder, archives);
+		selectMessageIdentity(provided, builder);
 
+		lockedEmailConfiguration.applyToComposed(builder, inherited, provided, emailDefaults, emailOverrides);
+		restoreSelectedContentFacts(provided, builder, selections, headers);
+		return finishCompletion(provided, builder);
+	}
+
+	private InternalEmailPopulatingBuilder startCompletion(@Nullable final Email provided) {
+		final MimeMessage emailToForward = resolveEmailProperty(provided, EmailProperty.MAIL_TO_FORWARD, Email::getEmailToForward);
+		final InternalEmailPopulatingBuilder builder = (InternalEmailPopulatingBuilder) (emailToForward == null
+				? emailBuilder.startingBlank() : emailBuilder.forwarding(emailToForward));
+		retainTemplateSuppression(provided, builder);
+		return builder;
+	}
+
+	private SubmissionRestrictions selectAddressHeaders(@Nullable final Email provided, final InternalEmailPopulatingBuilder builder,
+			final Map<EmailProperty, CollectionSelection<?>> collectionSelections, final List<EmailGovernanceImpl> additionalLockOwners) {
 		final Recipient fromRecipient = resolveEmailProperty(provided, EmailProperty.FROM_RECIPIENT, Email::getFromRecipient);
 		final CollectionSelection<Recipient> replyToSelection = resolveEmailRecipientSelection(provided, EmailProperty.REPLYTO_RECIPIENT, additionalLockOwners);
 		collectionSelections.put(EmailProperty.REPLYTO_RECIPIENT, replyToSelection);
@@ -316,29 +336,24 @@ public class EmailGovernanceImpl implements EmailGovernance {
 
 		ofNullable(fromRecipient).ifPresent(builder::from);
 		builder.withReplyTo(replyToRecipients);
+		SubmissionRestrictions archives = restrictionsOf(provided);
 		for (EmailProperty field : new EmailProperty[] {EmailProperty.TO_RECIPIENTS, EmailProperty.CC_RECIPIENTS, EmailProperty.BCC_RECIPIENTS}) {
 			final CollectionSelection<Recipient> selectedRecipients = resolveEmailRecipientSelection(provided, field, additionalLockOwners);
 			collectionSelections.put(field, selectedRecipients);
 			builder.withRecipients(selectedRecipients.getValues());
+			if (field == EmailProperty.BCC_RECIPIENTS) {
+				archives = archives.withSelectedArchives(
+						selectedArchives(selectedRecipients, ConfigurationOrigin.Kind.OVERRIDE),
+						selectedArchives(selectedRecipients, ConfigurationOrigin.Kind.DEFAULT));
+			}
 		}
-		builder.withSubject(resolveEmailProperty(provided, EmailProperty.SUBJECT, Email::getSubject));
-		builder.withPlainText(resolveEmailProperty(provided, EmailProperty.BODY_TEXT, Email::getPlainText));
-		builder.withHTMLText(resolveEmailProperty(provided, EmailProperty.BODY_HTML, Email::getHTMLText));
-		final Email calendarSource = resolveCalendarSource(provided);
-		if (calendarSource != null) {
-			builder.withCalendarText(requireNonNull(calendarSource.getCalendarMethod(), "calendarMethod"),
-					requireNonNull(calendarSource.getCalendarText(), "calendarText"));
-		}
-		final List<ConfigurationResolution<List<String>>> selectedHeaders = EmailConfigurationResolver.headerResolutions(provided, emailDefaults, emailOverrides);
-		((InternalEmailPopulatingBuilder) builder).retainReceivedHeaders(HeaderSettings.snapshot(selectedHeaders));
-		final CollectionSelection<AttachmentResource> selectedAttachments = EmailConfigurationResolver.collectionSelection(
-				provided, emailDefaults, emailOverrides, EmailProperty.ATTACHMENTS, Email::getAttachments, EmailConfigurationResolver::sameResource);
-		final CollectionSelection<AttachmentResource> selectedImages = EmailConfigurationResolver.collectionSelection(
-				provided, emailDefaults, emailOverrides, EmailProperty.EMBEDDED_IMAGES, Email::getEmbeddedImages, EmailConfigurationResolver::sameResource);
-		collectionSelections.put(EmailProperty.ATTACHMENTS, selectedAttachments);
-		collectionSelections.put(EmailProperty.EMBEDDED_IMAGES, selectedImages);
-		builder.withAttachments(selectedAttachments.getValues()).withEmbeddedImages(selectedImages.getValues());
 
+		return archives;
+	}
+
+	private void selectReceiptRequests(@Nullable final Email provided, final InternalEmailPopulatingBuilder builder) {
+		final Recipient fromRecipient = builder.getFromRecipient();
+		final List<Recipient> replyToRecipients = builder.getReplyToRecipients();
 		val useReturnReceiptTo = resolveEmailProperty(provided, EmailProperty.USE_RETURN_RECEIPT_TO, Email::getUseReturnReceiptTo);
 		if (TRUE.equals(useReturnReceiptTo)) {
 			List<Recipient> returnReceiptToRecipients = resolveEmailProperty(provided, EmailProperty.RETURN_RECEIPT_TO, email -> nullableRecipients(email.getReturnReceiptToRecipients()));
@@ -352,7 +367,7 @@ public class EmailGovernanceImpl implements EmailGovernance {
 				builder.withReturnReceiptTo();
 			}
 		} else if (Boolean.FALSE.equals(useReturnReceiptTo)) {
-			((InternalEmailPopulatingBuilder) builder).withReturnReceiptToState(false, null);
+			builder.withReturnReceiptToState(false, null);
 		}
 
 		val useDispositionNotificationTo = resolveEmailProperty(provided, EmailProperty.USE_DISPOSITION_NOTIFICATION_TO, Email::getUseDispositionNotificationTo);
@@ -368,18 +383,42 @@ public class EmailGovernanceImpl implements EmailGovernance {
 				builder.withDispositionNotificationTo();
 			}
 		} else if (Boolean.FALSE.equals(useDispositionNotificationTo)) {
-			((InternalEmailPopulatingBuilder) builder).withDispositionNotificationToState(false, null);
+			builder.withDispositionNotificationToState(false, null);
 		}
+	}
 
-		final List<Recipient> overrideReceivers = resolveEmailCollectionProperty(provided, EmailProperty.OVERRIDE_RECEIVERS,
-				Email::getOverrideReceivers, Objects::equals);
-		if (!overrideReceivers.isEmpty()) {
-			builder.withOverrideReceivers(overrideReceivers);
+	private List<ConfigurationResolution<List<String>>> selectMessageContent(@Nullable final Email provided, final InternalEmailPopulatingBuilder builder,
+			final Map<EmailProperty, CollectionSelection<?>> collectionSelections) {
+		builder.withSubject(resolveEmailProperty(provided, EmailProperty.SUBJECT, Email::getSubject));
+		builder.withPlainText(resolveEmailProperty(provided, EmailProperty.BODY_TEXT, Email::getPlainText));
+		builder.withHTMLText(resolveEmailProperty(provided, EmailProperty.BODY_HTML, Email::getHTMLText));
+		final Email calendarSource = resolveCalendarSource(provided);
+		if (calendarSource != null) {
+			builder.withCalendarText(requireNonNull(calendarSource.getCalendarMethod(), "calendarMethod"),
+					requireNonNull(calendarSource.getCalendarText(), "calendarText"));
 		}
-		ofNullable(resolveEmailProperty(provided, EmailProperty.CONTENT_TRANSFER_ENCODING, Email::getContentTransferEncoding)).ifPresent(((InternalEmailPopulatingBuilder) builder)::withContentTransferEncoding);
-		ofNullable(resolveEmailProperty(provided, EmailProperty.PLAIN_TEXT_CONTENT_TRANSFER_ENCODING, Email::getPlainTextContentTransferEncoding)).ifPresent(((InternalEmailPopulatingBuilder) builder)::withPlainTextContentTransferEncoding);
-		ofNullable(resolveEmailProperty(provided, EmailProperty.HTML_TEXT_CONTENT_TRANSFER_ENCODING, Email::getHTMLTextContentTransferEncoding)).ifPresent(((InternalEmailPopulatingBuilder) builder)::withHTMLTextContentTransferEncoding);
-		ofNullable(resolveEmailProperty(provided, EmailProperty.CALENDAR_TEXT_CONTENT_TRANSFER_ENCODING, Email::getCalendarTextContentTransferEncoding)).ifPresent(((InternalEmailPopulatingBuilder) builder)::withCalendarTextContentTransferEncoding);
+		final List<ConfigurationResolution<List<String>>> headers = EmailConfigurationResolver.headerResolutions(provided, emailDefaults, emailOverrides);
+		builder.retainReceivedHeaders(HeaderSettings.snapshot(headers));
+		final CollectionSelection<AttachmentResource> selectedAttachments = EmailConfigurationResolver.collectionSelection(
+				provided, emailDefaults, emailOverrides, EmailProperty.ATTACHMENTS, Email::getAttachments, EmailConfigurationResolver::sameResource);
+		final CollectionSelection<AttachmentResource> selectedImages = EmailConfigurationResolver.collectionSelection(
+				provided, emailDefaults, emailOverrides, EmailProperty.EMBEDDED_IMAGES, Email::getEmbeddedImages, EmailConfigurationResolver::sameResource);
+		collectionSelections.put(EmailProperty.ATTACHMENTS, selectedAttachments);
+		collectionSelections.put(EmailProperty.EMBEDDED_IMAGES, selectedImages);
+		builder.withAttachments(selectedAttachments.getValues()).withEmbeddedImages(selectedImages.getValues());
+		return headers;
+	}
+
+	private void selectMessageIdentity(@Nullable final Email provided, final InternalEmailPopulatingBuilder builder) {
+		ofNullable(resolveEmailProperty(provided, EmailProperty.SENT_DATE, Email::getSentDate)).ifPresent(builder::fixingSentDate);
+		GovernedEmailInspection.selectMessageId(builder, provided, emailDefaults, emailOverrides);
+	}
+
+	private void selectContentEncodingAndProtection(@Nullable final Email provided, final InternalEmailPopulatingBuilder builder) {
+		ofNullable(resolveEmailProperty(provided, EmailProperty.CONTENT_TRANSFER_ENCODING, Email::getContentTransferEncoding)).ifPresent(builder::withContentTransferEncoding);
+		ofNullable(resolveEmailProperty(provided, EmailProperty.PLAIN_TEXT_CONTENT_TRANSFER_ENCODING, Email::getPlainTextContentTransferEncoding)).ifPresent(builder::withPlainTextContentTransferEncoding);
+		ofNullable(resolveEmailProperty(provided, EmailProperty.HTML_TEXT_CONTENT_TRANSFER_ENCODING, Email::getHTMLTextContentTransferEncoding)).ifPresent(builder::withHTMLTextContentTransferEncoding);
+		ofNullable(resolveEmailProperty(provided, EmailProperty.CALENDAR_TEXT_CONTENT_TRANSFER_ENCODING, Email::getCalendarTextContentTransferEncoding)).ifPresent(builder::withCalendarTextContentTransferEncoding);
 		ofNullable(resolveEmailProperty(provided, EmailProperty.SMIME_SIGNING_CONFIG, Email::getSmimeSigningConfig)).ifPresent(builder::signWithSmime);
 		ofNullable(resolveEmailProperty(provided, EmailProperty.SMIME_ENCRYPTION_CONFIG, Email::getSmimeEncryptionConfig)).ifPresent(builder::encryptWithSmime);
 		ofNullable(resolveEmailProperty(provided, EmailProperty.OPENPGP_SIGNING_CONFIG, Email::getOpenPgpSigningConfig))
@@ -387,35 +426,45 @@ public class EmailGovernanceImpl implements EmailGovernance {
 		ofNullable(resolveEmailProperty(provided, EmailProperty.OPENPGP_ENCRYPTION_CONFIG, Email::getOpenPgpEncryptionConfig))
 				.ifPresent(builder::encryptWithOpenPgp);
 		ofNullable(resolveEmailProperty(provided, EmailProperty.DKIM_SIGNING_CONFIG, Email::getDkimConfig)).ifPresent(builder::signWithDomainKey);
+	}
+
+	private SubmissionRestrictions selectDeliveryEnvelope(@Nullable final Email provided, final InternalEmailPopulatingBuilder builder,
+			final SubmissionRestrictions archives) {
+		final List<Recipient> overrideReceivers = resolveEmailCollectionProperty(provided, EmailProperty.OVERRIDE_RECEIVERS,
+				Email::getOverrideReceivers, Objects::equals);
+		if (!overrideReceivers.isEmpty()) {
+			builder.withOverrideReceivers(overrideReceivers);
+		}
 		builder.withBounceTo(resolveEmailProperty(provided, EmailProperty.BOUNCETO_RECIPIENT, Email::getBounceToRecipient));
-		ofNullable(resolveEmailProperty(provided, EmailProperty.DELIVERY_STATUS_NOTIFICATION, Email::getDeliveryStatusNotification)).ifPresent(((InternalEmailPopulatingBuilder) builder)::withDeliveryStatusNotification);
+		final Email notificationSource = selectedComponentSource(provided, EmailProperty.DELIVERY_STATUS_NOTIFICATION, Email::getDeliveryStatusNotification);
+		if (notificationSource != null) {
+			builder.withDeliveryStatusNotification(notificationSource.getDeliveryStatusNotification());
+		}
 		if (TRUE.equals(resolveEmailProperty(provided, EmailProperty.TLS_REQUIRED_FOR_ONWARD_DELIVERY, email -> email.isTlsRequiredForOnwardDelivery() ? Boolean.TRUE : null))) {
-			((InternalEmailPopulatingBuilder) builder).withTlsRequiredForOnwardDelivery();
+			builder.withTlsRequiredForOnwardDelivery();
 		}
 		ofNullable(resolveEmailProperty(provided, EmailProperty.SENDING_TO_ACCEPTED_RECIPIENTS, Email::getSendingToAcceptedRecipients))
-				.ifPresent(((InternalEmailPopulatingBuilder) builder)::withSendingToAcceptedRecipients);
-		ofNullable(resolveEmailProperty(provided, EmailProperty.SENT_DATE, Email::getSentDate)).ifPresent(builder::fixingSentDate);
-		builder.fixingMessageId(resolveEmailProperty(provided, EmailProperty.ID, Email::getId));
+				.ifPresent(builder::withSendingToAcceptedRecipients);
+		final boolean mandatoryNotification = notificationSource != null && notificationSource.isDeliveryStatusNotificationRequired();
+		return mandatoryNotification ? archives.requiringNotification() : archives;
+	}
 
-		lockedEmailConfiguration.apply(builder, provided, emailDefaults, emailOverrides);
-		((InternalEmailPopulatingBuilder) builder).retainConfidentialContentState(resolveConfidentialReuse(provided, collectionSelections));
-		GovernedEmailInspection.restoreReceivedAssociations((InternalEmailPopulatingBuilder) builder, provided, emailDefaults, emailOverrides,
+	private void restoreSelectedContentFacts(@Nullable final Email provided, final InternalEmailPopulatingBuilder builder,
+			final Map<EmailProperty, CollectionSelection<?>> collectionSelections,
+			final List<ConfigurationResolution<List<String>>> selectedHeaders) {
+		builder.retainConfidentialContentState(resolveConfidentialReuse(provided, collectionSelections));
+		GovernedEmailInspection.restoreReceivedAssociations(builder, provided, emailDefaults, emailOverrides,
 				collectionSelections, lockedEmailConfiguration::replacesInspection);
-		((InternalEmailPopulatingBuilder) builder).retainExplicitHeaderNames(resolveSelectedHeaderNames(provided, selectedHeaders, InternalEmail::getExplicitHeaderNames));
-		((InternalEmailPopulatingBuilder) builder).retainConfidentialHeaderNames(resolveConfidentialHeaderNames(provided, selectedHeaders,
-				(InternalEmailPopulatingBuilder) builder, collectionSelections));
-		val email = builder.buildEmail();
-		retainSubmissionRestrictions(provided, email);
+		builder.retainExplicitHeaderNames(resolveSelectedHeaderNames(provided, selectedHeaders, InternalEmail::getExplicitHeaderNames));
+		builder.retainConfidentialHeaderNames(resolveConfidentialHeaderNames(provided, selectedHeaders,
+				builder, collectionSelections));
+	}
 
-		// we need to update the user's email instance with the generated ID when sending
-		if (provided != null) {
-			//noinspection deprecation
-			((InternalEmail) email).setUserProvidedEmail(provided);
-		}
-
-		//noinspection deprecation
-		((InternalEmail) email).markAsDefaultsAndOverridesApplied();
-		return email;
+	private static Email finishCompletion(@Nullable final Email provided, final InternalEmailPopulatingBuilder builder) {
+		final InternalEmail completed = InternalEmail.requireInternalEmail(builder.buildEmail());
+		completed.setUserProvidedEmail(provided);
+		completed.markAsDefaultsAndOverridesApplied();
+		return completed;
 	}
 
 	private Set<String> resolveConfidentialHeaderNames(final Email provided, final List<ConfigurationResolution<List<String>>> selectedHeaders,
@@ -445,14 +494,8 @@ public class EmailGovernanceImpl implements EmailGovernance {
 		// Match the sources used when completing destinations, before locks can replace the From or Reply-To fields.
 		final CollectionSelection<?> replyTo = collections.get(EmailProperty.REPLYTO_RECIPIENT);
 		if (!replyTo.getOccurrences().isEmpty()) {
-			for (final EmailConfigurationResolver.CollectionOccurrence<?> occurrence : replyTo.getOccurrences()) {
-				final Email owner;
-				switch (occurrence.getOrigin()) {
-					case SUBMITTED: owner = provided; break;
-					case DEFAULT: owner = emailDefaults; break;
-					case OVERRIDE: owner = emailOverrides; break;
-					default: throw new IllegalStateException("Unexpected receipt fallback owner");
-				}
+			for (final CollectionOccurrence<?> occurrence : replyTo.getOccurrences()) {
+				final Email owner = selectedOwner(provided, occurrence.getOrigin());
 				if (owner != null && owner.getInspection().getReplyToRecipients().getDecryptions().stream()
 						.anyMatch(attempt -> attempt.getStatus() == org.simplejavamail.api.email.DecryptionStatus.DECRYPTED)) return true;
 			}
@@ -468,13 +511,7 @@ public class EmailGovernanceImpl implements EmailGovernance {
 		final Set<String> names = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
 		for (ConfigurationResolution<List<String>> header : selectedHeaders) {
 			if (header.getSelected() == null) continue;
-			final Email owner;
-			switch (header.getSelected().getOrigin().getKind()) {
-				case SUBMITTED: owner = provided; break;
-				case OVERRIDE: owner = emailOverrides; break;
-				case DEFAULT: owner = emailDefaults; break;
-				default: throw new IllegalStateException("Unexpected header configuration owner");
-			}
+			final Email owner = selectedOwner(provided, header.getSelected().getOrigin().getKind());
 			final String name = header.getSetting().getName();
 			if (owner != null && namesFromSource.apply(InternalEmail.requireInternalEmail(owner)).contains(name)) names.add(name);
 		}
@@ -520,6 +557,19 @@ public class EmailGovernanceImpl implements EmailGovernance {
 				email -> getter.apply(email) == null ? null : email).valueOrNull();
 	}
 
+	@Nullable
+	private Email selectedOwner(@Nullable final Email provided, final ConfigurationOrigin.Kind origin) {
+		return origin == ConfigurationOrigin.Kind.SUBMITTED ? provided : selectedTemplate(origin);
+	}
+
+	private Email selectedTemplate(final ConfigurationOrigin.Kind origin) {
+		switch (origin) {
+			case DEFAULT: return emailDefaults;
+			case OVERRIDE: return emailOverrides;
+			default: throw new IllegalStateException("Unexpected template origin: " + origin);
+		}
+	}
+
 	private static void retainSelectedHelperRequirement(
 			final Set<ConfidentialContentState.Component> required,
 			final Email source, final ConfidentialContentState.Component component) {
@@ -532,19 +582,15 @@ public class EmailGovernanceImpl implements EmailGovernance {
 			return email;
 		}
 		lockedEmailConfiguration.verifyExactCompatibility(email);
-		final EmailPopulatingBuilder builder = emailBuilder.copying(email);
+		final InternalEmailPopulatingBuilder builder = (InternalEmailPopulatingBuilder) emailBuilder.copying(email);
 		// Explicit receivers preserve the exact headers while allowing required envelope-only destinations to be added.
 		if (builder.getOverrideReceivers().isEmpty()) {
 			builder.withOverrideReceivers(email.getRecipients());
 		}
-		lockedEmailConfiguration.apply(builder, email);
-		// Required destinations live in the envelope, not in the getter view of exact, unchanged recipient headers.
-		builder.clearRecipients().withRecipients(email.getRecipients());
-		GovernedEmailInspection.restoreExactAssociations((InternalEmailPopulatingBuilder) builder, email,
+		lockedEmailConfiguration.applyToExact(builder, email);
+		GovernedEmailInspection.restoreExactAssociations(builder, email,
 				lockedEmailConfiguration.replacesInspection(EmailProperty.BOUNCETO_RECIPIENT));
-		final Email result = InternalEmail.requireInternalEmail(email).copyPreservingSource(builder);
-		retainSubmissionRestrictions(email, result);
-		return result;
+		return InternalEmail.requireInternalEmail(email).copyPreservingSource(builder);
 	}
 
 	SimpleJavaMailConfig configuration() {
@@ -559,23 +605,29 @@ public class EmailGovernanceImpl implements EmailGovernance {
 		if (InternalEmail.requireInternalEmail(email).isExactEml()) {
 			return prepareExactEmail(email);
 		}
-		final EmailPopulatingBuilder builder = emailBuilder.copying(email);
-		lockedEmailConfiguration.apply(builder, email);
-		GovernedEmailInspection.restoreUntouchedRecipientsAfterLocks((InternalEmailPopulatingBuilder) builder, email,
-				lockedEmailConfiguration::replacesInspection);
-		final Email result = builder.buildEmail();
-		InternalEmail.requireInternalEmail(result).setUserProvidedEmail(email);
-		InternalEmail.requireInternalEmail(result).markAsDefaultsAndOverridesApplied();
-		retainSubmissionRestrictions(email, result);
-		return result;
+		final InternalEmailPopulatingBuilder builder = (InternalEmailPopulatingBuilder) emailBuilder.copying(email);
+		lockedEmailConfiguration.applyToComposed(builder, restrictionsOf(email), email);
+		GovernedEmailInspection.restoreUntouchedRecipientsAfterLocks(builder, email, lockedEmailConfiguration::replacesInspection);
+		return finishCompletion(email, builder);
 	}
 
-	private void retainSubmissionRestrictions(@Nullable final Email provided, final Email prepared) {
-		if (locksOf(config).contains(DEFAULT_DELIVERY_STATUS_NOTIFICATION_NOTIFY)
-				|| locksOf(config).contains(DEFAULT_DELIVERY_STATUS_NOTIFICATION_RETURN_OPTION)
-				|| provided != null && InternalEmail.requireInternalEmail(provided).isDeliveryStatusNotificationRequired()) {
-			InternalEmail.requireInternalEmail(prepared).requireDeliveryStatusNotification();
+	private static SubmissionRestrictions restrictionsOf(@Nullable final Email email) {
+		return email == null ? SubmissionRestrictions.none() : InternalEmail.requireInternalEmail(email).getSubmissionRestrictions();
+	}
+
+	/** Only a template occurrence that survived suppression and duplicate matching can bring a private address with it. */
+	private List<Recipient> selectedArchives(final CollectionSelection<Recipient> bcc, final ConfigurationOrigin.Kind origin) {
+		final List<Recipient> required = restrictionsOf(selectedTemplate(origin)).archiveRecipients();
+		if (required.isEmpty() || bcc.getOccurrences().isEmpty()) {
+			return List.of();
 		}
+		final List<Recipient> archive = new ArrayList<>();
+		for (final CollectionOccurrence<Recipient> occurrence : bcc.getOccurrences()) {
+			if (occurrence.getOrigin() == origin && required.contains(occurrence.getValue())) {
+				archive.add(occurrence.getValue());
+			}
+		}
+		return archive;
 	}
 
 	private static void retainTemplateSuppression(@Nullable final Email provided, final InternalEmailPopulatingBuilder builder) {

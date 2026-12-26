@@ -5,6 +5,7 @@ import jakarta.mail.Transport;
 import jakarta.mail.internet.MimeMessage;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.simplejavamail.api.mailer.MailFailureKind;
 import org.simplejavamail.api.mailer.spi.ContentRequirement;
 import org.simplejavamail.api.mailer.spi.DeliveryEnvelope;
 import org.simplejavamail.api.mailer.spi.MailTransportAdapter;
@@ -13,6 +14,7 @@ import org.simplejavamail.api.mailer.spi.MailTransportCompatibilityException;
 import org.simplejavamail.api.mailer.spi.MailTransportResult;
 import org.simplejavamail.api.mailer.spi.PreparedMail;
 import org.simplejavamail.internal.util.MailProviderDiscovery;
+import org.simplejavamail.mailer.internal.MailerException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -214,8 +216,18 @@ final class MailTransportAdapterResolver {
                     preparedMail.getRecipients());
         }
         beforeInvocation.run();
-        return requireNonNull(progress == null ? adapter.sendMessage(transport, preparedMail)
-                : adapter.sendMessage(transport, preparedMail, progress), "MailTransportAdapter result");
+        try {
+            return requireNonNull(progress == null ? adapter.sendMessage(transport, preparedMail)
+                    : adapter.sendMessage(transport, preparedMail, progress), "MailTransportAdapter result");
+        } catch (RuntimeException | Error failure) {
+            throw failure;
+        } catch (Throwable unexpected) {
+            // A non-Java adapter can also propagate Jakarta Mail's ordinary checked failure.
+            if (unexpected instanceof MessagingException) {
+                throw (MessagingException) unexpected;
+            }
+            throw new UndeclaredProviderFailure(unexpected);
+        }
     }
 
     private static void requireSupportedContent(@NotNull final MailTransportAdapter adapter,
@@ -273,12 +285,26 @@ final class MailTransportAdapterResolver {
     @NotNull
     private static MailTransportResult sendUsingGenericTransport(@NotNull final Transport transport,
                                                                   @NotNull final PreparedMail preparedMail, final Runnable beforeInvocation) {
+        beforeInvocation.run();
         try {
-            beforeInvocation.run();
             transport.sendMessage(preparedMail.getMimeMessage(), preparedMail.getRecipients());
-            return MailTransportResult.accepted(preparedMail.getRecipients(), null);
-        } catch (final MessagingException failure) {
+        } catch (MessagingException failure) {
             return MailTransportResult.failed(failure, null);
+        } catch (RuntimeException | Error failure) {
+            throw failure;
+        } catch (Throwable unexpected) {
+            throw new UndeclaredProviderFailure(unexpected);
+        }
+        return MailTransportResult.accepted(preparedMail.getRecipients(), null);
+    }
+
+    /** The provider exited outside its contract. There is no trustworthy reply or connection state. */
+    static final class UndeclaredProviderFailure extends MailerException {
+        private static final long serialVersionUID = 1L;
+
+        private UndeclaredProviderFailure(final Throwable cause) {
+            super(MailFailureKind.SUBMISSION, "The mail provider failed during submission without reporting a result. "
+                    + "The server may have accepted the email. Check before sending it again.", cause);
         }
     }
 }

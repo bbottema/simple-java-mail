@@ -14,7 +14,6 @@ import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
 import java.util.UUID;
-import java.util.concurrent.Executor;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -29,16 +28,13 @@ final class MailSendObserverNotifier {
     private final Supplier<UUID> idGenerator;
     private final boolean loggingOnly;
     private final MailSendProgressDispatcher progressDispatcher = new MailSendProgressDispatcher();
+    final MailSendReportingWarnings warnings = new MailSendReportingWarnings();
     @Nullable private final MailSendTelemetryBridge.Runtime telemetry;
     private final LongSupplier clock;
 
     MailSendObserverNotifier(@Nullable final MailSendResultObserver observer, final boolean loggingOnly) {
-        this(observer, null, loggingOnly);
-    }
-
-    MailSendObserverNotifier(@Nullable final MailSendResultObserver observer, @Nullable final Executor executor, final boolean loggingOnly) {
-        this(observer == null ? null : executor == null ? MailSendHandlers.builder().withResultObserver(observer).build()
-                : MailSendHandlers.builder().withResultObserver(observer, executor).build(), null, null, loggingOnly, null, null);
+        this(observer == null ? null : MailSendHandlers.builder().withResultObserver(observer).build(),
+                null, null, loggingOnly, null, null);
     }
 
     @Builder
@@ -56,26 +52,66 @@ final class MailSendObserverNotifier {
     @NotNull MailSendAttempt beginAttempt(@NotNull final Email email) { return beginAttempt(email, null); }
 
     @NotNull MailSendAttempt beginAttempt(@NotNull final Email email, @Nullable final MailSendControl control) {
-        final UUID id = requireNonNull(idGenerator.get(), "sendIdGenerator returned null");
-        final Instant requestedAt = Instant.now();
-        final long requestedAtNanos = handlers != null || handlersFactory != null || telemetry != null ? clock.getAsLong() : 0;
+        return beginAttempt(email, control, null);
+    }
+
+    @NotNull MailSendAttempt beginSubmission(@NotNull final Email email, @NotNull final MailSubmissionImpl.Snapshot outcome) {
+        return beginAttempt(email, null, outcome);
+    }
+
+    private MailSendAttempt beginAttempt(final Email email, @Nullable final MailSendControl control,
+            @Nullable final MailSubmissionImpl.Snapshot outcome) {
+        final boolean sharedReporting = hasResultObserver(handlers) || observesProgress(handlers) || telemetry != null;
+        final boolean reporting = sharedReporting || handlersFactory != null;
+        if (outcome == null && !reporting) {
+            nextObservationId();
+            return MailSendAttempt.unobserved();
+        }
+        final var attempt = MailSendAttempt.builder()
+                .notifier(this)
+                .loggingOnly(loggingOnly)
+                .control(control)
+                .submissionOutcome(outcome);
+        // Read before an application hook can change the Email. An absent ID is a successful read.
+        boolean messageIdRead;
+        try {
+            attempt.initialMessageId(email.getId());
+            messageIdRead = true;
+        } catch (RuntimeException unavailableMessageId) {
+            messageIdRead = false;
+        }
+        final UUID id = nextObservationId();
+        if (!messageIdRead) {
+            warnings.unavailable(MailSendReportingWarnings.Detail.MESSAGE_ID, id);
+        }
+        attempt.observationId(id)
+                .requestedAt(Instant.now())
+                .requestedAtNanos(reporting ? startTiming(id) : null);
         final MailSendHandlers generated;
         try {
             generated = handlersFactory == null ? null : requireNonNull(handlersFactory.apply(id), "sendHandlersFactory returned null");
         } catch (RuntimeException failure) {
-            final MailSendAttempt failed = newAttempt(email, control, id, requestedAt, requestedAtNanos, null);
-            failed.completeWithFailure(failure);
+            attempt.build().completeWithFailure(failure);
             throw failure;
         }
-        return newAttempt(email, control, id, requestedAt, requestedAtNanos, generated);
-    }
-
-    private MailSendAttempt newAttempt(final Email email, @Nullable final MailSendControl control, final UUID id,
-            final Instant requestedAt, final long requestedAtNanos, @Nullable final MailSendHandlers generated) {
-        if (!observesResults(generated) && !observesProgress(handlers) && !observesProgress(generated) && telemetry == null) {
+        if (outcome == null && !sharedReporting && !hasResultObserver(generated) && !observesProgress(generated)) {
             return MailSendAttempt.unobserved();
         }
-        return MailSendAttempt.observed(this, id, generated, email.getId(), requestedAt, requestedAtNanos, loggingOnly, control);
+        return attempt.generatedHandlers(generated).build();
+    }
+
+    private UUID nextObservationId() {
+        return requireNonNull(idGenerator.get(), "sendIdGenerator returned null");
+    }
+
+    @Nullable
+    private Long startTiming(final UUID id) {
+        try {
+            return clock.getAsLong();
+        } catch (RuntimeException unavailableClock) {
+            warnings.unavailable(MailSendReportingWarnings.Detail.DIAGNOSTICS, id);
+            return null;
+        }
     }
 
     @Nullable MailSendTelemetryBridge.CapturedContext captureTelemetryContext() { return MailSendTelemetryRecorder.capture(telemetry); }
@@ -95,13 +131,28 @@ final class MailSendObserverNotifier {
     @Nullable MailSendProgressRecorder progressRecorder(final UUID id, @Nullable final String initialMessageId,
             @Nullable final MailSendHandlers generated, final long requestedAtNanos) {
         if (!observesProgress(handlers) && !observesProgress(generated)) { return null; }
-        return MailSendProgressRecorder.builder().dispatcher(progressDispatcher).observationId(id).initialMessageId(initialMessageId)
-                .clock(clock).targets(MailSendProgressDispatcher.targets(handlers, generated)).requestedAtNanos(requestedAtNanos).build();
+        return MailSendProgressRecorder.builder()
+                .dispatcher(progressDispatcher)
+                .observationId(id)
+                .initialMessageId(initialMessageId)
+                .clock(clock)
+                .targets(MailSendProgressDispatcher.targets(handlers, generated))
+                .requestedAtNanos(requestedAtNanos)
+                .build();
     }
 
     MailSendDiagnosticsRecorder diagnosticsRecorder(final boolean observeResults, @Nullable final MailSendProgressRecorder progress,
-            @Nullable final MailSendTelemetryRecorder telemetry, final long requestedAtNanos) {
-        return MailSendDiagnosticsRecorder.forObservers(observeResults, progress, telemetry, clock, requestedAtNanos);
+            @Nullable final MailSendTelemetryRecorder telemetry, @Nullable final Long requestedAtNanos) {
+        if (!observeResults && progress == null && telemetry == null) {
+            return MailSendDiagnosticsRecorder.unobserved();
+        }
+        return MailSendDiagnosticsRecorder.builder()
+                .clock(requestedAtNanos != null && (observeResults || telemetry != null) ? clock : null)
+                .requestedAtNanos(requestedAtNanos)
+                .progress(progress)
+                .telemetry(telemetry)
+                .retainHistory(observeResults && requestedAtNanos != null)
+                .build();
     }
 
     void closeProgress() { progressDispatcher.close(); }

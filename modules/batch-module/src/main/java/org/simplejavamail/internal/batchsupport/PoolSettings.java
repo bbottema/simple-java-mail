@@ -9,6 +9,7 @@ import org.bbottema.genericobjectpool.expirypolicies.TimeoutSinceCreationExpirat
 import org.bbottema.genericobjectpool.expirypolicies.TimeoutSinceLastAllocationExpirationPolicy;
 import org.bbottema.genericobjectpool.util.Timeout;
 import org.jetbrains.annotations.Nullable;
+import org.simplejavamail.api.internal.batchsupport.PoolCallbackScope;
 import org.simplejavamail.api.mailer.config.ConnectionPoolClusterConfig;
 import org.simplejavamail.api.mailer.config.ConnectionPoolConfig;
 import org.simplejavamail.api.mailer.config.OperationalConfig;
@@ -30,11 +31,13 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 
 /** Internal, immutable mapping shared by the public facade and the Mailer adapter. */
 final class PoolSettings {
+	private static final AtomicInteger WORKER_SEQUENCE = new AtomicInteger();
 	private static final List<ConfigurationOrigin.Kind> CLUSTER_BEFORE_RESOLVED_DEFAULT = List.of(
 			ConfigurationOrigin.Kind.OVERRIDE, ConfigurationOrigin.Kind.DERIVED);
 	private final int corePoolSize;
@@ -120,14 +123,27 @@ final class PoolSettings {
 				? new RoundRobinLoadBalancing<>()
 				: new RandomAccessLoadBalancing<>();
 		final SmtpClusterConfig<K> config = new SmtpClusterConfig<>();
-		config.withTransportCancellationSupport(MailTransportLifecycleResolver::findAbortAction);
+		config.withTransportCancellationSupport(transport ->
+				MailTransportLifecycleResolver.findAbortAction(transport).map(PoolCallbackScope::protect));
 		config.getConfigBuilder()
+				.threadFactory(PoolSettings::newPoolWorker)
 				.defaultCorePoolSize(corePoolSize)
 				.defaultMaxPoolSize(maxPoolSize)
 				.claimTimeout(new Timeout(claimTimeoutMillis, MILLISECONDS))
 				.loadBalancingStrategy(balancing)
 				.defaultExpirationPolicy(expirationPolicy());
 		return config;
+	}
+
+	private static Thread newPoolWorker(final Runnable task) {
+		// Workers are created synchronously for each registration. The first member's
+		// loader may be unable to see a provider installed by a later member.
+		final String name = "Simple Java Mail connection pool " + WORKER_SEQUENCE.incrementAndGet();
+		final Thread worker = new Thread(null, PoolCallbackScope.protect(task), name, 0, false);
+		worker.setContextClassLoader(Thread.currentThread().getContextClassLoader());
+		worker.setDaemon(false);
+		worker.setPriority(Thread.NORM_PRIORITY);
+		return worker;
 	}
 
 	int getClaimTimeoutMillis() {

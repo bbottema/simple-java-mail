@@ -210,13 +210,22 @@ public class MimeMessageHelper {
 	 */
 	static void setRecipients(final Email email, final Message message)
 			throws MessagingException {
+		final InternalEmail governed = InternalEmail.requireInternalEmail(email);
+		setRecipientHeaders(email.getRecipients(), message, governed.getEnvelopeOnlyBcc());
+	}
+
+	private static void setRecipientHeaders(final List<Recipient> recipients, final Message message,
+			final Set<String> envelopeOnlyBcc) throws MessagingException {
 		final Map<Message.RecipientType, List<Address>> recipientsByType = new LinkedHashMap<>();
-		for (final Recipient recipient : email.getRecipients()) {
+		for (final Recipient recipient : recipients) {
+			if (Message.RecipientType.BCC.equals(recipient.getType()) && envelopeOnlyBcc.contains(recipient.getAddress())) {
+				continue;
+			}
 			recipientsByType.computeIfAbsent(recipient.getType(), ignored -> new ArrayList<>())
 					.add(MiscUtil.asInternetAddress(recipient, CHARACTER_ENCODING));
 		}
-		for (final Map.Entry<Message.RecipientType, List<Address>> recipients : recipientsByType.entrySet()) {
-			setAddressHeader(message, recipients.getKey().toString(), recipients.getValue().toArray(new Address[0]));
+		for (final Map.Entry<Message.RecipientType, List<Address>> entry : recipientsByType.entrySet()) {
+			setAddressHeader(message, entry.getKey().toString(), entry.getValue().toArray(new Address[0]));
 		}
 	}
 
@@ -245,7 +254,8 @@ public class MimeMessageHelper {
 	 */
 	public static Address[] resolveRecipientHeaders(final Email email, final Session session) throws MessagingException {
 		final MimeMessage headers = new MimeMessage(session);
-		setRecipients(email, headers);
+		// This local projection is for the delivery envelope, so include even a hidden archive mailbox.
+		setRecipientHeaders(email.getRecipients(), headers, Set.of());
 		for (final Map.Entry<String, Collection<String>> header : email.getHeaders().entrySet()) {
 			if ("Newsgroups".equalsIgnoreCase(header.getKey())) {
 				try {

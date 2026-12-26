@@ -24,11 +24,11 @@ public final class RepresentedHeaders {
     private RepresentedHeaders() { }
 
     public static Map<String, Collection<String>> snapshot(final Email email, final Map<String, Collection<String>> additional,
-            final Set<String> capturedReceiptGroups) {
+            final Set<String> capturedReceiptGroups, final String messageId) {
         final Map<String, Collection<String>> result = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         additional.forEach((name, values) -> result.put(name, Collections.unmodifiableList(new ArrayList<>(values))));
         put(result, "Subject", email.getSubject());
-        if (email.getId() != null) result.put("Message-ID", List.of(email.getId()));
+        put(result, "Message-ID", messageId);
         put(result, "From", email.getFromRecipient() == null ? null : address(email.getFromRecipient()));
         addresses(result, "To", email.getToRecipients());
         addresses(result, "Cc", email.getCcRecipients());

@@ -17,12 +17,18 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public final class RetryProviderTransport extends Transport {
     public static final String STATE = "test.retry.provider.state";
     public final State state;
+    private int connectionNumber;
 
     public static final class State {
         public final AtomicInteger invocations = new AtomicInteger();
         public final AtomicInteger captures = new AtomicInteger();
+        public final AtomicInteger endpointReads = new AtomicInteger();
+        public final AtomicInteger connections = new AtomicInteger();
+        public boolean distinctEndpoints;
+        public int recipientOnlyReply;
         public final List<byte[]> content = new CopyOnWriteArrayList<>();
         public boolean repeatable = true;
+        public boolean incompatibleAfterFirstInvocation;
         public int temporaryRefusals = 1;
         public boolean uncertain;
         public boolean partial;
@@ -31,6 +37,7 @@ public final class RetryProviderTransport extends Transport {
         public Throwable laterInvocationFailure;
         public MessagingException laterConnectionFailure;
         public Runnable laterInvocationAction;
+        public Runnable duringAdapterSelection;
     }
 
     public RetryProviderTransport(final Session session, final URLName url) {
@@ -52,10 +59,21 @@ public final class RetryProviderTransport extends Transport {
     }
 
     @Override protected boolean protocolConnect(final String host, final int port, final String user, final String password) throws MessagingException {
+        connectionNumber = state.connections.incrementAndGet();
         if (state.invocations.get() > 0 && state.laterConnectionFailure != null) {
             throw state.laterConnectionFailure;
         }
         return true;
+    }
+
+    @Override public URLName getURLName() {
+        if (state != null && isConnected()) {
+            state.endpointReads.incrementAndGet();
+            if (state.distinctEndpoints) {
+                return new URLName("retry-test", "relay-" + connectionNumber + ".test", 2500 + connectionNumber, null, null, null);
+            }
+        }
+        return super.getURLName();
     }
     @Override public void sendMessage(final Message message, final Address[] recipients) { throw new AssertionError("Use the adapter"); }
     @Override public synchronized void close() throws MessagingException {

@@ -1,8 +1,11 @@
 package org.simplejavamail.internal.util.concurrent;
 
+import jakarta.mail.MessagingException;
 import org.junit.jupiter.api.Test;
 import org.simplejavamail.api.mailer.MailSendCancelledException;
 import org.simplejavamail.api.mailer.MailSendTimeoutException;
+import org.simplejavamail.api.mailer.MailSubmissionException;
+import org.simplejavamail.api.mailer.MailSubmissionReceipt;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -36,6 +39,53 @@ class MailSendControlTest {
     }
 
     @Test
+    void capacityChecksDoNotTakeTheDecisionLockAndTimersRunOutsideIt() throws Exception {
+        final var owner = new java.util.concurrent.atomic.AtomicReference<MailSendControl>();
+        final var scheduled = mock(ScheduledFuture.class);
+        final ScheduledExecutorService watcher = mock(ScheduledExecutorService.class);
+        when(watcher.schedule(any(Runnable.class), anyLong(), eq(NANOSECONDS))).thenAnswer(call -> {
+            if (owner.get() != null) {
+                assertThat(Thread.holdsLock(owner.get())).isFalse();
+            }
+            return scheduled;
+        });
+        when(scheduled.cancel(false)).thenAnswer(call -> {
+            assertThat(Thread.holdsLock(owner.get())).isFalse();
+            return true;
+        });
+        final var caller = Executors.newSingleThreadExecutor();
+        try (MailSendControl control = new MailSendControl(Duration.ofMinutes(1), watcher)) {
+            owner.set(control);
+            synchronized (control) {
+                assertThat(caller.submit(() -> !control.isStopRequested() && control.remainingNanos() > 0)
+                        .get(2, SECONDS)).isTrue();
+            }
+            try (var paused = control.pauseDeadline()) {
+                assertThat(control.remainingNanos()).isEqualTo(Long.MAX_VALUE);
+            }
+            control.requestCancellation();
+        } finally {
+            caller.shutdownNow();
+        }
+    }
+
+    @Test
+    void onlyStopsIssuedByThisSendCanPassThroughTranslationUnchanged() {
+        final ScheduledExecutorService watcher = mock(ScheduledExecutorService.class);
+        try (MailSendControl outer = new MailSendControl(null, watcher);
+             MailSendControl inner = new MailSendControl(null, watcher)) {
+            inner.requestCancellation();
+            outer.requestCancellation();
+            final RuntimeException first = outer.stoppedFailure(null);
+            final RuntimeException second = outer.stoppedFailure(null);
+            final RuntimeException nested = inner.stoppedFailure(null);
+            assertThat(outer.translateFailure(first)).isSameAs(first);
+            assertThat(outer.translateFailure(second)).isSameAs(second);
+            assertThat(outer.translateFailure(nested)).isInstanceOf(MailSendCancelledException.class).hasCause(nested);
+        }
+    }
+
+    @Test
     void anApplicationRuntimeFailureIsNotReclassifiedByARacingCancellation() {
         final ScheduledExecutorService watcher = Executors.newSingleThreadScheduledExecutor();
         try (MailSendControl control = new MailSendControl(null, watcher)) {
@@ -59,6 +109,24 @@ class MailSendControlTest {
             assertThat(control.translateFailure(original)).isInstanceOf(MailSendTimeoutException.class).hasCause(original);
         } finally {
             release.countDown();
+            watcher.shutdownNow();
+        }
+    }
+
+    @Test
+    void expiryKeepsTheLookupFailureAsCauseAndOnlyThisSendsReceiptAsEvidence() throws Exception {
+        final var unrelated = new MailSubmissionException("nested", new MessagingException(), mock(MailSubmissionReceipt.class));
+        final var refusal = mock(MailSubmissionReceipt.class);
+        final ScheduledExecutorService watcher = Executors.newSingleThreadScheduledExecutor();
+        try (MailSendControl control = new MailSendControl(Duration.ofNanos(1), watcher)) {
+            final CountDownLatch expired = new CountDownLatch(1);
+            control.onStop(expired::countDown);
+            assertThat(expired.await(2, SECONDS)).isTrue();
+            final var stopped = control.translateFailure(unrelated, refusal);
+            assertThat(stopped).isInstanceOf(MailSendTimeoutException.class).hasCause(unrelated);
+            assertThat(((MailSendTimeoutException) stopped).getSubmissionReceipt()).containsSame(refusal);
+            assertThat(control.translateFailure(stopped)).isSameAs(stopped);
+        } finally {
             watcher.shutdownNow();
         }
     }

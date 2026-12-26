@@ -3,6 +3,7 @@ package org.simplejavamail.mailer.internal.util;
 import org.simplejavamail.api.mailer.spi.MailTransportCompatibilityException;
 import org.simplejavamail.api.mailer.spi.DeliveryRecipient;
 
+import org.simplejavamail.MailException;
 import jakarta.mail.Address;
 import jakarta.mail.Message;
 import jakarta.mail.MessagingException;
@@ -25,6 +26,7 @@ import org.simplejavamail.api.mailer.spi.MailTransportResult;
 import org.simplejavamail.api.mailer.spi.MailTransportProgress;
 import org.simplejavamail.api.mailer.spi.PreparedMail;
 
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -33,8 +35,26 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 class MailTransportAdapterResolverTest {
+
+    @Test
+    void genericSubmissionPreservesAnUndeclaredCheckedCauseWithoutInventingAReceipt() throws Exception {
+        final IOException lost = new IOException("no final reply");
+        final Transport generic = new Transport(Session.getInstance(new Properties()), null) {
+            @Override
+            @lombok.SneakyThrows
+            public void sendMessage(final Message message, final Address[] addresses) {
+                throw lost;
+            }
+        };
+        final PreparedMail mail = preparedMail(DeliveryEnvelope.builder().build());
+        final Throwable failure = catchThrowable(
+                () -> MailTransportAdapterResolver.sendMessage(generic, mail, List.of()));
+        assertThat(failure).isInstanceOf(MailException.class).hasCause(lost);
+        assertThat(((MailException) failure).getSubmissionReceipt()).isEmpty();
+    }
 
     @Test
     void progressDoesNotRequireOldAdaptersOrTheGenericFallbackToImplementAnythingNew() throws Exception {

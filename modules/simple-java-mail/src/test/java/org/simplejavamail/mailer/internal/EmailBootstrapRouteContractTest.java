@@ -2,6 +2,7 @@ package org.simplejavamail.mailer.internal;
 
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -14,6 +15,7 @@ import org.simplejavamail.api.email.ExactEmailBuilder;
 import org.simplejavamail.api.email.Recipient;
 import org.simplejavamail.api.email.ReplyOptions;
 import org.simplejavamail.api.email.ForwardOptions;
+import org.simplejavamail.api.email.SmtpDeliveryEnvelope;
 import org.simplejavamail.api.email.config.SmtpDeliveryOptions;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailerGenericBuilder;
@@ -163,12 +165,16 @@ class EmailBootstrapRouteContractTest {
         final ExactEmailBuilder builder = mail.emailBuilder().startingFromExactEml(EML).withEnvelopeRecipients("old@example.org")
                 .withEnvelopeSender("old@example.org").withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withTlsRequiredForOnwardDelivery().build());
         final String name = method.getName();
-        final Object[] args = method.getParameterCount() == 0 ? new Object[0] : new Object[] {name.equals("withEnvelopeSender") ? ADDRESS
-                : name.equals("withSmtpDeliveryOptions") ? SmtpDeliveryOptions.builder().withSendingToAcceptedRecipients(true).build()
-                : method.getParameterTypes()[0] == Recipient[].class ? new Recipient[] {new Recipient(NAME, ADDRESS, TO, null)}
-                : method.getParameterTypes()[0] == String[].class ? new String[] {ADDRESS} : List.of(ADDRESS)};
-        assertThat(invoke(builder, method, args)).isSameAs(builder);
-        if (name.contains("EnvelopeRecipients")) {
+        assertThat(invoke(builder, method, exactArguments(method))).isSameAs(builder);
+        if (name.equals("withDeliveryEnvelope")) {
+            assertThat(builder.getDeliveryEnvelope()).isEqualTo(storedEnvelope());
+        } else if (name.equals("clearDeliveryEnvelope")) {
+            assertThat(builder.getDeliveryEnvelope()).isNull();
+            assertThat(builder.getEnvelopeSender()).isNull();
+            assertThat(builder.getEnvelopeRecipients()).isEmpty();
+            assertThat(builder.getSmtpDeliveryOptions().isTlsRequiredForOnwardDelivery()).isFalse();
+            builder.withEnvelopeRecipients(ADDRESS);
+        } else if (name.contains("EnvelopeRecipients")) {
             assertThat(builder.getEnvelopeRecipients()).extracting(Recipient::getAddress).containsExactlyElementsOf(name.startsWith("clear")
                     ? List.of() : List.of("old@example.org", ADDRESS));
             if (name.startsWith("clear")) { builder.withEnvelopeRecipients(ADDRESS); }
@@ -182,6 +188,50 @@ class EmailBootstrapRouteContractTest {
         }
         assertThat(mail.converter().fromEmail(builder.buildEmail()).toEmlBytes()).containsExactly(EML);
         record("rule", "email.exact-boundary");
+    }
+
+    private static Object[] exactArguments(final Method method) {
+        if (method.getParameterCount() == 0) { return new Object[0]; }
+        final Class<?> parameter = method.getParameterTypes()[0];
+        if (parameter == SmtpDeliveryEnvelope.class) { return new Object[] {storedEnvelope()}; }
+        if (parameter == String.class) { return new Object[] {ADDRESS}; }
+        if (parameter == SmtpDeliveryOptions.class) {
+            return new Object[] {SmtpDeliveryOptions.builder().withSendingToAcceptedRecipients(true).build()};
+        }
+        if (parameter == Recipient[].class) { return new Object[] {new Recipient[] {new Recipient(NAME, ADDRESS, TO, null)}}; }
+        if (parameter == String[].class) { return new Object[] {new String[] {ADDRESS}}; }
+        return new Object[] {List.of(ADDRESS)};
+    }
+
+    private static SmtpDeliveryEnvelope storedEnvelope() {
+        return SmtpDeliveryEnvelope.builder()
+                .withSender("return@example.org")
+                .withRecipients(List.of(new Recipient(NAME, ADDRESS, TO, null)))
+                .withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().fixingEnvelopeId("stored-id").build())
+                .withDeliveryStatusNotificationRequired(true)
+                .build();
+    }
+
+    @Test
+    void storedDeliveryInstructionsAreReconstructedAndClearedIndependently() throws NoSuchMethodException {
+        final SmtpDeliveryEnvelope expected = storedEnvelope();
+        final Class<SmtpDeliveryEnvelope.Builder> contract = SmtpDeliveryEnvelope.Builder.class;
+        final SmtpDeliveryEnvelope.Builder builder = SmtpDeliveryEnvelope.builder();
+        invoke(builder, contract.getMethod("withSender", String.class), expected.getSender());
+        invoke(builder, contract.getMethod("withRecipients", List.class), expected.getRecipients());
+        invoke(builder, contract.getMethod("withSmtpDeliveryOptions", SmtpDeliveryOptions.class), expected.getSmtpDeliveryOptions());
+        invoke(builder, contract.getMethod("withDeliveryStatusNotificationRequired", boolean.class), true);
+        final SmtpDeliveryEnvelope snapshot = builder.build();
+        assertThat(snapshot).isEqualTo(expected);
+
+        final SmtpDeliveryEnvelope.Builder copy = contract.cast(invoke(snapshot, SmtpDeliveryEnvelope.class.getMethod("toBuilder")));
+        assertThat(copy.build()).isEqualTo(snapshot);
+        invoke(copy, contract.getMethod("clearDeliveryStatusNotificationRequired"));
+        invoke(copy, contract.getMethod("clearSmtpDeliveryOptions"));
+        invoke(copy, contract.getMethod("clearRecipients"));
+        invoke(copy, contract.getMethod("clearSender"));
+        assertThat(copy.build()).isEqualTo(SmtpDeliveryEnvelope.builder().build());
+        assertThat(snapshot).isEqualTo(expected);
     }
 
     private static void converterInput(final Method method, final SimpleJavaMail mail, final Path directory) throws Exception {

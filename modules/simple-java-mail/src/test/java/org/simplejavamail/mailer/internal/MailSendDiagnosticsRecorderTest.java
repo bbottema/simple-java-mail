@@ -1,20 +1,17 @@
 package org.simplejavamail.mailer.internal;
 
-import org.simplejavamail.api.mailer.MailRetryDisposition;
-
-import org.simplejavamail.api.mailer.MailSubmissionStatus;
-
-import java.util.Collections;
-
 import jakarta.mail.Transport;
 import jakarta.mail.URLName;
 import org.junit.jupiter.api.Test;
+import org.simplejavamail.api.mailer.MailRetryDisposition;
 import org.simplejavamail.api.mailer.MailSendDiagnostics;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
+import org.simplejavamail.api.mailer.MailSubmissionStatus;
 import org.simplejavamail.api.mailer.SmtpServerResponse;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -23,6 +20,32 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class MailSendDiagnosticsRecorderTest {
+	@Test
+	void aBrokenConnectionStepCannotPreventTheNextDestinationOrPublishAPartialRoute() {
+		final AtomicLong clock = new AtomicLong(100);
+		final var recorder = new MailSendDiagnosticsRecorder(clock::get);
+		recorder.skippedConnection("first", "one.example.test", 587, "Recheck pending");
+		recorder.beginConnectionStep("second", "two.example.test", 587);
+		clock.set(90);
+		recorder.failedConnectionStep("Refused");
+		clock.set(120);
+		recorder.beginConnectionStep("third", "three.example.test", 587);
+		recorder.connectionAcquired(transport("three.example.test", 587));
+
+		final var result = recorder.finish(true);
+		assertThat(result.getConnectionHistory()).isEmpty();
+		assertThat(result.getOmittedConnectionSteps()).isZero();
+		assertThat(result.getSmtpHost()).isEqualTo("three.example.test");
+	}
+
+	@Test
+	void aBrokenSkipExplanationDoesNotPreventTheNextDestination() {
+		final var recorder = new MailSendDiagnosticsRecorder(() -> 0);
+		recorder.skippedConnection("unavailable", null, null, " ");
+		recorder.connectionAcquired(transport("selected.example.test", 587));
+		assertThat(recorder.finish(true).getSmtpHost()).isEqualTo("selected.example.test");
+	}
+
 	@Test
 	void replacementWithoutEndpointMetadataDoesNotRetainEarlierConnectionFacts() {
 		final MailSendDiagnosticsRecorder recorder = new MailSendDiagnosticsRecorder(() -> 0);
@@ -97,6 +120,85 @@ class MailSendDiagnosticsRecorderTest {
 		assertThat(report.getConnectionHistory().get(62).getConfiguredName()).isEqualTo("destination-62");
 		assertThat(report.getConnectionHistory().get(63).getConfiguredName()).isEqualTo("destination-79");
 		assertThat(report.getOmittedConnectionSteps()).isEqualTo(16);
+	}
+
+	@Test
+	void endpointLookupCannotExtendTheSuccessfulAcquisition() {
+		final var clock = new AtomicLong();
+		final var recorder = new MailSendDiagnosticsRecorder(clock::get);
+		final var transport = mock(Transport.class);
+		when(transport.getURLName()).thenAnswer(call -> {
+			clock.addAndGet(7);
+			return new URLName("smtp", "selected.example.org", 2525, null, null, null);
+		});
+		recorder.startConnectionAcquisition();
+		recorder.beginConnectionStep("relay", "configured.example.org", 587);
+		clock.addAndGet(2);
+		recorder.connectionAcquired(transport);
+
+		final var report = recorder.finish(true);
+		assertThat(report.getElapsed()).isEqualTo(Duration.ofNanos(9));
+		assertThat(report.getConnectionAcquisition().getElapsed()).isEqualTo(Duration.ofNanos(2));
+		assertThat(report.getConnectionHistory()).singleElement().satisfies(step -> {
+			assertThat(step.getSmtpHost()).isEqualTo("selected.example.org");
+			assertThat(step.getElapsed()).isEqualTo(Duration.ofNanos(2));
+		});
+	}
+
+	@Test
+	void failedConnectionHistoryStopsBeforeOrdinaryCleanup() {
+		final var clock = new AtomicLong();
+		final var recorder = new MailSendDiagnosticsRecorder(clock::get);
+		recorder.startConnectionAcquisition();
+		recorder.beginConnectionStep("relay", "relay.example.org", 587);
+		clock.set(Duration.ofSeconds(2).toNanos());
+		recorder.failed();
+		recorder.startCleanup();
+		clock.addAndGet(Duration.ofSeconds(7).toNanos());
+		recorder.cleanupCompleted();
+
+		final var report = recorder.finish(false);
+		assertThat(report.getElapsed()).isEqualTo(Duration.ofSeconds(9));
+		assertThat(report.getConnectionAcquisition().getElapsed()).isEqualTo(Duration.ofSeconds(2));
+		assertThat(report.getCleanup().getElapsed()).isEqualTo(Duration.ofSeconds(7));
+		assertThat(report.getConnectionHistory()).singleElement().satisfies(step -> {
+			assertThat(step.isConnectionAcquired()).isFalse();
+			assertThat(step.getExplanation()).isNotBlank();
+			assertThat(step.getElapsed()).isEqualTo(Duration.ofSeconds(2));
+		});
+	}
+
+	@Test
+	void failoverKeepsEachStepSeparateFromSelectionAndCleanup() {
+		final var clock = new AtomicLong();
+		final var recorder = new MailSendDiagnosticsRecorder(clock::get);
+		recorder.waitingForPool();
+		clock.addAndGet(3);
+		recorder.startPreparation();
+		recorder.prepared();
+		recorder.startConnectionAcquisition();
+		recorder.beginConnectionStep("first", "a.example.org", 587);
+		clock.addAndGet(2);
+		recorder.failed();
+		recorder.startCleanup();
+		clock.addAndGet(7);
+		recorder.cleanupCompleted();
+		// Routing supplies the classified reason only after the previous scope has closed.
+		clock.addAndGet(5);
+		recorder.failedConnectionStep("Connection unavailable");
+		recorder.continuingAfterConnectionFailure();
+		recorder.startConnectionAcquisition();
+		recorder.beginConnectionStep("second", "b.example.org", 587);
+		clock.addAndGet(4);
+		recorder.connectionAcquired(transport("b.example.org", 587));
+
+		final var report = recorder.finish(true);
+		assertThat(report.getConnectionAcquisition().getElapsed()).isEqualTo(Duration.ofNanos(9));
+		assertThat(report.getConnectionAcquisition().isFailureObservedHere()).isFalse();
+		assertThat(report.getConnectionHistory()).hasSize(2);
+		assertThat(report.getConnectionHistory().get(0).getExplanation()).isEqualTo("Connection unavailable");
+		assertThat(report.getConnectionHistory().get(0).getElapsed()).isEqualTo(Duration.ofNanos(2));
+		assertThat(report.getConnectionHistory().get(1).getElapsed()).isEqualTo(Duration.ofNanos(4));
 	}
 
 	@Test
@@ -188,7 +290,6 @@ class MailSendDiagnosticsRecorderTest {
 		assertThat(report.getCleanup().isFailureObservedHere()).isFalse();
 		assertThat(report.getCleanup().getElapsed()).isEqualTo(Duration.ofNanos(15));
 		assertThat(report.getSmtpPort()).isNull();
-		assertThat(recorder.capturedReceipt()).isNull();
 	}
 
 	@Test
@@ -209,8 +310,8 @@ class MailSendDiagnosticsRecorderTest {
 	}
 
 	@Test
-	void retainedReceiptAndSharedScopeDoNotNeedTransportOwnership() {
-		final MailSendDiagnosticsRecorder recorder = new MailSendDiagnosticsRecorder(() -> 0);
+	void sharedScopeCanReportTimingWithoutTakingTransportOwnership() {
+		final MailSendDiagnosticsRecorder recorder = new MailSendDiagnosticsRecorder(() -> 0L);
 		recorder.useSharedConnection();
 		recorder.prepared();
 		recorder.started();
@@ -221,11 +322,9 @@ class MailSendDiagnosticsRecorderTest {
 		recorder.receiptProduced(receipt);
 		recorder.startCleanup();
 		final MailSendDiagnostics report = recorder.finish(true);
-		assertThat(recorder.capturedReceipt()).isSameAs(receipt);
+		assertThat(report.getSubmission().getElapsed()).isEqualTo(Duration.ZERO);
 		assertThat(report.getConnectionAcquisition().getUnavailableReason()).asString().contains("outside");
 		assertThat(report.getCleanup().getElapsed()).isNull();
-		recorder.releaseReceipt();
-		assertThat(recorder.capturedReceipt()).isNull();
 	}
 
 	@Test
@@ -264,7 +363,6 @@ class MailSendDiagnosticsRecorderTest {
 		recorder.startCleanup();
 		recorder.cleanupCompleted();
 		assertThat(recorder.finish(false)).isNull();
-		assertThat(recorder.capturedReceipt()).isNull();
 		verifyNoInteractions(transport);
 	}
 

@@ -8,12 +8,15 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.internal.batchsupport.LifecycleDelegatingTransport;
 import org.simplejavamail.api.internal.batchsupport.PoolConnectionObserver;
 import org.simplejavamail.api.internal.batchsupport.SelectedPoolTransport;
+import org.simplejavamail.api.mailer.MailFailureKind;
 import org.simplejavamail.api.mailer.MailSendCancelledException;
+import org.simplejavamail.batch.BatchTransportException;
 import org.simplejavamail.internal.util.concurrent.MailSendControl;
 import org.simplejavamail.mailer.internal.util.AcquiredMailTransport;
 
 import java.util.Properties;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -28,6 +31,7 @@ class AcquiredConnectionObservationTest {
 	void cancelledHandoffDoesNotPublishRecoveryAndReleasesExactlyOnce(final boolean releaseFails) throws Exception {
 		final Session session = Session.getInstance(new Properties());
 		final SelectedPoolTransport selected = mock(SelectedPoolTransport.class);
+		when(selected.startBorrowing(any())).thenReturn(mock(SelectedPoolTransport.BorrowingBudget.class));
 		final LifecycleDelegatingTransport lease = lease(session);
 		final PoolConnectionObserver.Attempt observation = mock(PoolConnectionObserver.Attempt.class);
 		final RuntimeException cleanupFailure = new IllegalStateException("fixture lease release failure");
@@ -35,7 +39,7 @@ class AcquiredConnectionObservationTest {
 			doThrow(cleanupFailure).when(lease).signalTransportUsed();
 		}
 		try (MailSendControl control = new MailSendControl(null, mock(ScheduledExecutorService.class))) {
-			when(selected.acquireTransport(any(), any())).thenAnswer(invocation -> {
+			when(selected.acquireTransport(any(), any(), any())).thenAnswer(invocation -> {
 				final PoolConnectionObserver scoped = invocation.getArgument(1);
 				scoped.connectionStarting(lease.getTransport()).connected();
 				verify(observation, never()).connected(); // Physical success alone does not establish a usable handoff.
@@ -58,13 +62,73 @@ class AcquiredConnectionObservationTest {
 		}
 	}
 
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void expiryDuringPickupReturnsAHealthyLeaseWithoutAnnouncingRecovery(final boolean limited) {
+		final var session = Session.getInstance(new Properties());
+		final var selected = mock(SelectedPoolTransport.class);
+		final var budget = mock(SelectedPoolTransport.BorrowingBudget.class);
+		when(selected.startBorrowing(any())).thenReturn(budget);
+		final var lease = lease(session);
+		final var observation = mock(PoolConnectionObserver.Attempt.class);
+		final var expiry = new BatchTransportException(MailFailureKind.CAPACITY, "late handoff", new TimeoutException());
+		final var cleanup = new IllegalStateException("return failed");
+		final var physical = lease.getTransport();
+		when(lease.getTransport()).thenAnswer(read -> {
+			when(budget.claimNanos()).thenThrow(expiry);
+			return physical;
+		});
+		doThrow(cleanup).when(lease).signalTransportUsed();
+		when(selected.acquireTransport(any(), any(), same(budget))).thenReturn(lease);
+		when(selected.tryAcquireTransport(any(), any(), same(budget))).thenReturn(lease);
+		try (var control = new MailSendControl(null, mock(ScheduledExecutorService.class))) {
+			final var diagnostics = MailSendDiagnosticsRecorder.unobserved();
+			final Throwable failure = catchThrowable(() -> {
+				if (limited) {
+					AcquiredMailTransport.tryAcquirePooled(selected, control, observer(observation), diagnostics, budget);
+				} else {
+					AcquiredMailTransport.acquire(session, selected, control, observer(observation), diagnostics);
+				}
+			});
+			assertThat(failure).isSameAs(expiry);
+			assertThat(failure.getSuppressed()).containsExactly(cleanup);
+			verify(lease).signalTransportUsed();
+			verify(lease, never()).signalTransportFailed();
+			verify(observation).abandoned();
+			verifyNoMoreInteractions(observation);
+		}
+	}
+
+	@Test
+	void failedHandleReadStillSettlesTheClaimAndPreservesTheOriginalFailure() {
+		final Session session = Session.getInstance(new Properties());
+		final SelectedPoolTransport selected = mock(SelectedPoolTransport.class);
+		when(selected.startBorrowing(any())).thenReturn(mock(SelectedPoolTransport.BorrowingBudget.class));
+		final LifecycleDelegatingTransport lease = lease(session);
+		final PoolConnectionObserver.Attempt observation = mock(PoolConnectionObserver.Attempt.class);
+		final IllegalStateException primary = new IllegalStateException("lease read failed");
+		final IllegalStateException secondary = new IllegalStateException("disposal failed");
+		when(selected.acquireTransport(any(), any(), any())).thenReturn(lease);
+		when(lease.getTransport()).thenThrow(primary);
+		doThrow(secondary).when(lease).signalTransportFailed();
+		try (var control = new MailSendControl(null, mock(ScheduledExecutorService.class))) {
+			assertThat(catchThrowable(() -> AcquiredMailTransport.acquire(session, selected, control, observer(observation),
+					MailSendDiagnosticsRecorder.unobserved()))).isSameAs(primary);
+			assertThat(primary.getSuppressed()).containsExactly(secondary);
+			verify(lease).signalTransportFailed();
+			verify(lease, never()).signalTransportUsed();
+			verify(observation).abandoned();
+		}
+	}
+
 	@Test
 	void healthyReusedLeasePublishesRecoveryWithoutInventingPhysicalSetup() throws Exception {
 		final Session session = Session.getInstance(new Properties());
 		final SelectedPoolTransport selected = mock(SelectedPoolTransport.class);
+		when(selected.startBorrowing(any())).thenReturn(mock(SelectedPoolTransport.BorrowingBudget.class));
 		final LifecycleDelegatingTransport lease = lease(session);
 		final PoolConnectionObserver.Attempt observation = mock(PoolConnectionObserver.Attempt.class);
-		when(selected.acquireTransport(any(), any())).thenReturn(lease);
+		when(selected.acquireTransport(any(), any(), any())).thenReturn(lease);
 		try (MailSendControl control = new MailSendControl(null, mock(ScheduledExecutorService.class))) {
 			final AcquiredMailTransport acquired = AcquiredMailTransport.acquire(session, selected, control, observer(observation),
 					MailSendDiagnosticsRecorder.unobserved());

@@ -4,8 +4,10 @@ import lombok.Builder;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.simplejavamail.api.mailer.AsyncQueueRejectionReason;
 import org.simplejavamail.api.mailer.MailSendDiagnostics;
 import org.simplejavamail.api.mailer.MailSendOutcome;
+import org.simplejavamail.api.mailer.MailSendRejectedException;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
 
 import java.time.Instant;
@@ -26,6 +28,7 @@ public final class MailSendOutcomeImpl implements MailSendOutcome {
 	@NotNull private final Instant requestedAt;
 	@Nullable private final Instant readyAt;
 	@Nullable private final Instant startedAt;
+	@Nullable private final AsyncQueueRejectionReason admissionRejectionReason;
 	@NotNull private final Instant completedAt;
 	private final boolean successful;
 	private final boolean loggingOnly;
@@ -38,13 +41,15 @@ public final class MailSendOutcomeImpl implements MailSendOutcome {
 	private MailSendOutcomeImpl(@Nullable final UUID observationId, @Nullable final String initialMessageId, @Nullable final String effectiveMessageId,
 			@NotNull final Instant requestedAt, @Nullable final Instant readyAt, @Nullable final Instant startedAt, @NotNull final Instant completedAt,
 			final boolean successful, final boolean loggingOnly, @Nullable final MailSubmissionReceipt submissionReceipt,
-			@Nullable final Throwable failure, @Nullable final MailSendDiagnostics diagnostics) {
+			@Nullable final AsyncQueueRejectionReason admissionRejectionReason, @Nullable final Throwable failure,
+			@Nullable final MailSendDiagnostics diagnostics) {
 		this.observationId = observationId;
 		this.initialMessageId = initialMessageId;
 		this.effectiveMessageId = effectiveMessageId;
 		this.requestedAt = requireNonNull(requestedAt, "requestedAt");
 		this.readyAt = readyAt;
 		this.startedAt = startedAt;
+		this.admissionRejectionReason = admissionRejectionReason;
 		this.completedAt = requireNonNull(completedAt, "completedAt");
 		this.successful = successful;
 		this.loggingOnly = loggingOnly;
@@ -67,6 +72,21 @@ public final class MailSendOutcomeImpl implements MailSendOutcome {
 		if (startedAt != null && readyAt == null) {
 			throw new IllegalArgumentException("A started mail send outcome requires a ready timestamp");
 		}
+		if (admissionRejectionReason != null) {
+			if (startedAt != null || submissionReceipt != null) {
+				throw new IllegalArgumentException("A send rejected at admission cannot have started or produced a receipt");
+			}
+			if (!(failure instanceof MailSendRejectedException) || ((MailSendRejectedException) failure).getReason() != admissionRejectionReason) {
+				throw new IllegalArgumentException("The admission rejection reason must match the send's failure");
+			}
+		}
+	}
+
+	/** @see MailSendOutcome#getAdmissionRejectionReason() */
+	@Override
+	@Nullable
+	public AsyncQueueRejectionReason getAdmissionRejectionReason() {
+		return admissionRejectionReason;
 	}
 
 	/** @see MailSendOutcome#getObservationId() */
@@ -122,6 +142,12 @@ public final class MailSendOutcomeImpl implements MailSendOutcome {
 	@Override
 	public boolean isSuccessful() {
 		return successful;
+	}
+
+	/** @see MailSendOutcome#isSuccessfulAndFullyAccepted() */
+	@Override
+	public boolean isSuccessfulAndFullyAccepted() {
+		return successful && submissionReceipt != null && submissionReceipt.isFullyAcceptedForSubmission();
 	}
 
 	/** @see MailSendOutcome#isLoggingOnly() */

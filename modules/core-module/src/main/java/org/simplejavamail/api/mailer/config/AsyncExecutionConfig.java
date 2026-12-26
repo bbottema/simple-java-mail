@@ -89,13 +89,15 @@ public class AsyncExecutionConfig {
             capacityWait = config.capacityWait;
         }
         /**
-         * Sets the built-in executor's worker count, independently of the batch module. Explicit Java and property values are honored.
+         * Choose how many emails the built-in executor can work on at once. Its workers can serve many callers, so
+         * they start without inheriting the submitting thread's local values. Pass job-specific data explicitly.
+         * The workers use the context class loader present when the Mailer was built to find mail providers.
          * When unspecified, the count is one without the batch module or {@value org.simplejavamail.api.mailer.MailerGenericBuilder#DEFAULT_POOL_SIZE} with it.
          *
-         * @param threadPoolSize See main description.
+         * @param threadPoolSize number of workers, at least one
          *
          * @see #resetThreadPoolSize()
-         * @see #withThreadPoolSize(Integer)
+         * @see #withExecutorService(ExecutorService)
          */
         @NotNull public Builder withThreadPoolSize(final Integer threadPoolSize) { this.threadPoolSize = requireNonNull(threadPoolSize, "threadPoolSize"); return this; }
         /** @see #withThreadPoolSize(Integer) */
@@ -183,6 +185,10 @@ public class AsyncExecutionConfig {
          * {@value org.simplejavamail.api.mailer.MailerGenericBuilder#DEFAULT_POOL_SIZE} with it. Unspecified keep-alive defaults to zero without the batch module or
          * {@link org.simplejavamail.api.mailer.MailerGenericBuilder#DEFAULT_POOL_KEEP_ALIVE_TIME} with it. A positive keep-alive lets core workers stop once idle.
          * The executor uses named non-daemon workers and an unbounded queue unless configured through {@link #withQueueCapacity(int)}.
+         * <p>
+         * Choose an executor that runs accepted tasks and signals rejection by throwing
+         * {@link java.util.concurrent.RejectedExecutionException}. If a task disappears silently, the Mailer
+         * can wait indefinitely for that send to finish during shutdown.
          * <p>
          * Simple Java Mail will <strong>not</strong> shut down the provided executor service when the Mailer or its connection pool is closed. The caller remains
          * responsible for the executor's lifecycle. Non-default built-in queue settings cannot be combined with a caller-owned executor and are rejected

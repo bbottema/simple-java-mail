@@ -56,6 +56,22 @@ public final class PublicJavadocContractCheck {
                 "resetUnencryptedContentAllowed");
         requireLinkedCompanions("email/ForwardOptions.Builder", "isUnencryptedContentAllowed", "resetUnencryptedContentAllowed");
         requireGetters("mailer/MailSendRejectedException", "getReason");
+        requireGetters("mailer/MailRehearsal", "getEnvelopeRecipients", "getDeliveryEnvelope");
+        requireText("mailer/MailSendOutcome", "id=\"isSuccessfulAndFullyAccepted()\"");
+        requireGetters("email/Email", "getDeliveryEnvelope", "isDeliveryStatusNotificationRequired");
+        requireGetters("email/SmtpDeliveryEnvelope", "getSender", "getRecipients", "getSmtpDeliveryOptions", "isDeliveryStatusNotificationRequired");
+        requireLinkedCompanions("email/SmtpDeliveryEnvelope.Builder", "getSender", "clearSender", "getRecipients", "clearRecipients",
+                "getSmtpDeliveryOptions", "clearSmtpDeliveryOptions", "isDeliveryStatusNotificationRequired", "clearDeliveryStatusNotificationRequired");
+        requireLinkedCompanions("email/ExactEmailBuilder", "getDeliveryEnvelope", "clearDeliveryEnvelope");
+        requireText("integration/MailJobPreparer", "prepare(");
+        requireText("integration/MailIntegration", "id=\"preparer(java.util.function.Function)\"");
+        requireText("integration/MailIntegration", "id=\"preparerForEditableEml(java.util.function.Function,java.util.function.BiConsumer)\"");
+        requireText("integration/MailIntegration", "id=\"preparerForExactEml(java.util.function.Function,java.util.function.BiConsumer)\"");
+        requireText("integration/MailIntegration", "id=\"preparerForExactEml(java.util.function.Function,java.util.function.Function)\"");
+        requireText("integration/MailIntegration", "id=\"exactEmlWorker(org.simplejavamail.api.mailer.Mailer,java.util.function.Function,java.util.function.Function)\"");
+        requireText("integration/MailIntegration", "id=\"finalizeForQueue(org.simplejavamail.api.mailer.MailRehearsal)\"");
+        requireText("integration/MailIntegration", "id=\"resolveDeliveryEnvelope(org.simplejavamail.api.email.Email,jakarta.mail.internet.MimeMessage)\"");
+        requireText("mailer/CustomMailer", "MailIntegration.html#resolveDeliveryEnvelope");
         requireGetters("../MailException", "getKind", "getSubmissionReceipt");
         requireGetters("mailer/MailSubmissionReceipt", "isAcceptedForAtLeastOneRecipient", "isFullyAcceptedForSubmission");
         requireShutdownExceptions();
@@ -65,7 +81,7 @@ public final class PublicJavadocContractCheck {
         requireText("mailer/MailerRegularBuilder", "SMTPS_OAUTH2");
         requireText("mailer/MailerGenericBuilder", "mail.smtps.auth.mechanisms=XOAUTH2");
         requireGetters("mailer/MailRecipientResult", "getOriginalAddress", "getDisposition");
-        requireNullableScalars("mailer/MailSendOutcome", "getReadyAt", "getStartedAt");
+        requireNullableScalars("mailer/MailSendOutcome", "getReadyAt", "getStartedAt", "getAdmissionRejectionReason");
         requireNullableScalars("mailer/MailSendDiagnostics", "getSmtpHost", "getSmtpPort");
         requireNullableScalars("mailer/MailSendMeasurement", "getElapsed", "getUnavailableReason");
         requireNullableScalars("mailer/MailSendConnectionStep", "getConfiguredName", "getSmtpHost", "getSmtpPort", "getElapsed", "getExplanation");
@@ -129,6 +145,28 @@ public final class PublicJavadocContractCheck {
                 "getSendingLimitsConfig", "useConfiguredSendingLimitsConfig", "getConnectionConfig", "useConfiguredConnectionConfig",
                 "getTlsConfig", "useConfiguredTlsConfig", "getValidationConfig", "useConfiguredValidationConfig");
         requireLinkedCompanions("mailer/config/ConnectionPoolConfig.Builder", "getMaxSize", "resetMaxSize", "useConfiguredMaxSize");
+        requireText("mailer/config/EmailGovernance", "retains the submitted message's inspection history");
+        requireText("mailer/AdmissionGrant", "expire during setup");
+        requireGetters("mailer/Mailer", "capacity");
+        requireGetters("mailer/Mailer.Capacity", "hasAsyncCapacity", "hasPoolCapacity", "listener");
+        requireText("mailer/Mailer.Capacity", "mailer.capacity().listener()");
+        requireText("mailer/CapacityListenerBuilder", "Mailer.Capacity.html#listener()");
+        requireGetters("mailer/CapacityListenerBuilder", "register", "registerPaused");
+        requireLinkedCompanions("mailer/CapacityListenerBuilder",
+                "getOnAsyncCapacity", "clearAsyncCapacity", "getOnPoolCapacity", "clearPoolCapacity",
+                "getOnAdmissionGranted", "clearAdmissionGranted", "getOnAdmissionGrantedWhenPoolHasRoom", "clearAdmissionGrantedWhenPoolHasRoom",
+                "getParallelism", "resetParallelism",
+                "getExecutor", "resetExecutor", "getGrantExpiry", "resetGrantExpiry");
+        requireText("mailer/CapacityListenerBuilder", "MailerGenericBuilder.html#DEFAULT_CAPACITY_LISTENER_PARALLELISM");
+        requireText("mailer/CapacityListenerBuilder", "grant.sendMail(");
+        requireText("mailer/CapacityListenerBuilder", "Choose one callback per registration");
+        if (read("mailer/CapacityListenerBuilder").contains("pullOneOn")) {
+            throw new IllegalStateException("The generated listener guide still exposes removed advisory invitations (ADR 0047)");
+        }
+        requireText("mailer/SendReservationBuilder", "place.sendMail(");
+        requireGetters("mailer/SendReservationBuilder", "reserveIfPoolHasRoom", "reserveIfAvailable");
+        requireLinkedCompanions("mailer/SendReservationBuilder", "getExpiry", "resetExpiry");
+        requireGetters("mailer/AsyncQueueSnapshot", "getReservedCount");
         requireLinkedCompanions("mailer/config/AsyncExecutionConfig.Builder", "getQueueCapacity", "resetQueue", "getCapacityWait");
         requireLinkedCompanions("mailer/config/SocksProxyConfig.Builder", "getHost", "clearProxy", "useConfiguredHost");
         requireLinkedCompanions("mailer/config/SendingLimitsConfig.Builder", "getMessageRateLimit", "clearMessageRateLimit");

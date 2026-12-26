@@ -27,9 +27,10 @@ import java.util.List;
  * failure results retain their own statuses. Missing optional inspection modules do not by themselves prevent exact submission. These facts
  * do not replace the raw parsed body, headers or attachments, and reading the getters performs no further inspection.
  * <p>
- * Only SMTP-envelope recipients, an optional envelope sender, and optional delivery-status notification settings can be supplied here. Header recipients
- * such as {@code To}, {@code Cc}, and {@code Bcc} never determine the delivery envelope. Conversely, exact submission retains every supplied header,
- * including {@code Bcc}, {@code Resent-Bcc}, and {@code Content-Length}; callers must provide an already safe outbound representation.
+ * Supply the delivery addresses, optional sender and any choices about delivery notifications, onward TLS and recipient rejection.
+ * You can restore them together with {@link #withDeliveryEnvelope(SmtpDeliveryEnvelope)}. To, Cc and Bcc headers never determine
+ * who receives the message. Check the original EML before submitting it because every header reaches the server, including
+ * {@code Bcc}, {@code Resent-Bcc} and {@code Content-Length}.
  * <p>
  * Mailer defaults, overrides, content validation, embedded-image resolution, MIME rebuilding, and outgoing DKIM/S/MIME/OpenPGP transformations are
  * bypassed because they would contradict exact submission. Incoming protection inspection only supplies facts; it never replaces the authoritative
@@ -44,12 +45,47 @@ import java.util.List;
 @Cli.BuilderApiNode(builderApiType = CliBuilderApiType.EMAIL)
 public interface ExactEmailBuilder {
 
+	/**
+	 * Restore all the delivery instructions saved with an EML file, including recipients absent from its headers.
+	 * This replaces the sender, recipient list, shared delivery choices and any requirement to honor the notification
+	 * request. The worker's own applicable configuration locks still apply at send time.
+	 * <pre>{@code
+	 * Email invoice = mail.emailBuilder().startingFromExactEml(savedBytes)
+	 *     .withDeliveryEnvelope(savedEnvelope)
+	 *     .buildEmail();
+	 * }</pre>
+	 *
+	 * @param envelope the saved instructions with at least one recipient
+	 * @return this builder
+	 * @throws IllegalArgumentException if the envelope is empty or an address is not a single mailbox
+	 * @see Email#getDeliveryEnvelope()
+	 */
+	@Cli.ExcludeApi(reason = "Use the individual envelope options on the command line")
+	@NotNull ExactEmailBuilder withDeliveryEnvelope(@NotNull SmtpDeliveryEnvelope envelope);
+
+	/**
+	 * Clear the complete saved envelope, including its notification requirement. Choose new recipients before building.
+	 * Applicable configuration locks still apply at send time.
+	 * @return this builder
+	 * @see #withDeliveryEnvelope(SmtpDeliveryEnvelope)
+	 */
+	@Cli.ExcludeApi(reason = "A fresh exact-email CLI builder has no delivery envelope to clear")
+	@NotNull ExactEmailBuilder clearDeliveryEnvelope();
+
+	/**
+	 * @return the current instructions, or {@code null} while there are no envelope recipients
+	 * @see #withDeliveryEnvelope(SmtpDeliveryEnvelope)
+	 */
+	@Nullable SmtpDeliveryEnvelope getDeliveryEnvelope();
+
     /**
      * Replaces all supplied SMTP-delivery choices without changing the authoritative EML bytes.
      * Earlier group choices are discarded. Exact Emails bypass ordinary defaults and overrides;
      * applicable mandatory locks and provider fallback still apply. Recipient-specific NOTIFY remains on envelope recipients.
      * @param config Immutable SMTP envelope choices.
      * @return This builder.
+     * @throws IllegalArgumentException if the saved envelope requires a notification request that the new group omits
+     * @see #withDeliveryEnvelope(SmtpDeliveryEnvelope)
      */
     @Cli.ExcludeApi(reason = "The CLI uses its internal exact-envelope adapter")
     ExactEmailBuilder withSmtpDeliveryOptions(@NotNull SmtpDeliveryOptions config);
@@ -57,6 +93,7 @@ public interface ExactEmailBuilder {
      * @see #withSmtpDeliveryOptions(SmtpDeliveryOptions) */
     @NotNull SmtpDeliveryOptions getSmtpDeliveryOptions();
     /** Removes the supplied group; preserved bytes and envelope recipients remain.
+     * @throws IllegalArgumentException if the saved envelope requires delivery notifications
      * @see #withSmtpDeliveryOptions(SmtpDeliveryOptions) */
     @Cli.ExcludeApi(reason = "A fresh exact CLI builder has no SMTP-delivery choices")
     ExactEmailBuilder useConfiguredSmtpDeliveryOptions();

@@ -9,15 +9,22 @@ import org.simplejavamail.api.internal.batchsupport.LifecycleDelegatingTransport
 import org.simplejavamail.api.internal.batchsupport.PoolConnectionSetupException;
 import org.simplejavamail.api.internal.batchsupport.PoolConnectionObserver;
 import org.simplejavamail.api.internal.batchsupport.SelectedPoolTransport;
+import org.simplejavamail.api.internal.batchsupport.SelectedPoolTransport.BorrowingBudget;
 import org.simplejavamail.api.internal.batchsupport.SendingAllowance;
-import org.simplejavamail.api.mailer.MailSubmissionException;
+import org.simplejavamail.api.mailer.MailFailureKind;
+import org.simplejavamail.api.mailer.MailSendCancelledException;
+import org.simplejavamail.api.mailer.MailSendTimeoutException;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
-import org.simplejavamail.api.mailer.spi.MailTransportCompatibilityException;
 import org.simplejavamail.api.mailer.spi.PreparedMail;
 import org.simplejavamail.internal.util.MailTransportLifecycleResolver;
 import org.simplejavamail.internal.util.concurrent.MailSendControl;
 import org.simplejavamail.mailer.internal.ConnectionSetupFailure;
+import org.simplejavamail.mailer.internal.MailerException;
+import org.simplejavamail.mailer.internal.MailSendAttempt;
 import org.simplejavamail.mailer.internal.MailSendDiagnosticsRecorder;
+
+import java.util.Objects;
+import java.util.function.Function;
 
 /**
  * Owns one usable connection. Routing ends before send() is called; cleanup completes before another destination can be considered.
@@ -30,57 +37,93 @@ public final class AcquiredMailTransport implements AutoCloseable {
 	private final Transport transport;
 	@Nullable private final LifecycleDelegatingTransport pooledLease;
 	@Nullable private final MailSendControl.Registration abortRegistration;
-	private MailSendControl activeControl;
-	/** Used only for lease health; a retained callback may already have caught this send failure. */
-	@Nullable private Throwable sendFailure;
-	@Nullable private Object sendFailurePreparationOwner;
+	// A callback may handle several failures. Once a lease needs discarding, a later local refusal cannot restore it.
+	private boolean mustInvalidate;
+	// A caught SMTP refusal can leave the protocol usable inside a callback. An undeclared exit cannot.
+	private boolean providerAbandoned;
 	private boolean closed;
 
 	private AcquiredMailTransport(final Session session, final Transport transport, @Nullable final LifecycleDelegatingTransport pooledLease,
-			@Nullable final MailSendControl.Registration abortRegistration, final MailSendControl activeControl) {
+			@Nullable final MailSendControl.Registration abortRegistration) {
 		this.session = session;
 		this.transport = transport;
 		this.pooledLease = pooledLease;
 		this.abortRegistration = abortRegistration;
-		this.activeControl = activeControl;
 	}
 
 	public static AcquiredMailTransport acquire(final Session session, @Nullable final SelectedPoolTransport selected, final MailSendControl control,
 			final PoolConnectionObserver observer, final MailSendDiagnosticsRecorder diagnostics) throws MessagingException {
 		control.checkStopped();
-		return selected != null ? acquirePooled(selected, control, observer, diagnostics) : acquireDirect(session, control, observer, diagnostics);
+		if (selected == null) {
+			return acquireDirect(session, control, observer, diagnostics);
+		}
+		final BorrowingBudget budget = selected.startBorrowing(System::nanoTime);
+		return Objects.requireNonNull(acquirePooled(control, observer, diagnostics, budget, setup -> selected.acquireTransport(control, setup, budget)));
 	}
 
-	private static AcquiredMailTransport acquirePooled(final SelectedPoolTransport selected, final MailSendControl control,
-			final PoolConnectionObserver observer, final MailSendDiagnosticsRecorder diagnostics) throws MessagingException {
-		final PoolConnectionObserver.Attempt observation = new ConnectionObservation(observer.connectionStarting());
+	/** Return null only for a missed place. Close the observation before the caller decides how to proceed. */
+	@Nullable
+	public static AcquiredMailTransport tryAcquirePooled(final SelectedPoolTransport selected, final MailSendControl control,
+			final PoolConnectionObserver observer, final MailSendDiagnosticsRecorder diagnostics, final BorrowingBudget budget)
+			throws MessagingException {
+		control.checkStopped();
+		return acquirePooled(control, observer, diagnostics, budget, setup -> selected.tryAcquireTransport(control, setup, budget));
+	}
+
+	@Nullable
+	private static AcquiredMailTransport acquirePooled(final MailSendControl control, final PoolConnectionObserver observer,
+			final MailSendDiagnosticsRecorder diagnostics, final BorrowingBudget budget,
+			final Function<PoolConnectionObserver, LifecycleDelegatingTransport> claim)
+			throws MessagingException {
+		final ConnectionObservation observation = new ConnectionObservation(observer.connectionStarting());
 		try {
-			final LifecycleDelegatingTransport pooledLease = selected.acquireTransport(control, observePhysicalSetup(observation, diagnostics, control));
-			final AcquiredMailTransport acquiredConnection = new AcquiredMailTransport(pooledLease.getSessionUsedToObtainTransport(),
-					pooledLease.getTransport(), pooledLease, null, control);
-			try {
+			final LifecycleDelegatingTransport pooledLease = claim.apply(observePhysicalSetup(observation, diagnostics, control));
+			if (pooledLease == null) {
 				control.checkStopped();
+				budget.claimNanos();
+				return null;
+			}
+
+			boolean handlesRead = false;
+			try {
+				final AcquiredMailTransport acquiredConnection = new AcquiredMailTransport(pooledLease.getSessionUsedToObtainTransport(),
+						pooledLease.getTransport(), pooledLease, null);
+				handlesRead = true;
+				control.checkStopped();
+				budget.claimNanos();
 				// An already-connected lease is usable evidence too; it may recover a destination without opening another socket.
 				observation.connected();
 				return acquiredConnection;
 			} catch (RuntimeException | Error failure) {
-				try {
-					acquiredConnection.close();
-				} catch (MessagingException | RuntimeException | Error cleanupFailure) {
-					failure.addSuppressed(cleanupFailure);
-				}
+				returnUnhandedLease(pooledLease, handlesRead, failure);
 				throw failure;
 			}
 		} catch (PoolConnectionSetupException failure) {
-			throw new ConnectionSetupFailure(failure.getCause());
+			// The pool attaches disposal failures to its wrapper only after the physical setup callback.
+			final ConnectionSetupFailure settled = new ConnectionSetupFailure(failure.getCause());
+			observation.failure = settled;
+			throw settled;
 		} finally {
-			// A capacity wait or discarded lease supplies no recovery evidence. Completed observations ignore abandonment.
-			observation.abandoned();
+			observation.finish(control);
 		}
 	}
 
-	/** Physical success is provisional until the pool and cancellation checks accept the lease; failure remains setup evidence. */
-	private static PoolConnectionObserver observePhysicalSetup(final PoolConnectionObserver.Attempt observation,
+	private static void returnUnhandedLease(final LifecycleDelegatingTransport lease, final boolean handlesRead, final Throwable failure) {
+		try {
+			// A failed read leaves the resource uncertain. After a successful read the lease itself
+			// knows whether cancellation invalidated it or a healthy return is still possible.
+			if (handlesRead) {
+				lease.signalTransportUsed();
+			} else {
+				lease.signalTransportFailed();
+			}
+		} catch (RuntimeException | Error cleanupFailure) {
+			if (cleanupFailure != failure) { failure.addSuppressed(cleanupFailure); }
+		}
+	}
+
+	/** Progress ends at physical setup. Recovery waits for the pool to hand off a usable lease or finish disposal. */
+	private static PoolConnectionObserver observePhysicalSetup(final ConnectionObservation observation,
 			final MailSendDiagnosticsRecorder diagnostics, final MailSendControl control) {
 		return new PoolConnectionObserver() {
 			@Override
@@ -88,8 +131,8 @@ public final class AcquiredMailTransport implements AutoCloseable {
 				final ConnectionProgressObservation progress = ConnectionProgressObservation.start(transport, diagnostics, control);
 				return new Attempt() {
 					@Override public void connected() { closeProgress(); }
-					@Override public void failed(final Throwable failure) { closeProgress(); observation.failed(failure); }
-					@Override public void abandoned() { closeProgress(); observation.abandoned(); }
+					@Override public void failed(final Throwable failure) { closeProgress(); observation.failure = failure; }
+					@Override public void abandoned() { closeProgress(); }
 
 					private void closeProgress() {
 						if (progress != null) { progress.close(); }
@@ -102,12 +145,18 @@ public final class AcquiredMailTransport implements AutoCloseable {
 	private static AcquiredMailTransport acquireDirect(final Session session, final MailSendControl control,
 			final PoolConnectionObserver observer, final MailSendDiagnosticsRecorder diagnostics) throws MessagingException {
 		final Transport transport = TransportRunner.transportFor(session);
+		ConnectionObservation observation = null;
 		MailSendControl.Registration abortRegistration = null;
 		try {
 			abortRegistration = MailTransportLifecycleResolver.registerAbort(transport, control);
 			control.checkStopped();
-			connectAndObserve(transport, session, control, observer, diagnostics);
-			return new AcquiredMailTransport(session, transport, null, abortRegistration, control);
+			observation = new ConnectionObservation(observer.connectionStarting());
+			try (ConnectionProgressObservation ignored = ConnectionProgressObservation.start(transport, diagnostics, control)) {
+				TransportConnectionHelper.connectForSending(transport, session);
+				control.checkStopped();
+				observation.connected();
+			}
+			return new AcquiredMailTransport(session, transport, null, abortRegistration);
 		} catch (RuntimeException | Error failure) {
 			try {
 				transport.close();
@@ -118,25 +167,14 @@ public final class AcquiredMailTransport implements AutoCloseable {
 					abortRegistration.close();
 				}
 			}
-			throw failure;
-		}
-	}
-
-	private static void connectAndObserve(final Transport transport, final Session session, final MailSendControl control,
-			final PoolConnectionObserver observer, final MailSendDiagnosticsRecorder diagnostics) {
-		final PoolConnectionObserver.Attempt observation = new ConnectionObservation(observer.connectionStarting());
-		try (ConnectionProgressObservation ignored = ConnectionProgressObservation.start(transport, diagnostics, control)) {
-			TransportConnectionHelper.connectForSending(transport, session);
-			control.checkStopped();
-			observation.connected();
-		} catch (ConnectionSetupFailure failure) {
-			// Cancellation is not evidence that the destination is unavailable.
-			if (!control.isStopRequested() && !Thread.currentThread().isInterrupted()) {
-				observation.failed(failure);
+			if (observation != null && failure instanceof ConnectionSetupFailure) {
+				observation.failure = failure;
 			}
 			throw failure;
 		} finally {
-			observation.abandoned();
+			if (observation != null) {
+				observation.finish(control);
+			}
 		}
 	}
 
@@ -145,44 +183,50 @@ public final class AcquiredMailTransport implements AutoCloseable {
 	}
 
 	/** Adapts an already-owned dedicated scope for one email; its caller retains responsibility for closing the actual transport. */
-	public static AcquiredMailTransport borrowedForSending(final Session session, final Transport transport, final MailSendControl control) {
-		return new AcquiredMailTransport(session, transport, null, null, control);
+	public static AcquiredMailTransport borrowedForSending(final Session session, final Transport transport) {
+		return new AcquiredMailTransport(session, transport, null, null);
 	}
 
 	public Session getSession() {
 		return session;
 	}
 
-	public MailSubmissionReceipt send(final Email email, final MailSendDiagnosticsRecorder diagnostics, final SendingAllowance.Reservation allowance)
-			throws MessagingException {
-		return send(email, diagnostics, allowance, activeControl);
+	/** The opening control has retired. Bind this pinned email's own deadline to the same physical transport. */
+	public MailSendControl.Registration registerEmailAbort(final MailSendControl control) {
+		return pooledLease == null ? MailTransportLifecycleResolver.registerAbort(transport, control)
+				: pooledLease.registerEmailAbort(control);
 	}
 
-	/** Retained connections use the current email's control, not the already completed scope-opening control. */
-	public MailSubmissionReceipt send(final Email email, final MailSendDiagnosticsRecorder diagnostics, final SendingAllowance.Reservation allowance,
+	/** Only a live lease can carry another email inside the same open-connection callback. */
+	public void requireUsableForNextEmail() {
+		if (providerAbandoned || (pooledLease != null && pooledLease.isInvalidated())) {
+			final String reason = providerAbandoned
+					? "The provider left the connection in an unknown state."
+					: "The pooled connection was aborted during an earlier send.";
+			throw new MailerException(MailFailureKind.CONNECTION, reason + " Leave this withOpenConnection callback "
+					+ "and open another connection for the remaining emails. This email was not submitted.", null);
+		}
+	}
+
+	/** Each email supplies its own cancellation control, even on a connection shared by a batch or callback. */
+	public MailSubmissionReceipt send(final Email email, final MailSendAttempt attempt, final SendingAllowance.Reservation allowance,
 			final MailSendControl control) throws MessagingException {
-		this.activeControl = control;
 		final Object preparationOwner = new Object();
 		try {
-			return TransportRunner.sendMessageOnTransport(transport, session, email, control, diagnostics, allowance, preparationOwner);
+			return TransportRunner.sendMessageOnTransport(transport, session, email, control, attempt, allowance, preparationOwner);
 		} catch (MessagingException | RuntimeException | Error failure) {
-			sendFailure = failure;
-			sendFailurePreparationOwner = preparationOwner;
+			recordLeaseFailure(failure, preparationOwner);
 			throw failure;
 		}
 	}
 
 	/** One retry-enabled invocation; no terminal stop/failure arbitration occurs until its logical owner decides. */
 	public MailSubmissionReceipt sendPrepared(final PreparedMail prepared, @Nullable final String messageId, @Nullable final String subject,
-			final MailSendControl control, final MailSendDiagnosticsRecorder diagnostics, final SendingAllowance.Reservation allowance,
-			final Runnable invocationStarted) throws MessagingException {
-		activeControl = control;
+			final MailSendControl control, final MailSendAttempt attempt, final SendingAllowance.Reservation allowance) throws MessagingException {
 		try {
-			return TransportRunner.sendPreparedMessageOnTransport(transport, prepared, messageId, subject, control, diagnostics, allowance,
-					invocationStarted);
+			return TransportRunner.sendPreparedMessageOnTransport(transport, prepared, messageId, subject, control, attempt, allowance);
 		} catch (MessagingException | RuntimeException | Error failure) {
-			sendFailure = failure;
-			sendFailurePreparationOwner = null;
+			recordLeaseFailure(failure, null);
 			throw failure;
 		}
 	}
@@ -196,10 +240,10 @@ public final class AcquiredMailTransport implements AutoCloseable {
 		try {
 			if (pooledLease == null) {
 				transport.close();
-			} else if (canReturnPooledLeaseAsHealthy()) {
-				pooledLease.signalTransportUsed();
-			} else {
+			} else if (mustInvalidate) {
 				pooledLease.signalTransportFailed();
+			} else {
+				pooledLease.signalTransportUsed();
 			}
 		} finally {
 			if (abortRegistration != null) {
@@ -208,53 +252,46 @@ public final class AcquiredMailTransport implements AutoCloseable {
 		}
 	}
 
-	/** A local compatibility check did not make the connected pooled transport unhealthy. */
-	private boolean canReturnPooledLeaseAsHealthy() {
-		return sendFailure == null || isLocalCompatibilityFailure(sendFailure);
+	private void recordLeaseFailure(final Throwable failure, @Nullable final Object preparationOwner) {
+		// Stop arbitration can already have translated this submission's failure.
+		final Throwable original = failure instanceof MailSendTimeoutException || failure instanceof MailSendCancelledException
+				? failure.getCause() : failure;
+		if (original instanceof MailTransportAdapterResolver.UndeclaredProviderFailure) {
+			providerAbandoned = true;
+		}
+		if (pooledLease != null && !mustInvalidate) {
+			mustInvalidate = !TransportRunner.isLocalPreparationCompatibilityFailure(failure, preparationOwner)
+					&& !TransportRunner.isTransportCompatibilityFailure(failure);
+		}
 	}
 
-	private boolean isLocalCompatibilityFailure(final Throwable failure) {
-		return TransportRunner.isLocalPreparationCompatibilityFailure(failure, sendFailurePreparationOwner)
-				|| failure instanceof MailSubmissionException && failure.getCause() instanceof MailTransportCompatibilityException;
-	}
-
-	/** Acquisition-thread bookkeeping: finally abandons unfinished setup, but never sends a second terminal callback. */
-	private static final class ConnectionObservation implements PoolConnectionObserver.Attempt {
+	/** Only the acquiring thread publishes an outcome. A pool allocator can supply evidence before the claim settles. */
+	private static final class ConnectionObservation {
 
 		private final PoolConnectionObserver.Attempt delegate;
+		@Nullable private volatile Throwable failure;
 		private boolean completed;
 
 		private ConnectionObservation(final PoolConnectionObserver.Attempt delegate) {
 			this.delegate = delegate;
 		}
 
-		@Override
-		public void connected() {
-			if (completeOnce()) {
-				delegate.connected();
-			}
-		}
-
-		@Override
-		public void failed(final Throwable failure) {
-			if (completeOnce()) {
-				delegate.failed(failure);
-			}
-		}
-
-		@Override
-		public void abandoned() {
-			if (completeOnce()) {
-				delegate.abandoned();
-			}
-		}
-
-		private boolean completeOnce() {
-			if (completed) {
-				return false;
-			}
+		void connected() {
 			completed = true;
-			return true;
+			delegate.connected();
+		}
+
+		void finish(final MailSendControl control) {
+			if (completed) {
+				return;
+			}
+			// An unchecked provider failure may have no typed pool wrapper. A capacity wait alone supplies no evidence.
+			final Throwable settled = failure;
+			if (settled == null || control.isStopRequested() || Thread.currentThread().isInterrupted()) {
+				delegate.abandoned();
+			} else {
+				delegate.failed(settled);
+			}
 		}
 	}
 }

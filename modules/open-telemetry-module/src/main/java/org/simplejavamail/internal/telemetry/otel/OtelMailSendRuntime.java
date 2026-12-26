@@ -150,7 +150,9 @@ final class OtelMailSendRuntime implements MailSendTelemetryBridge.Runtime {
                 }
                 // Work scopes are already closed: metric exemplars must use this send, not an unrelated current span.
                 completedSends.add(1, attributes, context);
-                sendDuration.record(seconds(report.getElapsed()), attributes, context);
+                if (report.getElapsed() != null) {
+                    sendDuration.record(seconds(report.getElapsed()), attributes, context);
+                }
                 recordPhases(report, span, attributes, context);
             } finally {
                 try {

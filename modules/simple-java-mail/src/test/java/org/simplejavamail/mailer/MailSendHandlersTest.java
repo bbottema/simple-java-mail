@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -96,6 +97,22 @@ class MailSendHandlersTest {
 		}).buildMailer()) {
 			assertThat(mailer.async().sendMail(email()).getCompletion().handle((receipt, failure) -> failure).join())
 					.isInstanceOf(NullPointerException.class);
+		}
+	}
+
+	@Test
+	void aConcurrentSendDuringHandlerCreationCannotChangeTheInitialId() throws Exception {
+		final Email shared = email();
+		try (Mailer other = builder().withProperty("mail.host", "localhost").buildMailer();
+		     Mailer first = builder().withProperty("mail.host", "localhost").withSendHandlersFactory(ignored -> {
+			     assertThat(shared.getId()).isNull();
+			     other.async().sendMail(shared).getCompletion().orTimeout(15, TimeUnit.SECONDS).join();
+			     assertThat(shared.getId()).isNotNull();
+			     return MailSendHandlers.builder().build();
+		     }).buildMailer()) {
+			final var outcome = first.async().sendMail(shared).getOutcome().get(5, TimeUnit.SECONDS);
+			assertThat(outcome.isSuccessful()).isTrue();
+			assertThat(outcome.getInitialMessageId()).isNull();
 		}
 	}
 

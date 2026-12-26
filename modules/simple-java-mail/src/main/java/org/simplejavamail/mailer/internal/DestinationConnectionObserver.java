@@ -10,13 +10,39 @@ final class DestinationConnectionObserver implements PoolConnectionObserver {
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(DestinationConnectionObserver.class);
 	private final ConnectionRecovery recovery;
+	private final MailSendOperations operations;
 	private final String destinationDescription;
 	private final boolean backgroundConnectionSetupAllowed;
 
-	DestinationConnectionObserver(final ConnectionRecovery recovery, final String destinationDescription, final boolean backgroundConnectionSetupAllowed) {
+	DestinationConnectionObserver(final ConnectionRecovery recovery, final MailSendOperations operations,
+			final String destinationDescription, final boolean backgroundConnectionSetupAllowed) {
 		this.recovery = recovery;
+		this.operations = operations;
 		this.destinationDescription = SmtpDiagnosticText.display(destinationDescription);
 		this.backgroundConnectionSetupAllowed = backgroundConnectionSetupAllowed;
+	}
+
+	boolean isClosing() {
+		return operations.isClosing();
+	}
+
+	/** @see PoolConnectionObserver#checkDeadlineSupport(Runnable) */
+	@Override
+	public void checkDeadlineSupport(final Runnable check) {
+		if (operations.isCurrentOperation()) {
+			// A send admitted on this Mailer may keep using its own member during drain.
+			check.run();
+			return;
+		}
+		try (MailSendOperations.Scope scope = operations.tryOpenScope()) {
+			if (scope != null) {
+				operations.withinOperation(check);
+			}
+		}
+	}
+
+	ConnectionRecovery recovery() {
+		return recovery;
 	}
 
 	@Override
@@ -24,8 +50,8 @@ final class DestinationConnectionObserver implements PoolConnectionObserver {
 		return backgroundConnectionSetupAllowed && recovery.allowsBackgroundConnections();
 	}
 
-	void reportFailoverContinuation() {
-		if (recovery.markFailoverReported()) {
+	void reportFailoverContinuation(final ConnectionRecovery.ConnectionFailureIncident incident) {
+		if (recovery.markFailoverReported(incident)) {
 			LOGGER.info("Continuing through the configured failover route after the connection failure for {}", destinationDescription);
 		}
 	}
@@ -63,12 +89,22 @@ final class DestinationConnectionObserver implements PoolConnectionObserver {
 			public void failed(final Throwable failure) {
 				final ConnectionSetupFailure evidence = failure instanceof ConnectionSetupFailure
 						? (ConnectionSetupFailure) failure : new ConnectionSetupFailure(failure);
-				final ConnectionRecovery.ConnectionFailurePublication publication = observation.recordFailedConnection(evidence);
-				if (publication == ConnectionRecovery.ConnectionFailurePublication.FIRST_INCIDENT) {
-					LOGGER.error("SMTP connection incident for {}: {}. Check this destination's connection configuration and server availability.",
-							destinationDescription, evidence.explanation());
-				} else if (publication == ConnectionRecovery.ConnectionFailurePublication.REPEATED_FAILURE) {
-					LOGGER.debug("SMTP connection recheck did not recover {}: {}", destinationDescription, evidence.explanation());
+				switch (observation.recordFailedConnection(evidence)) {
+					case CLEANUP_FAILED:
+						LOGGER.error("SMTP connection incident for {}: {}. Connection cleanup failed. Check the suppressed failure before retrying.",
+								destinationDescription, evidence.explanation());
+						break;
+					case FIRST_INCIDENT:
+					case CHANGED_INCIDENT:
+						LOGGER.error("SMTP connection incident for {}: {}. Check this destination's connection configuration and server availability.",
+								destinationDescription, evidence.explanation());
+						break;
+					case REPEATED_FAILURE:
+						LOGGER.debug("SMTP connection recheck did not recover {}: {}", destinationDescription, evidence.explanation());
+						break;
+					case IGNORED:
+						// A retired observation has no incident to report.
+						break;
 				}
 			}
 		};

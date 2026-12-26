@@ -92,18 +92,22 @@ class MailSendExecutionControlTest {
     void acceptedUnpooledSendSurvivesDeadlineDuringQuitCleanup() throws Exception {
         final ExecutorService caller = Executors.newSingleThreadExecutor();
         try (BlockedSmtpServer server = new BlockedSmtpServer("QUIT");
-             Mailer mailer = builder(server).withMailSendTimeout(Duration.ofSeconds(5)).buildMailer()) {
+             Mailer mailer = unpooledMailer(server)) {
             mailer.rehearse(email("warm-up"));
-            final CompletableFuture<MailSubmissionReceipt> send = CompletableFuture.supplyAsync(() -> {
-                try (MockedStatic<ModuleLoader> modules = Mockito.mockStatic(ModuleLoader.class, Mockito.CALLS_REAL_METHODS)) {
-                    modules.when(ModuleLoader::batchModuleAvailable).thenReturn(false);
-                    return mailer.sync().sendMail(email("accepted-before-quit"));
-                }
-            }, caller);
+            final CompletableFuture<MailSubmissionReceipt> send = CompletableFuture.supplyAsync(
+                    () -> mailer.sync().sendMail(email("accepted-before-quit")), caller);
             assertThat(server.blocked.await(8, SECONDS)).isTrue();
             assertThat(send.get(8, SECONDS).getStatus()).isEqualTo(MailSubmissionStatus.ACCEPTED);
         } finally {
             caller.shutdownNow();
+        }
+    }
+
+    private static Mailer unpooledMailer(final BlockedSmtpServer server) {
+        // The Mailer captures its pool owner when it registers. Simulate an absent module at construction.
+        try (MockedStatic<ModuleLoader> modules = Mockito.mockStatic(ModuleLoader.class, Mockito.CALLS_REAL_METHODS)) {
+            modules.when(ModuleLoader::batchModuleAvailable).thenReturn(false);
+            return builder(server).withMailSendTimeout(Duration.ofSeconds(5)).buildMailer();
         }
     }
 
@@ -296,8 +300,12 @@ class MailSendExecutionControlTest {
 
     @Test
     void poolAcquisitionCanBeCancelledWithoutAbortingItsCurrentBorrower() throws Exception {
+        final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
         try (BlockedSmtpServer server = new BlockedSmtpServer("HELD_REPLY");
-             Mailer mailer = updateMailer(builder(server), fixture -> fixture.withAsyncExecutionConfig(fixture.getAsyncExecutionConfig().toBuilder().withThreadPoolSize(2).build())).buildMailer()) {
+             Mailer mailer = updateMailer(builder(server), fixture -> fixture.withAsyncExecutionConfig(
+                     fixture.getAsyncExecutionConfig().toBuilder().withThreadPoolSize(2).build()))
+                     .withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build())
+                     .buildMailer()) {
             final List<Thread> workers = recordSendWorkers(mailer);
             final MailSend<MailSubmissionReceipt> owner = mailer.async().sendMail(email("owner"));
             try {
@@ -307,6 +315,10 @@ class MailSendExecutionControlTest {
                 waiter.requestCancellation();
                 assertThat(failure(waiter)).isInstanceOf(MailSendCancelledException.class)
                         .hasRootCauseInstanceOf(CancellationException.class);
+                assertThat(outcomes).hasSize(1);
+                final var timing = outcomes.get(0).getDiagnostics().orElseThrow();
+                assertThat(timing.getConnectionAcquisition().getElapsed()).isNotNull();
+                assertThat(timing.getSubmission().getElapsed()).isNull();
                 assertThat(owner.getCompletion()).isNotDone();
                 assertThat(server.connections).hasValue(1);
             } finally {
@@ -441,8 +453,7 @@ class MailSendExecutionControlTest {
             for (Thread worker : workers) {
                 if (worker.getState() == Thread.State.TIMED_WAITING) {
                     for (StackTraceElement frame : worker.getStackTrace()) {
-                        if (frame.getClassName().equals("org.bbottema.genericobjectpool.ClaimAttempt")
-                                && frame.getMethodName().equals("awaitAvailability")) {
+                        if (isPoolAvailabilityWait(frame)) {
                             return;
                         }
                     }
@@ -451,6 +462,13 @@ class MailSendExecutionControlTest {
             Thread.sleep(1);
         }
         fail("The send did not reach the underlying pool's availability wait");
+    }
+
+    private static boolean isPoolAvailabilityWait(final StackTraceElement frame) {
+        final String owner = frame.getClassName();
+        return frame.getMethodName().equals("awaitAvailability")
+                && (owner.equals("org.bbottema.genericobjectpool.ClaimAttempt")
+                || owner.equals("org.bbottema.clusteredobjectpool.core.ResourcePools"));
     }
 
     private static Throwable failure(final MailSend<?> send) throws Exception {

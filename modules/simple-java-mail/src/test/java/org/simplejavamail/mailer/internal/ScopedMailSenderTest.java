@@ -48,6 +48,8 @@ class ScopedMailSenderTest {
 		final ScopedMailSender sender = new ScopedMailSender(delegate);
 		sender.endCallback();
 		sender.endCallback();
+		// An escaped sender must release the route immediately, without relying on a GC cycle.
+		assertThat(sender).extracting("delegate").isNull();
 		assertThatThrownBy(() -> sender.sendMail(null)).isInstanceOf(IllegalStateException.class).hasMessageContaining("callback has ended");
 		assertThat(delegate.emails).isEmpty();
 	}

@@ -1,15 +1,17 @@
 package org.simplejavamail.mailer.internal;
 
-import org.simplejavamail.api.mailer.config.ConnectionPoolConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.mailer.Mailer;
+import org.simplejavamail.api.mailer.config.ConnectionPoolConfig;
 import org.simplejavamail.config.ConfigLoader;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
+import org.simplejavamail.smtpconnectionpool.SmtpConnectionPoolClustered;
 
 import java.lang.reflect.Field;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -20,18 +22,28 @@ class MailerPoolRetentionTest {
         final SimpleJavaMail factory = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
         try (Mailer longLived = newMailer(factory)) {
             final Object engine = field(ModuleLoader.loadBatchModule(), "batchTransportEngine");
-            final Object pool = field(engine, "smtpConnectionPool");
+            @SuppressWarnings("unchecked")
+            final var pool = (SmtpConnectionPoolClustered<UUID>) field(engine, "smtpConnectionPool");
             final int settings = mapSize(engine, "clusterSettings");
             final int clusters = mapSize(pool, "resourceClusters");
-            final int configurations = mapSize(pool, "resourceClusterConfigs");
+            final UUID liveKey = longLived.getOperationalConfig().getClusterKey();
+            final var liveConfiguration = pool.getClusterConfig(liveKey);
+            final var defaults = pool.getClusterConfig(UUID.randomUUID());
             for (int index = 0; index < 30; index++) {
+                final UUID key;
                 try (Mailer transientMailer = newMailer(factory)) {
-                    assertThat(transientMailer).isNotSameAs(longLived);
+                    key = transientMailer.getOperationalConfig().getClusterKey();
+                    assertThat(pool.isClusterRegistered(key)).isTrue();
+                    assertThat(pool.getClusterConfig(key)).isNotSameAs(defaults);
+                    assertThat(mapSize(pool, "resourceClusters")).isEqualTo(clusters + 1);
                     assertThat(mapSize(engine, "clusterSettings")).isEqualTo(settings + 1);
                 }
                 assertThat(mapSize(engine, "clusterSettings")).isEqualTo(settings);
                 assertThat(mapSize(pool, "resourceClusters")).isEqualTo(clusters);
-                assertThat(mapSize(pool, "resourceClusterConfigs")).isEqualTo(configurations);
+                // The cluster owns its configuration. Once removed, only global defaults apply for that key.
+                assertThat(pool.isClusterRegistered(key)).isFalse();
+                assertThat(pool.getClusterConfig(key)).isSameAs(defaults);
+                assertThat(pool.getClusterConfig(liveKey)).isSameAs(liveConfiguration);
                 assertThat(mapSize(engine, "connectionObserverByClaim")).isZero();
             }
         }

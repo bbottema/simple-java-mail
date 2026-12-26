@@ -3,6 +3,8 @@ package org.simplejavamail.api.mailer;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.api.email.Email;
+import org.simplejavamail.api.email.SmtpDeliveryEnvelope;
+import org.simplejavamail.api.integration.MailIntegration;
 
 import java.io.Serializable;
 import java.util.List;
@@ -21,6 +23,7 @@ import java.util.List;
  * copy of arbitrary attachment sources.
  *
  * @see Mailer#rehearse(Email)
+ * @see MailIntegration#finalizeForQueue(MailRehearsal)
  * @see Mailer#validate(Email)
  */
 public interface MailRehearsal extends Serializable {
@@ -54,12 +57,33 @@ public interface MailRehearsal extends Serializable {
 	String getEnvelopeSender();
 
 	/**
-	 * @return The addresses this Mailer would pass to the mail transport, in order. A named group can appear as one entry, so counting entries
-	 * won't always tell you how many mailboxes will receive the message. If you set override receivers, you'll see those here instead of the
-	 * recipients from the message headers. You cannot change the returned list.
+	 * Check where the Mailer would send the message. If you set override receivers, you’ll see those addresses
+	 * here even when the visible To and Cc headers still show the original recipients.
+	 *
+	 * @return The unmodifiable address list in transport order. A named group can occupy a single entry.
+	 * @see #getDeliveryEnvelope()
 	 */
 	@NotNull
 	List<String> getEnvelopeRecipients();
+
+	/**
+	 * Call {@code getDeliveryEnvelope().getRecipients()} when you need each address with its own
+	 * notification preferences. For example, the same address can occur twice with different instructions
+	 * for reporting a failure. The list preserves delivery order and keeps a named group as one entry.
+	 * Display names, To/Cc/Bcc roles and certificates stay on the {@link #getEffectiveEmail() effective Email}.
+	 * <p>
+	 * The envelope also tells you whether the server must honor a notification request. To store the
+	 * matching EML for later submission, finalize a full rehearsal first. A base preview may still need
+	 * message protection.
+	 *
+	 * @return the immutable envelope prepared by this Mailer
+	 * @throws IllegalArgumentException if the preview includes a non-SMTP destination such as a newsgroup.
+	 *         Inspect {@link #getEnvelopeRecipients()} or supply explicit SMTP delivery addresses and rehearse again.
+	 * @see MailIntegration#finalizeForQueue(MailRehearsal)
+	 * @see Email#getDeliveryEnvelope()
+	 */
+	@NotNull
+	SmtpDeliveryEnvelope getDeliveryEnvelope();
 
 	/**
 	 * @return {@code true} when security processing and configured maximum-size validation were requested; {@code false} for base-MIME rehearsal.

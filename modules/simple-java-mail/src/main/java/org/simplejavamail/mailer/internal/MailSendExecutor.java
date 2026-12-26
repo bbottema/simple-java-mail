@@ -1,36 +1,55 @@
 package org.simplejavamail.mailer.internal;
 
+import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.api.mailer.AsyncQueueRejectionReason;
 import org.simplejavamail.api.mailer.AsyncQueueSnapshot;
+import org.simplejavamail.api.mailer.MailFailureKind;
 import org.simplejavamail.api.mailer.MailSendRejectedException;
 import org.simplejavamail.api.mailer.config.AsyncQueueConfig;
 import org.simplejavamail.api.mailer.config.AsyncQueueOverflowPolicy;
+import org.simplejavamail.internal.util.concurrent.MailSendControl;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
+import java.util.function.Supplier;
 
-/** Owns the Mailer's queue boundary; waiting for admission never executes SMTP work on the submitting thread. */
+/** The submitting thread can wait for admission. Only a worker executes the admitted task. */
 final class MailSendExecutor extends ThreadPoolExecutor {
+    private static final long WORKER_HANDOFF_RECHECK_MILLIS = 10;
     private static final AtomicInteger EXECUTOR_SEQUENCE = new AtomicInteger();
     private static final ThreadLocal<MailSendExecutor> CURRENT_WORKER = new ThreadLocal<>();
+    private final WorkerCloseWaits closeWaits;
+    private final AtomicLong declinedWorkers = new AtomicLong();
+    final MailSendAdmission admission;
     private final AsyncQueueConfig configuration;
+    private final long admissionWaitNanos;
     private final AtomicLongArray rejections = new AtomicLongArray(AsyncQueueRejectionReason.values().length);
 
     MailSendExecutor(final int workerLimit, final int keepAliveMillis, final AsyncQueueConfig configuration) {
         super(workerLimit, workerLimit, keepAliveMillis, TimeUnit.MILLISECONDS,
-                createQueue(configuration.getCapacity()), namedThreads());
+                createQueue(configuration.getCapacity()));
         this.configuration = configuration;
-        setRejectedExecutionHandler((operation, executor) -> waitForCapacityOrReject(operation));
+        closeWaits = new WorkerCloseWaits(workerLimit);
+        admissionWaitNanos = configuration.getOverflowPolicy() == AsyncQueueOverflowPolicy.WAIT_FOR_CAPACITY
+                ? configuration.getWaitTimeout().toNanos() : 0;
+        admission = new MailSendAdmission(workerLimit, configuration.getCapacity(), this::reject);
+        setThreadFactory(namedThreads());
+        setRejectedExecutionHandler((turn, executor) -> handOffDuringWorkerTurnover((Admitted) turn));
         if (keepAliveMillis > 0) {
             allowCoreThreadTimeOut(true);
         }
@@ -46,7 +65,9 @@ final class MailSendExecutor extends ThreadPoolExecutor {
             .workerLimit(getMaximumPoolSize())
             .queuedCount(getQueue().size())
             .activeCount(getActiveCount())
-            .shutdown(isShutdown())
+            .reservedCount(admission.reservedCount())
+            .pendingCompletionCount(admission.pendingCompletionCount())
+            .shutdown(admission.isClosed())
             .rejectionCounts(counts)
             .build();
     }
@@ -55,56 +76,341 @@ final class MailSendExecutor extends ThreadPoolExecutor {
         return CURRENT_WORKER.get() == executor;
     }
 
+    WorkerCloseWaits.Wait beginCloseWait(final MailSendOperations target) {
+        return closeWaits.reserve(target, MailSendOperations.currentOwners());
+    }
+
     @Override
-    protected void beforeExecute(final Thread thread, final Runnable operation) {
-        CURRENT_WORKER.set(this);
+    public void setThreadFactory(final ThreadFactory factory) {
+        Objects.requireNonNull(factory, "factory");
+        super.setThreadFactory(task -> {
+            // A caller may delegate back to the original factory. Wrap each physical worker only once.
+            final Thread created = factory.newThread(task instanceof WorkerLoop ? task : new WorkerLoop(task));
+            if (created == null) {
+                declinedWorkers.incrementAndGet();
+            }
+            return created;
+        });
+    }
+
+    /** The JDK tries to replace an abruptly terminated worker after the last task exits. Check the queue after that attempt. */
+    private final class WorkerLoop implements Runnable {
+        private final Runnable worker;
+
+        private WorkerLoop(final Runnable worker) {
+            this.worker = worker;
+        }
+
+        @Override
+        public void run() {
+            CURRENT_WORKER.set(MailSendExecutor.this);
+            try {
+                worker.run();
+            } catch (RuntimeException | Error failure) {
+                restartQueuedWork(failure);
+                throw failure;
+            } finally {
+                CURRENT_WORKER.remove();
+            }
+        }
     }
 
     @Override
     protected void afterExecute(final Runnable operation, final Throwable failure) {
-        CURRENT_WORKER.remove();
+        finishTurn((Admitted) operation, Exit.WORKER, null);
     }
 
-    private void waitForCapacityOrReject(final Runnable operation) {
-        if (isShutdown()) {
-            throw reject(AsyncQueueRejectionReason.EXECUTOR_SHUT_DOWN);
-        }
-        if (configuration.getOverflowPolicy() == AsyncQueueOverflowPolicy.REJECT) {
-            throw reject(AsyncQueueRejectionReason.QUEUE_FULL);
+    private enum Exit { WORKER, WITHDRAWN, STARTUP_FAILED, STRANDED }
+
+    /** Only the winning exit can hand the place back. No executor or operation code runs under the wrapper lock. */
+    private boolean finishTurn(final Admitted turn, final Exit exit, @Nullable final Throwable failure) {
+        if (!turn.claimExit(exit)) {
+            return false;
         }
         try {
-            enqueueBeforeTimeout(operation);
+            if (exit == Exit.STRANDED) {
+                notifyStrandedTask((WorkerTask) turn.task, Objects.requireNonNull(failure));
+            } else if (exit == Exit.STARTUP_FAILED && turn.task instanceof MailSendOperation.Turn) {
+                final MailSendOperation.Turn send = (MailSendOperation.Turn) turn.task;
+                // Initial startup failures go back to the caller. A retry already owes an
+                // asynchronous result, even if the JDK never managed to enqueue it.
+                if (send.isResuming()) {
+                    send.retryHandoffFailed(Objects.requireNonNull(failure));
+                }
+            }
+        } finally {
+            admission.leftExecutor(turn.task);
+        }
+        if (turn.parked != null) {
+            // A one-worker Mailer with no queue must never compete with its previous turn.
+            turn.parked.activate();
+        }
+        return true;
+    }
+
+    private static void notifyStrandedTask(final WorkerTask task, final Throwable startupFailure) {
+        final MailerException failure = new MailerException(MailFailureKind.CAPACITY,
+                "The Mailer accepted this task but could not start a worker. No further SMTP work was attempted.", null);
+        failure.addSuppressed(startupFailure);
+        task.workerUnavailable(failure);
+    }
+
+    @Override
+    public void execute(final Runnable task) {
+        Objects.requireNonNull(task, "task");
+        final MailSendOperation.Turn send = task instanceof MailSendOperation.Turn ? (MailSendOperation.Turn) task : null;
+        final MailSendControl control = send == null ? null : send.control();
+        if (control != null) {
+            control.checkStopped();
+        }
+        try {
+            admission.admitTask(admissionWaitNanos, send != null && send.isResuming(), control);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            throw reject(AsyncQueueRejectionReason.CAPACITY_WAIT_INTERRUPTED);
+            throw refusedByGate(task, reject(AsyncQueueRejectionReason.CAPACITY_WAIT_INTERRUPTED));
+        } catch (MailSendRejectedException refusal) {
+            throw refusedByGate(task, refusal);
+        }
+        submitAdmitted(task);
+    }
+
+    void executeReserved(final Runnable task, final MailSendAdmission.Place place) {
+        try {
+            place.consume();
+        } catch (MailSendRejectedException refusal) {
+            throw refusedByGate(task, refusal);
+        }
+        submitAdmitted(task);
+    }
+
+    /** A probe has no send operation. Keep its future reachable if the last worker fails to start. */
+    <T> CompletableFuture<T> submitConnectionCheck(final Supplier<T> check) {
+        final CompletableFuture<T> result = new CompletableFuture<>();
+        execute(new WorkerTask() {
+            @Override
+            public void run() {
+                if (!result.isDone()) {
+                    try {
+                        result.complete(check.get());
+                    } catch (RuntimeException | Error failure) {
+                        result.completeExceptionally(failure);
+                    }
+                }
+            }
+
+            @Override
+            public void workerUnavailable(final RuntimeException failure) {
+                result.completeExceptionally(failure);
+            }
+        });
+        return result;
+    }
+
+    private static MailSendRejectedException refusedByGate(final Runnable task, final MailSendRejectedException refusal) {
+        if (task instanceof MailSendOperation.Turn) {
+            ((MailSendOperation.Turn) task).refusedByGate(refusal);
+        }
+        return refusal;
+    }
+
+    private void submitAdmitted(final Runnable task) {
+        if (task instanceof MailSendOperation.Turn) {
+            ((MailSendOperation.Turn) task).startingWorkerHandoff();
+        }
+        final Admitted turn = new Admitted(task);
+        final long declinedBeforeHandoff = declinedWorkers.get();
+        try {
+            super.execute(turn);
+        } catch (RuntimeException | Error failure) {
+            // A handoff can throw after pickup. Only the owner of this turn can return its place.
+            super.remove(turn);
+            finishTurn(turn, Exit.STARTUP_FAILED, failure);
+            restartQueuedWork(failure);
+            throw failure;
+        }
+        // A factory that returned null may leave a buffered task accepted without a worker.
+        // A different thread still creating a worker does not establish that failure.
+        if (declinedWorkers.get() != declinedBeforeHandoff) {
+            restartQueuedWork(new IllegalStateException("The send executor could not start a worker."));
+        }
+        // Cancellation may have tried to remove this retry before it reached the queue. Only the
+        // winner of removal returns this place. A worker that already took the turn does so on exit.
+        if (task instanceof MailSendOperation.Turn && ((MailSendOperation.Turn) task).retiredBeforeExecution()) {
+            withdrawQueued(turn);
         }
     }
 
-    private void enqueueBeforeTimeout(final Runnable operation) throws InterruptedException {
-        final long deadline = System.nanoTime() + configuration.getWaitTimeout().toNanos();
-        long remaining = deadline - System.nanoTime();
-        while (remaining > 0 && !isShutdown()) {
-            if (operation instanceof MailSendOperation) {
-                ((MailSendOperation<?>) operation).control().checkStopped();
-                remaining = Math.min(remaining, ((MailSendOperation<?>) operation).control().remainingNanos());
-            }
-            // Direct handoff needs a consumer; workers can expire after rejection or between admission polls.
-            prestartCoreThread();
-            // Periodically observe shutdown as well as capacity: queue producers otherwise outlive an executor that is closing.
-            if (getQueue().offer(operation, Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(50)), TimeUnit.NANOSECONDS)) {
-                if (isShutdown() && remove(operation)) {
-                    throw reject(AsyncQueueRejectionReason.EXECUTOR_SHUT_DOWN);
-                }
-                // A buffered offer can still race with worker expiry after the prestart above.
-                prestartCoreThread();
+    private boolean withdrawQueued(final Admitted turn) {
+        return super.remove(turn) && finishTurn(turn, Exit.WITHDRAWN, null);
+    }
+
+    private void restartQueuedWork(final Throwable startupFailure) {
+        if (getQueue().isEmpty() || getPoolSize() != 0) {
+            return;
+        }
+        if (isShutdown()) {
+            retireStrandedTasks(startupFailure);
+            return;
+        }
+        final long declinedBeforeRetry = declinedWorkers.get();
+        try {
+            if (prestartCoreThread()) {
                 return;
             }
-            remaining = deadline - System.nanoTime();
+        } catch (RuntimeException | Error secondFailure) {
+            if (secondFailure != startupFailure) {
+                startupFailure.addSuppressed(secondFailure);
+            }
+            retireStrandedTasks(secondFailure);
+            return;
         }
-        if (operation instanceof MailSendOperation) {
-            ((MailSendOperation<?>) operation).control().checkStopped();
+        if (declinedWorkers.get() != declinedBeforeRetry) {
+            retireStrandedTasks(startupFailure);
         }
-        throw reject(isShutdown() ? AsyncQueueRejectionReason.EXECUTOR_SHUT_DOWN : AsyncQueueRejectionReason.CAPACITY_WAIT_TIMED_OUT);
+    }
+
+    private void retireStrandedTasks(final Throwable startupFailure) {
+        // A concurrent worker, cancellation or another failed starter may already own the turn.
+        // Only a successful removal lets us retire it. Leave unrelated application tasks alone.
+        for (Runnable queued : getQueue().toArray(new Runnable[0])) {
+            if (getPoolSize() != 0) {
+                return;
+            }
+            final Admitted turn = (Admitted) queued;
+            if (turn.task instanceof WorkerTask && super.remove(turn)) {
+                finishTurn(turn, Exit.STRANDED, startupFailure);
+            }
+        }
+    }
+
+    // afterExecute returns the place just before the worker takes another task. The sender already
+    // owns this place, so an interrupt during the handoff must not send it through admission twice.
+    private void handOffDuringWorkerTurnover(final Admitted admitted) {
+        boolean interrupted = false;
+        try {
+            while (!isShutdown()) {
+                final long before = declinedWorkers.get();
+                prestartCoreThread();
+                if (getPoolSize() == 0 && declinedWorkers.get() != before) {
+                    throw new MailerException(MailFailureKind.CAPACITY,
+                            "The send executor's thread factory could not provide a worker. No email was submitted.", null);
+                }
+                try {
+                    if (getQueue().offer(admitted, WORKER_HANDOFF_RECHECK_MILLIS, TimeUnit.MILLISECONDS)) {
+                        finishWorkerHandoff(admitted);
+                        return;
+                    }
+                } catch (InterruptedException signal) {
+                    interrupted = true;
+                }
+            }
+            throw refusedByGate(admitted.task, reject(AsyncQueueRejectionReason.EXECUTOR_SHUT_DOWN));
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private void finishWorkerHandoff(final Admitted admitted) {
+        if (isShutdown() && super.remove(admitted)) {
+            throw refusedByGate(admitted.task, reject(AsyncQueueRejectionReason.EXECUTOR_SHUT_DOWN));
+        }
+        // A buffered task may still need a worker if the last one expired during the offer.
+        if (getPoolSize() == 0 && !getQueue().isEmpty()) {
+            prestartCoreThread();
+        }
+    }
+
+    @Override
+    public boolean remove(final Runnable task) {
+        if (task instanceof Admitted) {
+            // ThreadPoolExecutor rolls back its own failed offer. submitAdmitted returns the place.
+            return super.remove(task);
+        }
+        for (Runnable queued : getQueue()) {
+            if (queued instanceof Admitted && ((Admitted) queued).task == task && withdrawQueued((Admitted) queued)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public void purge() {
+        for (Runnable queued : getQueue()) {
+            final Runnable task = ((Admitted) queued).task;
+            if (task instanceof Future && ((Future<?>) task).isCancelled()) {
+                remove(task);
+            }
+        }
+    }
+
+    @Override
+    public void shutdown() {
+        admission.stop();
+        super.shutdown();
+    }
+
+    @Override
+    public List<Runnable> shutdownNow() {
+        admission.stop();
+        final List<Runnable> stopped = new ArrayList<>();
+        for (Runnable queued : super.shutdownNow()) {
+            final Admitted turn = (Admitted) queued;
+            if (finishTurn(turn, Exit.WITHDRAWN, null)) {
+                stopped.add(turn.task);
+            }
+        }
+        return stopped;
+    }
+
+    interface WorkerTask extends Runnable {
+        void workerUnavailable(RuntimeException failure);
+    }
+
+    /** Keeps physical worker handoff distinct from a new submission at the overflow boundary. */
+    private static final class Admitted implements Runnable {
+        private enum State { PENDING, STARTED, FINISHED }
+
+        private final Runnable task;
+        private State state = State.PENDING;
+        @Nullable private MailSendRetryCoordinator.Ticket parked;
+
+        private Admitted(final Runnable task) {
+            this.task = task;
+        }
+
+        // The JDK can have taken the wrapper off the queue without having entered run() yet.
+        // Decide who returns this single place without holding the turn lock during any work.
+        private synchronized boolean claimExit(final Exit exit) {
+            final State expected = exit == Exit.WORKER ? State.STARTED : State.PENDING;
+            if (state != expected) {
+                return false;
+            }
+            state = State.FINISHED;
+            return true;
+        }
+
+        private synchronized boolean start() {
+            if (state != State.PENDING) {
+                return false;
+            }
+            state = State.STARTED;
+            return true;
+        }
+
+        @Override
+        public void run() {
+            if (!start()) {
+                return;
+            }
+            if (task instanceof MailSendOperation.Turn) {
+                parked = ((MailSendOperation.Turn) task).runTurn();
+            } else {
+                task.run();
+            }
+        }
     }
 
     private MailSendRejectedException reject(final AsyncQueueRejectionReason reason) {
@@ -126,10 +432,16 @@ final class MailSendExecutor extends ThreadPoolExecutor {
     private static ThreadFactory namedThreads() {
         final int executorNumber = EXECUTOR_SEQUENCE.incrementAndGet();
         final AtomicInteger threadSequence = new AtomicInteger();
-        final ThreadFactory threads = Executors.defaultThreadFactory();
+        final ThreadGroup group = Thread.currentThread().getThreadGroup();
+        final ClassLoader providerLoader = Thread.currentThread().getContextClassLoader();
         return operation -> {
-            final Thread thread = threads.newThread(operation);
-            thread.setName("Simple Java Mail async mail sender, executor " + executorNumber + " / thread " + threadSequence.incrementAndGet());
+            // A shared worker outlives the submission that starts it. Inheritance can run arbitrary
+            // application hooks while the JDK already counts this worker as available to other callers.
+            final String name = "Simple Java Mail async mail sender, executor " + executorNumber + " / thread " + threadSequence.incrementAndGet();
+            final Thread thread = new Thread(group, operation, name, 0, false);
+            thread.setContextClassLoader(providerLoader);
+            thread.setDaemon(false);
+            thread.setPriority(Thread.NORM_PRIORITY);
             return thread;
         };
     }

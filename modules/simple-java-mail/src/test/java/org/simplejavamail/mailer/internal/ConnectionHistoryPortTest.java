@@ -7,6 +7,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.mailer.MailSendConnectionStep;
@@ -42,6 +43,49 @@ import static org.simplejavamail.api.mailer.MailSubmissionStatus.ACCEPTED;
 @Timeout(30)
 class ConnectionHistoryPortTest {
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
+
+    @ParameterizedTest
+    @ValueSource(ints = {-1, 0, 65536})
+    void regularBuilderAlsoOmitsUnknownPortsFromHistory(final int port) throws Exception {
+        try (Mailer regular = mail.mailerBuilder().withSMTPServer("localhost", port)
+                .withConnectionPoolConfig(pool()).buildMailer()) {
+            assertThat(((MailerImpl) regular).logicalPort()).isNull();
+            assertThat(regular.getServerConfig().getPort()).isEqualTo(port);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void reportingAnUnusablePortCannotStopFailover(final boolean observed) throws Exception {
+        final Wiser relay = Wiser.create(SMTPServer.port(0).hostName("localhost"));
+        relay.start();
+        final List<MailSendOutcome> outcomes = new ArrayList<>();
+        final var handlers = MailSendHandlers.builder();
+        if (observed) {
+            handlers.withResultObserver(outcomes::add);
+        }
+        try (Mailer alternative = mail.mailerBuilder().withSMTPServer("localhost", relay.getServer().getPortAllocated())
+                .withTlsConfig(TlsConfig.builder().withOpportunisticTLS(false).build())
+                .withConnectionPoolConfig(pool()).buildMailer();
+             Mailer primary = mail.mailerBuilder().withSMTPServer("localhost", 0)
+                .withConnectionPoolConfig(pool()).withSendHandlers(handlers.build())
+                .withFailoverMailer(alternative, FailoverPolicy.builder().withPrimaryRecheckInterval(Duration.ofMinutes(10)).build())
+                .buildMailer()) {
+            assertThat(primary.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
+            assertThat(primary.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
+            assertThat(relay.getMessages()).hasSize(2);
+            assertThat(outcomes).hasSize(observed ? 2 : 0);
+            for (int index = 0; index < outcomes.size(); index++) {
+                final var history = outcomes.get(index).getDiagnostics().orElseThrow().getConnectionHistory();
+                assertThat(history).hasSize(2);
+                assertThat(history.get(0).getSmtpPort()).isNull();
+                assertThat(history.get(0).isConnectionAttempted()).isEqualTo(index == 0);
+                assertThat(history.get(1).isConnectionAcquired()).isTrue();
+            }
+        } finally {
+            relay.stop();
+        }
+    }
 
     @ParameterizedTest
     @EnumSource(PortRepresentation.class)

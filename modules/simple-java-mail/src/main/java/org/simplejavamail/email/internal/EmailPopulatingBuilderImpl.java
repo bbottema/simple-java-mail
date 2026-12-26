@@ -107,6 +107,7 @@ public class EmailPopulatingBuilderImpl implements InternalEmailPopulatingBuilde
     private List<EmailProblem> problems = Collections.emptyList();
     private final CurrentEmailInspection currentInspection = new CurrentEmailInspection();
     private ConfidentialContentState confidentialContentState = ConfidentialContentState.none();
+    private SubmissionRestrictions submissionRestrictions = SubmissionRestrictions.none();
     private String publicSubject;
     private final Set<String> explicitHeaderNames = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
     private final Set<String> confidentialHeaderNames = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
@@ -117,6 +118,10 @@ public class EmailPopulatingBuilderImpl implements InternalEmailPopulatingBuilde
         currentInspection.retain(inspection, attachments.size(), embeddedImages.size());
     }
     @Override public ConfidentialContentState getConfidentialContentState() { return confidentialContentState; }
+    @Override public SubmissionRestrictions getSubmissionRestrictions() { return submissionRestrictions; }
+    @Override public void retainSubmissionRestrictions(final SubmissionRestrictions restrictions) {
+        submissionRestrictions = requireNonNull(restrictions, "restrictions");
+    }
     @Override public void retainConfidentialContentState(final ConfidentialContentState state) { confidentialContentState = requireNonNull(state, "state"); }
     @Override public String getPublicSubject() { return publicSubject; }
     @Override public void retainPublicSubject(final String subject) { publicSubject = subject; }
@@ -193,7 +198,13 @@ public class EmailPopulatingBuilderImpl implements InternalEmailPopulatingBuilde
                         : name.equalsIgnoreCase("bcc") ? RecipientType.BCC : RecipientType.TO;
                 final List<Recipient> addresses = value.isEmpty() ? List.of() : EmailAddressConvenience.interpretList(null, value, type, name);
                 final boolean repeated = !replace && headers.containsKey(name) && headers.get(name).contains(supplied == null ? null : value);
-                if (replace) { recipients.removeIf(recipient -> recipient.getType() == type); noteRecipientEdit(type); }
+                if (replace) {
+                    recipients.removeIf(recipient -> recipient.getType() == type);
+                    if (type == RecipientType.BCC) {
+                        submissionRestrictions = submissionRestrictions.withoutArchiveAddresses();
+                    }
+                    noteRecipientEdit(type);
+                }
                 if (repeated) {
                     currentInspection.replace(type == RecipientType.CC ? CurrentEmailInspection.Field.CC : type == RecipientType.BCC ? CurrentEmailInspection.Field.BCC : CurrentEmailInspection.Field.TO,
                             recipients.stream().filter(recipient -> recipient.getType() == type).collect(java.util.stream.Collectors.toList()));
@@ -564,7 +575,7 @@ public class EmailPopulatingBuilderImpl implements InternalEmailPopulatingBuilde
     @Override
     public EmailPopulatingBuilder withSmtpDeliveryOptions(@NotNull final SmtpDeliveryOptions choices) {
         requireNonNull(choices, "config");
-        deliveryStatusNotification = choices.getDeliveryStatusNotification();
+        withDeliveryStatusNotification(choices.getDeliveryStatusNotification());
         tlsRequiredForOnwardDelivery = choices.isTlsRequiredForOnwardDelivery();
         sendingToAcceptedRecipients = choices.getSendingToAcceptedRecipients();
         return this;
@@ -1085,6 +1096,9 @@ public class EmailPopulatingBuilderImpl implements InternalEmailPopulatingBuilde
 	@Override
 	@Cli.ExcludeApi(reason = "This API is specifically for Java use")
 	public EmailPopulatingBuilder withDeliveryStatusNotification(@Nullable final DeliveryStatusNotification deliveryStatusNotification) {
+		if (deliveryStatusNotification == null) {
+			submissionRestrictions = submissionRestrictions.withoutNotification();
+		}
 		this.deliveryStatusNotification = deliveryStatusNotification;
 		return this;
 	}
@@ -1123,8 +1137,7 @@ public class EmailPopulatingBuilderImpl implements InternalEmailPopulatingBuilde
 	@Override
 	public EmailPopulatingBuilder withDeliveryStatusNotificationReturnOption(@Nullable final DeliveryStatusNotification.ReturnOption returnOption) {
 		if (returnOption == null && hasNoNotificationEventsOrEnvelopeIdentifier()) {
-			deliveryStatusNotification = null;
-			return this;
+			return clearDeliveryStatusNotification();
 		}
 		return withDeliveryStatusNotification(deliveryStatusNotificationBuilder().returnOption(returnOption).build());
 	}
@@ -2123,8 +2136,7 @@ public class EmailPopulatingBuilderImpl implements InternalEmailPopulatingBuilde
 	 */
 	@Override
 	public EmailPopulatingBuilder clearDeliveryStatusNotification() {
-		this.deliveryStatusNotification = null;
-		return this;
+		return withDeliveryStatusNotification((DeliveryStatusNotification) null);
 	}
 
 	/** @see org.simplejavamail.api.email.config.SmtpDeliveryOptions.Builder#clearDeliveryStatusNotificationNotifyOptions() */
@@ -2252,6 +2264,7 @@ public class EmailPopulatingBuilderImpl implements InternalEmailPopulatingBuilde
 	@Override
 	public EmailPopulatingBuilder clearRecipients() {
 		this.recipients.clear();
+		submissionRestrictions = submissionRestrictions.withoutArchiveAddresses();
         noteRecipientEdit(RecipientType.TO);
         noteRecipientEdit(RecipientType.CC);
         noteRecipientEdit(RecipientType.BCC);

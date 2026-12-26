@@ -12,6 +12,14 @@ public interface PoolConnectionObserver {
 	PoolConnectionObserver NONE = new PoolConnectionObserver() { };
 
 	/**
+	 * Run the pool's provider check while this member still owns its Session. A retiring peer
+	 * that cannot serve this request can skip the check. The pool holds no registry lock here.
+	 */
+	default void checkDeadlineSupport(final Runnable check) {
+		check.run();
+	}
+
+	/**
 	 * Whether the pool may start a background replacement connection now. Returning {@code false} does not close healthy connections
 	 * or reject a foreground claim; it only prevents the background allocator from bypassing the observer's recovery delay.
 	 */

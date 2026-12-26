@@ -81,7 +81,8 @@ public final class OAuth2AccessTokenResolver {
 		final Object providedToken;
 		try {
 			providedToken = provider.get();
-		} catch (RuntimeException e) {
+		} catch (Exception e) {
+			// JVM providers can throw checked failures through Supplier. Keep the send's ordinary failure path.
 			throw new MailerException(MailerException.OAUTH2_TOKEN_PROVIDER_FAILED, e);
 		}
 		if (!(providedToken instanceof String) || ((String) providedToken).trim().isEmpty()) {

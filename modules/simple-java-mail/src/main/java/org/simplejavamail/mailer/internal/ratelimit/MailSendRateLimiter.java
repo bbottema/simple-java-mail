@@ -58,11 +58,15 @@ public final class MailSendRateLimiter implements SendingAllowance {
 		}
 		validateRecipientCost(recipientCount);
 		final Reservation reservation = new Reservation(this, recipientCount);
+		synchronized (monitor) {
+			waiters.addLast(reservation);
+		}
+		return takeTurn(reservation, control, null);
+	}
+
+	private Reservation takeTurn(final Reservation reservation, final MailSendControl control, @Nullable final PoolWait resumed) {
 		try (MailSendControl.Registration ignored = control.onStop(this::wakeWaiters)) {
-			synchronized (monitor) {
-				waiters.addLast(reservation);
-			}
-			awaitReservation(reservation, control);
+			awaitReservation(reservation, control, resumed);
 			control.checkStopped();
 			return reservation;
 		} catch (RuntimeException | Error failure) {
@@ -88,14 +92,17 @@ public final class MailSendRateLimiter implements SendingAllowance {
 		}
 	}
 
-	private void awaitReservation(final Reservation reservation, final MailSendControl control) {
+	private void awaitReservation(final Reservation reservation, final MailSendControl control, @Nullable final PoolWait resumed) {
 		boolean reserved = false;
 		while (!reserved) {
 			control.checkStopped();
 			synchronized (monitor) {
 				final long rateWait = remainingWaitNanos(reservation, clock.getAsLong());
 				if (!control.isStopRequested() && rateWait == 0) {
-					waiters.removeFirst();
+					// Keep the entry until commit or release. A missed claim can make it eligible again.
+					if (resumed != null) {
+						resumed.rateGranted();
+					}
 					preparing = reservation;
 					reserved = true;
 				} else if (!control.isStopRequested()) {
@@ -106,12 +113,66 @@ public final class MailSendRateLimiter implements SendingAllowance {
 	}
 
 	private long remainingWaitNanos(final Reservation reservation, final long now) {
-		if (preparing != null || waiters.peekFirst() != reservation) {
+		if (preparing != null) {
 			return Long.MAX_VALUE;
+		}
+		final long earlier = waitForEarlierRequest(reservation);
+		if (earlier > 0) {
+			return earlier;
 		}
 		final long messageWait = messages == null ? 0 : messages.remainingWaitNanos(1, now, allowBursts);
 		final long recipientWait = recipients == null ? 0 : recipients.remainingWaitNanos(reservation.recipientCount, now, allowBursts);
 		return Math.max(messageWait, recipientWait);
+	}
+
+	/**
+	 * A delayed sender keeps its place as soon as its original pool has room.
+	 * A younger sender can pass it while the pool is full, or when either time limit runs out.
+	 */
+	private long waitForEarlierRequest(final Reservation request) {
+		for (Reservation earlier : waiters) {
+			if (earlier == request) {
+				return 0;
+			}
+			if (earlier.poolWait == null) {
+				return Long.MAX_VALUE;
+			}
+			final long remaining = earlier.poolWait.precedenceNanos();
+			if (remaining > 0) {
+				return remaining;
+			}
+		}
+		throw new IllegalStateException("The waiting request no longer owns a place in the rate queue.");
+	}
+
+	private void yieldForPool(final Reservation reservation, final PoolWait wait) {
+		synchronized (monitor) {
+			if (preparing != reservation) {
+				throw new IllegalStateException("Only a live preparation turn can be returned to the rate queue.");
+			}
+			reservation.poolWait = requireNonNull(wait, "wait");
+			preparing = null;
+			monitor.notifyAll();
+		}
+	}
+
+	private boolean resumeAfterPool(final Reservation reservation, final MailSendControl control, final Runnable waitingForRate) {
+		final PoolWait resumed;
+		synchronized (monitor) {
+			if (reservation.finished || reservation.poolWait == null) {
+				throw new IllegalStateException("Only a request waiting for its pool can rejoin the rate queue.");
+			}
+			resumed = reservation.poolWait;
+			if (!resumed.tryRejoin()) {
+				// The opening disappeared, or the claim ended while its thread was waking.
+				monitor.notifyAll();
+				return false;
+			}
+			reservation.poolWait = null;
+		}
+		waitingForRate.run();
+		takeTurn(reservation, control, resumed);
+		return true;
 	}
 
 	private void waitForChange(final long nanos) {
@@ -128,7 +189,8 @@ public final class MailSendRateLimiter implements SendingAllowance {
 		}
 	}
 
-	void wakeWaiters() {
+	@Override
+	public void wakeWaiters() {
 		synchronized (monitor) {
 			monitor.notifyAll();
 		}
@@ -150,6 +212,7 @@ public final class MailSendRateLimiter implements SendingAllowance {
 			if (recipients != null) {
 				recipients.charge(reservation.recipientCount, now);
 			}
+			waiters.remove(reservation);
 			reservation.finished = true;
 			preparing = null;
 			monitor.notifyAll();
@@ -160,6 +223,7 @@ public final class MailSendRateLimiter implements SendingAllowance {
 		synchronized (monitor) {
 			if (!reservation.finished) {
 				waiters.remove(reservation);
+				reservation.poolWait = null;
 				if (preparing == reservation) {
 					preparing = null;
 				}
@@ -174,10 +238,23 @@ public final class MailSendRateLimiter implements SendingAllowance {
 		@Nullable private final MailSendRateLimiter owner;
 		private final int recipientCount;
 		private boolean finished;
+		@Nullable private PoolWait poolWait;
 
 		private Reservation(@Nullable final MailSendRateLimiter owner, final int recipientCount) {
 			this.owner = owner;
 			this.recipientCount = recipientCount;
+		}
+
+		@Override
+		public void yieldForPool(@NotNull final PoolWait wait) {
+			if (owner != null) {
+				owner.yieldForPool(this, wait);
+			}
+		}
+
+		@Override
+		public boolean resumeAfterPool(@NotNull final MailSendControl control, @NotNull final Runnable waitingForRate) {
+			return owner == null || owner.resumeAfterPool(this, control, waitingForRate);
 		}
 
 		@Override

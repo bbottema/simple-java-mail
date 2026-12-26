@@ -43,11 +43,16 @@ import java.util.concurrent.ExecutionException;
  */
 public interface Mailer extends AutoCloseable {
 	/**
-	 * Returns a fresh, content-free snapshot of this Mailer's built-in async executor, or empty for a caller-owned executor.
-	 * It includes estimated queued/active counts, effective limits, cumulative rejection reasons and shutdown state.
-	 * Connection pools and the standalone BatchTransportExecutor are separate resources; their activity is not included.
+	 * Use this to find out why a busy Mailer is turning work away. For example, the queue might look empty
+	 * while other callers hold places for reports they are still preparing. The snapshot shows those
+	 * reservations alongside waiting tasks, active workers, limits, rejection counts and shutdown state.
+	 * <p>
+	 * The counts are estimates for this Mailer's built-in executor alone. They exclude message content,
+	 * SMTP pool activity and work submitted to a standalone BatchTransportExecutor.
 	 *
-	 * @return Diagnostic activity snapshot; never use its estimates as a check-then-send admission guard.
+	 * @return a fresh snapshot, or empty if your application supplied the executor
+	 * @see Capacity#hasAsyncCapacity()
+	 * @see Async#sendReservation()
 	 * @see org.simplejavamail.api.mailer.config.AsyncExecutionConfig.Builder#withQueueCapacity(int)
 	 */
 	@NotNull
@@ -76,6 +81,19 @@ public interface Mailer extends AutoCloseable {
 	 * @return The same asynchronous view on every call, sharing this Mailer's resources and lifecycle with {@link #sync()}.
 	 */
 	@NotNull Async async();
+
+	/**
+	 * Find out when to take more work from your queue. You can check for room now or ask the Mailer
+	 * to {@link Capacity#listener() notify your dispatcher} when it has room again.
+	 * This lets you build a pull-based batch workflow around the queue your application already uses.
+	 * <p>
+	 * You can keep this view and share it across threads. Each check reads current availability.
+	 * Getting the view starts no workers and opens no connections.
+	 *
+	 * @return the same capacity view on every call, sharing this Mailer's resources and lifetime
+	 * @see Async#sendReservation()
+	 */
+	@NotNull Capacity capacity();
 
 	/**
 	 * Calling-thread operations on the owning Mailer. Failures are thrown directly, not wrapped in completion exceptions.
@@ -141,8 +159,8 @@ public interface Mailer extends AutoCloseable {
 		 * Connection/proxy cleanup completes before returning or throwing. Provider connection/read timeouts apply, not total send deadlines.
 		 * Failure to close an owned transport after a successful check has kind {@link MailFailureKind#CLEANUP};
 		 * an earlier setup failure remains primary, with any secondary cleanup failure suppressed. No submission receipt is produced.
-		 * Coordination uses the owning Mailer, shared with its asynchronous view and shutdown. Once shutdown begins, use a new Mailer
-		 * for further connection checks.
+		 * Connection tests and probes take turns on this Mailer. Shutdown lets a running check finish.
+		 * Use a new Mailer for further checks once shutdown begins.
 		 *
 		 * @throws MailException If connecting, authenticating or owned-resource cleanup fails.
 		 * @throws IllegalStateException If this Mailer has started shutting down.
@@ -173,7 +191,8 @@ public interface Mailer extends AutoCloseable {
 		 * <p>
 		 * Uses provider connection/read timeouts, not total mail-send deadlines. TLS metadata may be unavailable with custom provider/security hooks.
 		 * Advertised capabilities and successful connection setup prove neither future message acceptance nor delivery.
-		 * AUTH exchanges and raw exceptions are not exposed. Coordination uses the owning Mailer's connection-test/shutdown monitor.
+		 * AUTH exchanges and raw exceptions are not exposed. This probe waits for any earlier connection check
+		 * on the same Mailer. Shutdown can begin during the probe and waits for it to finish.
 		 *
 		 * @param authenticate Whether to use the configured password/authenticator or OAuth2 token provider.
 		 * @return Immutable facts after dedicated transport/proxy cleanup is attempted, including any connection/cleanup failure and earlier facts.
@@ -189,7 +208,31 @@ public interface Mailer extends AutoCloseable {
 	 */
 	interface Async {
 		/**
-		 * Schedules one email on this Mailer's executor, then selects its destination and applies that Mailer's templates and validation there.
+		 * Say it takes ten seconds to render an invoice. Reserve a place first so you can leave the job
+		 * in your outbox if the Mailer is already full.
+		 * <pre>{@code
+		 * var available = mailer.async().sendReservation().reserveIfAvailable();
+		 * if (available.isPresent()) {
+		 *     try (var place = available.get()) {
+		 *         track(place.sendMail(renderInvoice()));
+		 *     }
+		 * }
+		 * }</pre>
+		 * If rendering fails, try-with-resources gives the place back. If you send the invoice,
+		 * the Mailer uses the place you held for it. Other senders can still use SMTP connections
+		 * and sending allowance while you prepare the invoice.
+		 *
+		 * @return a fresh builder for requesting one place on this Mailer's built-in executor
+		 * @throws IllegalStateException if you supplied the send executor
+		 * @see CapacityListenerBuilder#onAdmissionGranted(java.util.function.Function)
+		 * @see CapacityListenerBuilder#onAdmissionGrantedWhenPoolHasRoom(java.util.function.Function)
+		 */
+		@NotNull SendReservationBuilder sendReservation();
+
+		/**
+		 * Send one email on this Mailer's executor. Your thread first generates the observation ID and creates any
+		 * per-send handlers. The send deadline starts after those hooks, before admission. The executor selects the
+		 * destination and applies that Mailer's templates and validation.
 		 * Admission may wait according to the queue policy. A direct/caller-runs executor can perform execution on the physical caller thread.
 		 * The completion covers preparation, admission, connection, submission and cleanup. Operational failures complete it exceptionally;
 		 * a null email is an immediate argument error. This method does not promise an immediate return.
@@ -207,15 +250,17 @@ public interface Mailer extends AutoCloseable {
 		 * Cancelled or expired queued tasks report on this Mailer's completion worker; offloaded callbacks use the configured observer executor.
 		 *
 		 * @param email The email to prepare and send.
-		 * @return The send handle; its completion carries the exact receipt or caller-facing failure.
+		 * @return The individual send handle. Use {@link MailSubmission#getOutcome()} to record the final outcome
+		 *         for this job, including any receipt available after a failure.
 		 * @throws IllegalArgumentException If {@code email} is {@code null}.
 		 * @see Sync#sendMail(Email)
 		 */
-		@NotNull MailSend<MailSubmissionReceipt> sendMail(Email email);
+		@NotNull MailSubmission sendMail(Email email);
 
 		/**
 		 * Schedules a whole sequential simple batch as one task, returning a completion-only send handle.
-		 * Admission may wait according to the queue policy. Preparation and lazy iteration happen on the worker, not the caller.
+		 * The queue policy can make admission wait. The executor starts preparation and reads the iterable
+		 * as it goes. A direct executor or a caller-runs policy can do that work on the calling thread.
 		 * Rejection or cancellation before execution does not open the iterable and produces no per-email outcomes.
 		 * <p>
 		 * Uses the shared-connection, first-failure and observer rules of {@link Sync#sendMailsInSimpleBatch(Iterable)}.
@@ -235,13 +280,15 @@ public interface Mailer extends AutoCloseable {
 		@NotNull MailSend<Void> sendMailsInSimpleBatch(Iterable<Email> emails);
 
 		/**
-		 * Schedules the SMTP health check described by {@link Sync#testConnection()} on this Mailer's executor.
-		 * Scheduling, connection and authentication failures complete the returned future exceptionally.
-		 * Executor rejection uses {@link MailSendRejectedException} with kind {@link MailFailureKind#CAPACITY}, retaining a
-		 * borrowed executor's original rejection as its cause. Other application failures retain their documented propagation.
-		 * Completion follows connection/proxy cleanup; this is not a send operation and does not use observers or total send deadlines.
-		 * If shutdown starts before the check runs, the future fails without opening a connection.
-		 * Cancelling the future does not abort socket I/O; configure provider connection/read timeouts.
+		 * Run the same health check as {@link Sync#testConnection()} on this Mailer's executor. The future completes
+		 * after cleanup and reports scheduling, connection or authentication failures.
+		 * <p>
+		 * A closing Mailer reports {@link IllegalStateException} before scheduling. If shutdown starts while the
+		 * check is queued, the check skips the connection. When the executor refuses a task, the future reports
+		 * {@link MailSendRejectedException} and retains the original rejection from a borrowed executor.
+		 * <p>
+		 * The check runs without send observers or a total send deadline. Cancelling the future cannot abort socket
+		 * I/O. Use the provider's connection and read timeouts to bound those waits.
 		 *
 		 * @return Completion of the full connection test, or its failure.
 		 */
@@ -257,7 +304,8 @@ public interface Mailer extends AutoCloseable {
 		/**
 		 * Schedules the dedicated connection inspection described by {@link Sync#probeConnection(boolean)}.
 		 * Connection failures are returned as safe reports; scheduling or Mailer-shutdown failures complete the future exceptionally.
-		 * Executor rejection follows {@link #testConnection()}: a {@link MailSendRejectedException} retains the original cause.
+		 * As with {@link #testConnection()}, a closing Mailer reports {@link IllegalStateException} before scheduling.
+		 * An executor rejection reports {@link MailSendRejectedException} and retains the original cause.
 		 * Timing in the report starts when execution begins, excluding executor queue time. Cancelling this future does not abort network I/O;
 		 * configure the provider's connection/read timeouts. No send observers or total send deadlines are involved.
 		 *
@@ -265,6 +313,68 @@ public interface Mailer extends AutoCloseable {
 		 * @return The report after dedicated transport/proxy cleanup is attempted.
 		 */
 		@NotNull CompletableFuture<SmtpConnectionReport> probeConnection(boolean authenticate);
+	}
+
+	/**
+	 * Check the Mailer's ability to accept asynchronous work and the SMTP pool's ability to supply
+	 * a connection independently. For example, a Mailer can still accept an invoice for preparation
+	 * while every SMTP connection is busy.
+	 *
+	 * @see Mailer#capacity()
+	 * @see Async#sendReservation()
+	 */
+	interface Capacity {
+		/**
+		 * Use this when you have more emails ready than you want to keep in memory. For example, a newsletter
+		 * dispatcher can stop reading its mailing list as soon as the Mailer runs out of room.
+		 * <p>
+		 * The built-in executor can accept another operation if a worker or a waiting place is available
+		 * and nobody is ahead of you. A cancelled send can still hold a place while it
+		 * {@link AsyncQueueSnapshot#getPendingCompletionCount() waits for reporting}.
+		 * With the default unbounded queue, even a busy Mailer can take more work
+		 * until it starts closing. Another caller can take the last place after you check. If preparing an
+		 * email is expensive, you can {@link Async#sendReservation() reserve a place} first.
+		 *
+		 * @return whether the built-in executor could admit a new operation immediately
+		 * @throws IllegalStateException if you supplied the send executor and control admission yourself
+		 * @see CapacityListenerBuilder#onAsyncCapacity(Runnable)
+		 */
+		boolean hasAsyncCapacity();
+
+		/**
+		 * Say login codes and newsletters share a queue. You can leave both in the queue while every SMTP
+		 * connection is busy, then pick the most urgent email when a pool has room.
+		 * <p>
+		 * This checks the eligible pools in the current cluster without opening a connection or advancing
+		 * the load balancer. A pool can report room before it has opened its first connection. Another sender
+		 * can get there first, and connection setup or sending limits can still delay your email.
+		 *
+		 * @return whether any eligible pool can reuse a connection or start opening one
+		 * @throws IllegalStateException if this Mailer sends without an SMTP pool
+		 * @see CapacityListenerBuilder#onPoolCapacity(Runnable)
+		 * @see CapacityListenerBuilder#onAdmissionGrantedWhenPoolHasRoom(java.util.function.Function)
+		 */
+		boolean hasPoolCapacity();
+
+		/**
+		 * Use this when you want the Mailer to wake your dispatcher as soon as it has room for more work.
+		 * For example, a newsletter service can wait for an SMTP pool to have room before fetching another
+		 * page of recipients.
+		 * <pre>{@code
+		 * var newsletters = mailer.capacity().listener()
+		 *     .onPoolCapacity(dispatcher::fillCapacity)
+		 *     .register();
+		 * }</pre>
+		 * Keep the {@link CapacityRegistration} so you can wake the dispatcher when new work arrives,
+		 * pause it during maintenance or close it when the campaign ends. If your outbox needs the handle
+		 * before the first callback, use {@link CapacityListenerBuilder#registerPaused()}, connect the
+		 * outbox and call {@link CapacityRegistration#resume()}.
+		 *
+		 * @return a fresh builder for immediate or paused registration
+		 * @see CapacityListenerBuilder#register()
+		 * @throws IllegalStateException if the Mailer has closed admission
+		 */
+		@NotNull CapacityListenerBuilder listener();
 	}
 
 	/**
@@ -284,7 +394,9 @@ public interface Mailer extends AutoCloseable {
 	 * Without configured failover, Simple Java Mail opens a dedicated connection outside the pool and closes it when the callback returns or fails.
 	 * With failover configured, initial acquisition follows that route and retains a lease from the selected pool when the batch-module is available;
 	 * otherwise it owns a direct connection. The callback runs once, pinned to that connection. Cleanup releases or invalidates a lease rather than
-	 * necessarily closing its socket. The lease counts against pool capacity throughout the callback, including application work between sends.
+	 * necessarily closing its socket. A live lease counts against pool capacity even during application work between sends.
+	 * If a deadline aborts the pooled connection just as the server accepts an email, that receipt still stands.
+	 * Leave the callback and open a new connection for the remaining emails. The sender rejects further calls on the aborted lease.
 	 * Do not wait inside the callback for an independent send that needs the same exhausted pool; use this callback's sender or finish the scope first.
 	 * The delegate does not queue emails and does not run asynchronously. Each {@link MailSender#sendMail(Email)} call
 	 * applies the same defaults, validation, MIME conversion, and transport mode behavior as {@link Sync#sendMail(Email)}.
@@ -319,6 +431,8 @@ public interface Mailer extends AutoCloseable {
 	 * <p>
 	 * The supplied Email is not changed. A later send prepares a composed message again, so generated dates, MIME boundaries, Message-IDs and
 	 * cryptographic output can differ unless the caller fixes those inputs. Exact email is the exception: its authoritative bytes remain identical.
+	 * To keep the version you inspected for a later send, pass the full rehearsal to
+	 * {@link org.simplejavamail.api.integration.MailIntegration#finalizeForQueue(MailRehearsal) mail.integration().finalizeForQueue(rehearsal)}.
 	 * <p>
 	 * Rehearsal and validation remain available while this Mailer is closing and after it has closed. Each preparation retains this Mailer's
 	 * rules and a stable view of its MIME settings. Open calls observe effective Session settings; calls during or after shutdown use the view
@@ -437,7 +551,20 @@ public interface Mailer extends AutoCloseable {
 	 * New sends are rejected, accepted sends are drained, and connection pools close afterwards. This includes blocking sends and this Mailer's sends on
 	 * a caller-owned executor, but not arbitrary work on that executor. Inspect individual completions for their results; a successful close does not
 	 * mean every email succeeded. Inline observers and observer handoffs are drained; offloaded callbacks are not. Graceful close is not cancellation.
-	 * Do not call this blocking method from a send operation or inline observer: it would wait for itself and is rejected.
+	 * A running connection test or probe also finishes before cleanup. Calling this blocking method
+	 * from a send, an inline observer or a running connection check on this Mailer would wait for itself and is rejected.
+	 * The same protection applies when closing a parent would shut down the privately owned Mailer doing the work.
+	 * <p>
+	 * Suppose another Mailer borrows this Mailer's built-in executor. If you close the borrower from a worker, its queued sends
+	 * may need that very worker. Simple Java Mail refuses a blocking wait that would use the last worker needed by a borrower
+	 * or make callbacks on that executor wait on one another. From a callback, use {@link #closeAsync()} and return.
+	 * Wait for cleanup on an independent thread, especially when a retry or a custom executor can introduce other dependencies.
+	 * <p>
+	 * A connection pool might call your code while registering its workers, obtaining a token or checking
+	 * or closing a connection. Another Mailer may need the same pool to finish an accepted send.
+	 * In these callbacks, call {@link #closeAsync()} and return, even if you are shutting down a different
+	 * Mailer. If shutdown has already finished, {@code close()} reports its result immediately.
+	 * <p>
 	 * Rehearsal and validation remain available during and after shutdown and do not add accepted send work. Application work explicitly placed
 	 * on the owned executor, or inside an accepted send, retains that enclosing lifetime and its existing self-wait guard.
 	 * <p>
@@ -446,7 +573,8 @@ public interface Mailer extends AutoCloseable {
 	 *
 	 * @throws ExecutionException If resource cleanup fails; the original failure is retained as the cause.
 	 * @throws InterruptedException If the calling thread is interrupted while waiting. Shutdown continues; interruption does not mean cleanup is complete.
-	 * @throws IllegalStateException If a send operation or this Mailer's owned worker would wait for its own shutdown.
+	 * @throws IllegalStateException If the caller would wait for its own shutdown, the shared executor cannot safely accept
+	 * the wait, or a connection pool callback tries to start or wait for unfinished shutdown.
 	 * @see <a href="https://www.simplejavamail.org/sending-and-execution.html#section-mailer-lifecycle">Mailer lifecycle and resource ownership</a>
 	 */
 	@Override
@@ -456,7 +584,8 @@ public interface Mailer extends AutoCloseable {
 	 * Gracefully closes this Mailer without waiting for its accepted sends and resource cleanup to finish.
 	 * <p>
 	 * The returned future represents draining this Mailer's accepted sends (including those on a caller-owned executor), observer handoffs, and
-	 * connection-pool cleanup. It also waits for termination of the built-in executor. New sends are rejected as soon as shutdown begins; running
+	 * connection-pool cleanup. It also waits for any running connection check and termination of the built-in executor.
+	 * A queued check that reaches the Mailer after shutdown begins fails before connecting. New sends are rejected as soon as shutdown begins; running
 	 * work is not cancelled. A supplied executor is never shut down. Offloaded observer callbacks and their downstream processing are not awaited.
 	 * It is safe to initiate cleanup from a Mailer worker, but do not wait for the returned future there: that would wait for the current task itself.
 	 * Rehearsal and validation remain available and do not delay this cleanup unless application code runs them inside work this Mailer already owns.

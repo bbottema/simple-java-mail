@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.simplejavamail.mailer.internal.ConnectionRecovery.ConnectionFailurePublication.FIRST_INCIDENT;
 import static org.simplejavamail.mailer.internal.ConnectionRecovery.ConnectionFailurePublication.IGNORED;
 
@@ -20,6 +21,43 @@ class ConnectionRecoveryOwnershipTest {
 	private final FailoverPolicy policy = FailoverPolicy.builder().withPrimaryRecheckInterval(Duration.ofNanos(10))
 			.withPrimaryRecheckBackoff(2, Duration.ofNanos(100)).build();
 	private final ConnectionSetupFailure refused = new ConnectionSetupFailure(new ConnectException("fixture refusal"));
+
+	@Test
+	void onlyTheWinnerCanObserveARecheckAndItCarriesNoSkipReason() {
+		try (var winner = failedDestinationDueForRecheck(); var competing = recovery.openVisit(policy)) {
+			assertThat(winner.skipped).as("an admitted recheck has no skip reason").isNull();
+			assertThat(competing.skipped.latest).isSameAs(refused);
+			assertThatThrownBy(competing::observeConnection)
+					.isInstanceOf(IllegalStateException.class);
+			assertThat(winner.observeConnection().recordSuccessfulConnection()).isTrue();
+		}
+	}
+
+	@Test
+	void aLateCallerCannotAnnounceAnotherVisitsRemedy() {
+		try (var late = recovery.openVisit(policy)) {
+			final var old = late.observeConnection();
+			try (var current = failedDestinationDueForRecheck()) {
+				assertThat(old.recordFailedConnection(refused)).isEqualTo(IGNORED);
+				assertThat(late.checkContinuation(policy, refused, null)).isNull();
+				current.observeConnection().recordFailedConnection(refused);
+				assertThat(recovery.markFailoverReported(current.checkContinuation(policy, refused, null))).isTrue();
+			}
+		}
+	}
+
+	@Test
+	void independentFailureDoesNotSpendTheOwnersBackoffStep() {
+		try (var owner = failedDestinationDueForRecheck()) {
+			recovery.observeConnection().recordFailedConnection(refused);
+			final var first = owner.observeConnection();
+			first.recordFailedConnection(refused);
+			assertThat(first.recordFailedConnection(refused)).isEqualTo(IGNORED);
+			clock.set(15);
+			owner.observeConnection().recordFailedConnection(refused);
+		}
+		assertThat(recovery.eligibility(policy).remainingDelayNanos()).isEqualTo(20);
+	}
 
 	@ParameterizedTest
 	@ValueSource(strings = {"012", "021", "102", "120", "201", "210"})
@@ -76,7 +114,7 @@ class ConnectionRecoveryOwnershipTest {
 			assertThat(recovery.allowsBackgroundConnections()).isFalse();
 		}
 		try (ConnectionRecovery.ConnectionRecoveryVisit replacement = recovery.openVisit(policy)) {
-			assertThat(replacement.shouldAttemptConnection).isTrue();
+			assertThat(replacement.shouldAttemptConnection()).isTrue();
 		}
 	}
 
@@ -87,7 +125,7 @@ class ConnectionRecoveryOwnershipTest {
 		assertThat(older.observeConnection().recordFailedConnection(refused)).isEqualTo(FIRST_INCIDENT);
 		clock.set(20);
 		try (ConnectionRecovery.ConnectionRecoveryVisit replacement = recovery.openVisit(policy)) {
-			assertThat(replacement.shouldAttemptConnection).isTrue();
+			assertThat(replacement.shouldAttemptConnection()).isTrue();
 			final ConnectionRecovery.ConnectionRecoveryObservation current = replacement.observeConnection();
 			older.close();
 			assertThat(current.recordSuccessfulConnection()).isTrue();
@@ -104,8 +142,8 @@ class ConnectionRecoveryOwnershipTest {
 	private void assertEligible() {
 		assertThat(recovery.allowsBackgroundConnections()).isTrue();
 		try (ConnectionRecovery.ConnectionRecoveryVisit next = recovery.openVisit(policy)) {
-			assertThat(next.shouldAttemptConnection).isTrue();
-			assertThat(next.cachedFailure).isNull();
+			assertThat(next.shouldAttemptConnection()).isTrue();
+			assertThat(next.skipped).isNull();
 		}
 	}
 }

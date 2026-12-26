@@ -1,5 +1,6 @@
 package org.simplejavamail.mailer.internal;
 
+import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.mailer.MailSender;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
@@ -7,10 +8,9 @@ import org.simplejavamail.api.mailer.MailSubmissionReceipt;
 /** Guards callback-owned connection access without holding a monitor during sending or application code. */
 final class ScopedMailSender implements MailSender {
 
-	private final MailSender delegate;
 	private final Thread callbackThread = Thread.currentThread();
-	// Only the callback thread reads or changes this flag; other threads are rejected before accessing it.
-	private boolean active = true;
+	// Only the callback thread can use or retire the delegate. An escaped sender must not retain the route.
+	@Nullable private MailSender delegate;
 
 	ScopedMailSender(final MailSender delegate) {
 		this.delegate = delegate;
@@ -19,16 +19,12 @@ final class ScopedMailSender implements MailSender {
 	/** @see MailSender#sendMail(Email) */
 	@Override
 	public MailSubmissionReceipt sendMail(final Email email) {
-		verifyUsable();
-		return delegate.sendMail(email);
-	}
-
-	private void verifyUsable() {
 		verifyCallbackThread();
-		if (!active) {
+		if (delegate == null) {
 			throw new IllegalStateException("This withOpenConnection callback has ended, so its sender can no longer be used. "
 					+ "Send through the Mailer or open a new withOpenConnection callback instead.");
 		}
+		return delegate.sendMail(email);
 	}
 
 	private void verifyCallbackThread() {
@@ -40,6 +36,6 @@ final class ScopedMailSender implements MailSender {
 
 	void endCallback() {
 		verifyCallbackThread();
-		active = false;
+		delegate = null;
 	}
 }

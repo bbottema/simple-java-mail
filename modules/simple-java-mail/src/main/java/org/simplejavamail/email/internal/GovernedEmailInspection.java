@@ -1,5 +1,6 @@
 package org.simplejavamail.email.internal;
 
+import jakarta.mail.Message.RecipientType;
 import org.simplejavamail.api.email.AttachmentResource;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailInspection;
@@ -26,6 +27,20 @@ import java.util.function.Predicate;
 public final class GovernedEmailInspection {
     private GovernedEmailInspection() { }
 
+    /** Resolve once. A send finishing during template selection can change both the ID and its inspection. */
+    public static void selectMessageId(final InternalEmailPopulatingBuilder target, final Email provided,
+            final Email defaults, final Email overrides) {
+        final InternalEmail.MessageIdentity submitted = provided == null ? null : InternalEmail.requireInternalEmail(provided).messageIdentity();
+        final ConfigurationResolution<String> choice = EmailConfigurationResolver.scalar(provided, defaults, overrides, EmailProperty.ID,
+                email -> email == provided ? submitted.getId() : email.getId());
+        target.fixingMessageId(choice.valueOrNull());
+        if (submitted != null && (choice.getSelected() == null || choice.getSelected().getOrigin().getKind() == ConfigurationOrigin.Kind.SUBMITTED)) {
+            final ReceivedEmailInspection current = ReceivedEmailInspection.copyOf(target.getSelectionInspection(),
+                    target.getAttachments().size(), target.getEmbeddedImages().size());
+            target.retainSelectionInspection(current.toBuilder().id(submitted.getInspection().getId()).build());
+        }
+    }
+
     public static void restoreReceivedAssociations(final InternalEmailPopulatingBuilder target, final Email provided,
             final Email defaults, final Email overrides, final Map<EmailProperty, CollectionSelection<?>> collections,
             final Predicate<EmailProperty> forcedReplacement) {
@@ -42,13 +57,15 @@ public final class GovernedEmailInspection {
         if (retains(provided, defaults, overrides, EmailProperty.SUBJECT, Email::getSubject, forcedReplacement)) selected.subject(history.getSubject());
         if (retains(provided, defaults, overrides, EmailProperty.FROM_RECIPIENT, Email::getFromRecipient, forcedReplacement)) selected.fromRecipient(history.getFromRecipient());
         if (retains(provided, defaults, overrides, EmailProperty.BOUNCETO_RECIPIENT, Email::getBounceToRecipient, forcedReplacement)) selected.bounceToRecipient(history.getBounceToRecipient());
-        if (retains(provided, defaults, overrides, EmailProperty.ID, Email::getId, forcedReplacement)) selected.id(history.getId());
         if (retains(provided, defaults, overrides, EmailProperty.SENT_DATE, Email::getSentDate, forcedReplacement)) selected.sentDate(history.getSentDate());
         final Email calendarSource = EmailConfigurationResolver.calendarSource(provided, defaults, overrides);
         if (!forcedReplacement.test(EmailProperty.CALENDAR_TEXT) && (calendarSource == null || calendarSource == provided)) selected.calendar(history.getCalendar());
         if (unchanged(collections.get(EmailProperty.TO_RECIPIENTS), provided.getToRecipients().size(), EmailProperty.TO_RECIPIENTS, forcedReplacement)) selected.toRecipients(history.getToRecipients());
         if (unchanged(collections.get(EmailProperty.CC_RECIPIENTS), provided.getCcRecipients().size(), EmailProperty.CC_RECIPIENTS, forcedReplacement)) selected.ccRecipients(history.getCcRecipients());
-        if (unchanged(collections.get(EmailProperty.BCC_RECIPIENTS), provided.getBccRecipients().size(), EmailProperty.BCC_RECIPIENTS, forcedReplacement)) selected.bccRecipients(history.getBccRecipients());
+        if (sameBccCount(target, provided) && unchanged(collections.get(EmailProperty.BCC_RECIPIENTS),
+                provided.getBccRecipients().size(), EmailProperty.BCC_RECIPIENTS, forcedReplacement)) {
+            selected.bccRecipients(history.getBccRecipients());
+        }
         if (unchanged(collections.get(EmailProperty.REPLYTO_RECIPIENT), provided.getReplyToRecipients().size(), EmailProperty.REPLYTO_RECIPIENT, forcedReplacement)) selected.replyToRecipients(history.getReplyToRecipients());
         restoreAttachments(selected, current, history, collections.get(EmailProperty.ATTACHMENTS));
         restoreImages(selected, current, history, collections.get(EmailProperty.EMBEDDED_IMAGES));
@@ -87,6 +104,12 @@ public final class GovernedEmailInspection {
         return recipients.isEmpty() ? null : recipients;
     }
 
+    // An inherited archive can add a Bcc after selection even when this Mailer has no locks of its own.
+    private static boolean sameBccCount(final InternalEmailPopulatingBuilder target, final Email provided) {
+        return target.getRecipients().stream().filter(recipient -> recipient.getType() == RecipientType.BCC).count()
+                == provided.getBccRecipients().size();
+    }
+
     /** Lock application rebuilds recipient lists even when only an unrelated policy is active. */
     public static void restoreUntouchedRecipientsAfterLocks(final InternalEmailPopulatingBuilder target, final Email provided,
             final Predicate<EmailProperty> forcedReplacement) {
@@ -95,7 +118,7 @@ public final class GovernedEmailInspection {
                 target.getAttachments().size(), target.getEmbeddedImages().size()).toBuilder();
         if (!forcedReplacement.test(EmailProperty.TO_RECIPIENTS)) selected.toRecipients(history.getToRecipients());
         if (!forcedReplacement.test(EmailProperty.CC_RECIPIENTS)) selected.ccRecipients(history.getCcRecipients());
-        if (!forcedReplacement.test(EmailProperty.BCC_RECIPIENTS)) selected.bccRecipients(history.getBccRecipients());
+        if (!forcedReplacement.test(EmailProperty.BCC_RECIPIENTS) && sameBccCount(target, provided)) selected.bccRecipients(history.getBccRecipients());
         if (!forcedReplacement.test(EmailProperty.REPLYTO_RECIPIENT)) selected.replyToRecipients(history.getReplyToRecipients());
         target.retainSelectionInspection(selected.build());
     }

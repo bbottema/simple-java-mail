@@ -14,17 +14,21 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.MailException;
 import org.simplejavamail.api.email.Email;
+import org.simplejavamail.api.internal.batchsupport.PoolCallbackScope;
 import org.simplejavamail.api.internal.batchsupport.SelectedPoolTransport;
 import org.simplejavamail.api.internal.batchsupport.SendingAllowance;
 import org.simplejavamail.api.mailer.AsyncQueueRejectionReason;
 import org.simplejavamail.api.mailer.AsyncQueueSnapshot;
+import org.simplejavamail.api.mailer.CapacityListenerBuilder;
 import org.simplejavamail.api.mailer.MailRehearsal;
 import org.simplejavamail.api.mailer.MailSend;
 import org.simplejavamail.api.mailer.MailSendRejectedException;
 import org.simplejavamail.api.mailer.MailSendResultObserver;
+import org.simplejavamail.api.mailer.MailSubmission;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.OpenConnectionCallback;
+import org.simplejavamail.api.mailer.SendReservationBuilder;
 import org.simplejavamail.api.mailer.SmtpConnectionReport;
 import org.simplejavamail.api.mailer.config.EmailGovernance;
 import org.simplejavamail.api.mailer.config.OperationalConfig;
@@ -36,26 +40,25 @@ import org.simplejavamail.config.SimpleJavaMailConfig;
 import org.simplejavamail.converter.internal.mimemessage.SpecializedMimeMessageProducer;
 import org.simplejavamail.email.internal.InternalEmail;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
+import org.simplejavamail.internal.modules.BatchModule;
 import org.simplejavamail.internal.telemetry.MailSendTelemetryBridge;
 import org.simplejavamail.internal.util.MailTransportLifecycleResolver;
 import org.simplejavamail.internal.util.PropertyDiagnosticText;
 import org.simplejavamail.internal.util.concurrent.AsyncOperationHelper;
 import org.simplejavamail.internal.util.concurrent.MailSendControl;
-import org.simplejavamail.internal.util.concurrent.NamedRunnable;
 import org.simplejavamail.mailer.internal.ratelimit.FactorySendingLimits;
 import org.simplejavamail.mailer.internal.ratelimit.MailSendRateLimiter;
 import org.simplejavamail.mailer.internal.util.SmtpAuthenticator;
-import org.simplejavamail.mailer.internal.util.TransportRunner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.InetSocketAddress;
-import java.util.Collections;
 import java.util.Map;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
@@ -67,6 +70,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import static java.lang.String.format;
+import static java.util.Objects.requireNonNull;
 import static org.simplejavamail.api.mailer.config.TransportStrategy.SMTP;
 import static org.simplejavamail.api.mailer.config.TransportStrategy.SMTP_OAUTH2;
 import static org.simplejavamail.api.mailer.config.TransportStrategy.SMTP_TLS;
@@ -122,6 +126,7 @@ public class MailerImpl implements Mailer {
 	@NotNull
 	private final MailSendObserverNotifier mailSendObserverNotifier;
 	private final MailSendOperations mailSendOperations;
+	private final CapacityDispatcher capacityDispatcher;
 	private final RehearsalSessionContext rehearsalSessionContext;
 	private final MailSendRateLimiter sendingLimits;
 	private final FactoryMailerRuntime.Definition definition;
@@ -129,12 +134,15 @@ public class MailerImpl implements Mailer {
 	@Nullable private final MailerImpl failoverMailer;
 	private final boolean ownsFailoverMailer;
 	private final DestinationConnectionObserver connectionObserver;
+	@Nullable private final BatchModule poolModule;
 	private final SessionOwner sessionOwner = new SessionOwner(this);
 
 	private final Sync synchronousView = new SynchronousView();
 	private final Async asynchronousView = new AsynchronousView();
+	private final Capacity capacityView = new CapacityView();
+	private final Object connectionCheckLock = new Object();
 
-	@Nullable private CompletableFuture<Void> shutdownFuture;
+	@Nullable private volatile CompletableFuture<Void> shutdownFuture;
 
 	/** Reserve all live allowance rules before constructing the validated owned route. */
 	static MailerImpl construct(final ValidatedMailerPlan plan) {
@@ -177,11 +185,16 @@ public class MailerImpl implements Mailer {
 
 	/** Captures observer registrations and binds the already-resolved telemetry permission; no progress dispatcher is started here. */
 	private static MailSendObserverNotifier bindObserverNotifier(final CapturedMailerInputs inputs, final MailerOperationalSettings settings) {
-		return MailSendObserverNotifier.builder().handlers(inputs.getHandlers()).handlersFactory(inputs.getHandlersFactory())
-				.idGenerator(inputs.getIdGenerator()).loggingOnly(settings.isTransportModeLoggingOnly())
-				.telemetry(MailSendTelemetryRecorder.bind(settings.getTelemetryConfig().getIntegration(),
-						Boolean.TRUE.equals(settings.getTelemetryConfig().getEnabled()),
-						Boolean.TRUE.equals(settings.getTelemetryConfig().getSmtpEndpointAttributes()))).build();
+		final var telemetry = settings.getTelemetryConfig();
+		return MailSendObserverNotifier.builder()
+				.handlers(inputs.getHandlers())
+				.handlersFactory(inputs.getHandlersFactory())
+				.idGenerator(inputs.getIdGenerator())
+				.loggingOnly(settings.isTransportModeLoggingOnly())
+				.telemetry(MailSendTelemetryRecorder.bind(telemetry.getIntegration(),
+						Boolean.TRUE.equals(telemetry.getEnabled()),
+						Boolean.TRUE.equals(telemetry.getSmtpEndpointAttributes())))
+				.build();
 	}
 
 
@@ -235,13 +248,15 @@ public class MailerImpl implements Mailer {
 			this.session = session;
 			this.rehearsalSessionContext = new RehearsalSessionContext(session, SESSION_OWNER);
 			this.operationalConfig = operationalConfig;
-			this.connectionObserver = new DestinationConnectionObserver(definition.recovery, describeDestination(definition, serverConfig),
-					supportsBackgroundConnectionSetup());
+			this.poolModule = usesSmtpConnection() && ModuleLoader.batchModuleAvailable() ? ModuleLoader.loadBatchModule() : null;
 			final TransportStrategy effectiveTransportStrategy = sessionSettings.getTransportStrategy();
 			final LockedSmtpConfiguration lockedSmtpConfiguration = new LockedSmtpConfiguration(factoryConfig, serverConfig, proxyConfig,
 					operationalConfig, effectiveTransportStrategy, sessionSettings.copyEffectiveProperties());
 			this.mailSendObserverNotifier = observerNotifier;
 			this.mailSendOperations = new MailSendOperations(operationalConfig);
+			this.capacityDispatcher = new CapacityDispatcher(this);
+			this.connectionObserver = new DestinationConnectionObserver(definition.recovery, mailSendOperations,
+					describeDestination(definition, serverConfig), supportsBackgroundConnectionSetup());
 			this.sendingLimits = allowance.reservation.limiter();
 			allowance.mailer = this;
 			allowance.ownsSession = ownsSession;
@@ -542,10 +557,30 @@ public class MailerImpl implements Mailer {
 
 
 	private void initCluster(@NotNull final Session session, @NotNull final OperationalConfig operationalConfig, final SendingAllowance allowance) {
-		if (operationalConfig.getCustomMailer() == null && ModuleLoader.batchModuleAvailable()) {
-			ModuleLoader.loadBatchModule().registerToCluster(operationalConfig, operationalConfig.getClusterKey(), session,
+		if (supportsPoolCapacity()) {
+			poolModule().registerToCluster(operationalConfig, operationalConfig.getClusterKey(), session,
 					allowance, connectionObserver, OAuth2AccessTokenResolver.captureAccessTokenProvider(session));
 		}
+	}
+
+	MailSendOperations operations() {
+		return mailSendOperations;
+	}
+
+	MailSendAdmission requireAdmission() {
+		if (!ownsMailSendExecutor()) {
+			throw new IllegalStateException("Your executor controls admission. Use the built-in executor to check or reserve a place.");
+		}
+		return ((MailSendExecutor) operationalConfig.getExecutorService()).admission;
+	}
+
+	boolean supportsPoolCapacity() {
+		return poolModule != null;
+	}
+
+	/** The module that owns this Mailer's registration also owns every observation of it. */
+	BatchModule poolModule() {
+		return requireNonNull(poolModule, "This Mailer has no SMTP pool");
 	}
 
 	/** @see Mailer#sync() */
@@ -562,44 +597,76 @@ public class MailerImpl implements Mailer {
 		return asynchronousView;
 	}
 
+	/** @see Mailer#capacity() */
+	@Override
+	@NotNull
+	public Capacity capacity() {
+		return capacityView;
+	}
+
 	/** @see Mailer.Sync#testConnection() */
-	private synchronized void testConnectionSynchronously() {
-		ensureConnectionTestAllowed();
-		SessionBasedEmailToMimeMessageConverter.verifySelectedSession(session, session);
-		new TestConnectionClosure(operationalConfig, session).run();
+	private void testConnectionSynchronously() {
+		withConnectionCheck("testing", () -> {
+			new TestConnectionClosure(operationalConfig, session).run();
+			return null;
+		});
 	}
 
 	/** @see Mailer.Async#testConnection() */
 	private CompletableFuture<Void> testConnectionAsynchronously() {
-		try {
-			ensureConnectionTestAllowed();
-			// Hand off outside the Mailer monitor: the executor may wait for its worker, which rechecks shutdown under that monitor.
-			return executeMailOperationAsync("testSMTPConnection process", this::testConnectionSynchronously);
-		} catch (RuntimeException failure) {
-			return failedConnectionCheckAdmission(failure);
+		return scheduleConnectionCheck("testing", () -> {
+			testConnectionSynchronously();
+			return null;
+		});
+	}
+
+	private void ensureConnectionTestAllowed(final String action) {
+		if (mailSendOperations.isClosing()) {
+			throw closedConnectionCheck(action);
 		}
 	}
 
-	private synchronized void ensureConnectionTestAllowed() {
-		if (shutdownFuture != null) {
-			throw new IllegalStateException("This Mailer is shutting down. Build a new Mailer before testing another connection.");
+	private static IllegalStateException closedConnectionCheck(final String action) {
+		return new IllegalStateException("This Mailer is shutting down. Build a new Mailer before " + action + " another connection.");
+	}
+
+	// Serialize checks without blocking admission or shutdown on network I/O. Only a check
+	// that actually starts owns a scope, including on an application executor.
+	private <T> T withConnectionCheck(final String action, final Supplier<T> check) {
+		ensureConnectionTestAllowed(action);
+		synchronized (connectionCheckLock) {
+			try (MailSendOperations.Scope scope = mailSendOperations.tryOpenScope()) {
+				if (scope == null) {
+					throw closedConnectionCheck(action);
+				}
+				return mailSendOperations.withinOperation(() -> {
+					SessionBasedEmailToMimeMessageConverter.verifySelectedSession(session, session);
+					return check.get();
+				});
+			}
 		}
 	}
 
 	/** @see Mailer.Sync#probeConnection(boolean) */
-	private synchronized SmtpConnectionReport probeConnectionSynchronously(final boolean authenticate) {
-		// Lock the owning Mailer so shutdown cannot retire its resources while a probe is running.
-		if (shutdownFuture != null) {
-			throw new IllegalStateException("This Mailer is shutting down. Build a new Mailer before probing another connection.");
-		}
-		SessionBasedEmailToMimeMessageConverter.verifySelectedSession(session, session);
-		return SmtpConnectionProbe.probe(session, operationalConfig, authenticate);
+	private SmtpConnectionReport probeConnectionSynchronously(final boolean authenticate) {
+		return withConnectionCheck("probing", () -> SmtpConnectionProbe.probe(session, operationalConfig, authenticate));
 	}
 
 	/** @see Mailer.Async#probeConnection(boolean) */
 	private CompletableFuture<SmtpConnectionReport> probeConnectionAsynchronously(final boolean authenticate) {
+		return scheduleConnectionCheck("probing", () -> probeConnectionSynchronously(authenticate));
+	}
+
+	private <T> CompletableFuture<T> scheduleConnectionCheck(final String action, final Supplier<T> check) {
 		try {
-			return CompletableFuture.supplyAsync(() -> probeConnectionSynchronously(authenticate), operationalConfig.getExecutorService());
+			ensureConnectionTestAllowed(action);
+			// As with a send, the thread factory or executor can call back into close() during handoff.
+			return mailSendOperations.withinOperation(() -> {
+				final ExecutorService executor = operationalConfig.getExecutorService();
+				return executor instanceof MailSendExecutor
+						? ((MailSendExecutor) executor).submitConnectionCheck(check)
+						: CompletableFuture.supplyAsync(check, executor);
+			});
 		} catch (RuntimeException failure) {
 			return failedConnectionCheckAdmission(failure);
 		}
@@ -618,7 +685,7 @@ public class MailerImpl implements Mailer {
 	private MailSubmissionReceipt sendMailSynchronously(final Email userProvidedEmail) {
 		final Email checkedEmail = verifyNonnull(userProvidedEmail);
 		final MailSendAttempt attempt = mailSendObserverNotifier.beginAttempt(checkedEmail);
-		final MailSendOperation<MailSubmissionReceipt> operation = beginEmailOperation(attempt);
+		final MailSendOperation<MailSubmissionReceipt> operation = mailSendOperations.beginEmail(attempt);
 		attempt.readyForAdmission();
 		return operation.executeSync(() -> executeEmailSend(checkedEmail, attempt, operation));
 	}
@@ -627,36 +694,21 @@ public class MailerImpl implements Mailer {
 	 * @see Mailer.Async#sendMail(Email)
 	 */
 	@NotNull
-	private MailSend<MailSubmissionReceipt> sendMailAsynchronously(final Email userProvidedEmail) {
+	MailSubmission sendMailAsynchronously(final Email userProvidedEmail, @Nullable final MailSendAdmission.Place place) {
 		final Email checkedEmail = verifyNonnull(userProvidedEmail);
+		final MailSubmissionImpl.Snapshot outcome = new MailSubmissionImpl.Snapshot();
 		final MailSendAttempt attempt;
-		try {
-			attempt = mailSendObserverNotifier.beginAttempt(checkedEmail);
-		} catch (RuntimeException failure) {
-			return new MailSend<>(AsyncOperationHelper.failedFuture(failure), () -> { });
-		}
-		attempt.diagnostics().useAsyncScheduling();
 		final MailSendOperation<MailSubmissionReceipt> operation;
 		try {
-			operation = beginEmailOperation(attempt);
+			attempt = mailSendObserverNotifier.beginSubmission(checkedEmail, outcome);
+			attempt.diagnostics().useAsyncScheduling();
+			operation = mailSendOperations.beginAsyncEmail(attempt);
 		} catch (final RuntimeException failure) {
-			return new MailSend<>(AsyncOperationHelper.failedFuture(failure), () -> { });
+			return new MailSubmissionImpl(AsyncOperationHelper.failedFuture(failure), () -> { }, outcome);
 		}
 		attempt.readyForAdmission();
-		operation.schedule(() -> executeEmailSend(checkedEmail, attempt, operation));
-		return operation.handle();
-	}
-
-	private MailSendOperation<MailSubmissionReceipt> beginEmailOperation(final MailSendAttempt attempt) {
-		try {
-			final MailSendOperation<MailSubmissionReceipt> operation = mailSendOperations.begin(attempt::completeSuccessfully, attempt::completeWithFailure);
-			attempt.attachControl(operation.control());
-			operation.observeWith(attempt);
-			return operation;
-		} catch (RuntimeException failure) {
-			attempt.completeWithFailure(failure);
-			throw failure;
-		}
+		operation.schedule(() -> executeEmailSend(checkedEmail, attempt, operation), place, attempt);
+		return new MailSubmissionImpl(operation.completion(), operation.control()::requestCancellation, outcome);
 	}
 
 	private void validateDeadlineSupport() {
@@ -680,7 +732,7 @@ public class MailerImpl implements Mailer {
 		final MailSendControl control = operation.control();
 		attempt.started();
 		try {
-			final ReadyMailSend ready = new MailConnectionRoute<>(this, attempt.diagnostics(), control,
+			final ReadyMailSend ready = new MailConnectionRoute<>(this, attempt, control,
 					(destination, selected, stages) -> ReadyMailSend.prepare(this, destination, selected, stages, originalEmail, attempt, control)).execute();
 			if (!ready.supportsAutomaticRetry()) {
 				return ready.sendAndClose();
@@ -693,7 +745,7 @@ public class MailerImpl implements Mailer {
 				throw failure;
 			}
 		} catch (RuntimeException failure) {
-			throw control.translateFailure(failure);
+			throw attempt.translateSubmissionFailure(control, failure);
 		}
 	}
 
@@ -777,14 +829,14 @@ public class MailerImpl implements Mailer {
 				destination.operationalConfig.isClientValidationWarningsOnly());
 	}
 
-	<T> T withDelegatedOperation(final MailerImpl initiator, final Supplier<T> work) {
-		try (MailSendOperations.Scope ignored = this == initiator ? null : mailSendOperations.openScope()) {
+	<T> T withDelegatedOperation(final Supplier<T> work) {
+		try (MailSendOperations.Scope ignored = mailSendOperations.openScope()) {
 			return mailSendOperations.withinOperation(work);
 		}
 	}
 
 	MailSendOperations.Scope retainDelegatedScope() {
-		return mailSendOperations.openScope();
+		return mailSendOperations.retainCurrentScope();
 	}
 
 	<T> T withinDelegatedExecution(final Supplier<T> work) {
@@ -830,29 +882,35 @@ public class MailerImpl implements Mailer {
 	@Nullable
 	Integer logicalPort() {
 		if (serverConfig != null) {
-			return serverConfig.getPort();
+			return MailSendDiagnosticsRecorder.knownPort(serverConfig.getPort());
 		}
 		final String protocol = session.getProperty("mail.transport.protocol");
 		if (protocol == null) { return null; }
 		final String propertyName = "mail." + protocol + ".port";
 		final Integer port = ConnectionPropertyValues.integerValue(
 				ConnectionPropertyValues.visibleValue(session.getProperties(), propertyName));
-		return port != null && port >= 1 && port <= 65535 ? port : null;
+		return MailSendDiagnosticsRecorder.knownPort(port);
 	}
 
-	List<SelectedPoolTransport> connectionCandidates(final MailSendControl control, final boolean failoverEnabled) {
-		if (!ModuleLoader.batchModuleAvailable()) {
-			return Collections.singletonList(null);
-		}
-		return failoverEnabled ? ModuleLoader.loadBatchModule().selectTransportCandidates(operationalConfig.getClusterKey(), control)
-				: Collections.singletonList(TransportRunner.selectTransport(operationalConfig.getClusterKey(), session, control));
+	SelectedPoolTransport connectionCandidate(final MailSendControl control, @Nullable final Runnable onCapacityWait) {
+		control.checkStopped();
+		return poolModule().selectAvailableTransport(operationalConfig.getClusterKey(), control,
+				candidate -> PoolCapacity.canServe(candidate, this), onCapacityWait);
 	}
 
-	private CompletableFuture<Void> executeMailOperationAsync(final String processName, final Runnable operation) {
-		if (ownsMailSendExecutor()) {
-			return CompletableFuture.runAsync(new NamedRunnable(processName, operation), operationalConfig.getExecutorService());
+	BatchModule.CandidateSelection connectionCandidates(final MailSendControl control, final PoolCapacity.Selection eligibility,
+			@Nullable final Runnable onCapacityWait, final long spentSelectingNanos) {
+		control.checkStopped();
+		final BatchModule batch = poolModule();
+		final UUID cluster = operationalConfig.getClusterKey();
+		try (PoolCapacityWatch watch = new PoolCapacityWatch(this, batch.poolEligibilitySignal(cluster))) {
+			return batch.selectTransportCandidates(cluster, control, eligibility, () -> {
+				if (onCapacityWait != null) {
+					onCapacityWait.run();
+				}
+				watch.wakeSelectorOnRecovery(eligibility.policy, eligibility.remaining);
+			}, spentSelectingNanos);
 		}
-		return AsyncOperationHelper.executeAsync(operationalConfig.getExecutorService(), processName, operation);
 	}
 
 	/**
@@ -892,7 +950,7 @@ public class MailerImpl implements Mailer {
 		final MailSendTelemetryBridge.CapturedContext telemetry = mailSendObserverNotifier.captureTelemetryContext();
 		final MailSendOperation<Void> operation;
 		try {
-			operation = mailSendOperations.begin(unused -> { }, failure -> { });
+			operation = mailSendOperations.beginAsync(unused -> { }, failure -> { });
 			operation.observeWith(telemetry);
 		} catch (final RuntimeException failure) {
 			return new MailSend<>(AsyncOperationHelper.failedFuture(failure), () -> { });
@@ -976,7 +1034,10 @@ public class MailerImpl implements Mailer {
 			}
 			try {
 				mailSendOperations.shutdown();
-				shutdownFuture = CompletableFuture.runAsync(this::drainExecutorAndCloseConnectionPools, MailerImpl::startShutdownThread);
+				// Other Mailers can stop considering this member before its last connection returns.
+				definition.recovery.signalCapacityChange();
+				capacityDispatcher.close();
+				shutdownFuture = CompletableFuture.runAsync(this::drainExecutorAndCloseConnectionPools, this::startShutdownThread);
 			} catch (RuntimeException | Error initiationFailure) {
 				if (captureFailure == null) { throw initiationFailure; }
 				if (initiationFailure != captureFailure) { captureFailure.addSuppressed(initiationFailure); }
@@ -1027,16 +1088,14 @@ public class MailerImpl implements Mailer {
 		}
 	}
 
-	private static void startShutdownThread(final Runnable cleanup) {
-		// Waiting for sends must not occupy the common pool: application callbacks may need that pool to finish those sends.
-		final Thread thread = new Thread(cleanup, "Simple Java Mail graceful shutdown");
-		thread.setDaemon(true);
-		thread.start();
+	private void startShutdownThread(final Runnable cleanup) {
+		// Leave the common pool available for application callbacks and skip inheritance hooks under the Mailer monitor.
+		mailSendOperations.serviceThreads(() -> "Simple Java Mail graceful shutdown").newThread(cleanup).start();
 	}
 
 	private Future<Void> closeConnectionPools() {
-		if (ModuleLoader.batchModuleAvailable()) {
-			return ModuleLoader.loadBatchModule().shutdownConnectionPools(session);
+		if (supportsPoolCapacity()) {
+			return poolModule().shutdownConnectionPools(session);
 		}
 		return CompletableFuture.completedFuture(null);
 	}
@@ -1105,8 +1164,8 @@ public class MailerImpl implements Mailer {
 				? Optional.of(((MailSendExecutor) operationalConfig.getExecutorService()).snapshot()) : Optional.empty();
 	}
 
-	private boolean ownsMailSendExecutor() {
-		return !operationalConfig.isExecutorServiceIsUserProvided() && operationalConfig.getExecutorService() instanceof MailSendExecutor;
+	boolean ownsMailSendExecutor() {
+		return mailSendOperations.ownsMailSendExecutor();
 	}
 
 	/**
@@ -1123,10 +1182,57 @@ public class MailerImpl implements Mailer {
 	 */
 	@Override
 	public void close() throws ExecutionException, InterruptedException {
-		if (mailSendOperations.isCurrentOperation() || (ownsMailSendExecutor() && MailSendExecutor.isCurrentWorker(operationalConfig.getExecutorService()))) {
-			throw new IllegalStateException("A Mailer worker cannot wait for its own shutdown; close the Mailer from its owning application thread");
+		if (PoolCallbackScope.isActive()) {
+			// A completed drain can be observed without entering shutdown or reserving a worker.
+			final CompletableFuture<Void> completion = shutdownFuture;
+			if (completion == null || !completion.isDone()) {
+				throw new IllegalStateException("A connection pool callback cannot wait for Mailer shutdown. "
+						+ "Call closeAsync() and return from the callback. Wait for cleanup on an independent thread.");
+			}
+			completion.get();
+			return;
 		}
-		closeAsync().get();
+		checkBlockingClose();
+		try (WorkerCloseWaits.Wait ignored = mailSendOperations.beginBorrowerClose()) {
+			closeAsync().get();
+		}
+	}
+
+	// Closing a parent also closes its privately constructed descendants. A supplied
+	// failover Mailer has a separate lifetime and must never extend this check.
+	private void checkBlockingClose() {
+		for (MailerImpl target = this; target != null; target = target.ownsFailoverMailer ? target.failoverMailer : null) {
+			if (target.mailSendOperations.isCurrentOperation()
+					|| target.ownsMailSendExecutor() && MailSendExecutor.isCurrentWorker(target.operationalConfig.getExecutorService())) {
+				throw new IllegalStateException("A Mailer operation or worker cannot wait for its own shutdown, including through "
+						+ "a Mailer that owns it. Call closeAsync() and return before waiting on an independent thread.");
+			}
+		}
+	}
+
+	/** The view is shared. Each inspection reads live state and each listener builder holds its own choices. */
+	private final class CapacityView implements Capacity {
+		/** @see Mailer.Capacity#hasAsyncCapacity() */
+		@Override
+		public boolean hasAsyncCapacity() {
+			return requireAdmission().hasCapacity();
+		}
+
+		/** @see Mailer.Capacity#hasPoolCapacity() */
+		@Override
+		public boolean hasPoolCapacity() {
+			if (!supportsPoolCapacity()) {
+				throw new IllegalStateException("This Mailer has no SMTP pool. Use the batch module with SMTP to check pool capacity.");
+			}
+			return !mailSendOperations.isClosing() && new PoolCapacity().inspect(MailerImpl.this).isAvailable();
+		}
+
+		/** @see Mailer.Capacity#listener() */
+		@Override
+		@NotNull
+		public CapacityListenerBuilder listener() {
+			return capacityDispatcher.builder();
+		}
 	}
 
 	/** Fixed execution choices over this Mailer's existing paths; owns no resources or locks. */
@@ -1167,11 +1273,18 @@ public class MailerImpl implements Mailer {
 
 	/** Fixed execution choices over this Mailer's existing paths; owns no resources or locks. */
 	private final class AsynchronousView implements Async {
+		/** @see Mailer.Async#sendReservation() */
+		@Override
+		@NotNull
+		public SendReservationBuilder sendReservation() {
+			return new SendReservationBuilderImpl(MailerImpl.this);
+		}
+
 		/** @see Mailer.Async#sendMail(Email) */
 		@Override
 		@NotNull
-		public MailSend<MailSubmissionReceipt> sendMail(final Email email) {
-			return sendMailAsynchronously(email);
+		public MailSubmission sendMail(final Email email) {
+			return sendMailAsynchronously(email, null);
 		}
 
 		/** @see Mailer.Async#sendMailsInSimpleBatch(Iterable) */

@@ -26,20 +26,27 @@ public final class AsyncQueueSnapshotImpl implements AsyncQueueSnapshot {
     int queuedCount;
     /** Approximate number of workers executing tasks, including observers and pool waits. */
     int activeCount;
+    /** A held place has no queued task or active worker until the sender uses it. */
+    int reservedCount;
+    /** Tasks removed from execution that still occupy a place until reporting starts. */
+    int pendingCompletionCount;
     /** Whether shutdown has begun; accepted tasks may still be draining. */
     boolean shutdown;
     /** Counts since this executor was created, including asynchronous connection tests and rejected batches. */
     @NotNull Map<AsyncQueueRejectionReason, Long> rejectionCounts;
 
     /** Copies and validates the supplied observations; it performs no send work. */
-	@Builder
-	private AsyncQueueSnapshotImpl(@NotNull final AsyncQueueConfig configuration, final int workerLimit,
-                              final int queuedCount, final int activeCount, final boolean shutdown,
-                              @NotNull final Map<AsyncQueueRejectionReason, Long> rejectionCounts) {
+    @Builder
+    private AsyncQueueSnapshotImpl(@NotNull final AsyncQueueConfig configuration, final int workerLimit,
+            final int queuedCount, final int activeCount, final int reservedCount, final int pendingCompletionCount,
+            final boolean shutdown,
+            @NotNull final Map<AsyncQueueRejectionReason, Long> rejectionCounts) {
         this.configuration = requireNonNull(configuration, "configuration");
         this.workerLimit = workerLimit;
         this.queuedCount = queuedCount;
         this.activeCount = activeCount;
+        this.reservedCount = reservedCount;
+        this.pendingCompletionCount = pendingCompletionCount;
         this.shutdown = shutdown;
         final EnumMap<AsyncQueueRejectionReason, Long> counts = new EnumMap<>(AsyncQueueRejectionReason.class);
         counts.putAll(requireNonNull(rejectionCounts, "rejectionCounts"));

@@ -241,10 +241,8 @@ public class ResultHandlingTest {
 
 			assertSchedulingFailure(mailer.async().sendMail(email).getCompletion());
 			assertSchedulingFailure(mailer.async().sendMailsInSimpleBatch(Collections.singletonList(email)).getCompletion());
-			assertThatThrownBy(() -> mailer.async().testConnection().get())
-					.isInstanceOf(ExecutionException.class)
-					.hasCauseInstanceOf(IllegalArgumentException.class)
-					.hasRootCauseMessage("cannot send async email, executor service is already shut down!");
+			assertSchedulingFailure(mailer.async().testConnection());
+			assertSchedulingFailure(mailer.async().probeConnection());
 		} finally {
 			executorService.shutdownNow();
 		}

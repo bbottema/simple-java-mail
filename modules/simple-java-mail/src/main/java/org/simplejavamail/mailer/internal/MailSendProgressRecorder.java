@@ -31,6 +31,7 @@ final class MailSendProgressRecorder implements MailTransportProgress {
     private long lastPublishedAt;
     private int submissionAttempt;
     private boolean finished;
+    private boolean publicationFailed;
     @Nullable private MailSendProgressScope activeScope;
 
     MailSendProgressRecorder(final MailSendProgressDispatcher dispatcher, final UUID observationId,
@@ -58,7 +59,7 @@ final class MailSendProgressRecorder implements MailTransportProgress {
     synchronized void providerStage(final MailSendProgressStage next) {
         if (!finished && stage != next) {
             stage = next;
-            publish(clock.getAsLong());
+            publishUpdate(false);
         }
     }
 
@@ -106,7 +107,7 @@ final class MailSendProgressRecorder implements MailTransportProgress {
             bytesWritten = null;
             totalBytes = null;
             stage = MailSendProgressStage.SUBMITTING;
-            publish(clock.getAsLong());
+            publishUpdate(false);
         }
     }
 
@@ -116,7 +117,7 @@ final class MailSendProgressRecorder implements MailTransportProgress {
             this.totalBytes = totalBytes != null && totalBytes >= 0 ? totalBytes : null;
             bytesWritten = 0L;
             stage = MailSendProgressStage.UPLOADING;
-            publish(clock.getAsLong());
+            publishUpdate(false);
         }
     }
 
@@ -124,10 +125,7 @@ final class MailSendProgressRecorder implements MailTransportProgress {
     public synchronized void contentBytesWritten(final long written) {
         if (!finished && stage == MailSendProgressStage.UPLOADING) {
             updateCount(written);
-            final long now = clock.getAsLong();
-            if (now - lastPublishedAt >= UPLOAD_INTERVAL_NANOS) {
-                publish(now);
-            }
+            publishUpdate(true);
         }
     }
 
@@ -138,7 +136,7 @@ final class MailSendProgressRecorder implements MailTransportProgress {
             if (totalBytes != null && !totalBytes.equals(bytesWritten)) {
                 totalBytes = null;
             }
-            publish(clock.getAsLong());
+            publishUpdate(false);
         }
     }
 
@@ -166,7 +164,30 @@ final class MailSendProgressRecorder implements MailTransportProgress {
             }
             stage = MailSendProgressStage.FINISHED;
             finished = true;
-            publish(clock.getAsLong());
+            try {
+                publishUpdate(false);
+            } finally {
+                targets = null;
+            }
+        }
+    }
+
+    synchronized boolean publicationFailed() {
+        return publicationFailed;
+    }
+
+    // A provider can be holding a transport monitor here. The attempt logs once it has left the recorder.
+    private void publishUpdate(final boolean throttle) {
+        if (publicationFailed) {
+            return;
+        }
+        try {
+            final long now = clock.getAsLong();
+            if (!throttle || now - lastPublishedAt >= UPLOAD_INTERVAL_NANOS) {
+                publish(now);
+            }
+        } catch (RuntimeException unavailableProgress) {
+            publicationFailed = true;
             targets = null;
         }
     }

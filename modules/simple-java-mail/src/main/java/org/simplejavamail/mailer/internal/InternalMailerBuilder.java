@@ -450,8 +450,8 @@ public interface InternalMailerBuilder<T extends MailerGenericBuilder<?>> extend
 	 */
 	T withConnectionPoolMaxSize(@NotNull Integer connectionPoolMaxSize);
 	/**
-	 * If {@code >0}, configures the connection pool to wait for a limited time after which the attempt to claim a Transport connection errors out.
-	 * Use zero for a non-waiting claim; negative timeouts are invalid.
+	 * Limits how long to wait for an available pool and then for a connection from it. Zero tries immediately.
+	 * Opening or checking a connection can still take time.
 	 * The default {@link #DEFAULT_CONNECTIONPOOL_CLAIMTIMEOUT} is approximately 24.9 days.
 	 * <p>
 	 * When using clustered batch sending, the first {@link Mailer} registered for a cluster determines this setting for that cluster.

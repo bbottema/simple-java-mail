@@ -7,6 +7,7 @@ import jakarta.mail.Provider;
 import jakarta.mail.Session;
 import jakarta.mail.Transport;
 import jakarta.mail.URLName;
+import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -25,6 +26,7 @@ import org.simplejavamail.api.mailer.MailSendCancelledException;
 import org.simplejavamail.api.mailer.MailSendCleanupException;
 import org.simplejavamail.api.mailer.MailSendHandlers;
 import org.simplejavamail.api.mailer.MailSendOutcome;
+import org.simplejavamail.api.mailer.MailSendTimeoutException;
 import org.simplejavamail.api.mailer.MailSubmissionException;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
 import org.simplejavamail.api.mailer.MailSubmissionStatus;
@@ -32,11 +34,13 @@ import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.config.AsyncExecutionConfig;
 import org.simplejavamail.api.mailer.spi.ContentRequirement;
 import org.simplejavamail.api.mailer.spi.DeliveryEnvelope;
+import org.simplejavamail.api.mailer.spi.MailTransportCompatibilityException;
 import org.simplejavamail.api.mailer.spi.PreparedMail;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
 import org.simplejavamail.internal.util.concurrent.MailSendControl;
 import org.simplejavamail.mailer.internal.util.AcquiredMailTransport;
 import testutil.ConfigLoaderTestHelper;
+import testutil.retry.RetryProviderTransport;
 
 import java.time.Duration;
 import java.util.List;
@@ -58,6 +62,8 @@ import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @Timeout(20)
@@ -128,6 +134,38 @@ class LateCancellationCleanupFailureTest {
     }
 
     @Test
+    void expiryDuringAdapterSelectionLeavesTheProviderUncalled() throws Exception {
+        final var state = new RetryProviderTransport.State();
+        final var session = RetryProviderTransport.session(state);
+        final MimeMessage message = MAIL.converter().fromEmail(email()).withSession(session).toMimeMessage();
+        final PreparedMail prepared = PreparedMail.builder().withMimeMessage(message).withRecipients(message.getAllRecipients())
+                .withDeliveryEnvelope(DeliveryEnvelope.builder().build()).withContentRequirement(ContentRequirement.NORMAL).build();
+        final var watcher = Executors.newSingleThreadScheduledExecutor();
+        final CountDownLatch expired = new CountDownLatch(1);
+        try (Transport transport = session.getTransport();
+             MailSendControl control = new MailSendControl(Duration.ofSeconds(1), watcher)) {
+            control.onStop(expired::countDown);
+            state.duringAdapterSelection = () -> {
+                try {
+                    assertThat(expired.await(5, SECONDS)).isTrue();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(interrupted);
+                }
+            };
+            final var acquired = AcquiredMailTransport.borrowedForSending(session, transport);
+            final var allowance = mock(SendingAllowance.Reservation.class);
+            assertThat(catchThrowable(() -> acquired.sendPrepared(prepared, null, null, control,
+                    MailSendAttempt.unobserved(), allowance))).isInstanceOf(MailSendTimeoutException.class);
+            assertThat(expired.getCount()).isZero();
+            assertThat(state.invocations).hasValue(0);
+            org.mockito.Mockito.verifyNoInteractions(allowance);
+        } finally {
+            watcher.shutdownNow();
+        }
+    }
+
+    @Test
     void lateCancellationStillCannotUndoAcceptanceWhenCleanupSucceeds() throws Exception {
         final State state = new State(null);
         try (Scenario scenario = new Scenario(state)) {
@@ -172,6 +210,34 @@ class LateCancellationCleanupFailureTest {
         }
     }
 
+    @Test
+    void aLocalRefusalCannotClearAnEarlierPreparedSubmissionFailure() throws Exception {
+        final var state = new State(null);
+        final var session = session(state);
+        final var lease = mock(LifecycleDelegatingTransport.class);
+        final var selected = mock(SelectedPoolTransport.class);
+        when(selected.startBorrowing(any())).thenReturn(mock(SelectedPoolTransport.BorrowingBudget.class));
+        final var transport = new CleanupTransport(session, null);
+        when(lease.getSessionUsedToObtainTransport()).thenReturn(session);
+        when(lease.getTransport()).thenReturn(transport);
+        when(selected.acquireTransport(any(), any(), any())).thenReturn(lease);
+        try (var control = new MailSendControl(null, mock(ScheduledExecutorService.class));
+             var acquired = AcquiredMailTransport.acquire(session, selected, control, PoolConnectionObserver.NONE,
+                     MailSendDiagnosticsRecorder.unobserved())) {
+            state.sendFailure = new MessagingException("provider failed");
+            assertThat(catchThrowable(() -> submitPrepared(acquired, control))).hasCause(state.sendFailure);
+            state.sendFailure = null;
+            final var message = MAIL.converter().fromEmail(email()).toMimeMessage();
+            final var exact = PreparedMail.builder().withMimeMessage(message).withRecipients(message.getAllRecipients())
+                    .withDeliveryEnvelope(DeliveryEnvelope.builder().build()).withContentRequirement(ContentRequirement.PRESERVE_ALL_BYTES).build();
+            assertThat(catchThrowable(() -> acquired.sendPrepared(exact, null, null, control,
+                    MailSendAttempt.unobserved(), mock(SendingAllowance.Reservation.class))))
+                    .hasCauseInstanceOf(MailTransportCompatibilityException.class);
+        }
+        verify(lease).signalTransportFailed();
+        verify(lease, never()).signalTransportUsed();
+    }
+
     private static AcquiredMailTransport pooled(final MailSendControl control, final Throwable releaseFailure) throws Exception {
         final State state = new State(null);
         final Session session = session(state);
@@ -182,7 +248,8 @@ class LateCancellationCleanupFailureTest {
         when(lease.getTransport()).thenReturn(transport);
         doThrow(releaseFailure).when(lease).signalTransportUsed();
         final SelectedPoolTransport selected = mock(SelectedPoolTransport.class);
-        when(selected.acquireTransport(any(), any())).thenReturn(lease);
+        when(selected.startBorrowing(any())).thenReturn(mock(SelectedPoolTransport.BorrowingBudget.class));
+        when(selected.acquireTransport(any(), any(), any())).thenReturn(lease);
         return AcquiredMailTransport.acquire(session, selected, control, PoolConnectionObserver.NONE, MailSendDiagnosticsRecorder.unobserved());
     }
 
@@ -190,8 +257,8 @@ class LateCancellationCleanupFailureTest {
         final jakarta.mail.internet.MimeMessage message = MAIL.converter().fromEmail(email()).toMimeMessage();
         final PreparedMail prepared = PreparedMail.builder().withMimeMessage(message).withRecipients(message.getAllRecipients())
                 .withDeliveryEnvelope(DeliveryEnvelope.builder().build()).withContentRequirement(ContentRequirement.NORMAL).build();
-        return acquired.sendPrepared(prepared, null, null, control, MailSendDiagnosticsRecorder.unobserved(),
-                mock(SendingAllowance.Reservation.class), () -> { });
+        return acquired.sendPrepared(prepared, null, null, control, MailSendAttempt.unobserved(),
+                mock(SendingAllowance.Reservation.class));
     }
 
     private static void assertCleanupFailure(final Throwable failure, final Throwable original, final boolean cancelled) {

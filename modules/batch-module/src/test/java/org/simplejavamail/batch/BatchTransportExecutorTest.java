@@ -417,8 +417,7 @@ class BatchTransportExecutorTest {
 			final Thread worker = thread.get();
 			if (worker != null && worker.getState() == Thread.State.TIMED_WAITING) {
 				for (StackTraceElement frame : worker.getStackTrace()) {
-					if (frame.getClassName().equals("org.bbottema.genericobjectpool.ClaimAttempt")
-							&& frame.getMethodName().equals("awaitAvailability")) {
+					if (isPoolAvailabilityWait(frame)) {
 						return;
 					}
 				}
@@ -426,6 +425,13 @@ class BatchTransportExecutorTest {
 			Thread.sleep(1);
 		}
 		fail("The asynchronous attempt did not reach the underlying pool's condition wait");
+	}
+
+	private static boolean isPoolAvailabilityWait(final StackTraceElement frame) {
+		final String owner = frame.getClassName();
+		return frame.getMethodName().equals("awaitAvailability")
+				&& (owner.equals("org.bbottema.genericobjectpool.ClaimAttempt")
+				|| owner.equals("org.bbottema.clusteredobjectpool.core.ResourcePools"));
 	}
 
 	private static TestSession testSession() throws Exception {

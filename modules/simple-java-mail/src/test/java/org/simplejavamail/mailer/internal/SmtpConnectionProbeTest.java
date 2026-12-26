@@ -52,7 +52,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import org.simplejavamail.api.mailer.MailSendRejectedException;
-import org.simplejavamail.api.mailer.AsyncQueueRejectionReason;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -646,14 +645,63 @@ class SmtpConnectionProbeTest {
     }
 
     @Test
+    void closingAdmissionDoesNotWaitForAnActiveProbeOnABorrowedExecutor() throws Exception {
+        final var connected = new CompletableFuture<Void>();
+        final var finish = new CompletableFuture<Void>();
+        final var executor = Executors.newSingleThreadExecutor();
+        final Session session = session(false);
+        session.getProperties().setProperty("mail.smtp.timeout", "10000");
+        try (Peer server = new Peer(false, peer -> {
+            connected.complete(null);
+            finish.get(5, SECONDS);
+            peer.greet(PLAIN);
+            peer.quit();
+        }); Mailer mailer = factory().mailerBuilder(atEndpoint(session, server))
+                .withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(executor).build()).buildMailer()) {
+            final var probe = mailer.async().probeConnection();
+            final CompletableFuture<Void> closing;
+            try {
+                connected.get(5, SECONDS);
+                closing = CompletableFuture.supplyAsync(mailer::closeAsync).get(2, SECONDS);
+                assertThat(closing).isNotDone();
+                assertThatThrownBy(mailer.sync()::probeConnection).isInstanceOf(IllegalStateException.class);
+            } finally {
+                finish.complete(null);
+            }
+            assertThat(probe.get(5, SECONDS).isSuccessful()).isTrue();
+            closing.get(5, SECONDS);
+            assertThat(executor.isShutdown()).isFalse();
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void aClosedMailerRejectsProbesBeforeTheyCanQueueOnABusyApplicationExecutor() throws Exception {
+        final var executor = Executors.newSingleThreadExecutor();
+        final var release = new CompletableFuture<Void>();
+        executor.execute(release::join);
+        try (Mailer mailer = factory().mailerBuilder().withSMTPServer("localhost", 25)
+                .withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(executor).build()).buildMailer()) {
+            mailer.close();
+            final var probe = mailer.async().probeConnection();
+            assertThat(probe).as("shut down Mailer should have refused the probe before scheduling").isCompletedExceptionally();
+            assertThatThrownBy(probe::join).hasCauseInstanceOf(IllegalStateException.class);
+        } finally {
+            release.complete(null);
+            executor.shutdown();
+            assertThat(executor.awaitTermination(5, SECONDS)).isTrue();
+        }
+    }
+
+    @Test
     void aClosedMailerRejectsNewProbes() throws Exception {
         final Mailer mailer = factory().mailerBuilder().withSMTPServer("localhost", 25).buildMailer();
         mailer.close();
         assertThatThrownBy(mailer.sync()::probeConnection).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> mailer.async().probeConnection().get(2, SECONDS))
-                .hasCauseInstanceOf(MailSendRejectedException.class)
-                .satisfies(failure -> assertThat(((MailSendRejectedException) failure.getCause()).getReason())
-                        .isEqualTo(AsyncQueueRejectionReason.EXECUTOR_SHUT_DOWN));
+                .hasCauseInstanceOf(IllegalStateException.class).hasRootCauseMessage(
+                          "This Mailer is shutting down. Build a new Mailer before probing another connection.");
     }
 
     @Test

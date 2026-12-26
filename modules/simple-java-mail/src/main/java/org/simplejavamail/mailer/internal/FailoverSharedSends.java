@@ -2,6 +2,7 @@ package org.simplejavamail.mailer.internal;
 
 import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.api.email.Email;
+import org.simplejavamail.api.internal.batchsupport.PoolConnectionObserver;
 import org.simplejavamail.api.internal.batchsupport.SelectedPoolTransport;
 import org.simplejavamail.api.mailer.MailSender;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
@@ -13,6 +14,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.simplejavamail.internal.util.Preconditions.verifyNonnull;
@@ -37,19 +39,21 @@ final class FailoverSharedSends {
 		if (!iterator.hasNext()) {
 			return;
 		}
-		try (RetainedRoute route = new RetainedRoute()) {
+		try (RetainedRoute route = new RetainedRoute(control)) {
+			boolean more;
 			do {
-				control.checkStopped();
-				final RoutedMailConnection routedConnection = route.selectConnection(control);
-				control.checkStopped();
-				final Email email = verifyNonnull(iterator.next());
-				routedConnection.executeWithinOwners(() -> {
-					sendObservedEmail(routedConnection, email, control);
-					return null;
+				// A search checks for a stop on entry. Reusing the current connection goes straight to the source guard.
+				final RoutedMailConnection connection = route.selectConnection();
+				// The source can call close() too. It must see every owner keeping this route alive.
+				more = connection.executeWithinOwners(() -> {
+					control.checkStopped();
+					final Email email = verifyNonnull(iterator.next());
+					sendObservedEmail(connection, email, control);
+					// Only an untouched email may switch back to a recovered primary.
+					control.checkStopped();
+					return iterator.hasNext();
 				});
-				// Observer handoff has finished. Only the untouched next email may move back to a recovered primary.
-				control.checkStopped();
-			} while (iterator.hasNext());
+			} while (more);
 		}
 	}
 
@@ -68,9 +72,9 @@ final class FailoverSharedSends {
 	}
 
 	<E extends Exception> void withOpenConnection(final OpenConnectionCallback<E> callback) throws E {
-		try (RetainedRoute route = new RetainedRoute()) {
-			final MailSendOperation<RoutedMailConnection> openingOperation = sendOperations.begin(unused -> { }, failure -> { });
-			final RoutedMailConnection routedConnection = openingOperation.executeSync(() -> route.selectConnection(openingOperation.control()));
+		final MailSendOperation<RoutedMailConnection> openingOperation = sendOperations.begin(unused -> { }, failure -> { });
+		try (RetainedRoute route = new RetainedRoute(openingOperation.control())) {
+			final RoutedMailConnection routedConnection = openingOperation.executeSync(route::selectConnection);
 			requireScopedSenderSupport(routedConnection);
 			invokePinnedCallback(routedConnection, callback);
 		}
@@ -116,75 +120,66 @@ final class FailoverSharedSends {
 		public MailSubmissionReceipt sendMail(final Email email) {
 			final Email checked = verifyNonnull(email);
 			final MailSendAttempt attempt = observerNotifier.beginAttempt(checked);
-			final MailSendOperation<MailSubmissionReceipt> operation;
-			try {
-				operation = sendOperations.begin(attempt::completeSuccessfully, attempt::completeWithFailure);
-			} catch (RuntimeException failure) {
-				attempt.completeWithFailure(failure);
-				throw failure;
-			}
-			attempt.attachControl(operation.control());
-			operation.observeWith(attempt);
+			final MailSendOperation<MailSubmissionReceipt> operation = sendOperations.beginEmail(attempt);
 			attempt.readyForAdmission();
 			return operation.executeSync(() -> connection.send(checked, attempt, operation.control()));
 		}
 	}
 
-	private final class RetainedRoute implements AutoCloseable {
-		@Nullable private RoutedMailConnection retainedConnection;
-		private final Map<UUID, List<SelectedPoolTransport>> candidateGroups = new HashMap<>();
+	/** One execution owns the iterator, the original membership and the connection still owed to cleanup. */
+	private final class RetainedRoute implements MailConnectionRoute.DestinationPreparation<RoutedMailConnection>, AutoCloseable {
+		private final MailSendControl control;
+		private final Map<UUID, Set<PoolConnectionObserver>> originalMembers = new HashMap<>();
+		@Nullable private RoutedMailConnection retained;
 
-		RoutedMailConnection selectConnection(final MailSendControl control) {
-			if (canReuseRetainedConnection()) {
-				return retainedConnection;
+		RetainedRoute(final MailSendControl control) {
+			this.control = control;
+		}
+
+		RoutedMailConnection selectConnection() {
+			if (retained == null) {
+				retained = acquire();
+			} else if (retained.routeStages.size() > 1) {
+				// Keep the previous participants protected during setup and retirement.
+				return retained.executeWithinOwners(this::reconsiderEarlierDestinations);
 			}
-			final RoutedMailConnection selected = acquireConnectionForNextEmail(control);
-			replaceRetainedConnection(selected);
-			return retainedConnection;
+			return retained;
 		}
 
-		/** A route that never left its initiating stage has no earlier destination to recheck before the next email. */
-		private boolean canReuseRetainedConnection() {
-			return retainedConnection != null && retainedConnection.routeStages.size() == 1;
+		private RoutedMailConnection acquire() {
+			return new MailConnectionRoute<>(initiatingMailer, null, control, this, originalMembers).execute();
 		}
 
-		private RoutedMailConnection acquireConnectionForNextEmail(final MailSendControl control) {
-			final MailConnectionRoute<RoutedMailConnection> route = new MailConnectionRoute<>(initiatingMailer,
-					MailSendDiagnosticsRecorder.unobserved(), control, createConnectionOpening(control), candidateGroups);
-			return route.execute();
-		}
-
-		private MailConnectionRoute.DestinationPreparation<RoutedMailConnection> createConnectionOpening(final MailSendControl control) {
-			return new MailConnectionRoute.DestinationPreparation<RoutedMailConnection>() {
-				@Override
-				public RoutedMailConnection prepare(final MailerImpl destination, final SelectedPoolTransport registration,
-						final List<MailerImpl> routeStages) {
-					return new RoutedMailConnection(initiatingMailer, destination, registration, routeStages, control);
-				}
-
-				@Override
-				public RoutedMailConnection retainAtRouteStage(final MailerImpl stage) {
-					return retainedConnection != null && retainedConnection.routeStages.get(retainedConnection.routeStages.size() - 1) == stage
-							? retainedConnection : null;
-				}
-			};
-		}
-
-		private void replaceRetainedConnection(final RoutedMailConnection selected) {
-			if (selected != retainedConnection) {
-				final RoutedMailConnection previous = retainedConnection;
-				// Retain ownership of the new connection even if closing the earlier destination fails.
-				retainedConnection = selected;
-				if (previous != null) {
+		private RoutedMailConnection reconsiderEarlierDestinations() {
+			final RoutedMailConnection previous = retained;
+			final RoutedMailConnection selected = acquire();
+			if (previous != selected) {
+				// The outer scope must own the replacement even when closing the previous lease throws.
+				retained = selected;
+				selected.executeWithinOwners(() -> {
 					previous.close();
-				}
+					return null;
+				});
 			}
+			return selected;
+		}
+
+		@Override
+		public RoutedMailConnection prepare(final MailerImpl destination, @Nullable final SelectedPoolTransport registration,
+				final List<MailerImpl> stages) {
+			return new RoutedMailConnection(initiatingMailer, destination, registration, stages, control);
+		}
+
+		@Override
+		@Nullable
+		public RoutedMailConnection retainedConnection() {
+			return retained;
 		}
 
 		@Override
 		public void close() {
-			if (retainedConnection != null) {
-				retainedConnection.close();
+			if (retained != null) {
+				retained.close();
 			}
 		}
 	}

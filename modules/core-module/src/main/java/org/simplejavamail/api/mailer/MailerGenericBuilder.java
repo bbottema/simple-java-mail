@@ -190,6 +190,11 @@ public interface MailerGenericBuilder<T extends MailerGenericBuilder<?>> {
 	 */
 	Duration DEFAULT_ASYNC_QUEUE_WAIT_TIMEOUT = Duration.ofMillis(1000);
 	/**
+	 * Each capacity listener runs one callback at a time by default.
+	 * @see CapacityListenerBuilder#withParallelism(int)
+	 */
+	int DEFAULT_CAPACITY_LISTENER_PARALLELISM = 1;
+	/**
 	 * {@value}
 	 *
 	 * @see org.simplejavamail.api.mailer.config.ConnectionPoolConfig.Builder#withCoreSize(Integer)
@@ -323,8 +328,11 @@ public interface MailerGenericBuilder<T extends MailerGenericBuilder<?>> {
 	T useConfiguredDebugConfig();
 
 	/**
-	 * Sets a positive total budget for each send, or for the whole operation when using a simple batch. Disabled by default.
-	 * Includes library preparation, queue admission, pool acquisition, connection, TLS/authentication, SMTP and required cleanup.
+	 * Give a send a time budget. For one email the clock starts after the observation ID generator and handler factory
+	 * return, before admission. A simple batch has one budget that starts before scheduling and covers every reached
+	 * email. By default there is no total deadline.
+	 * <p>
+	 * The budget includes queue admission, preparation, pool acquisition, connection setup, SMTP and required cleanup.
 	 * Observer callbacks/handoff are excluded. Open-connection establishment and each sender invocation receive separate budgets;
 	 * arbitrary application work between those invocations is excluded.
 	 * <p>

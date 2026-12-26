@@ -39,19 +39,19 @@ class SendMailClosure implements Runnable {
 	private final boolean transportModeLoggingOnly;
 	@Nullable private MailSubmissionReceipt receipt;
 	@NotNull private final MailSendControl control;
-	@NotNull private final MailSendDiagnosticsRecorder diagnostics;
+	@NotNull private final MailSendAttempt attempt;
 	@Nullable private final AcquiredMailTransport connection;
 	@Nullable private final SendingAllowance.Reservation allowance;
 
 	SendMailClosure(final OperationalConfig operationalConfig, final Session session, final Email email, final MailSendControl control,
-			final MailSendDiagnosticsRecorder diagnostics, @Nullable final AcquiredMailTransport connection,
+			final MailSendAttempt attempt, @Nullable final AcquiredMailTransport connection,
 			@Nullable final SendingAllowance.Reservation allowance) {
 		this.operationalConfig = operationalConfig;
 		this.session = session;
 		this.email = email;
 		this.transportModeLoggingOnly = operationalConfig.isTransportModeLoggingOnly();
 		this.control = control;
-		this.diagnostics = diagnostics;
+		this.attempt = attempt;
 		this.connection = connection;
 		this.allowance = allowance;
 	}
@@ -59,6 +59,7 @@ class SendMailClosure implements Runnable {
 	@Override
 	public void run() {
 		LOGGER.trace("sending email...");
+		final MailSendDiagnosticsRecorder diagnostics = attempt.diagnostics();
 		try {
 			control.checkStopped();
 			if (transportModeLoggingOnly) {
@@ -67,20 +68,19 @@ class SendMailClosure implements Runnable {
 				control.checkStopped();
 				LOGGER.info("TRANSPORT_MODE_LOGGING_ONLY: skipping actual sending...");
 				receipt = TransportRunner.buildPreparedReceipt(email, TransportRunner.capturePreparedRecipients(email, message));
-				diagnostics.receiptProduced(receipt);
+				attempt.preparedReceipt(receipt);
 			} else if (operationalConfig.getCustomMailer() != null) {
 				diagnostics.startMimePreparation();
 				val message = SessionBasedEmailToMimeMessageConverter.convertAndLogMimeMessage(session, email);
-				diagnostics.effectiveMessageId(email.getId());
+				diagnostics.updateProgressMessageId(email);
 				control.checkStopped();
 				final MailTransportResult recipients = TransportRunner.capturePreparedRecipients(email, message);
-				diagnostics.startSubmission();
-				requireNonNull(allowance, "allowance").commit(control);
-				TransportRunner.invokeCustomMailer(operationalConfig, session, email, message, diagnostics);
+				TransportRunner.invokeCustomMailer(operationalConfig, session, email, message, attempt,
+						requireNonNull(allowance, "allowance"), control);
 				receipt = TransportRunner.buildPreparedReceipt(email, recipients);
-				diagnostics.receiptProduced(receipt);
+				attempt.preparedReceipt(receipt);
 			} else {
-				receipt = requireNonNull(connection, "connection").send(email, diagnostics, requireNonNull(allowance, "allowance"), control);
+				receipt = requireNonNull(connection, "connection").send(email, attempt, requireNonNull(allowance, "allowance"), control);
 			}
 		} catch (final MessagingException e) {
 			handleException(e, GENERIC_ERROR);

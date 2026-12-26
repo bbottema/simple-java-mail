@@ -235,7 +235,12 @@ public final class MailTransportLifecycleResolver {
 
     /** Bind only while this operation owns the transport; close the registration before a healthy connection is reused. */
     public static MailSendControl.Registration registerAbort(final Transport transport, final MailSendControl control) {
-        final Optional<Runnable> abort = findAbortAction(transport);
+        return registerAbort(transport, control, findAbortAction(transport));
+    }
+
+    /** A pool already owns the abort capability. Bind it to this control without rediscovering a raw action. */
+    public static MailSendControl.Registration registerAbort(final Transport transport, final MailSendControl control,
+            final Optional<Runnable> abort) {
         if (control.isDeadlineEnabled() && !abort.isPresent()) {
             throw unsupportedTimeout(transport);
         }

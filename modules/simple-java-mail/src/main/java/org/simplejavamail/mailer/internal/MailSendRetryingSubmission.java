@@ -1,18 +1,14 @@
 package org.simplejavamail.mailer.internal;
 
-import org.simplejavamail.api.mailer.MailFailureKind;
-
 import jakarta.mail.Address;
 import jakarta.mail.MessagingException;
 import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.internal.batchsupport.SendingAllowance;
+import org.simplejavamail.api.mailer.MailFailureKind;
 import org.simplejavamail.api.mailer.MailSubmissionException;
-import org.simplejavamail.api.mailer.MailSendException;
 import org.simplejavamail.api.mailer.MailSendCleanupException;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
-import org.simplejavamail.api.mailer.MailSendCancelledException;
-import org.simplejavamail.api.mailer.MailSendTimeoutException;
 import org.simplejavamail.api.mailer.config.MailSendRetryPolicy;
 import org.simplejavamail.api.mailer.spi.PreparedMail;
 import org.simplejavamail.internal.util.concurrent.MailSendControl;
@@ -21,16 +17,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
-import java.util.function.Supplier;
+
 import static java.util.Objects.requireNonNull;
 
-/** Owns replay content and the refusal between physical invocations. It never performs another route selection or reapplies templates. */
+/** Owns replay content and retry scheduling decisions. Every turn uses the same destination and submission evidence. */
 final class MailSendRetryingSubmission implements MailSendOperation.RetryingWork<MailSubmissionReceipt> {
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(MailSendRetryingSubmission.class);
-	interface Connection extends AutoCloseable {
-		<T> T withinOwners(Supplier<T> work);
-		AcquiredMailTransport current();
+	interface Connection extends AutoCloseable, MailSendOperations.Participants {
+		AcquiredMailTransport transport();
 		SendingAllowance.Reservation reserve(Address[] recipients) throws MessagingException;
 		void reacquire(Address[] recipients);
 		default boolean canRetryAfter(final MailSubmissionReceipt receipt) { return true; }
@@ -42,36 +37,39 @@ final class MailSendRetryingSubmission implements MailSendOperation.RetryingWork
 	private final MailerImpl destination;
 	private final MailSendRetryPolicy policy;
 	private final MailSendControl control;
+	private final MailSendAttempt sendAttempt;
 	private final MailSendDiagnosticsRecorder diagnostics;
 	private final MailSendReplayBudget budget;
 	private final Connection connection;
 	@Nullable private Email email;
 	@Nullable private MailSendReplaySnapshot replay;
-	@Nullable private RuntimeException lastFailure;
+	private final SubmissionEvidence evidence;
 	@Nullable private String messageId;
 	@Nullable private String subject;
-	@Nullable private MailSubmissionReceipt latestReceipt;
-	private int invocations;
 	private boolean closed;
 
 	MailSendRetryingSubmission(final MailerImpl destination, final Email email, final MailSendControl control,
-			final MailSendDiagnosticsRecorder diagnostics, final MailSendReplayBudget budget, final Connection connection) {
+			final MailSendAttempt sendAttempt, final MailSendReplayBudget budget, final Connection connection) {
 		this.destination = destination;
 		this.email = email;
 		this.control = control;
-		this.diagnostics = diagnostics;
+		this.sendAttempt = sendAttempt;
+		this.diagnostics = sendAttempt.diagnostics();
+		this.evidence = sendAttempt.submissionEvidence();
 		this.budget = budget;
 		this.connection = connection;
 		policy = requireNonNull(destination.getOperationalConfig().getMailSendRetryPolicy(), "selected Mailer retry policy");
-		diagnostics.enableSubmissionHistory();
+		this.diagnostics.enableSubmissionHistory();
 	}
 
 	@Override
-	public MailSendOperation.RetryResult<MailSubmissionReceipt> execute() {
-		return connection.withinOwners(this::executeOnOwners);
+	public boolean retains(final MailSendOperations participant) {
+		return connection.retains(participant);
 	}
 
-	private MailSendOperation.RetryResult<MailSubmissionReceipt> executeOnOwners() {
+	/** Ordinary turns expose this connection through MailSendOperation.retains. Retained sends stay in their outer scope. */
+	@Override
+	public MailSendOperation.RetryResult<MailSubmissionReceipt> execute() {
 		try {
 			control.checkStopped();
 			if (replay == null) {
@@ -79,7 +77,6 @@ final class MailSendRetryingSubmission implements MailSendOperation.RetryingWork
 			} else {
 				connection.reacquire(replay.prepared().getRecipients());
 			}
-			diagnostics.connectionAcquired(connection.current().getTransport());
 			return invokeAndReleaseAttempt();
 		} catch (MessagingException failure) {
 			throw terminal(new MailerException(MailFailureKind.PREPARATION, "Couldn't prepare or finish this email's retry-enabled submission. "
@@ -90,141 +87,188 @@ final class MailSendRetryingSubmission implements MailSendOperation.RetryingWork
 	}
 
 	private void prepareReplayOnce() throws MessagingException {
-		diagnostics.connectionAcquired(connection.current().getTransport());
+		diagnostics.connectionAcquired(connection.transport().getTransport());
 		diagnostics.startMimePreparation();
 		final PreparedMail prepared = SessionBasedEmailToMimeMessageConverter.convertAndLogPreparedMail(destination.getSession(), email);
-		replay = MailSendReplaySnapshot.capture(connection.current().getTransport(), prepared, budget, control);
+		replay = MailSendReplaySnapshot.capture(connection.transport().getTransport(), prepared, budget, control);
 		messageId = replay.prepared().getMimeMessage().getMessageID();
 		subject = email.getSubject();
 		email = null;
+		diagnostics.mimePrepared();
 	}
 
 	private MailSendOperation.RetryResult<MailSubmissionReceipt> invokeAndReleaseAttempt() throws MessagingException {
 		final PreparedMail prepared = replay.prepared();
+		final AttemptCleanup cleanup = new AttemptCleanup();
+		final SubmissionAttempt attempt;
 		final SendingAllowance.Reservation reservation = connection.reserve(prepared.getRecipients());
-		final int beforeInvocation = invocations;
-		final SubmissionAttempt attempt = invokeProvider(prepared, reservation);
-		if (invocations != beforeInvocation) { latestReceipt = submissionReceipt(attempt.result, attempt.refusal); }
-		recordInvokedSubmission(attempt, beforeInvocation);
-		final AttemptCleanup cleanup = retireAttempt(reservation, attempt.refusal);
-		checkForNewCleanupFailure(attempt, cleanup);
-		return retryOrComplete(attempt, cleanup.successful);
+		try {
+			evidence.beginLookup();
+			attempt = invokeProvider(prepared, reservation);
+			cleanup.rememberSubmissionFailure(attempt.failure());
+			recordProviderInvocation(attempt);
+		} catch (RuntimeException | Error failure) {
+			throw cleanup.recordFailure(failure);
+		} finally {
+			cleanup.release(reservation);
+		}
+		return attempt.finish(cleanup.successful);
+	}
+
+	/** The provider has already decided. An unavailable history cannot veto a retry or replace the receipt. */
+	private void recordProviderInvocation(final SubmissionAttempt attempt) {
+		if (evidence.enteredProvider()) {
+			try {
+				diagnostics.submissionStep(evidence.invocationCount(), evidence.receipt(), null, attempt.failure() != null);
+			} catch (RuntimeException unavailableHistory) {
+				diagnostics.discardSubmissionHistory();
+			}
+		}
 	}
 
 	private SubmissionAttempt invokeProvider(final PreparedMail prepared, final SendingAllowance.Reservation reservation) {
-		MailSubmissionReceipt result = null;
-		Throwable refusal = null;
-		Duration nextDelay = null;
 		try {
-			result = connection.current().sendPrepared(prepared, messageId, subject, control, diagnostics, reservation, () -> {
-				invocations++;
-				// Acquiring a connection or passing local checks does not retire the earlier refusal; provider entry does.
-				latestReceipt = null;
-			});
+			return new Accepted(connection.transport().sendPrepared(prepared, messageId, subject, control, sendAttempt, reservation));
 		} catch (MessagingException failure) {
-			refusal = control.translateFailure(new MailerException(MailFailureKind.SUBMISSION, "The provider could not finish this submission. "
-					+ "Check the cause; no automatic replay was started.", failure));
-			lastFailure = (RuntimeException) refusal;
-		} catch (RuntimeException | Error failure) {
-			refusal = failure;
-			if (failure instanceof RuntimeException) { lastFailure = (RuntimeException) failure; }
-			if (failure instanceof RuntimeException && canRetry((RuntimeException) failure)) {
-				// This refusal may be intermediate. Freezing it on the logical control now would prevent a later successful attempt.
-				// Cleanup and retry admission still have to succeed before another invocation is allowed.
-				nextDelay = MailSendRetryDelay.afterAttempt(policy, invocations);
-			} else if (failure instanceof RuntimeException) {
-				refusal = control.translateFailure((RuntimeException) failure);
+			return new Failed(translateFailure(new MailerException(MailFailureKind.SUBMISSION, "The provider could not finish this submission. "
+					+ "Check the cause; no automatic replay was started.", failure)));
+		} catch (MailSubmissionException failure) {
+			return classifyRefusal(failure);
+		} catch (RuntimeException failure) {
+			return new Failed(translateFailure(failure));
+		} catch (Error failure) {
+			return new Failed(failure);
+		}
+	}
+
+	private SubmissionAttempt classifyRefusal(final MailSubmissionException failure) {
+		// Adapter lookup may propagate a different email's refusal. Never retry on that evidence.
+		if (!evidence.enteredProvider()) {
+			return new Failed(translateFailure(failure));
+		}
+		evidence.refused(failure);
+		try {
+			if (canRetry(failure)) {
+				// Select the delay now, but authorize replay only after both releases succeed.
+				return new TemporaryRefusal(failure, MailSendRetryDelay.afterAttempt(policy, evidence.invocationCount()));
+			}
+		} catch (RuntimeException | Error classificationFailure) {
+			if (classificationFailure != failure) {
+				failure.addSuppressed(classificationFailure);
 			}
 		}
-		return new SubmissionAttempt(result, refusal, nextDelay);
+		return new Failed(translateFailure(failure));
 	}
 
-	private void recordInvokedSubmission(final SubmissionAttempt attempt, final int beforeInvocation) {
-		if (invocations != beforeInvocation) {
-			diagnostics.submissionStep(invocations, submissionReceipt(attempt.result, attempt.refusal), null, attempt.refusal != null);
+	private interface SubmissionAttempt {
+		@Nullable Throwable failure();
+		MailSendOperation.RetryResult<MailSubmissionReceipt> finish(boolean released);
+	}
+
+	private final class Accepted implements SubmissionAttempt {
+		private final MailSubmissionReceipt receipt;
+
+		private Accepted(final MailSubmissionReceipt receipt) {
+			this.receipt = receipt;
+		}
+
+		@Override public Throwable failure() { return null; }
+
+		@Override public MailSendOperation.RetryResult<MailSubmissionReceipt> finish(final boolean released) {
+			if (evidence.invocationCount() > 1) {
+				LOGGER.info("Automatic mail-send retry recovered after {} submission attempts.", evidence.invocationCount());
+			}
+			return MailSendOperation.RetryResult.completed(receipt);
 		}
 	}
 
-	private static void checkForNewCleanupFailure(final SubmissionAttempt attempt, final AttemptCleanup cleanup) {
-		if (cleanup.failure != attempt.refusal) {
-			if (cleanup.failure instanceof Error) { throw (Error) cleanup.failure; }
-			throw new MailSendCleanupException("The SMTP attempt finished, but its connection or sending-allowance cleanup failed. "
-					+ "Check the submission receipt before deciding whether to retry; it was not submitted again.", cleanup.failure,
-					submissionReceipt(attempt.result, attempt.refusal));
+	private class Failed implements SubmissionAttempt {
+		private final Throwable failure;
+
+		private Failed(final Throwable failure) {
+			this.failure = failure;
+		}
+
+		@Override public Throwable failure() { return failure; }
+
+		@Override public MailSendOperation.RetryResult<MailSubmissionReceipt> finish(final boolean released) {
+			if (failure instanceof Error) { throw (Error) failure; }
+			throw translateFailure((RuntimeException) failure);
 		}
 	}
 
-	private MailSendOperation.RetryResult<MailSubmissionReceipt> retryOrComplete(final SubmissionAttempt attempt, final boolean cleanupSuccessful) {
-		// A failure retiring this invocation prevents replay, even when the SMTP refusal alone was eligible.
-		if (cleanupSuccessful && attempt.nextDelay != null) {
+	private final class TemporaryRefusal extends Failed {
+		private final Duration delay;
+
+		private TemporaryRefusal(final MailSubmissionException refusal, final Duration delay) {
+			super(refusal);
+			this.delay = delay;
+		}
+
+		@Override public MailSendOperation.RetryResult<MailSubmissionReceipt> finish(final boolean released) {
+			if (!released) {
+				return super.finish(false);
+			}
 			diagnostics.continuingAfterSubmissionRefusal();
-			return MailSendOperation.RetryResult.retry(attempt.nextDelay);
-		}
-		if (attempt.refusal instanceof Error) { throw (Error) attempt.refusal; }
-		if (attempt.refusal instanceof RuntimeException) { throw control.translateFailure((RuntimeException) attempt.refusal); }
-		if (invocations > 1) { LOGGER.info("Automatic mail-send retry recovered after {} submission attempts.", invocations); }
-		return MailSendOperation.RetryResult.completed(attempt.result);
-	}
-
-	/** Facts from one invocation; cleanup decides separately whether its selected retry delay may actually be used. */
-	private static final class SubmissionAttempt {
-		@Nullable private final MailSubmissionReceipt result;
-		@Nullable private final Throwable refusal;
-		@Nullable private final Duration nextDelay;
-
-		private SubmissionAttempt(@Nullable final MailSubmissionReceipt result, @Nullable final Throwable refusal, @Nullable final Duration nextDelay) {
-			this.result = result;
-			this.refusal = refusal;
-			this.nextDelay = nextDelay;
+			return MailSendOperation.RetryResult.retry(delay);
 		}
 	}
 
-	@Nullable
-	private static MailSubmissionReceipt submissionReceipt(@Nullable final MailSubmissionReceipt result, @Nullable final Throwable refusal) {
-		if (result != null) { return result; }
-		return refusal instanceof MailSendException ? ((MailSendException) refusal).getSubmissionReceipt().orElse(null) : null;
-	}
+	/** Cleanup can fail independently of an earlier refusal. Both releases must still run. */
+	private final class AttemptCleanup {
+		@Nullable private Throwable primary;
+		private boolean successful = true;
 
-	private AttemptCleanup retireAttempt(final SendingAllowance.Reservation reservation, @Nullable final Throwable refusal) {
-		Throwable primary = refusal;
-		boolean successful = true;
-		try {
-			connection.releaseAttempt();
-		} catch (MessagingException | RuntimeException | Error cleanupFailure) {
-			successful = false;
-			primary = preservePrimary(primary, cleanupFailure);
+		private void rememberSubmissionFailure(@Nullable final Throwable failure) {
+			primary = failure;
 		}
-		try {
-			reservation.close();
-		} catch (RuntimeException | Error cleanupFailure) {
-			successful = false;
-			primary = preservePrimary(primary, cleanupFailure);
+
+		private RuntimeException recordFailure(final Throwable failure) {
+			preserve(failure);
+			if (primary instanceof Error) { throw (Error) primary; }
+			return (RuntimeException) primary;
 		}
-		return new AttemptCleanup(primary, successful);
+
+		private void release(final SendingAllowance.Reservation reservation) {
+			final boolean hadFailure = primary != null;
+			try {
+				connection.releaseAttempt();
+			} catch (MessagingException | RuntimeException | Error failure) {
+				successful = false;
+				preserve(failure);
+			} finally {
+				try {
+					reservation.close();
+				} catch (RuntimeException | Error failure) {
+					successful = false;
+					preserve(failure);
+				}
+			}
+			if (!hadFailure && !successful) {
+				if (primary instanceof Error) { throw (Error) primary; }
+				throw new MailSendCleanupException("The SMTP attempt finished, but its connection or sending-allowance cleanup failed. "
+						+ "Check the submission receipt before deciding whether to retry; it was not submitted again.", primary,
+						evidence.receipt());
+			}
+		}
+
+		private void preserve(final Throwable failure) {
+			if (primary == null) {
+				primary = failure;
+			} else if (primary != failure) {
+				primary.addSuppressed(failure);
+			}
+		}
 	}
 
-	/** Retains cleanup success separately: a provider exception may already have unrelated suppressed details. */
-	private static final class AttemptCleanup {
-		@Nullable private final Throwable failure;
-		private final boolean successful;
-		private AttemptCleanup(@Nullable final Throwable failure, final boolean successful) { this.failure = failure; this.successful = successful; }
-	}
-
-	private static Throwable preservePrimary(@Nullable final Throwable primary, final Throwable cleanupFailure) {
-		if (primary == null) { return cleanupFailure; }
-		if (primary != cleanupFailure) { primary.addSuppressed(cleanupFailure); }
-		return primary;
-	}
-
-	private boolean canRetry(final RuntimeException failure) {
-		return failure instanceof MailSubmissionException
-				&& hasAnotherInvocationAvailable()
+	private boolean canRetry(final MailSubmissionException failure) {
+		return hasAnotherInvocationAvailable()
 				&& !isExecutionStopped()
-				&& canReplayRefusal((MailSubmissionException) failure);
+				&& canReplayRefusal(failure);
 	}
 
 	private boolean hasAnotherInvocationAvailable() {
-		return invocations > 0 && invocations < policy.getMaximumAttempts();
+		return evidence.invocationCount() < policy.getMaximumAttempts();
 	}
 
 	private boolean isExecutionStopped() {
@@ -235,29 +279,27 @@ final class MailSendRetryingSubmission implements MailSendOperation.RetryingWork
 		return connection.canRetryAfter(failure.getSubmissionReceipt().orElseThrow()) && MailSendRetryEligibility.isTemporaryWholeMessageRefusal(failure);
 	}
 
-	private RuntimeException terminal(final RuntimeException failure) {
-		diagnostics.failed();
-		if (hasStoppedAfterRefusal(failure)) {
-			return control.stoppedFailure(lastFailure);
-		}
-		return control.translateFailure(retainSubmissionReceipt(failure));
+	private RuntimeException translateFailure(final RuntimeException failure) {
+		return sendAttempt.translateSubmissionFailure(control, failure);
 	}
 
-	private boolean hasStoppedAfterRefusal(final RuntimeException failure) {
-		return (failure instanceof MailSendCancelledException || failure instanceof MailSendTimeoutException)
-				&& ((MailSendException) failure).getSubmissionReceipt().isEmpty() && lastFailure != null;
+	private RuntimeException terminal(final RuntimeException failure) {
+		diagnostics.failed();
+		final RuntimeException terminal = translateFailure(retainSubmissionReceipt(failure));
+		return SubmissionEvidence.retainRefusalOnStop(terminal, evidence.lastRefusal(), control);
 	}
 
 	private void logRetry(final Duration delay) {
-		if (invocations == 1) {
+		if (evidence.invocationCount() == 1) {
 			LOGGER.warn("Temporary SMTP refusal; retrying the same email after {} (at most {} attempts).", delay, policy.getMaximumAttempts());
 		} else {
-			LOGGER.debug("Temporary SMTP refusal on attempt {}; next retry after {}.", invocations, delay);
+			LOGGER.debug("Temporary SMTP refusal on attempt {}; next retry after {}.", evidence.invocationCount(), delay);
 		}
 	}
 
-	@Override @Nullable public RuntimeException lastFailure() { return lastFailure; }
+	@Override @Nullable public RuntimeException lastFailure() { return evidence.lastRefusal(); }
 	@Override public RuntimeException retainSubmissionReceipt(final RuntimeException failure) {
+		final MailSubmissionReceipt latestReceipt = evidence.receipt();
 		if (latestReceipt == null) { return failure; }
 		if (failure instanceof ConnectionSetupFailure) { return ((ConnectionSetupFailure) failure).withSubmissionReceipt(latestReceipt); }
 		if (failure instanceof MailerException) { return MailerException.withSubmissionReceipt(failure, latestReceipt); }
@@ -268,23 +310,22 @@ final class MailSendRetryingSubmission implements MailSendOperation.RetryingWork
 	MailSubmissionReceipt completeOnCurrentThread() {
 		MailSendOperation.RetryResult<MailSubmissionReceipt> result = execute();
 		while (result.nextDelay != null) {
-			waitOnCurrentThread(result.nextDelay);
+			waiting();
+			awaitRetry(result.nextDelay, control);
 			result = execute();
 		}
 		return result.value;
 	}
 
-	private void waitOnCurrentThread(final Duration delay) {
-		waiting();
-		retryScheduled(delay);
-		try { MailSendRetryWait.await(delay, control); }
-		catch (RuntimeException failure) { throw control.isStopRequested() ? control.stoppedFailure(lastFailure) : retainSubmissionReceipt(failure); }
-		resumed();
-	}
 	@Override public void waiting() { diagnostics.startRetryWait(); }
 	@Override public void resumed() { diagnostics.retryWaitCompleted(); }
-	@Override public void retryScheduled(final Duration delay) {
-		diagnostics.retryScheduled(delay);
+	@Override
+	public void retryScheduled(final Duration delay) {
+		try {
+			diagnostics.retryScheduled(delay);
+		} catch (RuntimeException unavailableHistory) {
+			diagnostics.discardSubmissionHistory();
+		}
 		logRetry(delay);
 	}
 	@Override public void failed() { diagnostics.failed(); }
@@ -297,12 +338,10 @@ final class MailSendRetryingSubmission implements MailSendOperation.RetryingWork
 			connection.close();
 		} catch (MessagingException | RuntimeException failure) {
 			throw new MailSendCleanupException("Couldn't finish the retry-enabled send's connection cleanup. "
-					+ "Check the retained submission facts before retrying.", failure, latestReceipt);
+					+ "Check the retained submission facts before retrying.", failure, evidence.receipt());
 		} finally {
 			if (replay != null) { replay.close(); replay = null; }
 			email = null;
-			lastFailure = null;
-			latestReceipt = null;
 		}
 	}
 }

@@ -57,21 +57,27 @@ class MailSendDetailedProgressTest {
         try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, peer -> conversation(peer, stages, false, "LOGIN", null))) {
             final MailerRegularBuilder<?> settings = builder(server.port(), false, "LOGIN");
             if (customFactory) { settings.withProperty("mail.smtp.socketFactory", SocketFactory.getDefault()); }
-            try (Mailer mailer = settings.buildMailer(); MailSendProgressDispatcher dispatcher = new MailSendProgressDispatcher(stages::record, null);
+            final MailSendObserverNotifier observers = MailSendObserverNotifier.builder()
+                    .handlers(MailSendHandlers.builder().withProgressObserver(stages::record).build()).build();
+            try (Mailer mailer = settings.buildMailer();
                  MailSendControl control = new MailSendControl(null, mock(ScheduledExecutorService.class))) {
-                final MailSendProgressRecorder progress = new MailSendProgressRecorder(dispatcher, UUID.randomUUID(), null, System::nanoTime);
-                final MailSendDiagnosticsRecorder diagnostics = new MailSendDiagnosticsRecorder(null, progress);
+                final Email original = email();
+                final MailSendAttempt attempt = observers.beginAttempt(original, control);
+                final MailSendDiagnosticsRecorder diagnostics = attempt.diagnostics();
                 diagnostics.startConnectionAcquisition();
+                final MailSubmissionReceipt receipt;
                 try (AcquiredMailTransport transport = AcquiredMailTransport.acquire(mailer.getSession(), null, control,
                         PoolConnectionObserver.NONE, diagnostics)) {
                     if (customFactory) { assertThat(MailTransportLifecycleResolver.findAbortAction(transport.getTransport())).isEmpty(); }
                     final MailerImpl owner = (MailerImpl) mailer;
-                    final Email prepared = owner.prepareSelectedEmail(email(), owner, java.util.Collections.singletonList(owner));
-                    assertThat(transport.send(prepared, diagnostics, mock(SendingAllowance.Reservation.class)).getStatus())
-                            .isEqualTo(MailSubmissionStatus.ACCEPTED);
+                    final Email prepared = owner.prepareSelectedEmail(original, owner, java.util.Collections.singletonList(owner));
+                    receipt = transport.send(prepared, attempt, mock(SendingAllowance.Reservation.class), control);
+                    assertThat(receipt.getStatus()).isEqualTo(MailSubmissionStatus.ACCEPTED);
                 }
-                progress.finish(null);
+                attempt.completeSuccessfully(receipt);
                 stages.await(FINISHED);
+            } finally {
+                observers.closeProgress();
             }
         }
     }

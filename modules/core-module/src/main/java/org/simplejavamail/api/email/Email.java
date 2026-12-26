@@ -85,7 +85,7 @@ public class Email implements Serializable {
 
     private EmailSourceData sourceData = EmailInspection.empty();
     private List<EmailProblem> problems = Collections.emptyList();
-    private org.simplejavamail.api.email.EmailInspection selectionInspection;
+    private volatile org.simplejavamail.api.email.EmailInspection selectionInspection;
     /** @hidden */
     @ApiStatus.Internal
     protected Set<String> explicitHeaderNames = Collections.emptySet();
@@ -171,7 +171,7 @@ public class Email implements Serializable {
 	/**
 	 * @see EmailPopulatingBuilder#fixingMessageId(String)
 	 */
-	protected String id;
+	protected volatile String id;
 	
 	/**
 	 * @see EmailPopulatingBuilder#from(Recipient)
@@ -769,6 +769,21 @@ public class Email implements Serializable {
 	public List<Recipient> getOverrideReceivers() {
 		return overrideReceivers;
 	}
+
+	/**
+	 * Save these delivery instructions with the EML when your queue stores the two separately. An exact Email
+	 * already has an explicit envelope. For a draft the sending Mailer still has to resolve the recipients and
+	 * delivery settings, so use a {@link org.simplejavamail.api.mailer.MailRehearsal#getDeliveryEnvelope() rehearsal}
+	 * when you need to inspect those choices.
+	 *
+	 * @return the explicit envelope of an exact Email, or {@code null} for a composed Email
+	 * @see org.simplejavamail.api.integration.MailIntegration#finalizeForQueue(org.simplejavamail.api.mailer.MailRehearsal)
+	 * @see ExactEmailBuilder#withDeliveryEnvelope(SmtpDeliveryEnvelope)
+	 */
+	@Nullable
+	public SmtpDeliveryEnvelope getDeliveryEnvelope() {
+		return null;
+	}
 	
 	/**
 	 * @see EmailPopulatingBuilder#withReturnReceiptTo()
@@ -786,6 +801,22 @@ public class Email implements Serializable {
 	@Nullable
 	public DeliveryStatusNotification getDeliveryStatusNotification() {
 		return deliveryStatusNotification;
+	}
+
+	/**
+	 * Check this before handing an email to a service that might ignore delivery notifications.
+	 * A company Mailer can require a failure report, for example. That requirement travels with the
+	 * request when you save an exact Email or make an editable copy.
+	 * <p>
+	 * This flag applies to the shared request. A fixed envelope ID or a recipient's own notification
+	 * preferences can require DSN support independently. The sending Mailer can also add requirements.
+	 *
+	 * @return whether the shared delivery notification request must be honored
+	 * @see #getDeliveryStatusNotification()
+	 * @see SmtpDeliveryEnvelope.Builder#withDeliveryStatusNotificationRequired(boolean)
+	 */
+	public boolean isDeliveryStatusNotificationRequired() {
+		return false;
 	}
 
 	/**
@@ -928,7 +959,15 @@ public class Email implements Serializable {
 	 */
 	@NotNull
 	public Map<String, Collection<String>> getHeaders() {
-		return org.simplejavamail.internal.email.RepresentedHeaders.snapshot(this, headers, capturedReceiptGroups);
+		return headersForIdentity(getId());
+	}
+
+	/** Use the same identity for the typed field and represented headers when copying during a send.
+	 * @hidden
+	 */
+	@ApiStatus.Internal
+	protected final Map<String, Collection<String>> headersForIdentity(@Nullable final String messageId) {
+		return org.simplejavamail.internal.email.RepresentedHeaders.snapshot(this, headers, capturedReceiptGroups, messageId);
 	}
 	
 	/**

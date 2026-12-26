@@ -19,6 +19,7 @@ import org.simplejavamail.api.mailer.OpenConnectionCallback;
 import org.simplejavamail.api.mailer.config.OperationalConfig;
 import org.simplejavamail.internal.util.MailTransportLifecycleResolver;
 import org.simplejavamail.internal.util.concurrent.MailSendControl;
+import org.simplejavamail.mailer.internal.util.AcquiredMailTransport;
 import org.simplejavamail.mailer.internal.util.TransportConnectionHelper;
 import org.simplejavamail.mailer.internal.util.TransportRunner;
 import org.slf4j.Logger;
@@ -45,7 +46,7 @@ class SendMailsWithOpenConnectionClosure<E extends Exception> implements Runnabl
 	@NotNull private final Function<Email, Email> emailPreparer;
 	@NotNull private final MailSendObserverNotifier mailSendObserverNotifier;
 	private final boolean transportModeLoggingOnly;
-	@Nullable private Transport transport;
+	@Nullable private AcquiredMailTransport transport;
 	@Nullable private Email currentEmail;
 	@NotNull private final MailSendOperations operations;
 	@NotNull private final SendingAllowance sendingAllowance;
@@ -124,15 +125,7 @@ class SendMailsWithOpenConnectionClosure<E extends Exception> implements Runnabl
 		} else {
 			mailSendAttempt.diagnostics().useLoggingOnly();
 		}
-		final MailSendOperation<MailSubmissionReceipt> operation;
-		try {
-			operation = operations.begin(mailSendAttempt::completeSuccessfully, mailSendAttempt::completeWithFailure);
-		} catch (RuntimeException failure) {
-			mailSendAttempt.completeWithFailure(failure);
-			throw failure;
-		}
-		mailSendAttempt.attachControl(operation.control());
-		operation.observeWith(mailSendAttempt);
+		final MailSendOperation<MailSubmissionReceipt> operation = operations.beginEmail(mailSendAttempt);
 		mailSendAttempt.readyForAdmission();
 		return operation.executeSync(() -> sendOnOpenConnection(checkedEmail, mailSendAttempt, operation.control()));
 	}
@@ -142,6 +135,9 @@ class SendMailsWithOpenConnectionClosure<E extends Exception> implements Runnabl
 		mailSendAttempt.preparationStarted();
 		MailSubmissionReceipt receipt = null;
 		try {
+			if (transport != null) {
+				transport.requireUsableForNextEmail();
+			}
 			final Email preparedEmail = prepareEmail(checkedEmail);
 			control.checkStopped();
 			mailSendAttempt.prepared(preparedEmail);
@@ -149,30 +145,30 @@ class SendMailsWithOpenConnectionClosure<E extends Exception> implements Runnabl
 				mailSendAttempt.diagnostics().startMimePreparation();
 				receipt = convertAndLogPreparedEmail(preparedEmail);
 				control.checkStopped();
-				mailSendAttempt.diagnostics().receiptProduced(receipt);
+				mailSendAttempt.preparedReceipt(receipt);
 				return receipt;
 			}
-			final Transport activeTransport = checkNonEmptyArgument(transport, "transport");
+			final AcquiredMailTransport activeTransport = checkNonEmptyArgument(transport, "transport");
 			if (operationalConfig.getMailSendRetryPolicy().isRetryEnabled()) {
-				try (MailSendControl.Registration ignored = MailTransportLifecycleResolver.registerAbort(activeTransport, control)) {
-					receipt = RetainedMailSendRetry.send(session, activeTransport, preparedEmail, sendingAllowance, control, mailSendAttempt.diagnostics());
+				try (MailSendControl.Registration ignored = activeTransport.registerEmailAbort(control)) {
+					receipt = RetainedMailSendRetry.send(activeTransport, preparedEmail, sendingAllowance, control, mailSendAttempt);
 					return receipt;
 				}
 			}
-			try (MailSendControl.Registration ignored = MailTransportLifecycleResolver.registerAbort(activeTransport, control);
+			try (MailSendControl.Registration ignored = activeTransport.registerEmailAbort(control);
 					SendingAllowance.Reservation allowance = EmailSendingAllowance.reserve(
 							sendingAllowance, session, preparedEmail, control, mailSendAttempt.diagnostics())) {
-				receipt = TransportRunner.sendMessageOnTransport(activeTransport, session, preparedEmail, control, mailSendAttempt.diagnostics(), allowance);
+				receipt = activeTransport.send(preparedEmail, mailSendAttempt, allowance, control);
 				return receipt;
 			}
 		} catch (final MessagingException failure) {
-			if (receipt != null) { throw control.translateFailure(new MailSendCleanupException("Individual send cleanup failed on the shared connection", failure, receipt)); }
+			if (receipt != null) { throw control.translateKnownFailure(new MailSendCleanupException("Individual send cleanup failed on the shared connection", failure, receipt)); }
 			throw control.translateFailure(createMailerException(failure, GENERIC_ERROR, MailFailureKind.PREPARATION));
 		} catch (final RuntimeException failure) {
 			if (receipt != null && !(failure instanceof MailSendException)) {
-				throw control.translateFailure(new MailSendCleanupException("Individual send cleanup failed on the shared connection", failure, receipt));
+				throw control.translateKnownFailure(new MailSendCleanupException("Individual send cleanup failed on the shared connection", failure, receipt));
 			}
-			throw control.translateFailure(failure);
+			throw mailSendAttempt.translateSubmissionFailure(control, failure);
 		}
 	}
 
@@ -205,10 +201,11 @@ class SendMailsWithOpenConnectionClosure<E extends Exception> implements Runnabl
 		final MailSendOperation<Void> opening = operations.begin(unused -> { }, failure -> { });
 		opening.executeSync(() -> {
 			try {
-				transport = session.getTransport();
-				try (MailSendControl.Registration ignored = MailTransportLifecycleResolver.registerAbort(transport, opening.control())) {
+				final Transport direct = session.getTransport();
+				transport = AcquiredMailTransport.borrowedForSending(session, direct);
+				try (MailSendControl.Registration ignored = MailTransportLifecycleResolver.registerAbort(direct, opening.control())) {
 					opening.control().checkStopped();
-					TransportConnectionHelper.connectTransport(transport, session);
+					TransportConnectionHelper.connectTransport(direct, session);
 					opening.control().checkStopped();
 				}
 				return null;

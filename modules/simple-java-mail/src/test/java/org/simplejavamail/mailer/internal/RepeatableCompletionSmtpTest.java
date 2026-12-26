@@ -3,10 +3,13 @@ package org.simplejavamail.mailer.internal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
 import org.simplejavamail.api.email.Recipient;
+import org.simplejavamail.api.email.config.DkimConfig;
 import org.simplejavamail.api.email.config.EmailTemplateOptions;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
 import org.simplejavamail.api.mailer.Mailer;
@@ -14,11 +17,18 @@ import org.simplejavamail.api.mailer.MailerRegularBuilder;
 import org.simplejavamail.api.mailer.config.ConnectionConfig;
 import org.simplejavamail.api.mailer.config.ConnectionPoolConfig;
 import org.simplejavamail.api.mailer.config.LoadBalancingStrategy;
+import org.simplejavamail.api.mailer.config.SendingLimitsConfig;
+import org.simplejavamail.api.mailer.config.TransportStrategy;
+import org.simplejavamail.mailer.internal.LockedEmailConfigurationTest.RedirectedArchive;
 import org.simplejavamail.converter.EmailConverter;
 import org.subethamail.wiser.WiserMessage;
 import testutil.ConfigLoaderTestHelper;
+import testutil.smtp.RecordingSmtpServer;
 import testutil.testrules.SmtpServerExtension;
 
+import java.security.KeyPairGenerator;
+import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -28,6 +38,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.simplejavamail.api.email.EmailProperty.SUBJECT;
 import static org.simplejavamail.mailer.internal.LockedEmailConfigurationTest.locked;
+import static org.simplejavamail.mailer.internal.LockedEmailConfigurationTest.RedirectedArchive.ARCHIVE;
+import static org.simplejavamail.mailer.internal.LockedEmailConfigurationTest.RedirectedArchive.BUYER;
 
 @Timeout(45)
 class RepeatableCompletionSmtpTest {
@@ -35,6 +47,51 @@ class RepeatableCompletionSmtpTest {
     @RegisterExtension final SmtpServerExtension firstServer = new SmtpServerExtension(0, null, null, false);
     @RegisterExtension final SmtpServerExtension secondServer = new SmtpServerExtension(0, null, null, false);
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void restoredArchiveInheritsSharedNotifyWhileTheTemplateKeepsNever(final boolean override) throws Exception {
+        final var scenario = new RedirectedArchive(mail);
+        final var keys = KeyPairGenerator.getInstance("RSA");
+        keys.initialize(1024);
+        final Email signed = mail.emailBuilder().copying(scenario.edited).from("billing@supersecret-testing-domain.com")
+                .signWithDomainKey(DkimConfig.builder().dkimPrivateKeyData(keys.generateKeyPair().getPrivate().getEncoded())
+                        .dkimSigningDomain("supersecret-testing-domain.com").dkimSelector("test").build()).buildEmail();
+        try (RecordingSmtpServer relay = new RecordingSmtpServer((peer, connection) -> {
+            connection.greet(peer, "250-localhost\r\n250 DSN");
+            connection.acceptMessages(peer);
+        })) {
+            final var builder = mail.mailerBuilder().withSMTPServer("localhost", relay.port()).withTransportStrategy(TransportStrategy.SMTP)
+                    .withConnectionConfig(ConnectionConfig.builder().withSmtpClientHostname("probe.example.test").build())
+                    .withConnectionPoolConfig(ConnectionPoolConfig.builder().withCoreSize(0).withMaxSize(1).build());
+            if (override) {
+                builder.withEmailOverrides(scenario.template);
+            } else {
+                builder.withEmailDefaults(scenario.template);
+            }
+            try (Mailer limited = builder.withSendingLimitsConfig(SendingLimitsConfig.builder()
+                    .withRecipientRateLimit(2, Duration.ofMinutes(1)).build()).buildMailer()) {
+                assertThatThrownBy(() -> limited.sync().sendMail(signed)).hasMessageContaining("3 envelope recipients").hasMessageContaining("only 2");
+                assertThat(relay.commands()).isEmpty();
+            }
+            try (Mailer worker = builder.useConfiguredSendingLimitsConfig().buildMailer()) {
+                final var rehearsal = worker.rehearse(signed);
+                final Email queued = mail.integration().finalizeForQueue(rehearsal);
+                assertThat(rehearsal.getEnvelopeRecipients()).containsExactly(BUYER, ARCHIVE, ARCHIVE);
+                for (Email message : List.of(signed, queued)) {
+                    final int start = relay.commands().size();
+                    assertThat(worker.sync().sendMail(message).getAcceptedRecipients()).containsExactly(BUYER, ARCHIVE, ARCHIVE);
+                    assertThat(relay.commands().stream().skip(start)).filteredOn(command -> command.startsWith("RCPT TO:"))
+                            .containsExactly("RCPT TO:<buyer@example.org> NOTIFY=FAILURE ORCPT=rfc822;buyer@example.org",
+                                    "RCPT TO:<archive@example.org> NOTIFY=NEVER ORCPT=rfc822;archive@example.org",
+                                    "RCPT TO:<archive@example.org> NOTIFY=FAILURE ORCPT=rfc822;archive@example.org");
+                }
+                assertThat(relay.messages()).hasSize(2).allSatisfy(bytes -> assertThat(new String(bytes, US_ASCII))
+                        .contains("DKIM-Signature:").doesNotContain("Bcc:", ARCHIVE));
+                assertThat(relay.messages().get(1)).isEqualTo(mail.converter().fromEmail(queued).toEmlBytes());
+            }
+        }
+    }
 
     @Test
     void completedAndRehearsedEmailsCanBeSentAgainWithoutRepeatingMimePartsOrEnvelopeRecipients() throws Exception {

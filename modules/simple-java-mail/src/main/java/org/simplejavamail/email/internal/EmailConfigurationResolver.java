@@ -132,7 +132,7 @@ public final class EmailConfigurationResolver {
     private static Map<String, Collection<String>> additionalHeaders(final Email email, final boolean template) {
         final Map<String, Collection<String>> additional = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         additional.putAll(email.getHeaders());
-        RepresentedHeaders.snapshot(email, Map.of(), Set.of()).keySet().forEach(additional::remove);
+        RepresentedHeaders.snapshot(email, Map.of(), Set.of(), email.getId()).keySet().forEach(additional::remove);
         if (template) {
             final Set<String> explicit = InternalEmail.requireInternalEmail(email).getExplicitHeaderNames();
             additional.keySet().removeIf(name -> !explicit.contains(name)

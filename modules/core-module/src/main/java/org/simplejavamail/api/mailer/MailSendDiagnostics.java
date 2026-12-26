@@ -38,7 +38,7 @@ public interface MailSendDiagnostics extends Serializable {
 	/**
 	 * @return Time awaiting the selected configuration's local sending allowance. This is neither executor waiting nor connection acquisition.
 	 * The total send timeout includes this wait. Shared-connection sends retain their transport while waiting; ordinary sends do not borrow one yet.
-	 * Unavailable when limits are disabled, the gate was not reached.
+	 * Unavailable when limits are disabled or the send never reached the limit check.
 	 */
 	@NotNull MailSendMeasurement getRateLimitWait();
 
@@ -52,8 +52,9 @@ public interface MailSendDiagnostics extends Serializable {
 	@NotNull MailSendMeasurement getMimePreparation();
 
 	/**
-	 * @return Time in the provider/custom-mailer invocation through result capture, including preflight, serialization, writes and replies.
-	 * This is neither pure network time nor server-processing time. Logging-only sends have no submission measurement.
+	 * @return Time spent finding and checking the adapter, calling the provider or custom mailer and capturing
+	 * the result. This includes serialization, writes and replies. A failed adapter lookup can take time
+	 * without adding an invocation to {@link #getSubmissionHistory()}. Logging-only sends skip submission.
 	 */
 	@NotNull MailSendMeasurement getSubmission();
 
@@ -75,8 +76,10 @@ public interface MailSendDiagnostics extends Serializable {
 	Integer getSmtpPort();
 
 	/**
-	 * @return Immutable connection acquisition/skip history for this attempt, never submission retries. Retains the first 63 steps and the latest;
-	 * the routing operation itself is not limited by this reporting budget. Shared-scope setup has no per-email connection history.
+	 * @return The connections this send tried or skipped, including those it acquired for a retry.
+	 * A batch opens its shared connection outside the individual sends. For actual provider calls,
+	 * see {@link #getSubmissionHistory()}. The list keeps the first 63 steps and the latest.
+	 * It is empty if the Mailer could not collect a reliable history.
 	 */
 	@NotNull
 	List<MailSendConnectionStep> getConnectionHistory();
@@ -87,7 +90,7 @@ public interface MailSendDiagnostics extends Serializable {
 	/** Backoff plus waiting until resumed execution begins; initial admission/scheduling is measured separately. */
 	@NotNull MailSendMeasurement getRetryWait();
 
-	/** Immutable actual-invocation history for observed retry-enabled sends; empty for ordinary single-attempt paths. */
+	/** @return The provider calls made with retries enabled. Empty when retries are off or the history was unavailable. */
 	@NotNull List<MailSendSubmissionStep> getSubmissionHistory();
 
 	/** Number of intermediate actual submission steps omitted by the reporting budget, never a limit on retries. */

@@ -140,8 +140,14 @@ public class ConnectionPoolConfig {
          */
         @NotNull public Builder useConfiguredMaxSize() { maxSize = null; return this; }
         /**
-         * If {@code >0}, configures the connection pool to wait for a limited time after which the attempt to claim a Transport connection errors out.
-         * Use zero for a non-waiting claim; negative timeouts are invalid.
+         * How long can a send wait for a connection? A positive limit applies once when choosing an eligible pool
+         * and again when borrowing from that pool after preparing the email. Borrowing includes the provider
+         * checks and setup needed to hand you a usable connection. If another sender takes the last place,
+         * the time already spent borrowing still counts. The borrowing clock pauses when you rejoin the
+         * rate queue and resumes as soon as the limiter grants your turn. The overall send deadline keeps running. For example, two seconds at the pool leave three of a five-second claim
+         * timeout, even if the sender then spends four seconds waiting for its rate limit.
+         * Use {@link Duration#ZERO} to try immediately. An idle connection can still need a health check, and a
+         * cold pool with room can open a connection. The overall send deadline still applies during that work.
          * The default {@link org.simplejavamail.api.mailer.MailerGenericBuilder#DEFAULT_CONNECTIONPOOL_CLAIMTIMEOUT} is approximately 24.9 days.
          * <p>
          * When using clustered batch sending, the first {@link Mailer} registered for a cluster determines this setting for that cluster.

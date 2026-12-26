@@ -176,7 +176,8 @@ public final class BatchTransportPoolConfiguration {
 		}
 
 		/**
-		 * Sets how long a claim may wait for an available connection.
+		 * Sets how long a claim may wait for an available connection. Use zero to try once for a place.
+		 * The pool can still check an idle connection or open a new one if it has room.
 		 *
 		 * @param claimTimeout a nonnegative duration exactly representable as integer milliseconds
 		 * @return this builder

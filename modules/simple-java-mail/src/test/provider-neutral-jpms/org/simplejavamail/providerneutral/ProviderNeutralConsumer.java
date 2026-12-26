@@ -18,7 +18,9 @@ import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
 import org.simplejavamail.api.email.ExactEmailBuilder;
 import org.simplejavamail.api.email.Recipient;
+import org.simplejavamail.api.email.SmtpDeliveryEnvelope;
 import org.simplejavamail.api.integration.MailIntegration;
+import org.simplejavamail.api.integration.MailJobPreparer;
 import org.simplejavamail.api.integration.MailJobProducer;
 import org.simplejavamail.api.mailer.spi.DeliveryRecipient;
 import org.simplejavamail.api.email.config.DkimConfig;
@@ -42,6 +44,10 @@ import org.simplejavamail.api.mailer.MailSendTimeoutException;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
 import org.simplejavamail.api.mailer.MailSubmissionStatus;
 import org.simplejavamail.api.mailer.Mailer;
+import org.simplejavamail.api.mailer.CapacityListenerBuilder;
+import org.simplejavamail.api.mailer.CapacityRegistration;
+import org.simplejavamail.api.mailer.PullResult;
+import org.simplejavamail.api.mailer.SendReservationBuilder;
 import org.simplejavamail.api.mailer.SmtpCapabilities;
 import org.simplejavamail.api.mailer.SmtpConnectionReport;
 import org.simplejavamail.api.mailer.SmtpRecipientStatus;
@@ -155,6 +161,10 @@ public final class ProviderNeutralConsumer {
 
 	private static void assertMailIntegrationIsAvailable(final SimpleJavaMail factory, final Email source) {
 		final MailIntegration integration = factory.integration();
+		final MailJobPreparer<Email> preparer = integration.preparer(Function.identity());
+		if (preparer.prepare(source) != source) {
+			throw new AssertionError("A preparer must work without a mail provider");
+		}
 		final MailJobProducer<Email> producer = integration.producer(Function.identity());
 		if (producer.enqueue(source) != source) {
 			throw new AssertionError("The producer must pass the application payload through without a transport provider");
@@ -179,6 +189,10 @@ public final class ProviderNeutralConsumer {
 		}
 		@SuppressWarnings("unused") final BiFunction<Mailer, FailoverPolicy, ?> configuredFailoverRoute =
 				(destination, selectedPolicy) -> simpleJavaMail.mailerBuilder().withFailoverMailer(destination, selectedPolicy);
+		@SuppressWarnings("unused") final java.util.function.Predicate<MailSendOutcome> confirmed =
+				MailSendOutcome::isSuccessfulAndFullyAccepted;
+		@SuppressWarnings("unused") final Function<MailSendOutcome, AsyncQueueRejectionReason> admissionRefusal =
+				MailSendOutcome::getAdmissionRejectionReason;
 		@SuppressWarnings("unused") final Function<MailSendOutcome, List<MailSendConnectionStep>> connectionHistory =
 				outcome -> outcome.getDiagnostics().orElseThrow().getConnectionHistory();
 	}
@@ -230,6 +244,12 @@ public final class ProviderNeutralConsumer {
 		}
 		@SuppressWarnings("unused") final BiFunction<ExactEmailBuilder, Recipient[], ExactEmailBuilder> exactRecipients =
 				ExactEmailBuilder::withEnvelopeRecipients;
+		final SmtpDeliveryEnvelope saved = SmtpDeliveryEnvelope.builder().withRecipients(List.of(recipient)).build();
+		if (!saved.getRecipients().get(0).getDeliveryStatusNotificationNotifyOptions().equals(recipient.getDeliveryStatusNotificationNotifyOptions())) {
+			throw new AssertionError("The stored envelope lost a recipient preference");
+		}
+		@SuppressWarnings("unused") final BiFunction<ExactEmailBuilder, SmtpDeliveryEnvelope, ExactEmailBuilder> restore =
+				ExactEmailBuilder::withDeliveryEnvelope;
 		@SuppressWarnings("unused") final BiFunction<SmtpDeliveryOptions.Builder, DeliveryStatusNotification.NotifyOption[], SmtpDeliveryOptions.Builder> notificationOptions =
 				SmtpDeliveryOptions.Builder::withDeliveryStatusNotificationNotifyOptions;
 		@SuppressWarnings("unused") final BiFunction<SmtpDeliveryOptions.Builder, DeliveryStatusNotification.ReturnOption, SmtpDeliveryOptions.Builder> returnOption =
@@ -252,7 +272,7 @@ public final class ProviderNeutralConsumer {
 	private static void assertEnvelopeIdentifierApiIsAvailable(final SimpleJavaMail simpleJavaMail) {
 		final DeliveryStatusNotification notification = DeliveryStatusNotification.builder().envelopeId("consumer+42").build();
 		final Email email = simpleJavaMail.emailBuilder().startingBlank().withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().withDeliveryStatusNotification(notification).withDeliveryStatusNotificationReturnOption(DeliveryStatusNotification.ReturnOption.HEADERS_ONLY).withTlsRequiredForOnwardDelivery().build()).buildEmail();
-		if (!"consumer+42".equals(email.getDeliveryStatusNotification().getEnvelopeId())
+		if (!"consumer+42".equals(email.getDeliveryStatusNotification().getEnvelopeId()) || email.isDeliveryStatusNotificationRequired()
 				|| !notification.equals(notification.toBuilder().build()) || !email.isTlsRequiredForOnwardDelivery()) {
 			throw new AssertionError("Provider-neutral SMTP envelope model is unavailable");
 		}
@@ -341,6 +361,18 @@ public final class ProviderNeutralConsumer {
 		}
 		// Compile the optional return type without constructing a Mailer, which would need a Jakarta Mail implementation here.
 		@SuppressWarnings("unused") final Function<Mailer, Optional<AsyncQueueSnapshot>> inspection = Mailer::getAsyncQueueSnapshot;
+		@SuppressWarnings("unused") final Function<AsyncQueueSnapshot, Integer> pending = AsyncQueueSnapshot::getPendingCompletionCount;
+		@SuppressWarnings("unused") final Function<CapacityRegistration, CompletableFuture<Void>> close = CapacityRegistration::closeAsync;
+		@SuppressWarnings("unused") final Function<Mailer, CapacityListenerBuilder> listener = mailer -> mailer.capacity().listener()
+				.onAdmissionGranted(place -> PullResult.WAIT_FOR_WORK)
+				.onAdmissionGrantedWhenPoolHasRoom(place -> PullResult.WAIT_FOR_WORK).withParallelism(2);
+		@SuppressWarnings("unused") final Function<CapacityListenerBuilder, org.simplejavamail.api.mailer.CapacityRegistration> paused =
+				CapacityListenerBuilder::registerPaused;
+		@SuppressWarnings("unused") final java.util.function.BiFunction<Email, jakarta.mail.internet.MimeMessage,
+				org.simplejavamail.api.email.SmtpDeliveryEnvelope> envelope = simpleJavaMail.integration()::resolveDeliveryEnvelope;
+		@SuppressWarnings("unused") final Function<Mailer.Async, SendReservationBuilder> reservation = Mailer.Async::sendReservation;
+		@SuppressWarnings("unused") final Function<SendReservationBuilder, Optional<org.simplejavamail.api.mailer.SendReservation>> pooled =
+				SendReservationBuilder::reserveIfPoolHasRoom;
 		if (new MailSendRejectedException(AsyncQueueRejectionReason.QUEUE_FULL).getReason() != AsyncQueueRejectionReason.QUEUE_FULL) {
 			throw new AssertionError("Async queue diagnostics API is unavailable");
 		}

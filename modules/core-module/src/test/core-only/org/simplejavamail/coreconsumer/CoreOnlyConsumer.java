@@ -13,10 +13,13 @@ import org.simplejavamail.api.email.EmailStartingBuilder;
 import org.simplejavamail.api.email.IRecipientBuilder;
 import org.simplejavamail.api.email.IRecipientsBuilder;
 import org.simplejavamail.api.email.Recipient;
+import org.simplejavamail.api.email.SmtpDeliveryEnvelope;
 import org.simplejavamail.api.integration.MailIntegration;
+import org.simplejavamail.api.integration.MailJobPreparer;
 import org.simplejavamail.api.integration.MailJobProducer;
 import org.simplejavamail.api.integration.MailJobWorker;
 import org.simplejavamail.api.mailer.MailSend;
+import org.simplejavamail.api.mailer.PullResult;
 import org.simplejavamail.api.mailer.MailSendDiagnostics;
 import org.simplejavamail.api.mailer.MailSendOutcome;
 import org.simplejavamail.api.mailer.MailSendProgress;
@@ -26,8 +29,73 @@ import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailerRegularBuilder;
 import org.simplejavamail.config.SimpleJavaMailConfig;
 
+import java.time.Duration;
+
 /** Compile-only application code: bootstrap supplies these core contracts; no main implementation or transport provider is on the compile path. */
 public final class CoreOnlyConsumer {
+    public static void reserveOrListen(final Mailer mailer, final Email email) throws InterruptedException {
+        final Mailer.Capacity capacity = mailer.capacity();
+        try (var registration = capacity.listener().onAsyncCapacity(() -> { }).registerPaused()) {
+            registration.pause();
+            registration.wakeUp();
+            registration.resume();
+            final var place = mailer.async().sendReservation().waitUpTo(Duration.ofSeconds(1));
+            if (place.isPresent()) {
+                try (var reservation = place.get()) {
+                    final MailSend<MailSubmissionReceipt> sent = reservation.sendMail(email);
+                    sent.getCompletion();
+                }
+            }
+            mailer.getAsyncQueueSnapshot().orElseThrow().getReservedCount();
+            mailer.getAsyncQueueSnapshot().orElseThrow().getPendingCompletionCount();
+            registration.closeAsync().join();
+        }
+    }
+
+    public static boolean canPullFromPooledMailer(final Mailer mailer) {
+        final Mailer.Capacity capacity = mailer.capacity();
+        capacity.listener().onAdmissionGrantedWhenPoolHasRoom(grant -> PullResult.WAIT_FOR_WORK)
+                .clearAdmissionGrantedWhenPoolHasRoom().getOnAdmissionGrantedWhenPoolHasRoom();
+        return capacity.hasAsyncCapacity() && capacity.hasPoolCapacity();
+    }
+
+    public static void reserveForScheduledJob(final Mailer mailer, final java.util.function.Supplier<Email> compose) {
+        mailer.async().sendReservation().reserveIfPoolHasRoom().ifPresent(place -> {
+            try (place) {
+                place.sendMail(compose.get()).getOutcome();
+            }
+        });
+    }
+
+    public static SmtpDeliveryEnvelope preparedRecipients(final MailIntegration integration, final Email email,
+            final jakarta.mail.internet.MimeMessage message) {
+        return integration.resolveDeliveryEnvelope(email, message);
+    }
+
+    public static Email prepareQueuedEmail(final MailIntegration integration, final Mailer mailer, final byte[] eml) {
+        final MailJobPreparer<byte[]> editable = integration.preparerForEditableEml(bytes -> bytes);
+        final var rehearsal = mailer.rehearse(editable.prepare(eml));
+        final java.util.List<Recipient> deliveryList = rehearsal.getDeliveryEnvelope().getRecipients();
+        return integration.finalizeForQueue(rehearsal);
+    }
+
+    public static MailSubmissionReceipt restoreQueuedEmail(final MailIntegration integration, final Mailer mailer, final byte[] eml,
+            final SmtpDeliveryEnvelope envelope) {
+        final MailJobPreparer<byte[]> restore = integration.preparerForExactEml(bytes -> bytes, bytes -> envelope);
+        final Email restored = restore.prepare(eml);
+        final SmtpDeliveryEnvelope saved = restored.getDeliveryEnvelope();
+        if (restored.isDeliveryStatusNotificationRequired() != saved.isDeliveryStatusNotificationRequired()) {
+            throw new IllegalStateException("The restored Email and its envelope must agree on mandatory notifications");
+        }
+        return integration.exactEmlWorker(mailer, (byte[] bytes) -> bytes, job -> saved).send(eml);
+    }
+
+    public static MailSend<MailSubmissionReceipt> submitInvoice(final MailIntegration integration,
+            final org.simplejavamail.api.mailer.AdmissionGrant grant, final byte[] eml) {
+        final MailJobPreparer<byte[]> invoice = integration.preparerForExactEml(bytes -> bytes,
+                (bytes, envelope) -> envelope.withEnvelopeRecipients("buyer@example.test"));
+        return grant.sendMail(invoice.prepare(eml));
+    }
 
     /** Queue workers, producer acknowledgements and send receipts need only core contracts after bootstrap. */
     public static MailSubmissionReceipt submitQueuedEmail(final MailIntegration integration, final Mailer mailer, final byte[] eml) {
@@ -317,6 +385,10 @@ public final class CoreOnlyConsumer {
     }
 
     public static String inspect(final MailSendOutcome outcome) {
+        if (outcome.getAdmissionRejectionReason() != null) {
+            return outcome.getAdmissionRejectionReason().name();
+        }
+        final boolean confirmed = outcome.isSuccessfulAndFullyAccepted();
         final java.util.UUID observationId = outcome.getObservationId();
         outcome.getSubmissionReceipt().flatMap(MailSubmissionReceipt::getSmtpResponse)
                 .flatMap(org.simplejavamail.api.mailer.SmtpServerResponse::getEnhancedStatusCode)

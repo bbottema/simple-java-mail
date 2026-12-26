@@ -1,34 +1,33 @@
 package org.simplejavamail.mailer.internal;
 
-import org.simplejavamail.api.mailer.MailFailureKind;
-
-import jakarta.mail.MessagingException;
 import jakarta.mail.Address;
+import jakarta.mail.MessagingException;
 import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.api.email.Email;
+import org.simplejavamail.api.internal.batchsupport.PoolConnectionObserver;
 import org.simplejavamail.api.internal.batchsupport.SelectedPoolTransport;
 import org.simplejavamail.api.internal.batchsupport.SendingAllowance;
-import org.simplejavamail.api.mailer.MailSubmissionReceipt;
+import org.simplejavamail.api.mailer.MailFailureKind;
 import org.simplejavamail.api.mailer.MailSendCleanupException;
+import org.simplejavamail.api.mailer.MailSubmissionReceipt;
 import org.simplejavamail.internal.util.concurrent.MailSendControl;
 import org.simplejavamail.mailer.internal.util.AcquiredMailTransport;
 
 import java.util.List;
-import java.util.function.Supplier;
 
 /** One governed email and its reserved destination resources. Submission happens only after the connection route has returned this owner. */
-final class ReadyMailSend extends RoutedConnectionScope {
+final class ReadyMailSend extends RoutedConnectionScope implements MailSendRetryingSubmission.Connection {
 
-	private final MailSendDiagnosticsRecorder diagnostics;
+	private final MailSendAttempt attempt;
 	private final MailSendControl control;
 	private Email email;
 	@Nullable private SendingAllowance.Reservation reservation;
 	@Nullable private SelectedPoolTransport selected;
 
 	private ReadyMailSend(final MailerImpl initiator, final MailerImpl destination, final List<MailerImpl> stages,
-			final MailSendDiagnosticsRecorder diagnostics, final MailSendControl control) {
-		super(initiator, destination, stages, diagnostics);
-		this.diagnostics = diagnostics;
+			final MailSendAttempt attempt, final MailSendControl control) {
+		super(initiator, destination, stages, attempt.diagnostics());
+		this.attempt = attempt;
 		this.control = control;
 	}
 
@@ -36,7 +35,7 @@ final class ReadyMailSend extends RoutedConnectionScope {
 			final List<MailerImpl> stages, final Email original, final MailSendAttempt attempt, final MailSendControl control) {
 		attempt.preparationStarted();
 		attempt.selectedSendingMode(destination.getOperationalConfig().isTransportModeLoggingOnly());
-		final ReadyMailSend ready = new ReadyMailSend(initiator, destination, stages, attempt.diagnostics(), control);
+		final ReadyMailSend ready = new ReadyMailSend(initiator, destination, stages, attempt, control);
 		ready.selected = selected;
 		try {
 			destination.validateSelectedDestination(control.isDeadlineEnabled());
@@ -52,6 +51,7 @@ final class ReadyMailSend extends RoutedConnectionScope {
 	}
 
 	private void reserveAllowance(@Nullable final SelectedPoolTransport selected) {
+		final MailSendDiagnosticsRecorder diagnostics = attempt.diagnostics();
 		if (selectedDestination.getOperationalConfig().isTransportModeLoggingOnly()) {
 			diagnostics.useLoggingOnly();
 			return;
@@ -66,6 +66,16 @@ final class ReadyMailSend extends RoutedConnectionScope {
 			throw new MailerException(MailFailureKind.PREPARATION, "Unable to resolve the delivery recipients before waiting for sending allowance. "
 					+ "Check the email's recipient addresses and any custom To, Cc or Bcc headers; no message was submitted.", failure);
 		}
+	}
+
+	@Override
+	AcquiredMailTransport borrow(@Nullable final SelectedPoolTransport selected, final MailSendControl control,
+			final PoolConnectionObserver observer) throws MessagingException {
+		if (selected == null || !selected.getSendingAllowance().isEnabled()) {
+			return super.borrow(selected, control, observer);
+		}
+		return new PoolAllowanceHandoff(selected, control, attempt.diagnostics(), System::nanoTime)
+				.borrow(observer, java.util.Objects.requireNonNull(reservation));
 	}
 
 	MailSubmissionReceipt sendAndClose() {
@@ -91,30 +101,40 @@ final class ReadyMailSend extends RoutedConnectionScope {
 	}
 
 	MailSendRetryingSubmission retryingSubmission(final MailSendReplayBudget budget) {
-		return new MailSendRetryingSubmission(selectedDestination, email, control, diagnostics, budget, new MailSendRetryingSubmission.Connection() {
-			@Override public <T> T withinOwners(final Supplier<T> work) { return executeWithinOwners(work); }
-			@Override public AcquiredMailTransport current() { return transport(); }
-			@Override public SendingAllowance.Reservation reserve(final Address[] recipients) throws MessagingException {
-				if (reservation != null) {
-					final SendingAllowance.Reservation initial = reservation;
-					reservation = null;
-					return initial;
-				}
-				return EmailSendingAllowance.reserve(selected == null ? selectedDestination.sendingAllowance() : selected.getSendingAllowance(),
-						recipients, control, diagnostics);
-			}
-			@Override public void reacquire(final Address[] recipients) {
-				// Retry allowance may wait. Reserve it before borrowing another connection, just as the initial routed attempt does.
-				try { reservation = reserve(recipients); }
-				catch (MessagingException failure) { throw new MailerException(MailFailureKind.CAPACITY, "Couldn't reserve sending allowance for this email's retry.", failure); }
-				acquireConnection(selected, control, selectedDestination.connectionObserver());
-			}
-			@Override public RuntimeException retainSubmissionReceipt(final RuntimeException failure, final MailSubmissionReceipt receipt) {
-				return selected == null ? failure : selected.retainSubmissionReceipt(failure, receipt);
-			}
-			@Override public void releaseAttempt() throws MessagingException { closeAttemptResources(); }
-			@Override public void close() throws MessagingException { ReadyMailSend.this.close(); }
-		});
+		return new MailSendRetryingSubmission(selectedDestination, email, control, attempt, budget, this);
+	}
+
+	@Override
+	public SendingAllowance.Reservation reserve(final Address[] recipients) throws MessagingException {
+		if (reservation == null) {
+			return EmailSendingAllowance.reserve(selected == null ? selectedDestination.sendingAllowance() : selected.getSendingAllowance(),
+					recipients, control, attempt.diagnostics());
+		}
+		final SendingAllowance.Reservation initial = reservation;
+		reservation = null;
+		return initial;
+	}
+
+	@Override
+	public void reacquire(final Address[] recipients) {
+		// Waiting for allowance must never occupy an ordinary pooled connection.
+		try {
+			reservation = reserve(recipients);
+		} catch (MessagingException failure) {
+			throw new MailerException(MailFailureKind.CAPACITY, "Couldn't reserve sending allowance for this email's retry.", failure);
+		}
+		acquireConnection(selected, control, selectedDestination.connectionObserver());
+		attempt.diagnostics().connectionAcquired(transport().getTransport());
+	}
+
+	@Override
+	public RuntimeException retainSubmissionReceipt(final RuntimeException failure, final MailSubmissionReceipt receipt) {
+		return selected == null ? failure : selected.retainSubmissionReceipt(failure, receipt);
+	}
+
+	@Override
+	public void releaseAttempt() throws MessagingException {
+		closeAttemptResources();
 	}
 
 	private MailSubmissionReceipt send() {
@@ -122,11 +142,11 @@ final class ReadyMailSend extends RoutedConnectionScope {
 		return executeWithinOwners(() -> {
 			try {
 				final SendMailClosure closure = new SendMailClosure(selectedDestination.getOperationalConfig(), selectedDestination.getSession(), email,
-						control, diagnostics, selectedDestination.usesSmtpConnection() ? transport() : null, reservation);
+						control, attempt, selectedDestination.usesSmtpConnection() ? transport() : null, reservation);
 				closure.run();
 				return closure.getReceipt();
 			} catch (RuntimeException | Error failure) {
-				diagnostics.failed();
+				attempt.diagnostics().failed();
 				throw failure;
 			}
 		});

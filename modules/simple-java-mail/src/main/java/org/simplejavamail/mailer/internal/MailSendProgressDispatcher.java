@@ -59,7 +59,7 @@ final class MailSendProgressDispatcher implements AutoCloseable {
     private void startDispatcherIfNeeded() {
         if (worker == null) {
             try {
-                worker = new Thread(this::dispatchPending, "Simple Java Mail progress");
+                worker = new Thread(null, this::dispatchPending, "Simple Java Mail progress", 0, false);
                 worker.setDaemon(true);
                 worker.start();
             } catch (RuntimeException unavailable) {
@@ -96,6 +96,10 @@ final class MailSendProgressDispatcher implements AutoCloseable {
         } catch (RuntimeException rejection) {
             discardUnstartedNotification(notification);
             LOGGER.warn("Mail send progress could not be handed off; sending continues unchanged", rejection);
+        } finally {
+            // Direct observers and executor handoffs run here on our own worker.
+            // An interrupt they leave behind belongs to this notification.
+            Thread.interrupted();
         }
     }
 

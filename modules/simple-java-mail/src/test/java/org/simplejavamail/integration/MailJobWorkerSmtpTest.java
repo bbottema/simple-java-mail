@@ -8,19 +8,25 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
+import org.simplejavamail.api.email.SmtpDeliveryEnvelope;
 import org.simplejavamail.api.email.config.SmtpDeliveryOptions;
+import org.simplejavamail.api.mailer.CustomMailer;
 import org.simplejavamail.api.mailer.MailRecipientResult;
 import org.simplejavamail.api.mailer.MailRetryDisposition;
 import org.simplejavamail.api.mailer.MailSubmissionException;
 import org.simplejavamail.api.mailer.MailSubmissionStatus;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.config.ConnectionConfig;
+import org.simplejavamail.api.mailer.config.OperationalConfig;
 import org.simplejavamail.api.mailer.config.TransportStrategy;
 import org.simplejavamail.config.ConfigLoader;
 import org.subethamail.wiser.WiserMessage;
 import testutil.smtp.ScriptedSmtpServer;
+import testutil.smtp.RecordingSmtpServer;
 import testutil.testrules.SmtpServerExtension;
 
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.ObjectInputStream;
@@ -28,7 +34,10 @@ import java.io.ObjectOutputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import static jakarta.mail.Message.RecipientType.TO;
@@ -46,6 +55,135 @@ class MailJobWorkerSmtpTest {
 
 	@RegisterExtension
 	final SmtpServerExtension smtpServer = new SmtpServerExtension(0, null, null, false);
+
+	@Test
+	void onePreparerWorksWithAReservationAndAnOpenConnection() throws Exception {
+		final var preparer = MAIL.integration().preparer((String id) -> queuedInvoice(id, false));
+		try (Mailer mailer = smtpMailer(smtpServer.getPort())) {
+			try (var place = mailer.async().sendReservation().reserveIfAvailable().orElseThrow()) {
+				assertThat(place.sendMail(preparer.prepare("first")).getCompletion().get(10, TimeUnit.SECONDS).getStatus())
+						.isEqualTo(MailSubmissionStatus.ACCEPTED);
+			}
+			mailer.withOpenConnection(sender -> sender.sendMail(preparer.prepare("second")));
+		}
+		assertThat(smtpServer.getMessages()).extracting(message -> message.getMimeMessage().getSubject()).containsExactly("first", "second");
+	}
+
+	@Test
+	void customMailerCanInspectTheMandatoryRequestOnExactAndCopiedMail() throws Exception {
+		final SimpleJavaMail required = SimpleJavaMail.withConfig(ConfigLoader.builder().withMap(Map.of(
+				"simplejavamail.locked.defaults.bcc.address", ARCHIVE,
+				"simplejavamail.locked.defaults.delivery.status.notification.notify", "FAILURE")).load());
+		final List<Boolean> requirements = new ArrayList<>();
+		final CustomMailer handoff = new CustomMailer() {
+			@Override public void testConnection(final OperationalConfig config, final Session session) { }
+
+			@Override
+			public void sendMessage(final OperationalConfig config, final Session session, final Email email, final MimeMessage message) {
+				assertThat(email.getDeliveryStatusNotification()).isNotNull();
+				final SmtpDeliveryEnvelope envelope = MAIL.integration().resolveDeliveryEnvelope(email, message);
+				assertThat(envelope.getRecipients()).extracting(recipient -> recipient.getAddress()).containsExactly(BUYER, ARCHIVE);
+				assertThat(envelope.isDeliveryStatusNotificationRequired()).isEqualTo(email.isDeliveryStatusNotificationRequired());
+				requirements.add(email.isDeliveryStatusNotificationRequired());
+			}
+		};
+		try (Mailer approving = required.mailerBuilder().withTransportModeLoggingOnly(true).buildMailer();
+		     Mailer worker = MAIL.mailerBuilder().withCustomMailer(handoff).buildMailer()) {
+			final Email frozen = MAIL.integration().finalizeForQueue(approving, queuedInvoice("Stored invoice", false));
+			final var copy = MAIL.emailBuilder().copying(frozen);
+			final Email edited = copy.withSubject("A fresh copy").buildEmail();
+			assertThat(edited.getDeliveryEnvelope()).isNull();
+			final Email optional = copy.useConfiguredSmtpDeliveryOptions()
+					.withSmtpDeliveryOptions(frozen.getDeliveryEnvelope().getSmtpDeliveryOptions()).buildEmail();
+			for (Email invoice : List.of(frozen, edited, optional)) {
+				worker.sync().sendMail(invoice);
+			}
+			assertThat(requirements).containsExactly(true, true, false);
+		}
+	}
+
+	@Test
+	void copyingAnApprovedEmailRetainsItsMandatoryDsnUntilTheRequestIsCleared() throws Exception {
+		final SimpleJavaMail required = SimpleJavaMail.withConfig(ConfigLoader.builder().withMap(Map.of(
+				"simplejavamail.locked.defaults.delivery.status.notification.notify", "FAILURE")).load());
+		try (Mailer approving = required.mailerBuilder().withTransportModeLoggingOnly(true).buildMailer();
+		     RecordingSmtpServer relay = new RecordingSmtpServer(); Mailer worker = smtpMailer(relay.port())) {
+			final Email frozen = MAIL.integration().finalizeForQueue(approving, queuedInvoice("Stored invoice", false));
+			final var draft = MAIL.emailBuilder().copying(frozen);
+			final Email edited = draft.withSubject("A fresh copy").buildEmail();
+			final var send = worker.async().sendMail(edited).getOutcome().get(6, TimeUnit.SECONDS);
+			assertThat(send.getSubmissionReceipt().orElseThrow().getStatus()).isEqualTo(MailSubmissionStatus.REJECTED);
+			assertThat(relay.commands()).noneMatch(command -> command.startsWith("MAIL FROM:"));
+			final Email cleared = draft.useConfiguredSmtpDeliveryOptions().buildEmail();
+			assertThat(worker.rehearse(cleared).getDeliveryEnvelope().isDeliveryStatusNotificationRequired()).isFalse();
+			assertThat(approving.rehearse(cleared).getDeliveryEnvelope().isDeliveryStatusNotificationRequired()).isTrue();
+			assertThat(worker.sync().sendMail(cleared).isFullyAcceptedForSubmission()).isTrue();
+			assertThat(relay.messages()).hasSize(1);
+		}
+	}
+
+	@Test
+	void restoringAnEnvelopeCannotTurnAMandatoryNotificationIntoABestEffortRequest() throws Exception {
+		final SimpleJavaMail required = SimpleJavaMail.withConfig(ConfigLoader.builder().withMap(Map.of(
+				"simplejavamail.locked.defaults.delivery.status.notification.notify", "FAILURE")).load());
+		final Email frozen;
+		try (Mailer approving = required.mailerBuilder().withTransportModeLoggingOnly(true).buildMailer()) {
+			frozen = MAIL.integration().finalizeForQueue(approving, queuedInvoice("Stored invoice", false));
+		}
+		final byte[] eml = MAIL.converter().fromEmail(frozen).toEmlBytes();
+		final SmtpDeliveryEnvelope original = frozen.getDeliveryEnvelope();
+		assertThat(original.isDeliveryStatusNotificationRequired()).isTrue();
+		final SmtpDeliveryEnvelope restored = SmtpDeliveryEnvelope.builder()
+				.withRecipients(original.getRecipients())
+				.withSmtpDeliveryOptions(original.getSmtpDeliveryOptions())
+				.withDeliveryStatusNotificationRequired(original.isDeliveryStatusNotificationRequired())
+				.build();
+		try (RecordingSmtpServer relay = new RecordingSmtpServer(); Mailer worker = smtpMailer(relay.port())) {
+			final var delivery = MAIL.integration().exactEmlWorker(worker, (byte[] bytes) -> bytes, ignored -> restored);
+			final MailSubmissionException failed = catchThrowableOfType(() -> delivery.send(eml), MailSubmissionException.class);
+			assertThat(failed.getStatus()).isEqualTo(MailSubmissionStatus.REJECTED);
+			assertThat(relay.commands()).noneMatch(command -> command.startsWith("MAIL FROM:"));
+			assertThat(relay.messages()).isEmpty();
+		}
+	}
+
+	@Test
+	void anArchiveLockDeliversBothTheComposedAndQueuedMailWithoutABccHeader() throws Exception {
+		final SimpleJavaMail company = SimpleJavaMail.withConfig(ConfigLoader.builder()
+				.withMap(Map.of("simplejavamail.locked.defaults.bcc.address", ARCHIVE)).load());
+		final Email draft = queuedInvoice("Archive test", false);
+		try (Mailer mailer = company.mailerBuilder().withSMTPServer("localhost", smtpServer.getPort())
+				.withTransportStrategy(TransportStrategy.SMTP)
+				.withConnectionConfig(ConnectionConfig.builder().withSmtpClientHostname("probe.example.test").build())
+				.buildMailer()) {
+			final Email ready = company.integration().finalizeForQueue(mailer, draft);
+			assertThat(mailer.sync().sendMail(draft).getAcceptedRecipients()).containsExactly(BUYER, ARCHIVE);
+			assertThat(mailer.sync().sendMail(ready).getAcceptedRecipients()).containsExactly(BUYER, ARCHIVE);
+		}
+		assertThat(smtpServer.getMessages()).extracting(WiserMessage::getEnvelopeReceiver)
+				.containsExactly(BUYER, ARCHIVE, BUYER, ARCHIVE);
+		assertThat(smtpServer.getMessages()).allSatisfy(message -> assertThat(message.getMimeMessage().getHeader("Bcc")).isNull());
+	}
+
+	@Test
+	void theArchiveAndBothEnvelopeRecipientsReceiveTheSameFinalizedContent() throws Exception {
+		final byte[] archive;
+		try (Mailer mailer = smtpMailer(smtpServer.getPort())) {
+			final Email draft = MAIL.emailBuilder().copying(queuedInvoice("Final invoice", false))
+					.withBounceTo(REPLY_ADDRESS)
+					.withOverrideReceivers(MAIL.recipientBuilder().to(BUYER), MAIL.recipientBuilder().to(ARCHIVE))
+					.buildEmail();
+			final Email frozen = MAIL.integration().finalizeForQueue(mailer, draft);
+			archive = MAIL.converter().fromEmail(frozen).toEmlBytes();
+			assertThat(MAIL.integration().worker(mailer).send(frozen).getAcceptedRecipients()).containsExactly(BUYER, ARCHIVE);
+		}
+		assertThat(smtpServer.getMessages()).extracting(WiserMessage::getEnvelopeReceiver).containsExactly(BUYER, ARCHIVE);
+		assertThat(smtpServer.getMessages()).allSatisfy(message -> {
+			assertThat(message.getData()).isEqualTo(archive);
+			assertThat(message.getEnvelopeSender()).isEqualTo(REPLY_ADDRESS);
+			assertThat(message.getMimeMessage().getAllRecipients()).extracting(Object::toString).containsExactly(BUYER);
+		});
+	}
 
 	@Test
 	void submitsFinalizedSignedBytesToBothVisibleAndHiddenEnvelopeRecipients() throws Exception {

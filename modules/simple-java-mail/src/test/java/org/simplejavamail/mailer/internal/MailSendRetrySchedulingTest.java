@@ -2,31 +2,471 @@ package org.simplejavamail.mailer.internal;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.mailer.MailSendCancelledException;
+import org.simplejavamail.api.mailer.MailSubmissionException;
+import org.simplejavamail.api.mailer.MailSubmissionReceipt;
+import jakarta.mail.MessagingException;
+import org.simplejavamail.api.mailer.config.AsyncQueueConfig;
+import org.simplejavamail.api.mailer.config.AsyncQueueOverflowPolicy;
 import org.simplejavamail.api.mailer.config.OperationalConfig;
 import org.simplejavamail.api.mailer.config.MailSendRetryPolicy;
 
+import java.lang.management.ManagementFactory;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.ArgumentMatchers.any;
 
 @Timeout(15)
 class MailSendRetrySchedulingTest {
+    private interface StandaloneRetry<T> extends MailSendOperation.RetryingWork<T> {
+        @Override default boolean retains(final MailSendOperations participant) { return false; }
+    }
+
+    @Test
+    void failedDispatcherStartupReturnsItsPermitBeforeTheNextCallerArrives() {
+        final var alarms = new ScheduledThreadPoolExecutor(1);
+        final var attempts = new AtomicInteger();
+        final var failure = new IllegalStateException("no thread");
+        final var operation = mock(MailSendOperation.class);
+        try (var retries = new MailSendRetryCoordinator(1, alarms, action -> {
+            if (attempts.getAndIncrement() == 0) {
+                throw failure;
+            }
+            return new Thread(action);
+        })) {
+            assertThatThrownBy(() -> retries.reserve(operation, Duration.ZERO)).isSameAs(failure);
+            try (var next = retries.reserve(operation, Duration.ZERO)) {
+                assertThat(next).isNotNull();
+                assertThatThrownBy(() -> retries.reserve(operation, Duration.ZERO)).hasMessageContaining("waiting capacity");
+            }
+        } finally {
+            alarms.shutdownNow();
+        }
+    }
+
+    @Test
+    void aFailingAlarmCancellationCannotStrandAReleasedPermit() {
+        final var failure = new IllegalStateException("alarm refused cancellation");
+        final var timers = new ScheduledThreadPoolExecutor(1) {
+            @Override
+            public ScheduledFuture<?> schedule(final Runnable action, final long delay, final TimeUnit unit) {
+                final var alarm = mock(ScheduledFuture.class);
+                when(alarm.cancel(false)).thenThrow(failure);
+                return alarm;
+            }
+        };
+        final var operation = mock(MailSendOperation.class);
+        doAnswer(call -> {
+            call.getArgument(0, Runnable.class).run();
+            return null;
+        }).when(operation).withinParticipants(any(Runnable.class));
+        try (var retries = new MailSendRetryCoordinator(1, timers, Thread::new)) {
+            final var ticket = retries.reserve(operation, Duration.ZERO);
+            ticket.activate();
+            assertThatThrownBy(ticket::close).isSameAs(failure);
+            try (var next = retries.reserve(operation, Duration.ZERO)) {
+                ticket.close();
+                assertThat(next).isNotNull();
+                assertThatThrownBy(() -> retries.reserve(operation, Duration.ZERO)).hasMessageContaining("waiting capacity");
+            }
+        } finally {
+            timers.shutdownNow();
+        }
+    }
+
+    @Test
+    void aRetryNeverCompetesWithItsOwnWorkerForTheOnlyPlace() throws Exception {
+        final MailSendExecutor executor = rejectWhenFull(0);
+        final AtomicBoolean availableAtActivation = new AtomicBoolean();
+        final AtomicBoolean protectedAtActivation = new AtomicBoolean();
+        final AtomicReference<MailSendOperations> initiating = new AtomicReference<>();
+        final ScheduledThreadPoolExecutor timers = new ScheduledThreadPoolExecutor(1) {
+            @Override
+            public ScheduledFuture<?> schedule(final Runnable alarm, final long delay, final TimeUnit unit) {
+                availableAtActivation.set(executor.admission.hasCapacity());
+                protectedAtActivation.set(initiating.get().isCurrentOperation());
+                return super.schedule(alarm, delay, unit);
+            }
+        };
+        final MailSendOperations owner = new MailSendOperations(configuration(executor), timers);
+        initiating.set(owner);
+        final MailSendOperation<String> operation = owner.begin(value -> { }, failure -> { });
+        try {
+            operation.schedule(() -> operation.executeRetrying(retryOnce()));
+            assertThat(operation.handle().getCompletion().get(5, SECONDS)).isEqualTo("accepted");
+            assertThat(availableAtActivation).as("previous worker returned its admission place before timer activation").isTrue();
+            assertThat(protectedAtActivation).as("timer handoff cannot wait for the pending operation").isTrue();
+        } finally {
+            operation.handle().requestCancellation();
+            owner.shutdown().get(5, SECONDS);
+            executor.shutdownNow();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void dispatchCanHaveAPlaceWhileStillWaitingForWorkerPickup(final int capacity) throws Exception {
+        final var executor = rejectWhenFull(capacity);
+        final var first = new CountDownLatch(1);
+        final var allowReply = new CountDownLatch(1);
+        final var returnWorker = new CountDownLatch(1);
+        final var handoff = new CountDownLatch(1);
+        final var original = executor.getRejectedExecutionHandler();
+        executor.setRejectedExecutionHandler((task, pool) -> {
+            handoff.countDown();
+            original.rejectedExecution(task, pool);
+        });
+        final var timers = new ScheduledThreadPoolExecutor(1) {
+            @Override
+            public ScheduledFuture<?> schedule(final Runnable alarm, final long delay, final TimeUnit unit) {
+                final var future = super.schedule(alarm, delay, unit);
+                // The first worker is still in afterExecute. An alarm can already dispatch the retry.
+                await(returnWorker);
+                return future;
+            }
+        };
+        final var owner = new MailSendOperations(configuration(executor), timers);
+        final MailSendOperation<String> send = owner.beginAsync(value -> { }, failure -> { });
+        try {
+            send.schedule(() -> {
+                first.countDown();
+                await(allowReply);
+                return send.executeRetrying(retryOnce());
+            });
+            await(first);
+            if (capacity > 0) {
+                executor.execute(() -> { });
+            }
+            allowReply.countDown();
+            await(handoff);
+            assertThat(executor.admission.availablePlaces()).isZero();
+            assertThat(executor.getQueue()).hasSize(capacity);
+            assertThat(send.handle().getCompletion()).isNotDone();
+            returnWorker.countDown();
+            assertThat(send.handle().getCompletion().get(5, SECONDS)).isEqualTo("accepted");
+        } finally {
+            allowReply.countDown();
+            returnWorker.countDown();
+            send.handle().requestCancellation();
+            owner.shutdown().get(5, SECONDS);
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void cancellingDuringRetryHandoffCannotLeaveAGhostInTheQueue() throws Exception {
+        final MailSendExecutor executor = spy(rejectWhenFull(1));
+        final MailSendOperations owner = new MailSendOperations(configuration(executor));
+        final AtomicReference<Thread> dispatcher = new AtomicReference<>();
+        final CountDownLatch beforeEnqueue = new CountDownLatch(1);
+        final CountDownLatch enqueue = new CountDownLatch(1);
+        final CountDownLatch handedOff = new CountDownLatch(1);
+        final CountDownLatch busy = new CountDownLatch(1);
+        final CountDownLatch freeWorker = new CountDownLatch(1);
+        final AtomicInteger outcomes = new AtomicInteger();
+        final MailSendOperation<String> operation = owner.begin(value -> outcomes.incrementAndGet(), failure -> outcomes.incrementAndGet());
+        doAnswer(call -> {
+            if (call.getArgument(0, MailSendOperation.Turn.class).isResuming()) {
+                dispatcher.set(Thread.currentThread());
+                beforeEnqueue.countDown();
+                await(enqueue);
+                try { return call.callRealMethod(); }
+                finally { handedOff.countDown(); }
+            }
+            return call.callRealMethod();
+        }).when(executor).execute(any(MailSendOperation.Turn.class));
+        try {
+            operation.schedule(() -> operation.executeRetrying(retryOnce()));
+            assertThat(beforeEnqueue.await(5, SECONDS)).isTrue();
+            executor.execute(() -> {
+                busy.countDown();
+                await(freeWorker);
+            });
+            assertThat(busy.await(5, SECONDS)).isTrue();
+            // Stop after the pre-admission check, while the task is still invisible to queue removal.
+            synchronized (executor.admission) {
+                enqueue.countDown();
+                awaitAdmissionMonitor(dispatcher.get(), executor.admission);
+                operation.handle().requestCancellation();
+            }
+            assertThat(operation.handle().getCompletion().handle((v, error) -> error).get(5, SECONDS))
+                    .isInstanceOf(MailSendCancelledException.class).hasRootCauseMessage("refused");
+            assertThat(handedOff.await(5, SECONDS)).isTrue();
+            assertThat(executor.getQueue()).isEmpty();
+            assertThat(executor.admission.availablePlaces()).isOne();
+            assertThat(outcomes).hasValue(1);
+        } finally {
+            enqueue.countDown();
+            freeWorker.countDown();
+            operation.handle().requestCancellation();
+            owner.shutdown().get(5, SECONDS);
+            executor.shutdown();
+        }
+    }
+
+    private static void awaitAdmissionMonitor(final Thread dispatcher, final MailSendAdmission admission) throws InterruptedException {
+        final long until = System.nanoTime() + SECONDS.toNanos(3);
+        while (System.nanoTime() < until) {
+            final var info = ManagementFactory.getThreadMXBean().getThreadInfo(dispatcher.getId());
+            if (info != null && info.getThreadState() == Thread.State.BLOCKED
+                    && info.getLockOwnerId() == Thread.currentThread().getId()
+                    && info.getLockInfo().getIdentityHashCode() == System.identityHashCode(admission)) {
+                return;
+            }
+            Thread.sleep(1);
+        }
+        throw new AssertionError("The retry did not reach admission");
+    }
+
+    @Test
+    void anOldTimerCannotRejectOrStartItsSuccessor() throws Exception {
+        final var first = new AtomicReference<Runnable>();
+        final var next = new AtomicReference<Runnable>();
+        final var armed = new CountDownLatch(1);
+        final var timers = new ScheduledThreadPoolExecutor(1) {
+            @Override
+            public ScheduledFuture<?> schedule(final Runnable alarm, final long delay, final TimeUnit unit) {
+                if (first.compareAndSet(null, alarm)) {
+                    alarm.run();
+                    await(armed);
+                    throw new RejectedExecutionException("late failure after timer fired");
+                }
+                next.set(alarm);
+                armed.countDown();
+                return super.schedule(alarm, delay, unit);
+            }
+        };
+        final var inline = mock(ExecutorService.class);
+        doAnswer(call -> {
+            call.getArgument(0, Runnable.class).run();
+            return null;
+        }).when(inline).execute(any());
+        final var owner = new MailSendOperations(configuration(inline), timers);
+        final var operation = owner.<String>begin(value -> { }, failure -> { });
+        final var attempts = new AtomicInteger();
+        final var cleanups = new AtomicInteger();
+        try {
+            operation.schedule(() -> operation.executeRetrying(new StandaloneRetry<>() {
+                @Override public MailSendOperation.RetryResult<String> execute() {
+                    return attempts.incrementAndGet() < 3 ? MailSendOperation.RetryResult.retry(Duration.ofHours(1))
+                            : MailSendOperation.RetryResult.completed("accepted");
+                }
+                @Override public RuntimeException lastFailure() { return new MailerException("temporary refusal"); }
+                @Override public void waiting() { }
+                @Override public void resumed() { }
+                @Override public void close() { cleanups.incrementAndGet(); }
+            }));
+            first.get().run();
+            assertThat(attempts).hasValue(2);
+            assertThat(operation.handle().getCompletion()).isNotDone();
+            next.get().run();
+            assertThat(operation.handle().getCompletion().get(3, SECONDS)).isEqualTo("accepted");
+            assertThat(attempts).hasValue(3);
+            assertThat(cleanups).hasValue(1);
+            assertThat(timers.getQueue()).isEmpty();
+        } finally {
+            armed.countDown();
+            operation.handle().requestCancellation();
+            owner.shutdown().get(5, SECONDS);
+        }
+    }
+
+    @Test
+    void aLateExecutorTaskCannotRunTheNextRetryTurn() throws Exception {
+        final ExecutorService executor = mock(ExecutorService.class);
+        final var previous = new AtomicReference<Runnable>();
+        final var calls = new AtomicInteger();
+        final var owner = new MailSendOperations(configuration(executor));
+        doAnswer(call -> {
+            final Runnable current = call.getArgument(0);
+            if (previous.compareAndSet(null, current)) {
+                current.run();
+            } else {
+                // Replay a stale callback during the new handoff, before declining the actual new turn.
+                previous.get().run();
+                throw new RejectedExecutionException("declining current turn");
+            }
+            return null;
+        }).when(executor).execute(any());
+        final var send = owner.<String>begin(value -> calls.incrementAndGet(), failure -> calls.incrementAndGet());
+        try {
+            send.schedule(() -> send.executeRetrying(retryOnce()));
+            final Throwable failure = send.handle().getCompletion().handle((value, error) -> error).get(5, SECONDS);
+            assertThat(failure).hasMessage("refused");
+            assertThat(failure.getSuppressed()).singleElement().satisfies(reason ->
+                    assertThat(reason).hasMessageContaining("could not resume"));
+            assertThat(calls).hasValue(1);
+        } finally {
+            send.handle().requestCancellation();
+            owner.shutdown().get(5, SECONDS);
+        }
+    }
+
+    @Test
+    void aRealCompetitorCanStillTakeTheReturnedPlaceBeforeTheRetry() throws Exception {
+        final MailSendExecutor executor = rejectWhenFull(0);
+        final CountDownLatch occupied = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final ScheduledThreadPoolExecutor timers = new ScheduledThreadPoolExecutor(1) {
+            @Override
+            public ScheduledFuture<?> schedule(final Runnable alarm, final long delay, final TimeUnit unit) {
+                return super.schedule(() -> {
+                    executor.execute(() -> {
+                        occupied.countDown();
+                        await(release);
+                    });
+                    alarm.run();
+                }, delay, unit);
+            }
+        };
+        final MailSendOperations owner = new MailSendOperations(configuration(executor), timers);
+        final MailSendOperation<String> operation = owner.begin(value -> { }, failure -> { });
+        try {
+            operation.schedule(() -> operation.executeRetrying(retryOnce()));
+            assertThat(occupied.await(5, SECONDS)).isTrue();
+            final Throwable failure = operation.handle().getCompletion().handle((value, error) -> error).get(5, SECONDS);
+            assertThat(failure).hasMessage("refused");
+            assertThat(failure.getSuppressed()).singleElement().satisfies(reason ->
+                    assertThat(reason).hasMessageContaining("could not resume"));
+        } finally {
+            release.countDown();
+            operation.handle().requestCancellation();
+            owner.shutdown().get(5, SECONDS);
+            executor.shutdown();
+        }
+    }
+
+    private static MailSendExecutor rejectWhenFull(final int queueCapacity) {
+        return new MailSendExecutor(1, 0, new AsyncQueueConfig(queueCapacity, AsyncQueueOverflowPolicy.REJECT, Duration.ofSeconds(1)));
+    }
+
+    private static MailSendOperation.RetryingWork<String> retryOnce() {
+        return new StandaloneRetry<>() {
+            private int turns;
+            @Override public MailSendOperation.RetryResult<String> execute() {
+                return ++turns == 1 ? MailSendOperation.RetryResult.retry(Duration.ofNanos(1))
+                        : MailSendOperation.RetryResult.completed("accepted");
+            }
+            @Override public RuntimeException lastFailure() { return new MailerException("refused"); }
+            @Override public void waiting() { }
+            @Override public void resumed() { }
+            @Override public void close() { }
+        };
+    }
+
+    @Test
+    void lateCancellationCannotRewriteARejectedRetryWaitingForReporting() throws Exception {
+        final MailSendExecutor executor = spy(rejectWhenFull(1));
+        final var alarm = new AtomicReference<Runnable>();
+        final var timers = new ScheduledThreadPoolExecutor(1) {
+            @Override
+            public ScheduledFuture<?> schedule(final Runnable action, final long delay, final TimeUnit unit) {
+                alarm.set(action);
+                return super.schedule(action, delay, unit);
+            }
+        };
+        final MailSendOperations owner = new MailSendOperations(configuration(executor), timers);
+        final RuntimeException rejection = new RejectedExecutionException("no room");
+        doAnswer(call -> {
+            if (call.getArgument(0, MailSendOperation.Turn.class).isResuming()) {
+                throw rejection;
+            }
+            return call.callRealMethod();
+        }).when(executor).execute(any(MailSendOperation.Turn.class));
+        final CountDownLatch reporting = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final CountDownLatch armed = new CountDownLatch(1);
+        final MailSendOperation<String> retry = owner.begin(unused -> { }, failure -> { });
+        try {
+            final var freeWorker = new CountDownLatch(1);
+            final var blocker = owner.begin(unused -> { }, failure -> { reporting.countDown(); await(release); });
+            executor.execute(() -> await(freeWorker));
+            blocker.schedule(() -> null);
+            blocker.handle().requestCancellation();
+            freeWorker.countDown();
+            assertThat(reporting.await(3, SECONDS)).isTrue();
+            final var receipt = mock(MailSubmissionReceipt.class);
+            final var refusal = new MailSubmissionException("temporary refusal", new MessagingException("451"), receipt);
+            retry.schedule(() -> retry.executeRetrying(new StandaloneRetry<>() {
+                @Override public MailSendOperation.RetryResult<String> execute() {
+                    return MailSendOperation.RetryResult.retry(Duration.ofHours(1));
+                }
+                @Override public RuntimeException lastFailure() { return refusal; }
+                @Override public void waiting() { }
+                @Override public void resumed() { }
+                @Override public void close() { }
+            }));
+            // The same worker can take this task only after the refusal has parked.
+            executor.execute(armed::countDown);
+            assertThat(armed.await(3, SECONDS)).isTrue();
+            assertThat(timers.getQueue()).hasSize(1);
+            alarm.get().run();
+            final long until = System.nanoTime() + SECONDS.toNanos(3);
+            while (!timers.getQueue().isEmpty() && System.nanoTime() < until) {
+                Thread.sleep(1);
+            }
+            assertThat(owner.timers().getQueue()).isEmpty();
+            assertThat(executor.snapshot().getPendingCompletionCount()).isZero();
+            assertThatThrownBy(() -> owner.reserveRetry(retry, Duration.ofHours(1))).hasMessageContaining("waiting capacity");
+            retry.handle().requestCancellation();
+            release.countDown();
+            assertThat(retry.handle().getCompletion().handle((v, failure) -> failure).get(3, SECONDS)).isSameAs(refusal);
+            assertThat(refusal.getSuppressed()).singleElement().satisfies(reason ->
+                    assertThat(reason.getSuppressed()).containsExactly(rejection));
+            assertThat(refusal.getSubmissionReceipt()).containsSame(receipt);
+            owner.reserveRetry(retry, Duration.ofHours(1)).close();
+        } finally {
+            release.countDown();
+            retry.handle().requestCancellation();
+            owner.shutdown().get(5, SECONDS);
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void initialAndRetryExecutorCallbacksBothRunWithinTheirOwner() throws Exception {
+        final ExecutorService executor = mock(ExecutorService.class);
+        final var owner = new MailSendOperations(configuration(executor));
+        final var guarded = new java.util.concurrent.CopyOnWriteArrayList<Boolean>();
+        doAnswer(call -> {
+            guarded.add(owner.isCurrentOperation());
+            call.getArgument(0, Runnable.class).run();
+            return null;
+        }).when(executor).execute(any());
+        final var send = owner.<String>begin(value -> { }, failure -> { });
+        try {
+            send.schedule(() -> send.executeRetrying(retryOnce()));
+            assertThat(send.handle().getCompletion().get(5, SECONDS)).isEqualTo("accepted");
+            assertThat(guarded).containsExactly(true, true);
+            assertThat(owner.isCurrentOperation()).isFalse();
+        } finally {
+            send.handle().requestCancellation();
+            owner.shutdown().get(5, SECONDS);
+        }
+    }
+
     @Test
     void rejectedResumptionRetainsTheRefusalAndRetiresTheSameOperation() throws Exception {
         final ExecutorService executor = mock(ExecutorService.class);
@@ -43,7 +483,7 @@ class MailSendRetrySchedulingTest {
         final AtomicBoolean closed = new AtomicBoolean();
         final MailSendOperation<String> operation = owner.begin(value -> outcomes.incrementAndGet(), failure -> outcomes.incrementAndGet());
         try {
-            operation.schedule(() -> operation.executeRetrying(new MailSendOperation.RetryingWork<>() {
+            operation.schedule(() -> operation.executeRetrying(new StandaloneRetry<>() {
                 @Override public MailSendOperation.RetryResult<String> execute() {
                     invocations.incrementAndGet();
                     return MailSendOperation.RetryResult.retry(Duration.ofNanos(1));
@@ -66,6 +506,40 @@ class MailSendRetrySchedulingTest {
     }
 
     @Test
+    void anExecutorThrowingAfterInlineResumptionCannotRetireTheNextTicket() throws Exception {
+        final ExecutorService executor = mock(ExecutorService.class);
+        final AtomicInteger handoffs = new AtomicInteger();
+        doAnswer(call -> {
+            final int turn = handoffs.incrementAndGet();
+            call.getArgument(0, Runnable.class).run();
+            if (turn == 2) {
+                throw new IllegalStateException("Executor decorator failed after running the action");
+            }
+            return null;
+        }).when(executor).execute(any());
+        final var owner = new MailSendOperations(configuration(executor));
+        final MailSendOperation<String> send = owner.begin(value -> { }, failure -> { });
+        final AtomicInteger attempts = new AtomicInteger();
+        try {
+            send.schedule(() -> send.executeRetrying(new StandaloneRetry<>() {
+                @Override public MailSendOperation.RetryResult<String> execute() {
+                    return attempts.incrementAndGet() < 3 ? MailSendOperation.RetryResult.retry(Duration.ofNanos(1))
+                            : MailSendOperation.RetryResult.completed("accepted");
+                }
+                @Override public RuntimeException lastFailure() { return new MailerException("temporary refusal"); }
+                @Override public void waiting() { }
+                @Override public void resumed() { }
+                @Override public void close() { }
+            }));
+            assertThat(send.handle().getCompletion().get(5, SECONDS)).isEqualTo("accepted");
+            assertThat(attempts).hasValue(3);
+        } finally {
+            send.handle().requestCancellation();
+            owner.shutdown().get(5, SECONDS);
+        }
+    }
+
+    @Test
     void anInlineResumptionCannotBeCompletedByThePreviousExecutionTurn() throws Exception {
         final ScheduledThreadPoolExecutor timers = new ScheduledThreadPoolExecutor(1);
         final ExecutorService executor = mock(ExecutorService.class);
@@ -79,7 +553,7 @@ class MailSendRetrySchedulingTest {
                 final AtomicInteger turns = new AtomicInteger();
                 final MailSendOperation<String> operation = owner.begin(value -> assertThat(value).isEqualTo("accepted"),
                         failure -> { throw new AssertionError(failure); });
-                operation.schedule(() -> operation.executeRetrying(new MailSendOperation.RetryingWork<>() {
+                operation.schedule(() -> operation.executeRetrying(new StandaloneRetry<>() {
                     @Override public MailSendOperation.RetryResult<String> execute() {
                         return turns.incrementAndGet() == 1
                                 ? MailSendOperation.RetryResult.retry(Duration.ofNanos(1))
@@ -120,7 +594,7 @@ class MailSendRetrySchedulingTest {
         final AtomicInteger turns = new AtomicInteger();
         final MailSendOperation<String> operation = owner.begin(value -> { }, failure -> { throw new AssertionError(failure); });
         try {
-            operation.schedule(() -> operation.executeRetrying(new MailSendOperation.RetryingWork<>() {
+            operation.schedule(() -> operation.executeRetrying(new StandaloneRetry<>() {
                 @Override public MailSendOperation.RetryResult<String> execute() {
                     if (turns.incrementAndGet() == 1) { return MailSendOperation.RetryResult.retry(Duration.ofNanos(1)); }
                     retryEntered.countDown();
@@ -156,7 +630,7 @@ class MailSendRetrySchedulingTest {
         final AtomicBoolean closed = new AtomicBoolean();
         final MailSendOperation<String> operation = owner.begin(value -> { }, failure -> { });
         final RuntimeException refusal = new MailerException("retained refusal");
-        final MailSendOperation.RetryingWork<String> work = new MailSendOperation.RetryingWork<>() {
+        final MailSendOperation.RetryingWork<String> work = new StandaloneRetry<>() {
             @Override public MailSendOperation.RetryResult<String> execute() {
                 turns.incrementAndGet();
                 return MailSendOperation.RetryResult.retry(Duration.ofHours(1));
@@ -191,7 +665,7 @@ class MailSendRetrySchedulingTest {
         final AtomicInteger turns = new AtomicInteger();
         final MailSendOperation<String> operation = owner.begin(value -> { }, failure -> { });
         try {
-            operation.schedule(() -> operation.executeRetrying(new MailSendOperation.RetryingWork<>() {
+            operation.schedule(() -> operation.executeRetrying(new StandaloneRetry<>() {
                 @Override public MailSendOperation.RetryResult<String> execute() {
                     turns.incrementAndGet();
                     executor.execute(() -> {
@@ -207,10 +681,11 @@ class MailSendRetrySchedulingTest {
             }));
             assertThat(resumedQueue.await(5, SECONDS)).isTrue();
             final long deadline = System.nanoTime() + SECONDS.toNanos(5);
-            while (!worker.getQueue().contains(operation) && System.nanoTime() < deadline) {
+            while (worker.getQueue().isEmpty() && System.nanoTime() < deadline) {
                 Thread.sleep(1);
             }
-            assertThat(worker.getQueue()).contains(operation);
+            assertThat(worker.getQueue()).singleElement().isInstanceOfSatisfying(
+                    MailSendOperation.Turn.class, turn -> assertThat(turn.isResuming()).isTrue());
             operation.handle().requestCancellation();
             assertThat(operation.handle().getCompletion().handle((value, failure) -> failure).get(5, SECONDS)).isInstanceOf(MailSendCancelledException.class);
             releaseWorker.countDown();

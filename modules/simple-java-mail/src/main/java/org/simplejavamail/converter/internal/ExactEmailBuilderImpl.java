@@ -10,6 +10,7 @@ import org.simplejavamail.api.email.DeliveryStatusReport;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
 import org.simplejavamail.api.email.ExactEmailBuilder;
 import org.simplejavamail.api.email.Recipient;
+import org.simplejavamail.api.email.SmtpDeliveryEnvelope;
 import org.simplejavamail.api.email.config.DeliveryStatusNotification.NotifyOption;
 import org.simplejavamail.api.email.config.DeliveryStatusNotification.ReturnOption;
 import org.simplejavamail.api.email.config.DeliveryStatusNotification;
@@ -20,6 +21,7 @@ import org.simplejavamail.email.internal.EmailStartingBuilderImpl;
 import org.simplejavamail.email.internal.ExactEmlValidator;
 import org.simplejavamail.email.internal.InternalEmail;
 import org.simplejavamail.email.internal.InternalEmailPopulatingBuilder;
+import org.simplejavamail.email.internal.SubmissionRestrictions;
 import org.simplejavamail.internal.util.FinalizedMimeMessage;
 import org.simplejavamail.internal.util.DsnNotifyOptions;
 
@@ -52,31 +54,12 @@ public final class ExactEmailBuilderImpl implements ExactEmailBuilder, org.simpl
 	@Nullable
 	private Recipient envelopeSender;
 	private boolean notificationOptionsConfigured;
+	private boolean deliveryStatusNotificationRequired;
 	private boolean tlsRequiredForOnwardDelivery;
 	@Nullable
 	private Boolean sendingToAcceptedRecipients;
 	@Nullable
 	private final DeliveryStatusReport deliveryStatusReport;
-
-
-    /** @see ExactEmailBuilder#withSmtpDeliveryOptions(SmtpDeliveryOptions) */
-    @Override public ExactEmailBuilder withSmtpDeliveryOptions(@NotNull final SmtpDeliveryOptions choices) {
-        requireNonNull(choices, "config");
-        clearDeliveryStatusNotification();
-        if (choices.getDeliveryStatusNotification() != null) withDeliveryStatusNotification(choices.getDeliveryStatusNotification());
-        tlsRequiredForOnwardDelivery = choices.isTlsRequiredForOnwardDelivery();
-        sendingToAcceptedRecipients = choices.getSendingToAcceptedRecipients();
-        return this;
-    }
-    /** @see ExactEmailBuilder#withSmtpDeliveryOptions(SmtpDeliveryOptions) */
-    @Override @NotNull public SmtpDeliveryOptions getSmtpDeliveryOptions() {
-        final SmtpDeliveryOptions.Builder choices = SmtpDeliveryOptions.builder().withDeliveryStatusNotification(getDeliveryStatusNotification());
-        if (tlsRequiredForOnwardDelivery) choices.withTlsRequiredForOnwardDelivery();
-        if (sendingToAcceptedRecipients != null) choices.withSendingToAcceptedRecipients(sendingToAcceptedRecipients);
-        return choices.build();
-    }
-    /** @see ExactEmailBuilder#withSmtpDeliveryOptions(SmtpDeliveryOptions) */
-    @Override public ExactEmailBuilder useConfiguredSmtpDeliveryOptions() { return withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().build()); }
 
 
 	public ExactEmailBuilderImpl(@NotNull final SimpleJavaMailConfig config, final byte @NotNull [] emlBytes) {
@@ -90,6 +73,87 @@ public final class ExactEmailBuilderImpl implements ExactEmailBuilder, org.simpl
 			throw new EmailConverterException("Unable to parse exact EML", invalidStructure);
 		}
 		deliveryStatusReport = parseEmlIntoEmailBuilder(received).getDeliveryStatusReport();
+	}
+
+	/** @see ExactEmailBuilder#withDeliveryEnvelope(SmtpDeliveryEnvelope) */
+	@Override
+	@NotNull
+	public ExactEmailBuilder withDeliveryEnvelope(@NotNull final SmtpDeliveryEnvelope envelope) {
+		requireNonNull(envelope, "envelope");
+		// Check every destination first. A malformed row must leave the previous envelope intact.
+		final List<Recipient> recipients = parseRecipients(checkNonEmptyArgument(envelope.getRecipients(), "envelopeRecipients"));
+		final Recipient sender = envelope.getSender() == null ? null : ExactEmlValidator.parseMailbox(envelope.getSender(), "envelopeSender");
+		envelopeRecipients.clear();
+		envelopeRecipients.addAll(recipients);
+		envelopeSender = sender;
+		deliveryStatusNotificationRequired = envelope.isDeliveryStatusNotificationRequired();
+		return withSmtpDeliveryOptions(envelope.getSmtpDeliveryOptions());
+	}
+
+	/** @see ExactEmailBuilder#clearDeliveryEnvelope() */
+	@Override
+	@NotNull
+	public ExactEmailBuilder clearDeliveryEnvelope() {
+		clearEnvelopeRecipients();
+		clearEnvelopeSender();
+		deliveryStatusNotificationRequired = false;
+		return useConfiguredSmtpDeliveryOptions();
+	}
+
+	/** @see ExactEmailBuilder#getDeliveryEnvelope() */
+	@Override
+	@Nullable
+	public SmtpDeliveryEnvelope getDeliveryEnvelope() {
+		if (envelopeRecipients.isEmpty()) {
+			return null;
+		}
+		final SmtpDeliveryEnvelope.Builder envelope = SmtpDeliveryEnvelope.builder()
+				.withRecipients(envelopeRecipients)
+				.withSmtpDeliveryOptions(getSmtpDeliveryOptions())
+				.withDeliveryStatusNotificationRequired(deliveryStatusNotificationRequired);
+		if (envelopeSender != null) {
+			envelope.withSender(envelopeSender.getAddress());
+		}
+		return envelope.build();
+	}
+
+	/** @see ExactEmailBuilder#withSmtpDeliveryOptions(SmtpDeliveryOptions) */
+	@Override
+	@NotNull
+	public ExactEmailBuilder withSmtpDeliveryOptions(@NotNull final SmtpDeliveryOptions choices) {
+		requireNonNull(choices, "config");
+		if (deliveryStatusNotificationRequired && choices.getDeliveryStatusNotification() == null) {
+			throw new IllegalArgumentException("The saved envelope requires delivery notifications. "
+					+ "Keep the notification request or explicitly replace the complete envelope with withDeliveryEnvelope(...).");
+		}
+		clearDeliveryStatusNotification();
+		if (choices.getDeliveryStatusNotification() != null) {
+			withDeliveryStatusNotification(choices.getDeliveryStatusNotification());
+		}
+		tlsRequiredForOnwardDelivery = choices.isTlsRequiredForOnwardDelivery();
+		sendingToAcceptedRecipients = choices.getSendingToAcceptedRecipients();
+		return this;
+	}
+
+	/** @see ExactEmailBuilder#getSmtpDeliveryOptions() */
+	@Override
+	@NotNull
+	public SmtpDeliveryOptions getSmtpDeliveryOptions() {
+		final SmtpDeliveryOptions.Builder choices = SmtpDeliveryOptions.builder().withDeliveryStatusNotification(getDeliveryStatusNotification());
+		if (tlsRequiredForOnwardDelivery) {
+			choices.withTlsRequiredForOnwardDelivery();
+		}
+		if (sendingToAcceptedRecipients != null) {
+			choices.withSendingToAcceptedRecipients(sendingToAcceptedRecipients);
+		}
+		return choices.build();
+	}
+
+	/** @see ExactEmailBuilder#useConfiguredSmtpDeliveryOptions() */
+	@Override
+	@NotNull
+	public ExactEmailBuilder useConfiguredSmtpDeliveryOptions() {
+		return withSmtpDeliveryOptions(SmtpDeliveryOptions.builder().build());
 	}
 
 	/**
@@ -106,9 +170,11 @@ public final class ExactEmailBuilderImpl implements ExactEmailBuilder, org.simpl
 	@Override
 	public ExactEmailBuilder withEnvelopeRecipients(@NotNull final Collection<String> recipientAddresses) {
 		checkNonEmptyArgument(recipientAddresses, "recipientAddresses");
+		final List<Recipient> validated = new ArrayList<>(recipientAddresses.size());
 		for (final String recipientAddress : recipientAddresses) {
-			envelopeRecipients.add(ExactEmlValidator.parseMailbox(recipientAddress, "envelopeRecipient"));
+			validated.add(ExactEmlValidator.parseMailbox(recipientAddress, "envelopeRecipient"));
 		}
+		envelopeRecipients.addAll(validated);
 		return this;
 	}
 
@@ -116,12 +182,18 @@ public final class ExactEmailBuilderImpl implements ExactEmailBuilder, org.simpl
 	@Override
 	public ExactEmailBuilder withEnvelopeRecipients(@NotNull final Recipient @NotNull ... recipients) {
 		checkNonEmptyArgument(recipients, "recipients");
+		envelopeRecipients.addAll(parseRecipients(asList(recipients)));
+		return this;
+	}
+
+	private static List<Recipient> parseRecipients(final List<Recipient> recipients) {
+		final List<Recipient> validated = new ArrayList<>(recipients.size());
 		for (final Recipient recipient : recipients) {
 			final Recipient mailbox = ExactEmlValidator.parseMailbox(requireNonNull(recipient, "recipient").getAddress(), "envelopeRecipient");
-			envelopeRecipients.add(new Recipient(mailbox.getName(), mailbox.getAddress(), null, null,
+			validated.add(new Recipient(mailbox.getName(), mailbox.getAddress(), null, null,
 					recipient.getDeliveryStatusNotificationNotifyOptions()));
 		}
-		return this;
+		return validated;
 	}
 
 	/** @see ExactEmailBuilder#clearEnvelopeRecipients() */
@@ -310,6 +382,10 @@ public final class ExactEmailBuilderImpl implements ExactEmailBuilder, org.simpl
 			parsedEmailBuilder.withBounceTo(envelopeSender);
 		}
 		parsedEmailBuilder.withSmtpDeliveryOptions(getSmtpDeliveryOptions());
+		if (deliveryStatusNotificationRequired) {
+			((InternalEmailPopulatingBuilder) parsedEmailBuilder)
+					.retainSubmissionRestrictions(SubmissionRestrictions.none().requiringNotification());
+		}
 		return new InternalEmail(parsedEmailBuilder, emlBytes);
 	}
 

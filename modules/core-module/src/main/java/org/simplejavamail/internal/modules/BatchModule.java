@@ -13,9 +13,11 @@ import org.simplejavamail.api.mailer.config.ConnectionPoolClusterConfig;
 import org.simplejavamail.api.mailer.config.ConnectionPoolConfig;
 import org.simplejavamail.internal.util.concurrent.MailSendControl;
 
+import java.util.Map;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Future;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -86,10 +88,56 @@ public interface BatchModule {
 	SelectedPoolTransport selectTransport(@NotNull UUID clusterKey, @NotNull Session session, boolean stickySession, @Nullable MailSendControl control);
 
 	/**
-	 * Returns finite, pinned registrations in the pool's configured selection order. Selection borrows no connections, so callers can
-	 * decide which destination's allowance to reserve before acquiring that destination's connection.
+	 * Select a destination with room, keeping its connection free while the Mailer prepares the email.
+	 * If every pool is busy, the optional callback marks the start of the wait for diagnostics.
+	 * Test eligibility against the registration's observer. The pool holds its shared selection lock
+	 * during this test, so the predicate must not call application-owned Session properties.
 	 */
-	@NotNull List<SelectedPoolTransport> selectTransportCandidates(@NotNull UUID clusterKey, @Nullable MailSendControl control);
+	@NotNull SelectedPoolTransport selectAvailableTransport(@NotNull UUID clusterKey, @NotNull MailSendControl control,
+			@NotNull Predicate<PoolConnectionObserver> eligible, @Nullable Runnable onCapacityWait);
+
+	/** Inspect a previously captured group once. A retained batch can keep sending when no member has room. */
+	@Nullable SelectedPoolTransport trySelectAvailableTransport(@NotNull UUID clusterKey, @NotNull MailSendControl control,
+			@NotNull Predicate<PoolConnectionObserver> eligible, long spentSelectingNanos);
+
+	/** Inspect the immutable membership snapshot. Each observer belongs to one registration, even if a Session is later reused. */
+	@NotNull Map<Session, PoolConnectionObserver> poolMembers(@NotNull UUID clusterKey);
+
+	/** Check whether an eligible pool has room for a borrower, without advancing the load balancer. */
+	boolean hasPoolCapacity(@NotNull UUID clusterKey, @NotNull Predicate<PoolConnectionObserver> eligible);
+
+	/**
+	 * Subscribe to membership and capacity changes. The signal can come from pool bookkeeping, so it
+	 * may only request another inspection. Run the returned action to detach. A null result means
+	 * the cluster retired between inspection and subscription. Inspect the route again.
+	 */
+	@Nullable Runnable observePoolCapacity(@NotNull UUID clusterKey, @NotNull Runnable signal);
+
+	/**
+	 * Wake senders already waiting to select a member when an external restriction changes.
+	 * Each sender rechecks its own policy within its remaining selection budget.
+	 */
+	@NotNull Runnable poolEligibilitySignal(@NotNull UUID clusterKey);
+
+	/**
+	 * Select one eligible destination with room. Charge previous selections in this traversal against
+	 * the same cluster wait limit. A wait for a busy pool triggers the optional callback.
+	 * Each selection pins its registration without borrowing a connection. The eligibility test has
+	 * the same constraints as {@link #selectAvailableTransport(UUID, MailSendControl, Predicate, Runnable)}.
+	 */
+	@NotNull CandidateSelection selectTransportCandidates(@NotNull UUID clusterKey, @NotNull MailSendControl control,
+			@NotNull Predicate<PoolConnectionObserver> eligible, @Nullable Runnable onCapacityWait, long spentSelectingNanos);
+
+	/** Membership and the actual choice from a single pool inspection. An all-excluded group has no choice. */
+	final class CandidateSelection {
+		@NotNull public final List<SelectedPoolTransport> members;
+		@Nullable public final SelectedPoolTransport chosen;
+
+		public CandidateSelection(final List<SelectedPoolTransport> members, @Nullable final SelectedPoolTransport chosen) {
+			this.members = List.copyOf(members);
+			this.chosen = chosen;
+		}
+	}
 
 	/**
 	 * Shuts down connection pool(s) and closes remaining open connections.

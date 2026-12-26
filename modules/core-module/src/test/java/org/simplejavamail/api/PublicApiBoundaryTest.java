@@ -231,7 +231,7 @@ class PublicApiBoundaryTest {
                 "api/mailer/config/SendingLimitsConfig.java", "api/mailer/config/ConnectionConfig.java", "api/mailer/config/TlsConfig.java",
                 "api/mailer/config/ValidationConfig.java", "api/email/config/ImageResolutionConfig.java", "api/email/config/ContentEncodingConfig.java",
                 "api/email/config/EmailTemplateOptions.java", "api/email/config/SmtpDeliveryOptions.java",
-                "api/email/ApprovedSigners.java", "api/email/ProtectionRequirements.java",
+                "api/email/ApprovedSigners.java", "api/email/ProtectionRequirements.java", "api/email/SmtpDeliveryEnvelope.java",
                 "api/email/ReplyOptions.java", "api/email/ForwardOptions.java")) {
             final String source = Files.readString(Path.of("src/main/java/org/simplejavamail", relativePath));
             assertThat(source).as(relativePath).doesNotContain("import lombok.Builder", "@Builder");

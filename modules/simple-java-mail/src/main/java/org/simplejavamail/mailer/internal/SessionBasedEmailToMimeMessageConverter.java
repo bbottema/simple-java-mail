@@ -20,6 +20,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.Recipient;
+import org.simplejavamail.api.email.SmtpDeliveryEnvelope;
 import org.simplejavamail.api.mailer.EmailTooBigException;
 import org.simplejavamail.api.mailer.MailRehearsal;
 import org.simplejavamail.api.mailer.config.EmailGovernance;
@@ -41,11 +42,15 @@ import java.io.OutputStream;
 import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
+import java.util.Set;
 
 import static java.lang.String.format;
 import static java.util.Collections.emptyList;
+import static org.simplejavamail.internal.util.InterruptedIoGuard.rethrowIfInterrupted;
+import static org.simplejavamail.internal.util.MiscUtil.asInternetAddress;
 import static org.simplejavamail.internal.util.MiscUtil.asInternetAddresses;
 import static org.simplejavamail.mailer.internal.MailerException.INVALID_ENCODING;
 import static org.simplejavamail.mailer.internal.util.MailboxAddressMapper.requireMailboxAddresses;
@@ -185,12 +190,16 @@ public class SessionBasedEmailToMimeMessageConverter {
             validateMaximumEmailSize(emlBytes.length);
         }
         final PreparedMail preparedMail = prepareMail(email, mimeMessage);
+        final Address[] recipients = preparedMail.getRecipients();
         return MailRehearsalImpl.builder()
             .effectiveEmail(email)
             .emlBytes(emlBytes)
             .emailId(mimeMessage.getMessageID())
             .envelopeSender(preparedMail.getDeliveryEnvelope().getEnvelopeFrom())
-            .envelopeRecipients(requireMailboxAddresses(preparedMail.getRecipients()))
+            .envelopeRecipients(requireMailboxAddresses(recipients))
+            .nonSmtpRecipients(hasNonSmtpRecipients(recipients))
+            .recipientOptions(preparedMail.getDeliveryEnvelope().getRecipientOptions())
+            .maximumEmailSize(emailGovernance.getMaximumEmailSize())
             .fullRehearsal(processSecurityAndValidateSize)
             .build();
     }
@@ -215,7 +224,7 @@ public class SessionBasedEmailToMimeMessageConverter {
                 .withDeliveryStatusNotification(email.getDeliveryStatusNotification())
                 .withRecipientOptions(resolveDeliveryRecipients(email, recipients))
                 .withTlsRequiredForOnwardDelivery(email.isTlsRequiredForOnwardDelivery())
-                .withDeliveryStatusNotificationRequired(InternalEmail.requireInternalEmail(email).isDeliveryStatusNotificationRequired())
+                .withDeliveryStatusNotificationRequired(email.isDeliveryStatusNotificationRequired())
                 .withSendingToAcceptedRecipients(email.getSendingToAcceptedRecipients())
                 .build())
             .withContentRequirement(InternalEmail.requireInternalEmail(email).determineContentRequirement())
@@ -235,7 +244,7 @@ public class SessionBasedEmailToMimeMessageConverter {
     }
 
     /** Jakarta Mail returns header recipients in TO, CC, BCC order; explicit envelope overrides retain their caller order. */
-    private static List<Recipient> emailRecipientsInEnvelopeOrder(final Email email) {
+    static List<Recipient> emailRecipientsInEnvelopeOrder(final Email email) {
         if (!email.getOverrideReceivers().isEmpty()) {
             return new ArrayList<>(email.getOverrideReceivers());
         }
@@ -277,14 +286,65 @@ public class SessionBasedEmailToMimeMessageConverter {
         return deliveryRecipients;
     }
 
+    /** A custom sender can request the same envelope as a rehearsal, using the message already prepared for this call. */
+    @NotNull
+    public static SmtpDeliveryEnvelope resolveDeliveryEnvelope(final Email email, final MimeMessage message) {
+        try {
+            final Address[] recipients = resolveEnvelopeRecipients(email, message);
+            if (hasNonSmtpRecipients(recipients)) {
+                throw new IllegalArgumentException("The prepared message includes a non-SMTP destination such as a newsgroup. "
+                        + "Use withOverrideReceivers(...) to supply the intended SMTP addresses before sending.");
+            }
+            return MailRehearsalImpl.deliveryEnvelope(email, resolveEnvelopeSender(email),
+                    requireMailboxAddresses(recipients), resolveDeliveryRecipients(email, recipients));
+        } catch (MessagingException failure) {
+            rethrowIfInterrupted(failure);
+            throw new IllegalArgumentException("Cannot resolve the SMTP delivery envelope. Check the prepared addresses "
+                    + "and their notification preferences, or supply explicit delivery addresses with withOverrideReceivers(...).", failure);
+        }
+    }
+
+    private static boolean hasNonSmtpRecipients(final Address[] recipients) {
+        return Arrays.stream(recipients).anyMatch(address -> !(address instanceof InternetAddress));
+    }
+
     /** Selects only the prepared recipient view, without binding SMTP options or reading content again. */
     @NotNull
     public static Address[] resolveEnvelopeRecipients(@NotNull final Email email, @NotNull final MimeMessage mimeMessage)
             throws MessagingException {
-        return email.getOverrideReceivers().isEmpty()
-                ? recipientsOrEmpty(mimeMessage)
-                : asInternetAddresses(email.getOverrideReceivers(), StandardCharsets.UTF_8)
-                        .toArray(new Address[0]);
+        if (!email.getOverrideReceivers().isEmpty()) {
+            return asInternetAddresses(email.getOverrideReceivers(), StandardCharsets.UTF_8).toArray(new Address[0]);
+        }
+        final InternalEmail governed = InternalEmail.requireInternalEmail(email);
+        final Address[] prepared = recipientsOrEmpty(mimeMessage);
+        if (governed.getEnvelopeOnlyBcc().isEmpty()) {
+            return prepared;
+        }
+        return restoreHiddenArchives(governed, mimeMessage, prepared);
+    }
+
+    /** Protection may have changed a header. Keep the final MIME recipients and insert only the omitted Bcc occurrences. */
+    private static Address[] restoreHiddenArchives(final InternalEmail email, final MimeMessage message,
+            final Address[] prepared) throws MessagingException {
+        final List<Address> envelope = new ArrayList<>(Arrays.asList(prepared));
+        final Set<String> hidden = email.getEnvelopeOnlyBcc();
+        int position = recipientCount(message, RecipientType.TO) + recipientCount(message, RecipientType.CC);
+        final int visibleBcc = recipientCount(message, RecipientType.BCC);
+        int consumed = 0;
+        for (final Recipient recipient : email.getBccRecipients()) {
+            if (hidden.contains(recipient.getAddress())) {
+                envelope.add(position++, asInternetAddress(recipient, StandardCharsets.UTF_8));
+            } else if (consumed < visibleBcc) {
+                consumed++;
+                position++;
+            }
+        }
+        return envelope.toArray(new Address[0]);
+    }
+
+    private static int recipientCount(final MimeMessage message, final RecipientType type) throws MessagingException {
+        final Address[] recipients = message.getRecipients(type);
+        return recipients == null ? 0 : recipients.length;
     }
 
     @Nullable

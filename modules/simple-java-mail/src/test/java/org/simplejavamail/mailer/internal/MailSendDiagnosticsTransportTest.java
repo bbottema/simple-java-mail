@@ -57,12 +57,12 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
@@ -167,8 +167,13 @@ class MailSendDiagnosticsTransportTest {
 		try (MockedStatic<ModuleLoader> modules = withoutPool();
 				Mailer mailer = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig()).mailerBuilder(session(state))
 						.withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(inlineExecutor()).build()).buildMailer()) {
-			final Throwable failure = sendFailure(mailer, email("unobserved acceptance"), true);
+			final var submission = mailer.async().sendMail(email("unobserved acceptance"));
+			final Throwable failure = submission.getCompletion().handle((receipt, cause) -> cause).join();
+			final var outcome = submission.getOutcome().join();
+			assertThat(outcome.getFailure()).containsSame(failure);
+			assertThat(outcome.getDiagnostics()).isEmpty();
 			assertThat(failure).isInstanceOf(MailSendException.class).hasCause(state.closeFailure);
+			assertThat(outcome.getSubmissionReceipt()).containsSame(((MailSendException) failure).getSubmissionReceipt().orElseThrow());
 			assertThat(((MailSendException) failure).getSubmissionReceipt().orElseThrow().getStatus())
 					.isEqualTo(MailSubmissionStatus.ACCEPTED);
 			assertThat(state.sent).isEqualTo(1);
@@ -294,10 +299,12 @@ class MailSendDiagnosticsTransportTest {
 		when(lease.getSessionUsedToObtainTransport()).thenReturn(selectedSession);
 		when(lease.getTransport()).thenReturn(transport);
 		final SelectedPoolTransport selection = mock(SelectedPoolTransport.class);
+		when(selection.startBorrowing(any())).thenReturn(mock(SelectedPoolTransport.BorrowingBudget.class));
+		when(selection.isCurrent()).thenReturn(true);
 		when(selection.getSession()).thenReturn(selectedSession);
 		when(selection.getSendingAllowance()).thenReturn(new MailSendRateLimiter(null, null, true));
-		when(selection.acquireTransport(any(), any())).thenReturn(lease);
-		when(batch.selectTransport(any(), any(), anyBoolean(), any())).thenReturn(selection);
+		when(selection.acquireTransport(any(), any(), any())).thenReturn(lease);
+		when(batch.selectAvailableTransport(any(), any(), any(), any())).thenReturn(selection);
 		when(batch.shutdownConnectionPools(any())).thenReturn(CompletableFuture.completedFuture(null));
 		final RuntimeException releaseFailure = new IllegalStateException("lease release failed");
 		doThrow(releaseFailure).when(lease).signalTransportUsed();
@@ -317,6 +324,50 @@ class MailSendDiagnosticsTransportTest {
 				assertThat(report.getSmtpPort()).isEqualTo(2525);
 				assertThat(report.getCleanup().isFailureObservedHere()).isTrue();
 				assertThat(selectedState.sent).isEqualTo(1);
+			}
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void failedStepIncludesTransportDisposalButExcludesLaterAllowanceCleanup(final boolean asynchronous) throws Exception {
+		final AtomicLong clock = new AtomicLong();
+		final TransportState state = new TransportState();
+		state.connectFailure = new MessagingException("connection failed", new ConnectException());
+		state.onConnect = () -> clock.addAndGet(Duration.ofSeconds(1).toNanos());
+		state.onClose = () -> clock.addAndGet(Duration.ofSeconds(1).toNanos());
+		final var reservation = mock(SendingAllowance.Reservation.class);
+		doAnswer(call -> {
+			clock.addAndGet(Duration.ofSeconds(7).toNanos());
+			return null;
+		}).when(reservation).close();
+
+		final List<MailSendOutcome> outcomes = new ArrayList<>();
+		final var timed = MailSendObserverNotifier.builder().clock(clock::get);
+		try (var modules = withoutPool();
+			 var observers = mockStatic(MailSendObserverNotifier.class, CALLS_REAL_METHODS);
+			 var allowances = mockStatic(EmailSendingAllowance.class, CALLS_REAL_METHODS)) {
+			observers.when(MailSendObserverNotifier::builder).thenReturn(timed);
+			allowances.when(() -> EmailSendingAllowance.reserve(any(), any(), any(), any(), any())).thenReturn(reservation);
+			try (Mailer mailer = mailer(session(state), outcomes)) {
+				final Throwable failure = sendFailure(mailer, email("failed acquisition"), asynchronous);
+				assertThat(failure).hasCause(state.connectFailure);
+				assertThat(outcomes).singleElement().satisfies(outcome -> {
+					assertThat(outcome.getFailure()).containsSame(failure);
+					assertThat(outcome.getSubmissionReceipt()).isEmpty();
+					final var report = outcome.getDiagnostics().orElseThrow();
+					assertThat(report.getElapsed()).isEqualTo(Duration.ofSeconds(9));
+					assertThat(report.getCleanup().getElapsed()).isEqualTo(Duration.ofSeconds(7));
+					assertThat(report.getConnectionAcquisition().getElapsed()).isEqualTo(Duration.ofSeconds(2));
+					assertThat(report.getConnectionHistory()).singleElement().satisfies(step -> {
+						assertThat(step.isConnectionAcquired()).isFalse();
+						assertThat(step.getExplanation()).isEqualTo("Connection unavailable");
+						assertThat(step.getElapsed()).isEqualTo(Duration.ofSeconds(2));
+					});
+				});
+				assertThat(state.connected).isOne();
+				assertThat(state.closed).isOne();
+				assertThat(state.sent).isZero();
 			}
 		}
 	}
@@ -461,6 +512,7 @@ class MailSendDiagnosticsTransportTest {
 		@Override
 		protected boolean protocolConnect(final String host, final int port, final String user, final String password) throws MessagingException {
 			state.connected++;
+			state.onConnect.run();
 			if (state.connectFailure != null) {
 				throw state.connectFailure;
 			}
@@ -491,6 +543,7 @@ class MailSendDiagnosticsTransportTest {
 		@Override
 		public void close() throws MessagingException {
 			state.closed++;
+			state.onClose.run();
 			setConnected(false);
 			if (state.closeFailure != null) {
 				throw state.closeFailure;
@@ -501,6 +554,8 @@ class MailSendDiagnosticsTransportTest {
 	private static final class TransportState {
 		private String host = "actual-relay.example";
 		private int port = 2525;
+		private Runnable onConnect = () -> { };
+		private Runnable onClose = () -> { };
 		private MessagingException connectFailure;
 		private MessagingException sendFailure;
 		private MessagingException closeFailure;

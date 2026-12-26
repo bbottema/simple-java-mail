@@ -42,12 +42,17 @@ class MailerExecutionViewsTest {
 		final Mailer mailer = builder(transport).buildMailer();
 		final Mailer.Sync sync = mailer.sync();
 		final Mailer.Async async = mailer.async();
+		final Mailer.Capacity capacity = mailer.capacity();
+		final var listener = capacity.listener().onAsyncCapacity(() -> { });
 		final ThreadPoolExecutor executor = (ThreadPoolExecutor) mailer.getOperationalConfig().getExecutorService();
 		try {
 			for (int access = 0; access < 100; access++) {
 				assertThat(mailer.sync()).isSameAs(sync);
 				assertThat(mailer.async()).isSameAs(async);
+				assertThat(mailer.capacity()).isSameAs(capacity);
 			}
+			assertThat(capacity.hasAsyncCapacity()).isTrue();
+			assertThat(capacity.listener().getOnAsyncCapacity()).isNull();
 			assertThat(executor.getPoolSize()).isZero();
 			assertThat(executor.getTaskCount()).isZero();
 			assertThat(transport.sessions).isEmpty();
@@ -56,6 +61,10 @@ class MailerExecutionViewsTest {
 		}
 		assertThat(mailer.sync()).isSameAs(sync);
 		assertThat(mailer.async()).isSameAs(async);
+		assertThat(mailer.capacity()).isSameAs(capacity);
+		assertThat(capacity.hasAsyncCapacity()).isFalse();
+		assertThatThrownBy(capacity::listener).isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(listener::register).isInstanceOf(IllegalStateException.class);
 		assertThatThrownBy(() -> sync.sendMail(email("closed"))).isInstanceOf(MailSendRejectedException.class);
 		assertThatThrownBy(() -> async.sendMail(email("closed")).getCompletion().get(5, SECONDS))
 				.isInstanceOf(ExecutionException.class).hasCauseInstanceOf(MailSendRejectedException.class);
@@ -98,7 +107,8 @@ class MailerExecutionViewsTest {
 					.getCompletion().get(5, SECONDS)).isNull();
 			assertThat(outcomes).hasSize(6);
 			sync.testConnection();
-			assertThat(transport.synchronousTestOwnerLock).hasValue(true);
+			// Network work has its own lifecycle scope. The Mailer monitor stays available to closeAsync().
+			assertThat(transport.synchronousTestOwnerLock).hasValue(false);
 			async.testConnection().get(5, SECONDS);
 			assertThat(sync.probeConnection().isSupported()).isFalse();
 			assertThat(sync.probeConnection(true).isSupported()).isFalse();

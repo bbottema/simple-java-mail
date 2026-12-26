@@ -21,6 +21,7 @@ import java.net.UnknownHostException;
 import java.security.cert.CertificateException;
 import java.util.ArrayDeque;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.IdentityHashMap;
 import java.util.Set;
 
@@ -52,9 +53,11 @@ public final class ConnectionSetupFailure extends MailException {
 	}
 
 	boolean allowsFailover(final FailoverPolicy policy) {
-		if (hasUnresolvedCleanup()) {
-			return false;
-		}
+		return !hasUnresolvedCleanup() && policyAllowsFailureKind(policy);
+	}
+
+	/** Safe under selection locks. Reading a Throwable's cause or suppressed failures can take a provider-owned monitor. */
+	boolean policyAllowsFailureKind(final FailoverPolicy policy) {
 		switch (connectionKind) {
 			case AVAILABILITY:
 				return true;
@@ -113,11 +116,15 @@ public final class ConnectionSetupFailure extends MailException {
 			if (!visited.add(current)) {
 				continue;
 			}
-			if (current.getCause() != null) {
-				pending.add(current.getCause());
+			final Throwable cause = current.getCause();
+			if (cause != null) {
+				pending.add(cause);
 			}
-			if (current instanceof MessagingException && ((MessagingException) current).getNextException() != null) {
-				pending.add(((MessagingException) current).getNextException());
+			if (current instanceof MessagingException) {
+				final Exception next = ((MessagingException) current).getNextException();
+				if (next != null) {
+					pending.add(next);
+				}
 			}
 		}
 		return visited;
@@ -127,6 +134,62 @@ public final class ConnectionSetupFailure extends MailException {
 		return failure instanceof UnknownHostException || failure instanceof ConnectException || failure instanceof NoRouteToHostException
 				|| failure instanceof SocketTimeoutException || failure instanceof EOFException || failure instanceof SocketException
 				|| failure instanceof SmtpServiceUnavailableException;
+	}
+
+	/** One representative per kind, bounded independently of the number of attempts or registrations. */
+	static final class FailureHistory {
+		@Nullable private EnumMap<Kind, ConnectionSetupFailure> failures;
+		@Nullable private ConnectionSetupFailure cleanupFailure;
+
+		// A later outage of the same kind must not overwrite an unresolved disposal.
+		void recordCleanupFailure(final ConnectionSetupFailure failure) {
+			cleanupFailure = failure;
+		}
+
+		boolean hasCleanupFailure() {
+			return cleanupFailure != null;
+		}
+
+		void record(final ConnectionSetupFailure failure) {
+			if (failures == null) {
+				failures = new EnumMap<>(Kind.class);
+			}
+			failures.put(failure.connectionKind, failure);
+		}
+
+		boolean containsKindOf(final ConnectionSetupFailure failure) {
+			return failures != null && failures.containsKey(failure.connectionKind);
+		}
+
+		void include(final FailureHistory earlier) {
+			if (earlier.cleanupFailure != null) {
+				recordCleanupFailure(earlier.cleanupFailure);
+			}
+			if (earlier.failures != null) {
+				earlier.failures.values().forEach(this::record);
+			}
+		}
+
+		boolean isEmpty() {
+			return failures == null;
+		}
+
+		/** The caller supplies its own permissions, even when the evidence came from a more permissive route. */
+		@Nullable
+		ConnectionSetupFailure blockingFailure(@Nullable final FailoverPolicy policy) {
+			if (cleanupFailure != null) {
+				return cleanupFailure;
+			}
+			if (failures == null) {
+				return null;
+			}
+			for (ConnectionSetupFailure failure : failures.values()) {
+				if (policy == null || !failure.policyAllowsFailureKind(policy)) {
+					return failure;
+				}
+			}
+			return null;
+		}
 	}
 
 	private enum Kind {

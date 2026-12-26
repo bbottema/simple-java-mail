@@ -14,6 +14,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.MailException;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.mailer.MailSendOutcome;
+import org.simplejavamail.api.mailer.MailSendProgress;
+import org.simplejavamail.api.mailer.MailSendProgressStage;
 import org.simplejavamail.api.mailer.MailSubmissionException;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
 import org.simplejavamail.api.mailer.Mailer;
@@ -35,6 +37,29 @@ import static org.simplejavamail.mailer.failover.FailoverContractSupport.*;
 /** The same public send contracts run here with real pools and in a separate, pool-free JVM. */
 @Timeout(40)
 class FailoverSmtpContractTest {
+
+    @Test
+    void failurePreparingTheNextDestinationCannotInheritThePreviousMessageId() throws Exception {
+        final List<MailSendOutcome> outcomes = new CopyOnWriteArrayList<>();
+        final List<MailSendProgress> progress = new CopyOnWriteArrayList<>();
+        final var handlers = MailSendHandlers.builder().withResultObserver(outcomes::add).withProgressObserver(progress::add).build();
+        final var template = MAIL.emailBuilder().startingBlank().from("primary@example.test")
+                .fixingMessageId("<only-primary@example.test>").buildEmail();
+        final var draft = MAIL.emailBuilder().startingBlank().to("reader@example.test").withPlainText("Example").buildEmail();
+        try (RecordingSmtpServer first = unavailableServer(); RecordingSmtpServer second = new RecordingSmtpServer();
+             Mailer next = builder(second.port()).buildMailer();
+             Mailer mailer = builder(first.port()).withEmailOverrides(template).withSendHandlers(handlers)
+                     .withFailoverMailer(next, policy()).buildMailer()) {
+            final var outcome = mailer.async().sendMail(draft).getOutcome().get(10, java.util.concurrent.TimeUnit.SECONDS);
+            eventually(() -> progress.stream().anyMatch(event -> event.getStage() == MailSendProgressStage.FINISHED));
+            assertThat(outcomes).containsExactly(outcome);
+            assertThat(outcome.isSuccessful()).isFalse();
+            assertThat(first.connectionCount()).isOne();
+            assertThat(second.connectionCount()).isZero();
+            assertThat(outcome.getEffectiveMessageId()).isNull();
+            assertThat(progress.get(progress.size() - 1).getEffectiveMessageId()).isNull();
+        }
+    }
 
     @Test
     void healthyPrimaryDoesNotContactFailover() throws Exception {

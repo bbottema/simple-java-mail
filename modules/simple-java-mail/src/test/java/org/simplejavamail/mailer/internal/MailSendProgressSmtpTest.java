@@ -135,6 +135,29 @@ class MailSendProgressSmtpTest {
     }
 
     @Test
+    void interruptingTheOwnedProgressThreadInOneSendStillReportsTheNextSend() throws Exception {
+        final BlockingQueue<MailSendProgress> finished = new LinkedBlockingQueue<>();
+        final AtomicInteger notifications = new AtomicInteger();
+        final var handlers = MailSendHandlers.builder().withProgressObserver(progress -> {
+            if (progress.getStage() != MailSendProgressStage.FINISHED) {
+                return;
+            }
+            if (notifications.incrementAndGet() == 1) {
+                Thread.currentThread().interrupt();
+                finished.add(progress);
+                throw new IllegalStateException("I/O interrupted");
+            }
+            finished.add(progress);
+        }).build();
+        try (Mailer mailer = builder(25).withTransportModeLoggingOnly(true).withSendHandlers(handlers).buildMailer()) {
+            mailer.sync().sendMail(email());
+            final UUID first = take(finished).getObservationId();
+            mailer.sync().sendMail(email());
+            assertThat(take(finished).getObservationId()).isNotEqualTo(first);
+        }
+    }
+
+    @Test
     void sharedScopesObserveOnlyReachedEmailsAndReuseTheirConnection() throws Exception {
         final BlockingQueue<MailSendProgress> progress = new LinkedBlockingQueue<>();
         final List<MailSendOutcome> results = new CopyOnWriteArrayList<>();

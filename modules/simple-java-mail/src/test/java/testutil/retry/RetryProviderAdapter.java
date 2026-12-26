@@ -19,8 +19,22 @@ import java.io.ByteArrayOutputStream;
 
 /** Demonstrates the single repeatable-content hook and structured retry evidence from an independent provider. */
 public final class RetryProviderAdapter implements MailTransportAdapter {
-    @Override public boolean supports(final Transport transport) { return transport instanceof RetryProviderTransport; }
-    @Override public boolean supportsContentRequirement(final ContentRequirement requirement) { return true; }
+    private boolean compatible = true;
+
+    @Override
+    public boolean supports(final Transport transport) {
+        if (!(transport instanceof RetryProviderTransport)) {
+            return false;
+        }
+        final RetryProviderTransport.State state = ((RetryProviderTransport) transport).state;
+        compatible = !state.incompatibleAfterFirstInvocation || state.invocations.get() == 0;
+        final Runnable selection = state.duringAdapterSelection;
+        if (selection != null) {
+            selection.run();
+        }
+        return true;
+    }
+    @Override public boolean supportsContentRequirement(final ContentRequirement requirement) { return compatible; }
 
     @Override public PreparedMail prepareForRepeatedSubmission(final Transport transport, final PreparedMail original, final MimeMessage frozen)
             throws MessagingException {
@@ -56,8 +70,10 @@ public final class RetryProviderAdapter implements MailTransportAdapter {
         }
         if (state.permanent) { return MailTransportResult.failed(failure, new SmtpServerResponse(550, "permanent")); }
         if (invocation <= state.temporaryRefusals) {
-            return MailTransportResult.failed(failure, temporary).withRecipientResults(List.of(new MailRecipientResult(
-                    prepared.getRecipients()[0].toString(), prepared.getRecipients()[0].toString(), MailRecipientDisposition.VALID_UNSENT, true, temporary)),
+            final SmtpServerResponse rcpt = state.recipientOnlyReply == 0 ? temporary
+                    : new SmtpServerResponse(state.recipientOnlyReply, "recipient refused");
+            return MailTransportResult.failed(failure, state.recipientOnlyReply == 0 ? temporary : null).withRecipientResults(List.of(new MailRecipientResult(
+                    prepared.getRecipients()[0].toString(), prepared.getRecipients()[0].toString(), MailRecipientDisposition.VALID_UNSENT, true, rcpt)),
                     MailRetryDisposition.SAFE_TO_RETRY_ALL);
         }
         return MailTransportResult.accepted(prepared.getRecipients(), new SmtpServerResponse(250, "accepted"));

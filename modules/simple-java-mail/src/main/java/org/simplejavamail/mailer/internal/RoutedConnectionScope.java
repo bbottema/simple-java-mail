@@ -11,55 +11,61 @@ import org.simplejavamail.internal.util.concurrent.MailSendControl;
 import org.simplejavamail.mailer.internal.util.AcquiredMailTransport;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Set;
 import java.util.function.Supplier;
 
 /**
  * Owns the selected connection and participating Mailer lifetimes. Routing may acquire this scope, but cannot submit through it.
  * Ordinary sends add a prepared email and reservation; retained scopes add their per-email work later. Execution confines this owner to one thread.
  */
-abstract class RoutedConnectionScope implements AutoCloseable {
+abstract class RoutedConnectionScope implements AutoCloseable, MailSendOperations.Participants {
 
+	final MailerImpl initiator;
 	final MailerImpl selectedDestination;
 	final List<MailerImpl> routeStages;
 	private final MailSendDiagnosticsRecorder diagnostics;
 	private final List<MailSendOperations.Scope> delegatedScopes = new ArrayList<>();
-	private final List<MailerImpl> executionOwners = new ArrayList<>();
 	@Nullable private AcquiredMailTransport acquiredTransport;
 	private boolean scopeClosed;
 
 	RoutedConnectionScope(final MailerImpl initiator, final MailerImpl destination, final List<MailerImpl> stages,
 			final MailSendDiagnosticsRecorder diagnostics) {
+		this.initiator = initiator;
 		selectedDestination = destination;
 		routeStages = List.copyOf(stages);
 		this.diagnostics = diagnostics;
 		try {
-			retainParticipatingMailerScopes(initiator);
+			retainParticipatingMailerScopes();
 		} catch (RuntimeException | Error failure) {
 			closeDelegatedScopes();
 			throw failure;
 		}
 	}
 
-	private void retainParticipatingMailerScopes(final MailerImpl initiator) {
-		final Set<MailerImpl> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-		final List<MailerImpl> participants = new ArrayList<>(routeStages);
-		participants.add(selectedDestination);
-		for (MailerImpl participant : participants) {
-			if (seen.add(participant)) {
-				executionOwners.add(participant);
-				if (participant != initiator) {
-					delegatedScopes.add(participant.retainDelegatedScope());
-				}
+	private void retainParticipatingMailerScopes() {
+		// The route rejects repeated stages before preparation. Only the selected cluster peer can be extra.
+		for (MailerImpl stage : routeStages) {
+			if (stage != initiator) {
+				delegatedScopes.add(stage.retainDelegatedScope());
 			}
+		}
+		if (!retains(selectedDestination.operations())) {
+			delegatedScopes.add(selectedDestination.retainDelegatedScope());
 		}
 	}
 
 	/** The route's retry boundary calls only this final method: no MIME conversion, provider invocation or application callback. */
 	final void acquireConnection(@Nullable final SelectedPoolTransport selected, final MailSendControl control, final PoolConnectionObserver observer) {
+		acquire(selected, control, observer, false);
+	}
+
+	/** A batch already owns a working route. Release this candidate's participation if another caller wins. */
+	final boolean tryReplacement(final SelectedPoolTransport selected, final MailSendControl control, final PoolConnectionObserver observer) {
+		return acquire(selected, control, observer, true);
+	}
+
+	private boolean acquire(@Nullable final SelectedPoolTransport selected, final MailSendControl control,
+			final PoolConnectionObserver observer, final boolean replacing) {
 		try {
 			control.checkStopped();
 			if (selectedDestination.usesSmtpConnection()) {
@@ -67,8 +73,18 @@ abstract class RoutedConnectionScope implements AutoCloseable {
 				if (diagnostics.retainsConnectionHistory()) {
 					diagnostics.beginConnectionStep(selectedDestination.definition().name, selectedDestination.logicalHost(), selectedDestination.logicalPort());
 				}
-				acquiredTransport = AcquiredMailTransport.acquire(selectedDestination.getSession(), selected, control, observer, diagnostics);
+				if (replacing) {
+					acquiredTransport = AcquiredMailTransport.tryAcquirePooled(selected, control, observer, diagnostics,
+							selected.startBorrowing(System::nanoTime));
+					if (acquiredTransport == null) {
+						close();
+						return false;
+					}
+				} else {
+					acquiredTransport = borrow(selected, control, observer);
+				}
 			}
+			return true;
 		} catch (MessagingException | RuntimeException | Error failure) {
 			closeAfterFailure(failure);
 			if (failure instanceof Error) {
@@ -81,11 +97,21 @@ abstract class RoutedConnectionScope implements AutoCloseable {
 		}
 	}
 
-	final AcquiredMailTransport transport() {
+	AcquiredMailTransport borrow(@Nullable final SelectedPoolTransport selected, final MailSendControl control,
+			final PoolConnectionObserver observer) throws MessagingException {
+		return AcquiredMailTransport.acquire(selectedDestination.getSession(), selected, control, observer, diagnostics);
+	}
+
+	public final AcquiredMailTransport transport() {
 		if (acquiredTransport == null || scopeClosed) {
 			throw new IllegalStateException("This send has no open SMTP connection.");
 		}
 		return acquiredTransport;
+	}
+
+	/** A cluster may have supplied a different physical destination for this stage. */
+	final boolean atLastStage(final MailerImpl stage) {
+		return routeStages.get(routeStages.size() - 1) == stage;
 	}
 
 	final void requireOpenScope() {
@@ -95,12 +121,22 @@ abstract class RoutedConnectionScope implements AutoCloseable {
 	}
 
 	final <T> T executeWithinOwners(final Supplier<T> operation) {
-		return executeWithinOwner(0, operation);
+		return initiator.operations().withinOperation(this, operation);
 	}
 
-	private <T> T executeWithinOwner(final int index, final Supplier<T> operation) {
-		return index == executionOwners.size() ? operation.get()
-				: executionOwners.get(index).withinDelegatedExecution(() -> executeWithinOwner(index + 1, operation));
+	// Published with the retry continuation. Membership is fixed after construction. A late
+	// executor callback only depends on the participants whose scopes are still active.
+	@Override
+	public final boolean retains(final MailSendOperations participant) {
+		if (initiator.operations() == participant) {
+			return true;
+		}
+		for (MailSendOperations.Scope scope : delegatedScopes) {
+			if (scope.retains(participant)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	final void closeAfterFailure(final Throwable failure) {

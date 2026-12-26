@@ -201,10 +201,15 @@ public class FailoverPolicy implements Serializable {
         }
 
         /**
-         * Positive initial interval before reconsidering a failed destination. For example, 30 seconds lets other sends
-         * continue through a working failover Mailer while only one operation checks the primary when it is due again.
-         * Defaults to {@link MailerGenericBuilder#DEFAULT_FAILOVER_PRIMARY_RECHECK_INTERVAL thirty seconds}.
-         * This is not a delay before trying the failover Mailer.
+         * Sets how long to wait before trying the primary again. Other sends can use the failover Mailer right away
+         * if their policy allows it. After the interval, one send tries the primary while the others can keep using
+         * the working relay. The interval must be positive and defaults to
+         * {@link MailerGenericBuilder#DEFAULT_FAILOVER_PRIMARY_RECHECK_INTERVAL thirty seconds}.
+         * <p>
+         * Say the primary rejects your credentials and the next attempt times out. The timeout doesn't erase the
+         * rejection. You can try the primary again when due, but switching relays still requires
+         * {@link #withFailoverOnAuthenticationFailure(boolean) permission to continue after rejected credentials}.
+         * Each policy must allow every failure recorded for that destination until a usable connection clears them.
          */
         @NotNull
         public Builder withPrimaryRecheckInterval(@NotNull final Duration primaryRecheckInterval) {

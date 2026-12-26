@@ -444,8 +444,9 @@ public final class EmailStartingBuilderImpl implements EmailStartingBuilder, org
 			((InternalEmailPopulatingBuilder) builder).dontApplyOverrideValueFor(email.getPropertiesNotToApplyOverrideValueFor().toArray(new EmailProperty[0]));
 		}
 
-		if (email.getId() != null) {
-			builder.fixingMessageId(email.getId());
+		final InternalEmail.MessageIdentity identity = internalEmail.messageIdentity();
+		if (identity.getId() != null) {
+			builder.fixingMessageId(identity.getId());
 		}
 		if (email.getFromRecipient() != null) {
 			builder.from(email.getFromRecipient());
@@ -518,15 +519,16 @@ public final class EmailStartingBuilderImpl implements EmailStartingBuilder, org
 		}
 		((InternalEmailPopulatingBuilder) builder).withDeliveryStatusReport(email.getDeliveryStatusReport());
 		// A literal copy restores the selected read occurrences after typed setters clear any previous associations.
-		((InternalEmailPopulatingBuilder) builder).retainReceivedHeaders(email.getHeaders());
+		((InternalEmailPopulatingBuilder) builder).retainReceivedHeaders(internalEmail.headersAt(identity));
 		((InternalEmailPopulatingBuilder) builder).retainCapturedReceiptGroups(internalEmail.getCapturedReceiptGroups());
         ((InternalEmailPopulatingBuilder) builder).retainInspection(email.getSourceData(), email.getProblems());
-		((InternalEmailPopulatingBuilder) builder).retainSelectionInspection(email.getInspection());
+		((InternalEmailPopulatingBuilder) builder).retainSelectionInspection(identity.getInspection());
 		((InternalEmailPopulatingBuilder) builder).retainOriginalMessageProtection(internalEmail.getOriginalMessageProtection());
 		((InternalEmailPopulatingBuilder) builder).retainPublicSubject(internalEmail.getPublicSubject());
 		((InternalEmailPopulatingBuilder) builder).retainExplicitHeaderNames(internalEmail.getExplicitHeaderNames());
 		((InternalEmailPopulatingBuilder) builder).retainConfidentialHeaderNames(internalEmail.getConfidentialHeaderNames());
 		((InternalEmailPopulatingBuilder) builder).retainConfidentialContentState(internalEmail.getConfidentialContentState());
+		((InternalEmailPopulatingBuilder) builder).retainSubmissionRestrictions(internalEmail.getSubmissionRestrictions());
 		return builder;
 	}
 

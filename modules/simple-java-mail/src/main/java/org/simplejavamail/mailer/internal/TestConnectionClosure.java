@@ -36,7 +36,7 @@ class TestConnectionClosure implements Runnable {
 			if (operationalConfig.getCustomMailer() != null) {
 				operationalConfig.getCustomMailer().testConnection(operationalConfig, session);
 			} else {
-				TransportRunner.connect(operationalConfig.getClusterKey(), session);
+				TransportRunner.connect(operationalConfig, session);
 			}
 		} catch (final MessagingException e) {
 			throw new MailerException(MailFailureKind.CONNECTION, MailerException.ERROR_CONNECTING_SMTP_SERVER, e);

@@ -4,7 +4,6 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.ToString;
 import org.jetbrains.annotations.ApiStatus;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.api.mailer.MailSubmissionStatus;
 
@@ -21,7 +20,8 @@ public class MailSendTelemetryReport {
     @ToString.Exclude @Nullable Throwable failure;
     /** The existing measurement that observed the primary failure; absent for success or an unmeasured failure. */
     @Nullable String failurePhase;
-    @NotNull Duration elapsed;
+    /** A broken timing source still leaves a logical send to finish. */
+    @Nullable Duration elapsed;
     @Nullable Duration preparation;
     @Nullable Duration scheduling;
     @Nullable Duration rateLimitWait;
