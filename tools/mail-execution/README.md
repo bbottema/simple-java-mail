@@ -21,7 +21,13 @@ python tools/mail-execution/check.py --model Admission --model Dispatch
 python -m unittest discover -s tools/mail-execution -p "test_*.py"
 ```
 
-The [CI workflow](../../.github/workflows/mail-execution.yml) checks the models, [reviewed scenarios](#verify-or-propose-scenarios) and [Java replays](#replay-a-scenario-in-java) separately. Locally, look in `tools/mail-execution/target/` or set `--reports`. The runner exits unsuccessfully on missing or unexpected configurations, an incomplete check, an unexpected violation or a control that no longer finds the intended example.
+The [workflow](../../.github/workflows/mail-execution.yml) defines three independent checks. GitHub Actions is disabled in this repository, so a push alone does not run them.
+
+1. Run the model checker above to check the rules and reproduce known mistakes in deliberately faulty models.
+2. [Compare the saved scenarios with the model](#verify-or-propose-scenarios) to check which answers are allowed.
+3. [Replay the scenarios in Java](#replay-a-scenario-in-java) to see whether the Mailer gives one of those answers. Only this part runs with the regular Maven tests.
+
+For TLC reports, look in `tools/mail-execution/target/` or set `--reports`. The runner exits unsuccessfully on missing or unexpected configurations, an incomplete check, an unexpected violation or a control that no longer finds the intended example.
 
 ## Read the result
 
@@ -449,7 +455,7 @@ Register the Java driver with its suite, supported configurations, actor roles a
 
 ## Check the harness itself
 
-Run the [focused suite](../../docs/TESTING.md#replay-capacity-scenarios) and the model checks separately. The [workflow](../../.github/workflows/mail-execution.yml) also verifies fixture correspondence independently. It preserves reports on failure. The [report check](check-replays.ps1) requires one passing case with the matching ID in the correct class for every manifest entry. Supply the same run ID to Maven and the check so stale reports cannot fill a gap.
+Run the [focused suite](../../docs/TESTING.md#replay-capacity-scenarios) and the model checks separately. Run the [scenario comparison](#verify-or-propose-scenarios) when the model or the fixtures change. The [report check](check-replays.ps1) requires one passing case with the matching ID in the correct class for every manifest entry. Supply the same run ID to Maven and the check so stale reports cannot fill a gap.
 
 When changing a driver, reproduce a known defect in a disposable copy of the same local build inputs, including uncommitted sources. Establish a passing baseline, change only the faulty decision, confirm the first mismatch and restore the original inputs. Require the unchanged scenario to pass again. For `alarm-revoked`, exposing the raw refusal after revocation must fail at `rejection`. For `listener-granted-close`, losing the unused grant at detach must fail at `retired`. For `worker-inline`, returning the place before inline notification must fail at `observer`. Returning it between notification and completion must fail at `continuation`. A timeout or compilation error does not establish a mismatch. Keep fault switches out of the library.
 
