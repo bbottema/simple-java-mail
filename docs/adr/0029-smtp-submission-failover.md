@@ -5,6 +5,9 @@
 - Target: 10.0.0; connection-only initial scope accepted.
 - Implementation: **Implemented and accepted for unreleased 10.0.0** under [#755](https://github.com/bbottema/simple-java-mail/issues/755). Current ownership, published pool dependencies and regression coverage live in the [architecture guide](../failover/architecture.md). Completing the issue does not release Simple Java Mail 10.0.0.
 - Follow-up: [#922](https://github.com/bbottema/simple-java-mail/issues/922) implements the 2026-11-02 authentication clarification for the direct SOCKS path in unreleased 10.0.0.
+- Amendment: [ADR 0047](0047-predictable-mail-execution.md) (2026-12-16) strengthens selection between visits and protection of retained participants.
+- Amendment accepted 2026-12-21: [Failure evidence and retained ownership](#failure-evidence-and-retained-ownership) governs overlapping failures, pooled lease health, batch replacement and recheck ownership.
+- Amendment accepted 2026-12-23: [Recovery between batch emails](#recovery-between-batch-emails) keeps a working route while the preferred pool is busy. Implemented under [#989](https://github.com/bbottema/simple-java-mail/issues/989).
 - Tracking: [#755](https://github.com/bbottema/simple-java-mail/issues/755).
 
 ## Context and decision drivers
@@ -209,7 +212,7 @@ locks, malformed-message checks or incompatible local configuration.
 
 Distinguish a known credential or verification rejection from an actual network outage during setup. Do not infer availability merely
 from an authentication/TLS exception category or its message; missing classification is not permission to continue to another relay.
-Any future cached-failure or cooldown handling must retain the failure category and honor the invoking policy's matching permission.
+Cached failures retain every relevant category until usable recovery. Apply the invoking policy's matching permissions together.
 Shared failure history must not make a strict policy silently skip authentication/certificate failures as though they were ordinary outages.
 
 ### SMTP and SOCKS authentication share one permission (accepted 2026-11-02)
@@ -255,9 +258,23 @@ ownership and safety boundaries rather than introduce new routing behavior.
 
 ### Failure modes, not capacity expansion
 
+[ADR 0045](0045-capacity-signals-for-pull-based-dispatch.md) defines passive capacity checks. They use the caller's recovery permissions without starting a recheck. [ADR 0047](0047-predictable-mail-execution.md#10-freeze-membership-and-reconsider-room-at-each-selection) freezes the identities in a cluster on its first selection. The order in which those members had room can change.
+
+Whenever the traversal needs another candidate, ask the pool to choose among the remaining eligible identities using current room and recovery permissions. Suppose A fails during setup. In the meantime B fills up and C becomes free. Let the configured strategy select C before preparing mail for B. If every eligible member is busy, ordinary sends and initial acquisitions wait within the remaining budgets. With zero wait, report capacity failure immediately. A batch that already has a usable connection follows the [recovery rule between emails](#recovery-between-batch-emails). Once destination-specific preparation starts, keep that visit pinned even if room changes. Pinning identifies the destination. It gives the send [no priority over other borrowers](0047-predictable-mail-execution.md#progress-when-borrowing-a-connection).
+
+A selector already waiting in that cluster must also reconsider a member when its recheck becomes due. Only the operation that obtains the recovery visit can perform that recheck. When a recorded failure requires the caller to stop, capacity observation and routing must honor that restriction across the current group, regardless of iteration order.
+
+A retained batch pins membership when it first enters a cluster. Between completed emails the strategy can choose a different original member using current availability and permissions. Replacing a registration, even with the same Session, cannot add it to the batch. An open-connection callback stays pinned.
+
+The recheck remains due at its original time, even if inspecting a fallback takes time or the fallback closes during inspection.
+For example, when a primary becomes eligible after two seconds, a selector with a three-second budget can still try it if the
+fallback check finishes after two seconds. A listener must keep following the primary's recovery when a fallback disappears.
+The [pool selection boundary](../concurrency/06-pool-claims-and-leases.md#before-a-claim) also keeps a slow Session lookup
+in one cluster from blocking the shared load balancer for another cluster.
+
 Preserve ordinary pool waiting, claim timeouts, executor admission and sending-rate behavior. An occupied pool or an expired wait for
-its capacity is not evidence that its SMTP server failed. Do not switch destinations merely to avoid that wait, even as an opt-in
-within this feature. Pooling, cluster management and load balancing own capacity expansion.
+its capacity is no evidence that its SMTP server failed. Neither permits starting a new failover stage or redirecting a pinned visit.
+Pooling, cluster management and load balancing own distribution within the current group.
 
 A real connection-creation or health failure encountered through a pool can still qualify for failover. Distinguish that evidence
 from all connections simply being in use; a generic claim-timeout wrapper cannot make the distinction for us. Existing cancellation
@@ -344,16 +361,18 @@ catching A's public send failure and starting B's public send. Reuse the control
 pool around existing pools. The initiating primary owns the operation; the selected Mailer supplies its configuration and resources.
 Using B's configuration and failover policy does not mean repeating its complete public send pipeline or resetting the overall budget.
 
-Candidate traversal must preserve registration identity and avoid accidentally revisiting a failed candidate within the same selection
-pass. Any repeated connection attempt needs explicit, bounded policy permission; its count and delay remain to be settled. Retirement
-does not grant permission to redirect an old selection to a new registration using the same key. Upstream exclusion/traversal support
-must preserve existing load-balancer semantics rather than reproduce them in SJM.
+Visit a captured registration at most once per pass. Repeated setup attempts within a visit use the configured count and delay.
+A replacement under the same key or Session has a new identity and cannot enter that pass. Keep load balancing in the pool.
+Reconsidering room preserves the [remaining pool time](0015-execution-views-and-transport-pooling.md#how-pool-time-counts) and consumes no additional connection attempt.
 
 ### Accepted nested failover behavior and shared-operation ownership
 
 With A configured to use B, and B configured to use C, A's policy governs fallback from A to B; B's policy governs fallback from B to C.
 Do not overwrite B's policy with A's, skip B's configured failover Mailer, or treat B as a transport-only profile. Reevaluate the relevant policy
 against classified connection facts at each boundary. Direct calls on B retain B as their initiating Mailer.
+For [recovery between batch emails](#recovery-between-batch-emails), the proposed route determines which earlier policies still apply.
+
+If A and B share a cluster, its pinned candidates get one visit in this pass. B still decides whether the failures observed there permit moving on to C. Keep the distinct causes from attempted connections and cached skips. An outage at the last member must not hide an earlier refusal that B will not bypass. The [capacity view](0045-capacity-signals-for-pull-based-dispatch.md) makes the same decision without connecting, changing the load balancer or starting a recheck.
 
 All stages still belong to one logical send. The initiating Mailer owns execution, admission, terminal observation, cancellation,
 completion and the remaining overall deadline. Nested setup attempts share the operation's finite traversal budget. They cannot reset
@@ -496,15 +515,9 @@ The primary retains ownership of its normal execution, coordination and connecti
 close privately constructed descendants, but do not cross into application-owned borrowed Mailers merely because they are reachable.
 No new factory `close()` contract or public resource-manager object is introduced; the factory still owns no Mailer resources.
 
-Fallback use must participate in B's lifecycle accounting. B beginning shutdown rejects new uses and drains already admitted ones,
-including fallback work, before disposing resources. Do not borrow its Session/transport behind its lifecycle guard or make graceful
-failover close abort another Mailer's active submission unexpectedly. Specify racing admission/shutdown, retained views, shared users
-and self-deadlock detection before implementing this boundary.
+Fallback use participates in each retained Mailer's lifecycle. B beginning shutdown rejects new uses and drains admitted ones before disposing resources. A's queue and terminal observer govern an operation initiated on A. B supplies its own connection resources, sending rules, templates, failover policy and applicable checks. Its queue and observer govern direct calls on B.
 
-The initiating primary's execution queue, operation control and terminal observer govern its logical send. B's queue and observer govern
-direct calls on B, not fallback work initiated on A. Do not enqueue the same email successively on both executors or report it twice.
-B supplies its own connection resources, sending rules, templates, failover policy and applicable checks. If C is reached through B,
-its lifecycle participates too. The concrete admission/shutdown mechanism still needs implementation design and verification.
+If C is reached through B, an executor handoff can keep all three Mailers active. A blocking close of **any** retained participant from that call would wait for itself. Protect the full set until that dependency ends, including during retry, inline execution and rejection. Unrelated Mailers remain independent. [Retained participation](0047-predictable-mail-execution.md#8-support-borrowed-executors-under-explicit-conditions)
 
 Named definitions are not automatically shared singleton Mailers. Each primary owns only the private instances constructed for it;
 sharing a live failover remains explicit through the Java API. Keep factory/destination histories and explicitly shared sending allowances
@@ -671,9 +684,9 @@ recovery: an actual operation obtains the usable connection. This records observ
 successful final delivery.
 
 Preserve existing sending-limit history across route changes. Do not reset either destination's allowance to create a fresh burst or
-transfer A's counters to B. Explicitly shared rate-limit groups remain shared as configured. Returning to A resets only the relevant
-connection-failure backoff after usable setup, not message/recipient accounting. Once A is usable again, normal pool/rate waiting on A
-is preserved. A busy but working A is not a reason to keep routing new work through B.
+transfer A's counters to B. Explicitly shared rate-limit groups remain shared as configured. Usable setup on A clears the relevant connection-failure backoff.
+New sends prefer A again and observe its usual pool and rate limits. A batch already sending through B can switch once it obtains
+a usable connection to A.
 
 Minimal bookkeeping still needs thread-safe updates and bounded coordination so concurrent sends do not all make the same delayed
 primary attempt at once. Reserve eligibility under a short critical section; never hold its lock while waiting, connecting, preparing MIME,
@@ -713,6 +726,19 @@ Coordinated primary rechecks prevent every participating Mailer from independent
 the invoking policy against retained facts, including its independent authentication/certificate permissions. A permissive Mailer must
 not make a stricter one silently bypass a recorded failure. Sharing failure history does not transfer sending-limit counters, reset
 deadlines, revive cancelled operations or make a successful connection prove SMTP acceptance or final delivery.
+
+### Failure evidence and retained ownership
+
+Accepted 2026-12-21 under the [execution and ownership rules](0047-predictable-mail-execution.md#why-these-boundaries). The lifetime of the decision determines which evidence must survive.
+
+1. **One pooled lease.** A failure requiring invalidation makes that decision final for this lease. A later successful send or local compatibility rejection inside the same callback cannot restore it. A local rejection alone leaves a healthy lease reusable. Classify each failure with its own preparation identity, discard that identity after the check and keep the result separate from the exception escaping the callback. Use the current email's cancellation control. The outer scope still owns release.
+2. **One destination incident.** Keep bounded evidence for each observed failure kind plus unresolved cleanup. An outage arriving after a credential rejection cannot make that rejection disappear. Bypassing the destination requires permission for **every** retained kind, including both independent opt-ins when both apply. Unknown setup failures and incomplete disposal block bypass even with both permissions. Check the same facts during inspection, selection, failed acquisition and later visits to the same cluster. Keep one representative cause per kind and the actual latest failure for diagnostics. Never cache another caller's permission. An older observation can lose its right to publish while its caller is connecting. That caller must still check the current evidence before switching destinations.
+3. **One batch handoff.** When C is serving a batch and A recovers, acquire A and publish it to the outer cleanup scope before retiring C. Protect both sets of participants during the transfer. Finish C's release before consuming another email. A stop observed before the next read, deadline expiry or failed retirement leaves that email untouched. The outer scope settles A even when C's close throws. Retire cancellation authority before reuse. An unrelated borrower must never receive a late abort from the old scope. An open callback stays pinned.
+4. **One recheck owner.** An eligible caller may still try the original destination when due, including one whose policy forbids bypass. Starting a recheck advances the observation generation but retains the incident. Only a current usable connection clears all categories, backoff and incident-level reporting. A failed visit advances backoff once, measured from its latest accepted failure. Each physical observation publishes at most once. Keep generation, visit lifetime and completed observations distinct. The shared recovery state owns recheck identity. A visit needs a reason only when it was skipped.
+
+Recognize the first occurrence of each new failure category or unresolved cleanup as a material change. Log it once, suppress repeats and scope a continuation notice to the incident that justified it. A delayed notice cannot consume a later incident's notice. Keep provider exception inspection and logging outside recovery and pool locks.
+
+The alternative of remembering only the last exception makes both lease reuse and failover depend on failure order. Counting every failed socket as another failed recheck multiplies the configured delay. Keeping an unbounded list adds no policy information. The bounded evidence above leaves unrelated callers independent.
 
 ### Accepted failover scope: find a usable connection, never replay through another destination
 
@@ -763,16 +789,51 @@ existing first-terminal-failure/stop arbitration, without allowing earlier recov
 
 ### Preserve scope and observation meaning
 
+A retained route keeps every participating Mailer alive during application source calls. Run `next()` and each subsequent `hasNext()` within those owners so a blocking close from the iterator fails promptly. Preserve the initial empty check before opening a route and [check for cancellation before each source call](0017-deadlines-and-physical-cancellation.md#lazy-simple-batch-source-boundaries-accepted-1-november-2026).
+
+Keep that ownership while reconsidering a primary and releasing the previous route. A closing intermediate must be able to drain its admitted batch without admitting fresh work. The replacement becomes the batch’s responsibility before it releases the old connection, so a failed release still leaves one owner for cleanup.
+
+For a foreground acquisition, publish failure after the direct transport or pool has settled disposal. Capture cleanup evidence before entering recovery bookkeeping. [Capacity inspection](0045-capacity-signals-for-pull-based-dispatch.md) and selection can apply each caller’s permissions to those facts without inspecting provider exceptions under shared locks.
+
 Ordinary single sends support direct and pooled routes. A simple batch or open-connection scope may use fallback to obtain its initial
 connection. Without failover configured, both retain their existing dedicated, non-pooled connection behavior. With failover configured
 and the batch module available, they retain a lease from the selected pool; without that module, they own a direct connection. A retained
 lease occupies capacity throughout the scope and is released or invalidated at cleanup, not necessarily physically closed. Application
 work, inline observers and sending-limit waits do not release it between emails.
 
-With failover enabled, a simple batch reuses its connection for successive emails but may change destination between them. Finish the
-current email, including any separately configured safe retries and required per-email observer handoff, before switching. A final email failure
-still stops the batch; failover recovery must not hide that failure or replay it. Reconsider A only when the policy permits, and switch the untouched
-remainder only after obtaining a usable connection that passes the applicable checks. A permitted failed A recheck leaves B eligible without imposing A's backoff on B.
+#### Recovery between batch emails
+
+Suppose two batches each hold the only connection the other wants for its return to the primary. If both wait for that
+connection before sending the next email, neither can finish and give its connection back.
+
+A simple batch with failover enabled first finishes the current email on B, including any safe retries and required observer
+handoff. A final failure stops the batch. When policy permits a return to A, let the configured strategy choose among eligible
+members of A's group with room. Check for room both at selection and when borrowing. If the group is full or someone takes the
+last place in the selected pool before the claim, keep using the eligible, working B connection. Reconsider A at the next
+eligible email boundary. The batch may finish on B.
+
+While retaining B, never wait for another borrower to return a connection. An available place can still require a health check
+or a new connection. Apply the existing setup limits, deadline and cancellation rules. A due recheck permits trying A. Continuing on B still requires permission to bypass all current failure evidence, including evidence recorded while selecting or borrowing. Contention alone leaves recovery history
+and backoff unchanged. Release any recheck ownership and report no outage, recovery or failed email for a missed place.
+Apply the existing failure policy to genuine setup errors. A permitted failed recheck can leave B eligible. A mandatory stop,
+loss of eligibility, cancellation, deadline expiry or failed cleanup cannot be treated as a busy pool.
+
+**Which route can carry the next email?** Accepted 23 December 2026. Once the proposed connection is usable, check
+every earlier stage that the batch would still pass, immediately before adopting that route. Apply each stage’s own
+policy to the evidence from this traversal and current incidents on the original registrations. Perform this check
+even when the batch keeps its existing connection. An incident recorded after its owner’s check belongs to the next
+routing decision. The checks require no simultaneous snapshot or lock across destinations.
+
+Suppose the first invoice went through C after A and B failed. If the batch stays on C, check A and B. If B recovers,
+check A. Returning to A passes neither stage. If A rejected credentials while B was connecting and A forbids bypass,
+release the new B connection and end the batch without reading the next invoice. The batch still owns C until its
+outer scope closes. A later refusal at B cannot prevent a return to A.
+
+The [handoff rule](0047-predictable-mail-execution.md#handoffs-between-owners) keeps these checks between emails.
+Initial routing, an email’s retries and pinned open callbacks retain their existing boundaries.
+
+Switch only after A is usable. Take ownership of A, settle retirement of B and only then read the next email. Preserve earlier
+receipts and outcomes. The selected destination's sending limits still apply.
 
 For example, after emails 1–414 finish on B, a due recovery check obtains a usable A connection; emails 415 onward use A. Keep one
 lazy iterator, operation, completion handle, cancellation control and overall deadline. Do not reopen, pre-consume, clone or restart the
@@ -782,6 +843,8 @@ Use normal connection retirement and the existing cancellation-aware acquisition
 `MailSend.requestCancellation()`, to stop using B. Retire B's abort registration before reusing its resources, and ensure actual cancellation
 or deadline expiry can stop any newly acquired A resources. Cancelled work must never be revived by a route change. Use A's actual Session,
 credentials, proxy, locks and sending-limit history for subsequent emails, without transferring B's reservations or counters.
+
+#### Pinned callbacks and per-email results
 
 `withOpenConnection` remains pinned after initial acquisition because it explicitly promises a retained connection for caller-managed
 work. Do not rerun the application callback or substitute another connection inside that scope. Standalone arbitrary batch callbacks
@@ -862,6 +925,7 @@ ADR 0030 handles bounded, safely refused whole-email retries on the selected des
 | Use only connection settings, or whitelist relay-related Email fields | Smaller apparent policy surface. | Discards useful selected-Mailer policy such as a failover BCC, attachment or signing template. Its full existing templates apply to the original Email. |
 | Apply each Mailer's governance to the previous effective Email | Reuses the current resolver sequentially. | Promotes defaults into explicit values, duplicates collections and leaks A's configuration into B. Resolve only selected-Mailer governance against the original Email. |
 | Cancel and restart a batch when the primary returns | Reuses the public stop request. | Stops the whole operation, may leave the current submission uncertain and cannot safely resume an arbitrary iterable. Switch only untouched work between emails instead. |
+| Wait for a preferred connection while holding a working one | Returns to the primary as soon as a place opens. | Two batches can each hold the only connection the other needs. Keeping the current route on contention lets both continue. |
 | Route elsewhere when the primary pool is busy | Can increase throughput under load. | Not part of failover: preserve ordinary waiting; pooling, clustering and load balancing own capacity management. |
 | Treat every setup exception as an outage | Broad apparent coverage with little classification work. | Can bypass explicit authentication/security choices or conceal bad configuration. Support ordinary outages with reliable evidence and reserve stopping for genuinely unknown causes. |
 | Always fall back after wrong credentials or certificate verification | A separately configured failover Mailer may remain usable. | Can hide primary configuration failure and change performance/routing. Selected design defaults to stop, with two independent explicit opt-ins and retained failure history. |
@@ -934,6 +998,8 @@ remain outside this ADR. No implementation, release-readiness or runtime-verific
 
 ## Implementation obligations
 
+Extend the [TLC-to-Java harness](../../tools/mail-execution/README.md) before changing these ownership rules. Include both failure orders, competing policies, due and cancelled rechecks, a new incident after recovery and a retained batch switching under stop, drain and disposal failure. Observe a real subsequent borrower and the untouched iterator. A final free count cannot expose premature reuse.
+
 First save a reviewed implementation plan that includes the documentation coverage below. This pass records architecture and future
 obligations only; it does not implement public methods, edit current website guidance or claim runtime verification.
 
@@ -962,6 +1028,11 @@ different policy permissions and cancelled recheck ownership so shared facts can
 Verify the agreed A-to-B-to-A traffic shape with independent destination timing: A backoff does not delay usable B, a failed A recheck
 does not alter B's spreading/burst rules, successful A setup changes later routing without migrating an email being submitted on B, and route switching
 does not reset or transfer sending-limit counters. Cover explicitly shared allowances and prove ordinary pool/rate waits do not trigger failover.
+
+Exercise two batches that each hold the other's preferred connection. Both must finish without waiting for the other to release
+its lease. Also take the last place after selection but before the claim. Check that the batch continues on its working route,
+leaves failure history unchanged, releases recheck ownership and can switch at a later boundary. Distinguish a cold pool with
+room from a busy one. Verify that a forbidden continuation or failed retirement stops before the next iterator read.
 
 Verify return-to-primary inside a large one-shot lazy batch: complete the current email on B, switch the untouched remainder to A,
 retain the same operation/iterator/deadline and produce each per-email outcome once. Cover failed recovery checks, first-email failure,

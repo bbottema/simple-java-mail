@@ -1,6 +1,6 @@
 # One send operation
 
-This keeps a send from being both started and cancelled out of its queue, and gives exactly one execution path responsibility for finishing it.
+`MailSendOperation` coordinates one logical operation. It decides which turn may run, when to stop and who publishes the result. A send can use several workers over its lifetime and still finish only once.
 
 [Catalogue](README.md) · [Mailer lifecycle](02-mailer-lifecycle.md) · [Executor admission](03-executor-admission.md) · [Cross-machine contracts](08-cross-machine-contracts.md)
 
@@ -8,70 +8,97 @@ This keeps a send from being both started and cancelled out of its queue, and gi
 
 | Source | Entry points and responsibility |
 | --- | --- |
-| [MailSendOperation](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailSendOperation.java) | `schedule`, `run`, `executeSync`, `retireQueuedOperation`, `finish` own this machine. |
-| [MailerImpl](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailerImpl.java) | `beginEmailOperation`, `executeEmailSend`, and the simple-batch execution methods decide what work belongs to the operation. |
+| [MailSendOperation](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailSendOperation.java) | `schedule`, `runTurn`, `executeSync`, `retireQueuedOperation`, `finish` own this machine. |
+| [MailerImpl](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailerImpl.java) | `executeEmailSend` and the simple-batch execution methods decide what work belongs to the operation. |
+| [MailSendOperations](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailSendOperations.java) | `beginEmail` handles entry to the Mailer lifetime for individual sends, including a refusal before an operation exists. |
 | [MailSendAttempt](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailSendAttempt.java) | `complete` constructs the per-email outcome and gates notification. |
 | [MailSendObserverNotifier](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailSendObserverNotifier.java) | `notifyCompletion` chooses inline invocation or application-executor handoff. |
 | [MailSend](../../modules/core-module/src/main/java/org/simplejavamail/api/mailer/MailSend.java) | `getCompletion` exposes detached result views; `requestCancellation` signals work rather than cancelling a view. |
+| [MailSubmission](../../modules/core-module/src/main/java/org/simplejavamail/api/mailer/MailSubmission.java) | An individual send also exposes its terminal outcome through a detached future. The receipt and failure belong to the same execution. |
 
-The public `Mailer.sync()` and `Mailer.async()` views delegate to the same owning `MailerImpl`; the views add no resource or synchronization boundary. An asynchronous email enters admission before destination selection and preparation. During `executeEmailSend`, `ReadyMailSend.prepare` retains participating lifecycle scopes, applies the selected destination's templates and cumulative message locks, validates, and reserves allowance before the connection scope starts a proxy or borrows a transport. A direct or caller-runs executor may execute on the submitting thread. A simple batch is one operation: it does not open its iterable during admission and produces separate per-email outcomes during execution. Open-connection opening and individual sends use separate operations inside a longer-lived [scope](02-mailer-lifecycle.md).
+The public `Mailer.sync()` and `Mailer.async()` views delegate to the same `MailerImpl`. For an individual email, the caller obtains an observation ID, captures the initial Message-ID when needed and creates any per-send handlers before the operation starts. A reserved place can still expire here. The send deadline starts before executor admission.
+
+Two views help when tracing a send through the code.
+
+- **Execution hierarchy.** Inside the operation, `MailerImpl.executeEmailSend` asks [the route](10-connection-failover.md#ownership-and-entry-points) to select a destination and return a prepared scope. For each candidate, `ReadyMailSend.prepare` retains participating Mailers, applies the selected templates and cumulative message locks, validates and reserves allowance before acquiring transport resources. Once the route returns, the operation can submit or [retry on that destination](11-mail-send-retries.md#one-async-retry-turn).
+- **Resource ownership graph.** Two operations can compete for the same [executor place](03-executor-admission.md#requests-and-reserved-places), [sending allowance](09-sending-limits.md) or [pool lease](06-pool-claims-and-leases.md). Each shared owner decides among its callers. A synchronous send skips executor admission. An async send enters admission before selection, even if a direct executor runs it on the caller's thread.
+
+A simple batch uses one operation, opens its iterable during execution and reports each reached email separately. Opening a connection and sending individual emails through its callback use separate operations inside a longer-lived [scope](02-mailer-lifecycle.md#what-counts-as-active).
+
+## Entry through a reservation
+
+A composed Email can be shared by several sends. `InternalEmail.messageIdentity()` captures the ID and its inspection under the same short lock that publishes a generated ID. Copying projects headers with that captured ID. Governance resolves it once and restores only the matching inspection. No lock covers template resolution, copying content or updating a different Email. An application needing an individual result should read that attempt's outcome. The original draft can receive a later ID.
+
+A [held place](03-executor-admission.md) has no email, send control, observer attempt or SMTP identity. `AdmissionGrant.sendMail` rejoins `MailerImpl.sendMailAsynchronously` with that place. `begin` keeps the lifecycle alive while `schedule` attempts the transfer. Rejection before execution follows the same once-only observer and completion path. Once transferred, the place is charged to that turn. If cancellation or worker loss retires it before execution, [executor exit and report pickup](03-executor-admission.md#race-reporting-and-removal-finish-in-either-order) can arrive in either order. The second acknowledgement frees the place. A follow-up retry requests a fresh place for the same operation.
 
 ## States and transitions
 
-These eight names are the **actual private `State` enum**, held in an `AtomicReference`. Retry waits preserve the same logical operation rather than creating another public send.
+The seven states belong to one logical operation. The operation and its stop control share a decision monitor. A `Turn` identifies one handoff, and a `Ticket` identifies one retry wait. Returning to the same state does not reinstate an old task. [ADR 0047](../adr/0047-predictable-mail-execution.md) describes the ownership rules.
+
+An admitted initial turn and a retry being handed to the executor both use `PENDING_TURN`. The turn records whether it is resuming so the executor and the rejection handler can apply the retry rules. `COMPLETING` starts as soon as one path claims the terminal result. The executor and the completion worker still acknowledge their parts separately.
 
 ```mermaid
 stateDiagram-v2
     [*] --> CREATED: construction
     CREATED --> ADMITTING: schedule publishes work
     CREATED --> RUNNING: executeSync
-    ADMITTING --> QUEUED: execute returned and caller CAS wins
-    ADMITTING --> RUNNING: worker CAS wins before execute returns
-    ADMITTING --> FINISHING: admission failure and caller CAS wins
-    QUEUED --> RUNNING: worker CAS wins
-    QUEUED --> FINISHING: stop callback CAS wins
+    ADMITTING --> PENDING_TURN: execute returns with the turn still current
+    ADMITTING --> RUNNING: worker takes the turn before execute returns
+    ADMITTING --> COMPLETING: initial refusal or failed worker startup
+    PENDING_TURN --> RUNNING: worker takes the matching turn
+    PENDING_TURN --> COMPLETING: stop or handoff failure wins
     RUNNING --> WAITING_FOR_RETRY: safely refused, resources released, ticket reserved
-    WAITING_FOR_RETRY --> RESUMING: dispatcher CAS wins
-    RESUMING --> RUNNING: executor CAS wins
-    WAITING_FOR_RETRY --> FINISHING: stop or failed resumption
-    RESUMING --> FINISHING: stop or executor rejection
-    RUNNING --> FINISHING: work returns or throws
-    FINISHING --> FINISHED: notification, result completion, owner.finished return
+    WAITING_FOR_RETRY --> PENDING_TURN: place returned, delay elapsed, matching ticket claimed
+    WAITING_FOR_RETRY --> COMPLETING: stop or timer failure
+    RUNNING --> COMPLETING: work returns or throws
+    COMPLETING --> FINISHED: notification, future completion and owner accounting return
     FINISHED --> [*]
-    note right of FINISHING
-        Cleanup and callbacks can still be running here.
+    note right of COMPLETING
+        Reporting may be queued.
+        Cleanup and callbacks can still be running.
     end note
 ```
 
 | Event / method | Guard and transition | Acting thread |
 | --- | --- | --- |
-| `schedule(action)` | Writes `work`, sets `ADMITTING`, checks stop, calls executor. | Submitting caller; admission may wait. |
-| Executor invokes `run()` | CAS from `ADMITTING` **or** `QUEUED` to `RUNNING`; otherwise no work runs. | Executor thread; a caller-owned direct executor may use the submitting thread. |
-| Executor returns without starting | CAS `ADMITTING → QUEUED`; if already stopped, immediately retry retirement. | Submitting caller. |
-| Admission throws | Only CAS `ADMITTING → FINISHING` claims reporting. Runtime failures pass through control classification; an `Error` is rethrown. | Submitting caller. |
+| `schedule(action, place, attempt)` | Writes `work`, sets `ADMITTING`, checks stop and calls the executor through ordinary admission or a reserved transfer. Only a winning refusal can set the initial admission reason on the attempt. | Submitting caller, possibly waiting for admission |
+| Executor enters `runTurn()` | Only the current `Turn` can move from `ADMITTING` or `PENDING_TURN` to `RUNNING` and execute work. | Executor thread; a caller-owned direct executor may use the submitting thread. |
+| Executor returns without starting | Move the current turn from `ADMITTING` to `PENDING_TURN` and recheck cancellation. | Submitting caller. |
+| Admission throws | Check turn identity and freeze the failure under the control monitor. Only the current `ADMITTING` turn can take responsibility for reporting. | Submitting caller. |
 | `executeSync(action)` | Directly sets `RUNNING`; these internal entry points are not a reusable concurrent API. | Calling thread. |
 | Preparation fails | Running work takes the ordinary exceptional completion path; no message submission has begun. | Executing thread. |
-| Cancellation/deadline signal | `retireQueuedOperation` claims queued, retry-waiting or resuming work; running work unwinds on its owning execution. | Cancellation caller, deadline watcher, or caller observing expiry. |
-| Running work returns/throws | `finish` records `FINISHING` and owns terminal reporting. | Executing thread. |
-| Retired queued work is reported | Owned queue removal is attempted first; terminal reporting is handed to the private completion executor. | Completion worker, not signal thread. |
+| Cancellation/deadline signal | `retireQueuedOperation` claims a pending turn or a waiting retry; running work unwinds on its owning execution. | Cancellation caller, deadline watcher, or caller observing expiry. |
+| A turn parks a retry | Return its ticket. The built-in executor gives back the admission place before activating the remaining delay. | Send worker |
+| Running work finishes or throws | `finishRunningTurn` moves the operation to `COMPLETING` so that execution owns terminal reporting. | Executing thread. |
+| Retire unstarted work | Claim `COMPLETING`, drop the action, withdraw the retry timer and attempt queue removal. Freeze any resumption failure here. | Stop caller, retry dispatcher or thread that removed a [stranded turn](03-executor-admission.md#when-a-worker-cannot-start) |
+| Report unstarted work | Acknowledge reporting on the retired turn, then release the retry permit before notifying the caller. | Private completion worker |
 
-A stop during `CREATED` or `ADMITTING` is retained by the [control](04-stop-and-deadline-control.md). It does not race the scheduler into two completions. A worker checks the control before entering the supplied action; the submitting caller checks it again after successfully publishing `QUEUED`.
+A stop during `CREATED` or `ADMITTING` is retained by the [control](04-stop-and-deadline-control.md). It does not race the scheduler into two completions. A worker checks the control before entering the supplied action; the submitting caller checks it again after publishing `PENDING_TURN`.
+
+For an individual async send, publish the terminal outcome before completing the operation. Inline observers run or an executor handoff is attempted first. The receipt view propagates an operational failure exceptionally. The outcome view returns the failure and any captured receipt together, even if a reporting executor rejected the handoff. Failure to create the observation ID precedes the attempt and fails both views. A simple batch has one completion and separate observations for each reached email.
+
+The [publication model](../../tools/mail-execution/TerminalPublication.tla) keeps the submission evidence separate from optional timings, progress and histories. From ID assignment onward, enrichment can lose a detail but cannot turn an acceptance into an error or replace a cleanup failure. `TerminalPublicationTest` checks that the result observer and detached outcome agree, including when a foreign exception carries another email's receipt.
 
 ## Who protects what
 
 | State | Protection / owner | Important boundary |
 | --- | --- | --- |
-| `state` | `AtomicReference<State>`; CAS arbitrates worker versus queued retirement. | No operation monitor and no `wait()` in this class. |
-| `work` | Written before executor publication; consumed by the winning executing path; cleared by the finishing path. | Started once by callers; a retry continuation may resubmit the same operation through a fenced internal handoff. |
+| `state`, `current` | The control monitor orders execution, withdrawal and failure decisions against stop requests. | The reporter and executor exchange the pending place through `Turn.holdPlaceUntilReporting` without taking each other's locks. |
+| `work` | Published to the executor, then either consumed by the winning worker or cleared at queued retirement. | Started once by callers; a retry continuation may resubmit the same operation through a fenced internal handoff. |
+| `retryingWork` | The operation publishes one volatile reference to the continuation. Its connection identifies the participating Mailers. | A close check during handoff consults those live scopes through cleanup. The operation drops the reference before notifying the caller. |
 | `completion` | `CompletableFuture` synchronization. | Calling `complete` may execute already-attached non-async continuations on the completing thread. |
 | Attempt notification | `MailSendAttempt.completed.compareAndSet(false, true)`. | Prevents a second outcome if batch failure handling encounters an already-reported email. It does not make all attempt fields independently thread-safe. |
 | Attempt timing/email fields | Admission-ready publication followed by the single executing/finishing path; preparation belongs to execution. | They are not a mutable public concurrent model. |
 | Cancellation/deadline resources | `MailSendControl` and each [registration](05-stop-registration.md). | `control.close()` may wait for an already-running resource action; it runs before notifying the application. |
-| Current-operation context | `CURRENT_OPERATION` holds a same-thread stack of participating owners. | Marks execution/delegation and terminal reporting, restores prior context in `finally`; not a lock or thread handoff. |
+| Current-operation context | `CURRENT_OPERATION` holds a same-thread stack of participating owners. | Marks initial and retry handoff, execution, delegation and terminal reporting. Restores the previous context in `finally`. |
 
 `finish()` itself does not acquire the owner monitor while waiting for registrations or invoking observers. It enters `owner.finished()` only after future completion returns. The lock relationships inside control closure are documented separately.
 
 ## Race: execution starts before scheduling returns
+
+`MailSendOperations.Participants` supplies the current self-wait check for a logical operation or a retained route. The initiating Mailer remains protected through completion. For delegates, the [live scopes](02-mailer-lifecycle.md) used for shutdown also answer the close check, including when a cluster selects a peer outside the configured chain.
+
+`MailSendOperations.schedule` marks the submitting thread as executing within the Mailer until that operation has finished or the executor call returns. This covers ordinary sends, reserved transfers and retry resumptions. A thread factory or rejection handler that calls blocking `close()` would be waiting for this same call to return. The [lifecycle guard](02-mailer-lifecycle.md) refuses that wait. Admission and the right to execute are still separate decisions.
 
 ```mermaid
 sequenceDiagram
@@ -79,13 +106,13 @@ sequenceDiagram
     participant E as Executor
     participant W as Send worker
     C->>C: Write work, set ADMITTING
-    C->>E: execute(operation)
-    E-->>W: Publish operation to worker
-    W->>W: CAS ADMITTING to RUNNING succeeds
+    C->>E: execute(turn)
+    E-->>W: Publish this turn to worker
+    W->>W: Claim the turn, enter RUNNING
     W->>W: Check stop, execute supplied work
     E-->>C: execute returns
-    C->>C: CAS ADMITTING to QUEUED fails
-    Note over C,W: Caller must not overwrite RUNNING or FINISHING
+    C->>C: The turn has already started, leave its state alone
+    Note over C,W: Caller must not overwrite RUNNING or COMPLETING
     W->>W: finish result or failure
 ```
 
@@ -101,12 +128,14 @@ sequenceDiagram
     participant C as Control-completion worker
     participant W as Send worker
     S->>O: retireQueuedOperation
-    O->>O: CAS QUEUED to FINISHING succeeds
-    O->>Q: remove(operation)
+    O->>O: Claim COMPLETING, detach turn and discard action
+    O->>Q: remove(turn)
     O-->>C: Executor handoff of terminal reporting
     S->>S: Return from signal action
     W->>O: run if concurrently dequeued
-    O-->>W: CAS cannot claim FINISHING, no work
+    O-->>W: Cannot claim retired work
+    C->>O: Acknowledge reporting on the retired turn
+    Note over Q,C: The second of physical exit and reporting returns the place
     C->>C: control.close fences registrations
     Note over C: May wait for the signal action above to return
     C->>C: Invoke observer or hand it off
@@ -114,16 +143,18 @@ sequenceDiagram
     C->>C: owner.finished
 ```
 
-For a caller-owned executor, SJM does not remove arbitrary queue entries. The wrapper can remain in that executor, but the failed CAS makes later execution inert. If the worker wins the `QUEUED → RUNNING` CAS instead, cancellation follows the running [pool/transport](06-pool-claims-and-leases.md) boundaries; it is not queued retirement anymore.
+A retry turn is already `PENDING_TURN` while its wrapper is on the way to the executor. If cancellation removes nothing, `submitAdmitted` checks again after the handoff and removes only that wrapper. The [retry sequence](11-mail-send-retries.md#one-async-retry-turn) shows the ownership transfer.
+
+A caller-owned executor may retain a task after cancellation. The task loses its operation reference when the worker or cancellation wins. If the worker takes the turn first, cancellation follows the running [pool and transport](06-pool-claims-and-leases.md) boundaries. Reinvoking an old task can never claim a more recent turn.
 
 ## Terminal order and application code
 
-For an ordinary send, the order is:
+For an ordinary send that reaches execution, the terminal path follows this order.
 
-1. Supplied work exits, including its transport or lease cleanup.
-2. Set `FINISHING`, discard `work`, close/fence the control's registrations.
+1. Supplied work exits, including transport or lease cleanup for the attempt.
+2. Claim `COMPLETING`, release any retry ticket and discard `work`. Close retry work and its retained scopes before closing the control's registrations.
 3. Notify success/failure through the per-email attempt.
-4. Complete the private future, potentially executing non-async continuation chains.
+4. Complete the private future. Each public handle clears its cancellation action before publishing its own result to continuations.
 5. Call `owner.finished()`; restore the prior `ThreadLocal` marker when the surrounding helper returns.
 
 Observer behavior is deliberately separate from result ownership:
@@ -142,17 +173,23 @@ Cancellation is a request, not a final state or proof of non-delivery. This mach
 ## Actual-send measurements
 
 [ADR 0026](../adr/0026-actual-send-diagnostics.md) adds an attempt-owned recorder passed explicitly through the existing paths.
-Caller preparation hands its state to the executing or retiring completion path through the operation's existing publication boundaries; no new lock,
-ThreadLocal or resource owner is introduced. The immutable report is frozen before observer dispatch, alongside the existing completion timestamp.
+For an async send, the caller records the request and readiness for admission. Execution starts before destination selection and preparation.
+The operation publishes those facts to the executing or retiring completion path. The immutable report is frozen before observer dispatch, alongside the existing completion timestamp.
 Preparation, async scheduling, acquisition, MIME, submission and cleanup measurements use monotonic time and need not sum to total orchestration time.
 
 Ordinary acquisition obtains a connected lease or opens a direct transport. If requested, SOCKS negotiation takes place while the physical connection opens. Cleanup releases the healthy lease or disposes of the owned connection.
 Shared setup and teardown remain outside per-email batch/open-connection outcomes. A produced receipt is retained before cleanup, so a later generic cleanup
-exception does not erase acceptance from the observer. Suppressed cleanup failures cannot replace the earlier observed failure location.
+exception cannot erase acceptance from the observer or the individual async handle. Suppressed cleanup failures cannot replace the earlier observed failure location.
+
+An individual send freezes its outcome before completing the operation. `MailSubmission.getOutcome()` and `getCompletion()` create detached futures from that one completion. Compose previously obtained views with `thenCombine` if both are needed. An inline callback that blocks on its sibling can prevent the completing thread from reaching it.
 
 The shared infographic's resource layers and ownership remain accurate; #750 adds terminal data, not another execution layer or lifecycle event stream.
 
 ## Tests and limits of their evidence
+
+[ExecutionHandoffTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ExecutionHandoffTest.java) asks a real second caller for a place at each reporting boundary. Compare `execution-removal`, where the reporter is busy, with `execution-finished-before-pickup`, where the caller already knows that the send was cancelled. In both cases the last place stays occupied until the executor and the reporter have each acknowledged the turn. `execution-removal-pickup` lets the worker take the wrapper while removal is in progress. A competing message reaches its own observer on that worker before removal returns.
+
+The [execution schedules](../../tools/mail-execution/execution_cases.py) also cover a borrowed worker, rejected notification and a one-email batch. For the batch the observation concerns the worker and completion handle. The individual receipt still comes from the per-email result.
 
 | Test source / method | What the assertions establish |
 | --- | --- |
@@ -163,10 +200,16 @@ The shared infographic's resource layers and ownership remain accurate; #750 add
 | Same — `rejectedHandoffDoesNotReplaceSuccessfulOrFailedSends`, `directExecutorRunsInlineAndCallbackRuntimeExceptionsRemainIsolated` | Checks rejected handoff and callback runtime failures do not replace send outcomes; verifies direct invocation across repeated sends. |
 | [MailSendTest](../../modules/core-module/src/test/java/org/simplejavamail/api/mailer/MailSendTest.java) — `completionViewsCannotCompleteOrCancelTheOperation`, `cancellationIsAOneShotRequestAndDoesNotResolveTheResult` | Mutating a detached view leaves real work/result untouched; requesting cancellation does not itself settle completion. |
 
-These tests exercise controlled examples, not every CAS interleaving. There is no dedicated barrier-controlled test here forcing the worker to win during `ADMITTING`; that edge is documented from `schedule()` and `run()`. An arbitrary non-cooperative executor or application action can delay completion indefinitely. These diagrams are a map for reviewing those boundaries, not a deadlock proof.
+These tests cover controlled examples. An executor that silently discards a task or an application callback that never returns can still prevent completion. [MailSendRetrySchedulingTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendRetrySchedulingTest.java) replays an earlier task during the next handoff. The current retry must still receive its own decision.
 
 
 ## Local preparation and provider entry
+
+[ProviderEvidenceTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ProviderEvidenceTest.java) distinguishes failed reacquisition, a failed adapter lookup and an invocation that throws without producing a receipt. Only the last of these has crossed the new submission boundary. [Read the evidence table](../../tools/mail-execution/README.md#reading-a-provider-result) before changing receipt retention. The caller can still see an exception from another send without that send’s receipt becoming this operation’s outcome.
+
+The submission timer starts before adapter discovery, which can run application code. After selection and compatibility checks, `TransportRunner.enterSubmission` checks the control again and commits the allowance. For an adapter or direct Jakarta Mail submission, `MailSendAttempt` then records provider entry. A custom callback uses the same stop and allowance checks. Its failure can describe a nested send, so the outer outcome keeps its own Message-ID and leaves the receipt absent.
+
+The attempt owns its [submission evidence](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/SubmissionEvidence.java). It records entry and captures the receipt before forwarding those events to optional diagnostics. An exception thrown during discovery can belong to another send. Preserve the failure for the caller and use only this attempt's evidence for the outcome. A checked compatibility failure can still produce SJM's own result. If an earlier invocation already received a refusal, [keep that receipt through discovery](11-mail-send-retries.md#intermediate-versus-terminal-failure).
 
 Acquiring a connection does not mean provider submission has begun. Local MIME/envelope preparation can still reject a mismatch between final recipient occurrences and typed recipient policies. Under [ADR 0011](../adr/0011-transport-neutral-submission-outcomes.md#local-preparation-before-provider-entry-accepted-23-october-2026), that boundary reports PREPARATION without a receipt consistently through ordinary/retry completion and terminal observation. Genuine provider compatibility results and submission/cleanup receipts retain their separate facts.
 

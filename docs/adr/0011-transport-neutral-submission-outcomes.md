@@ -42,6 +42,8 @@ The transaction status describes knowledge of submission, independently of final
 | `REJECTED` | The transport reports no recipient accepted, based on known unsent/invalid recipients or rejection facts. An explicit negative SMTP reply is not required. |
 | `UNKNOWN` | Available facts cannot establish acceptance. |
 
+The [terminal outcome](0012-terminal-send-observation.md) can answer a common question for an outbox. `isSuccessfulAndFullyAccepted()` requires successful operation completion and an `ACCEPTED` receipt. Keep the two underlying facts available independently. A false result can mean that the relay accepted the entire message and the connection then failed to close. It never authorizes a retry by itself.
+
 Keep recipient facts as immutable, ordered envelope occurrences. Separate the RCPT command's reply from the recipient's final submission disposition. A positive RCPT reply is not evidence that DATA was accepted. Preserve accepted, valid-unsent and invalid recipient getters as compatibility views, while exposing richer facts through `MailRecipientResult`.
 
 Derive conservative `MailRetryDisposition` guidance from structured replies and recipient facts. Only the safe-to-retry dispositions expose retry candidates. Exclude permanent recipient rejection, prevent advice to resend a permanently rejected transaction unchanged, and flag duplicate risk when acceptance is ambiguous or the same mailbox occurs in both accepted and retryable positions. This API does not retry, choose backoff or promise idempotency.
@@ -188,6 +190,16 @@ SJM's local MIME/envelope preparation occurs before entering provider submission
 Preserve genuine provider compatibility-result normalization after entering the provider boundary, including known unsent facts before MAIL FROM, and retain partial/uncertain/accepted submission and cleanup receipts. This does not broaden automatic retry, change arbitrary application exception identity or transfer resource ownership. Terminal observation follows the same receipt-free local preparation classification under ADR 0012. [#865](https://github.com/bbottema/simple-java-mail/issues/865) tracks implementation and delivery for unreleased 10.0.0.
 
 ## Receipt authority across retries (accepted 29 October 2026)
+
+One logical send owns both the invocation count and the evidence from its latest provider call, regardless of observer registration. The transition happens after adapter lookup, compatibility checks and the final stop check. If a previous call received a 451 refusal and the next adapter cannot handle the message, keep that refusal attached to the new failure. Never count the unsuccessful lookup as another SMTP attempt.
+
+If a provider lets an undeclared checked exception escape during submission, report a `MailException` of kind `SUBMISSION` with that cause. Without provider evidence there is no receipt. The server might already have accepted the email, so discard that connection and never automatically replay the invocation. A failure disposing of a shared connection belongs to the scope. Report it as `CLEANUP` when it is the only failure, otherwise preserve the primary failure and attach cleanup as secondary. Keep the earlier per-email results intact.
+
+On 15 December 2026 the distinction between adapter discovery and invocation was clarified. An adapter can throw a submission exception from a different email while SJM is asking which transports it supports. Preserve the exception for the caller. The current outcome and telemetry use only the receipt established for this email. A first lookup failure has no provider receipt. A failed lookup during retry keeps the last genuine refusal. SJM can still report its own checked compatibility result and capture a receipt supplied by a provider that entered this invocation.
+
+The same evidence rule applies when cancellation or a deadline wins during discovery. Suppose a relay refused this email with 451 and a lookup then propagated a 550 for a different email. The stop exception retains the lookup failure as its cause and reports the 451 for this send. On the first lookup it carries no receipt.
+
+An application’s `CustomMailer` can call another Mailer. Keep a failure it propagates available to the caller. Its nested receipt cannot establish acceptance, recipients or a Message-ID for the outer email. A successful callback retains the prepared recipient intent described above.
 
 A captured refusal remains truthful while waiting for a retry or failing to acquire its next connection. Another actual provider invocation retires that receipt's authority over the logical send's final acceptance. If that invocation exits with an unchecked failure and produces no receipt, terminal observation and telemetry retain unavailable acceptance rather than reuse an earlier `REJECTED` or `SAFE_TO_RETRY_ALL` result. Intermediate refusals remain in bounded submission history.
 

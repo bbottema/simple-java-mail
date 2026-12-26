@@ -2,11 +2,13 @@
 
 This is a developer's map of the cooperating state machines behind mail sending. Start here when a cancellation request, blocked worker, callback, or shutdown behaves differently from what you expected. The diagrams explain who owns each transition, which locks protect it, and what has to finish before the next step can happen.
 
-The first collection covers the Phase 2 execution-control implementation on `codex/10.0.0`, including the working-tree changes reviewed on 2026-09-10 and subsequent documented integration boundaries. It describes implementation behavior, not a released-version guarantee or a proof that every possible interleaving is safe. Read it alongside the [architecture decisions and topic index](../adr/README.md), [coding guide](../CODING_STYLE_GUIDE.md), and [SMTP robustness tracking issue](https://github.com/bbottema/simple-java-mail/issues/722).
+The catalogue follows the send path on `codex/10.0.0` from the first admission decision through cleanup and reporting. It describes implementation behavior, not a released-version guarantee or a proof that every possible interleaving is safe. Read it alongside the [architecture decisions and topic index](../adr/README.md), [coding guide](../CODING_STYLE_GUIDE.md), and [SMTP robustness tracking issue](https://github.com/bbottema/simple-java-mail/issues/722).
+
+[ADR 0047](../adr/0047-predictable-mail-execution.md#why-these-boundaries) explains why the logical operation coordinates execution, admission manages shared capacity and routing selects a destination on request. The [handoff rules](../adr/0047-predictable-mail-execution.md#handoffs-between-owners) describe how those owners cooperate. The [TLA+ models and Java replay guide](../../tools/mail-execution/README.md) show how to check those decisions against the implementation.
 
 ## Start with the overview
 
-For live dashboards, see [live send progress](12-live-send-progress.md). Its dispatcher is separate from the terminal-result and send-draining contracts.
+For a producer choosing when to claim a job, see [capacity listeners](15-capacity-listeners.md) and [admission reservations](03-executor-admission.md). For live dashboards, see [live send progress](12-live-send-progress.md). Its dispatcher is separate from the terminal-result and send-draining contracts.
 
 [![Inside a mail send: five implementation layers and the outcome-reporting path.](assets/inside-a-mail-send.png)](assets/inside-a-mail-send.png)
 
@@ -22,13 +24,30 @@ Recipient DSN policies and automatic ORCPT use the same layers and ownership. Th
 
 | Question | Page |
 | --- | --- |
+| Is this a decision for one send or for everybody using the same resource? | [Execution hierarchy](#execution-hierarchy) and [resource ownership graph](#resource-ownership-graph) |
+| Who holds the last place when the executor looks idle? | [03 — FIFO and held places](03-executor-admission.md#requests-and-reserved-places) |
+| Can the oldest waiter reclaim a grant while the timer is busy? | [03 — Expiry race](03-executor-admission.md#race-a-reservation-expires-while-the-timer-is-busy) |
+| Can another listener keep working during a slow pool check? | [15 — Shared pool checks](15-capacity-listeners.md#sharing-a-pool-check) |
+| Did the handler find an empty queue, or did the pool check fail before it could ask? | [15 — What can wake a handler](15-capacity-listeners.md#what-can-wake-a-handler) |
+| Who finishes a queued send if no worker starts? | [03 — Failed worker startup](03-executor-admission.md#when-a-worker-cannot-start) |
+| Can a participant close while a batch rechecks its primary? | [10 — Retained scopes](10-connection-failover.md#retained-scopes-and-shutdown) |
+| Can I connect the outbox before the first claim? | [15 — Capacity listeners](15-capacity-listeners.md) covers paused registration. [08 — From a queue signal to one send](08-cross-machine-contracts.md#from-a-queue-signal-to-one-send) follows the handoff. |
+| Whose permission applies when two failover stages share a cluster? | [10 — A repeated cluster](10-connection-failover.md#when-two-stages-share-a-cluster) |
+| Did this job get refused before it ran, or did something else fail? | [08 — From a queue signal to one send](08-cross-machine-contracts.md#from-a-queue-signal-to-one-send) |
+| What wakes an empty outbox? Can the last callback still submit after close? | [15 — Capacity listeners](15-capacity-listeners.md) |
+| Which pools can wake a producer without advancing the balancer? | [06 — Cluster capacity](06-pool-claims-and-leases.md#before-a-claim) |
+| How can a late progress report arrive after completion? | [12 — Live progress](12-live-send-progress.md) |
+| Where does a telemetry span begin and end? | [13 — Telemetry](13-mail-send-telemetry.md) |
 | Can a queued send start after cancellation? Who completes its result? | [01 — Send operation](01-send-operation.md) |
+| Can an observer close another Mailer on the same executor? | [02 — Shared workers and blocking close](02-mailer-lifecycle.md#closing-another-mailer-from-an-observer) |
+| Why can’t a pool callback wait for another Mailer to close? | [02 — Shutdown and pool callbacks](02-mailer-lifecycle.md#closing-from-a-pool-callback) |
 | What does shutdown wait for? Why is `withinOperation` needed? | [02 — Mailer lifecycle](02-mailer-lifecycle.md) |
 | How do standalone batch shutdown futures and callback self-close behave? | [02 — Standalone batch lifecycle](02-mailer-lifecycle.md#standalone-batch-executor-lifecycle) |
 | Who waits when the executor is full? What if the last worker expires? | [03 — Executor admission](03-executor-admission.md) |
 | What wins between cancellation, a deadline, and an earlier failure? What pauses the clock? | [04 — Stop and deadline control](04-stop-and-deadline-control.md) |
 | How do we know an old cancellation callback cannot touch a reused connection? | [05 — Stop registration](05-stop-registration.md) |
 | Who owns a connection while waiting for a pool claim, using it, and returning it? | [06 — Pool claims and leases](06-pool-claims-and-leases.md) |
+| Can the server accept an email while the connection becomes unusable? | [06 — A late deadline on a pinned email](06-pool-claims-and-leases.md#a-late-deadline-on-a-pinned-email) |
 | How can cancellation unblock Angus without waiting for its SMTP lock? What if SMTP already accepted the email? | [07 — Angus transport abort](07-angus-transport-abort.md) |
 | Who owns an authenticated SOCKS socket during setup, cancellation and pooled reuse? | [14 — Authenticated SOCKS sockets](14-authenticated-socks-bridge.md) |
 | How do the machines fit together, including observers, batches, and future completion? | [08 — Cross-machine contracts](08-cross-machine-contracts.md) |
@@ -45,43 +64,91 @@ The shared infographic's resource layers remain unchanged. See [ADR 0008](../adr
 Optional [mail-send telemetry](13-mail-send-telemetry.md) follows the existing operation and provider invocation boundaries. Context scopes belong
 to execution turns, not suspended retries; SDK/exporter ownership remains with the application. It adds no send state machine or executor.
 
-`Mailer.sync()` and `Mailer.async()` are cached immutable views of one Mailer. They add no workers, pools, locks, or shutdown ownership. Single-email sends return a receipt or `MailSend<MailSubmissionReceipt>`; simple batches return void or `MailSend<Void>` and remain lazy and first-failure-stopping. Async execution selects and prepares its destination before the owned scope acquires the transport. CLI send/connect commands use the synchronous view; daemon request concurrency is owned by the daemon. [ADR 0015](../adr/0015-execution-views-and-transport-pooling.md) records the API decision.
+`Mailer.sync()` and `Mailer.async()` are cached immutable views of one Mailer. They add no workers, pools, locks, or shutdown ownership. Single-email sends return a receipt or a `MailSubmission`. The latter extends `MailSend<MailSubmissionReceipt>` with a second view that keeps any receipt and failure together. Simple batches return void or `MailSend<Void>` and stop at the first failure without reading ahead. Async execution selects and prepares its destination before the owned scope acquires the transport. CLI send/connect commands use the synchronous view. The daemon owns request concurrency. [ADR 0015](../adr/0015-execution-views-and-transport-pooling.md) records the API decision.
 
 Async destination selection and Email preparation also run during executor execution. Connection failover adds finite route traversal and short factory-local recovery bookkeeping, not another admission queue. Selected members own ordinary templates; the initiating operation owns cancellation and observation. See [connection failover](10-connection-failover.md) for recheck fencing, participant lifecycle scopes and the upstream background-allocation gate.
 
-Connection tests and capability probes have separate helper paths. A probe opens a dedicated connection without an Email, send-pool lease, observer outcome, or total send deadline. It receives fresh authenticated socket state and holds the Mailer monitor through synchronous cleanup; the async wrapper uses the Mailer's executor. Admission/shutdown failures produce exceptional futures, while connection/cleanup failures are diagnostic reports. See [ADR 0020](../adr/0020-dedicated-smtp-connection-diagnostics.md) for authentication, provider limitations, and future-cancellation semantics.
+Connection tests and capability probes have separate helper paths. A probe opens a dedicated connection without an Email, send-pool lease, observer outcome, or total send deadline. It receives fresh authenticated socket state. The per-Mailer `connectionCheckLock` serializes executing checks through cleanup. The async wrapper uses the Mailer’s executor. See [check lifetime and shutdown](02-mailer-lifecycle.md). Admission/shutdown failures produce exceptional futures, while connection/cleanup failures are diagnostic reports. See [ADR 0020](../adr/0020-dedicated-smtp-connection-diagnostics.md) for authentication, provider limitations, and future-cancellation semantics.
 
 Authenticated SOCKS uses the physical connection's captured upstream socket, described in [ADR 0043](../adr/0043-direct-authenticated-socks-sockets.md) and the [socket ownership guide](14-authenticated-socks-bridge.md). There is no local listener, setup executor, forwarding thread or proxy request counter. Setup and established I/O retain the transport's ordinary release/disposal boundary. The CLI daemon's retained Mailers and request ledger have their own ownership rules in [ADR 0019](../adr/0019-local-cli-daemon.md).
 
 ## The cooperating machines
 
-This is a dependency and ownership map, **not a lock-order graph**. Arrows mean that one component calls or coordinates another; they do not mean that a monitor is held across that call.
+[ADR 0047](../adr/0047-predictable-mail-execution.md#why-these-boundaries) asks two different questions. Follow the execution hierarchy to find who decides how a send continues. Follow the resource ownership graph to find who can grant a place, publish a recovery or return a lease. Neither diagram describes [nested locks](08-cross-machine-contracts.md#cross-machine-lock-and-handoff-rules).
+
+### Execution hierarchy
+
+For an ordinary SMTP send, start at [MailerImpl.executeEmailSend](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailerImpl.java). The [logical operation](01-send-operation.md) runs that work under one cancellation and deadline control. Arrows below show delegation within one send. Siblings can run at different times.
 
 ```mermaid
 flowchart TD
-    API["MailerImpl: send entry points"] --> Owner["MailSendOperations: admission and drain"]
-    Owner --> Operation["MailSendOperation: execution or retirement"]
-    Operation --> Executor["MailSendExecutor: bounded admission"]
-    Operation --> Control["MailSendControl: stop reason and deadline"]
-    Control --> Registration["Registration: callback and close fence"]
-    Operation --> Send["Send closures and TransportRunner"]
-    Send --> Selection["Select destination without borrowing"]
-    Selection --> Allowance["Selected configuration: reserve sending allowance"]
-    Allowance --> Claim["Pool claim: wait and handoff"]
-    Registration -. "wake rate waiter" .-> Allowance
-    Claim --> Lease["SMTP lease: use, return or invalidate"]
-    Send --> Direct["Direct or intentionally shared transport"]
-    Registration -. "claim cancellation" .-> Claim
-    Registration -. "abort registration" .-> Lease
-    Registration -. "abort registration" .-> Direct
-    Lease --> Angus["Managed Angus transport: socket and SMTP facts"]
-    Direct --> Angus
-    Operation --> Attempt["MailSendAttempt: one terminal observation"]
-    Attempt --> Observer["Observer: inline or executor handoff"]
-    Operation --> Completion["MailSend completion view"]
+    Op["MailSendOperation<br/>One logical send"] --> Control["MailSendControl<br/>Stop and deadline"]
+    Op --> Work["MailerImpl.executeEmailSend"]
+    Op --> Finish["Finish once<br/>Report and complete"]
+    Work --> Route["MailConnectionRoute<br/>Find a usable destination"]
+    Route --> Prep["Prepare for this destination<br/>Reserve allowance"]
+    Route --> Acquire["Acquire or clean up<br/>before continuing"]
+    Acquire --> Handoff["Limited send loses the last place<br/>Yield, wait for room and regain allowance"]
+    Work --> Submit["ReadyMailSend<br/>Use the selected destination"]
+    Submit --> Single["SendMailClosure<br/>One submission"]
+    Submit --> Retry["MailSendRetryingSubmission<br/>Pinned retries"]
+    Single --> Provider["AcquiredMailTransport<br/>and TransportRunner"]
+    Retry --> Provider
 ```
 
-`MailSendOperation` represents a whole public operation. `MailSendAttempt` represents one reached email. Those are usually one-to-one, but a simple batch has one operation and several per-email attempts. An open-connection callback has a tracked outer scope and separate operations for opening and sending. That distinction explains several otherwise surprising timing and shutdown rules.
+[Routing](10-connection-failover.md) can try another destination during setup. It returns a prepared scope before submission starts. An eligible [submission retry](11-mail-send-retries.md) can reacquire a connection to that destination. It cannot restart route selection. `MailSendAttempt` owns the reached email's evidence and observation. It can span several provider invocations.
+
+A simple batch has one operation and several reached emails. A retained batch can request another traversal **between** emails. An open-connection callback has an outer lifetime scope, an opening operation and a separate operation for each send on the pinned connection. See the [three send shapes](08-cross-machine-contracts.md#the-three-send-shapes-have-different-scopes).
+
+### Resource ownership graph
+
+Now consider two asynchronous sends on the same built-in executor, using the same SMTP configuration and pool. Each arrow points from a user of a resource to the authority that decides its use. The drawing shows possible dependencies over time. No send needs to hold all these resources at once.
+
+```mermaid
+flowchart TD
+    Producer["Reservation or grant"] --> Gate["MailSendAdmission<br/>One FIFO per built-in executor"]
+    A["Send A"] --> Gate
+    B["Send B"] --> Gate
+    A --> RouteA["A’s route"]
+    B --> RouteB["B’s route"]
+    RouteA --> Recovery["ConnectionRecovery<br/>One configuration in its factory"]
+    RouteB --> Recovery
+    RouteA --> Pool["SMTP pool<br/>Connection leases"]
+    RouteB --> Pool
+    Background["Pool replenishment"] --> Recovery
+```
+
+A reservation can exist before either send. A parked async retry releases its executor place while keeping a separate retry permit. A shared connection can outlive an individual email. These lifetimes explain why putting every decision on the send would leave some callers with no owner. Two Mailers may share an executor while keeping different shutdown and reporting responsibilities.
+
+A single runtime machine could represent all of this. A global decision lock would also order unrelated queues. Splitting decisions by resource lets unrelated callers proceed independently. A supervisor that forwards releases would add a handoff before the next caller could observe room. The [turn that joins executor exit and reporting](08-cross-machine-contracts.md#one-turn-two-acknowledgements) already identifies exactly which place is owed.
+
+### Capacity and execution handoffs
+
+The arrows here trace notifications and transfers. A listener, its outstanding invocations and the sends already admitted through those invocations have different lifetimes.
+
+```mermaid
+flowchart TD
+    App["Application dispatcher"] --> View["mailer.capacity()"]
+    View --> Dispatch["CapacityDispatcher<br/>Rotate registrations"]
+    Dispatch --> Listener["CapacityRegistrationImpl"]
+    Listener --> Demand["CapacityHandler<br/>Mode and demand"]
+    Listener --> Invocation["CapacityInvocation<br/>Handoff and entry"]
+    Dispatch --> Watch["PoolCapacityWatch"]
+    Watch --> Capacity["PoolCapacity<br/>Inspect eligible members"]
+    Watch -. "fresh answer or change" .-> Dispatch
+    View -. "pool check" .-> Capacity
+    Invocation -. "final pool check" .-> Capacity
+    Invocation -->|grant request| Gate["MailSendAdmission"]
+    View -. "check admission" .-> Gate
+    Gate -. "opening" .-> Dispatch
+    Gate -. "earliest expiry" .-> Waiter["First live waiter"]
+    Waiter -. "retire due places" .-> Gate
+    Invocation -. "application submits" .-> Send["MailerImpl<br/>Ordinary send entry"]
+```
+
+[Dispatch](15-capacity-listeners.md) chooses the next offer. [Admission](03-executor-admission.md) orders actual requests for places, including direct reservations. The listener and grant share the same decision lock on a built-in executor. Checking [pool capacity](06-pool-claims-and-leases.md#before-a-claim) leaves the connection and the right to recheck a failed destination available to other callers.
+
+The [cross-machine contracts](08-cross-machine-contracts.md) follow the remaining transfers. For resource release see [stop registrations](05-stop-registration.md), [sending allowance](09-sending-limits.md), [pool claims and disposal](06-pool-claims-and-leases.md) and [transport abort](07-angus-transport-abort.md). For result publication see [observer handoff](08-cross-machine-contracts.md#observer-handoff-changes-one-completion-boundary) and [Mailer drain](02-mailer-lifecycle.md).
 
 ## Reading the diagrams
 
@@ -97,9 +164,16 @@ Do not collapse the following events into one “done” state:
 
 | Event | What it establishes | What it does not establish |
 | --- | --- | --- |
+| Capacity reported | A check found room. | A place is still free or an SMTP connection is ready. |
+| Place granted | One admission is protected until use or retirement. | An email has started or sending allowance has been charged. |
+| Outcome has an admission rejection reason | The Mailer refused this send before it started. | The job still belongs to this application worker. |
+| Submission timing started | Work to submit the message has begun. | A provider has taken responsibility for a new receipt. |
+| Registration closed | No more callbacks may enter. | Handlers already inside have returned. |
+| Registration’s `closeAsync()` completed | Entered handlers finished and returned unused grants. | Admitted sends or storage writes have drained. |
+| Stopped wrapper left the executor | Its action cannot run. | Its place is free if the terminal report is still waiting. |
 | Stop reason recorded | The first cancellation or timeout reason won. | The worker, callback, or socket has finished. |
 | Control marked `finished` | No new stop reason/alarm should be admitted by that control. | Every previously running registration has passed its close fence. |
-| Operation reaches `FINISHING` | It has moved to its terminal path. | Its observer, future completion, or owner accounting is finished. |
+| Operation reaches `COMPLETING` | It has moved to its terminal path. | Its observer, future completion, or owner accounting is finished. |
 | Outcome gets `completedAt` | The per-email terminal snapshot was constructed. | Its observer body has run or the completion view is ready. |
 | SMTP acceptance observed | The server accepted responsibility for the message. | Delivery to a recipient's inbox. |
 | Mail-send completion published | The result can be observed through a completion view. | All dependent application continuations have returned. |
@@ -112,6 +186,8 @@ physical-connection references, failed-acquisition cleanup and the last-disposal
 transport layer; there is no additional send executor or public execution mode.
 
 Each mechanism page contains the relevant state, transitions, synchronization rules, at least one important interleaving, and links to implementation and regression tests. Test descriptions say what is actually controlled or asserted. A happy-path test, a bounded stress test, and a test that deliberately holds a particular thread are different kinds of evidence.
+
+The [admission ledger](03-executor-admission.md#tests-and-the-interleavings-they-establish) predicts the available places after a generated sequence of operations. The [listener model](15-capacity-listeners.md#regression-evidence) predicts which outboxes get a turn. Both compare observations after each step and use repeatable seeds. Exhaustive bounded checks cover grant retirement, sibling demand, pool changes and listener replacement. These checks complement the loopback tests that exercise real worker handoffs. [Run these models](../TESTING.md#replay-capacity-scenarios) alongside the tests that suspend real workers at transition boundaries.
 
 The coverage notes are not a newly approved implementation backlog. “Not deterministically forced by a dedicated test” does not mean “known broken,” and a state diagram does not prove freedom from deadlocks. Application callbacks, custom executors, and upstream providers can introduce dependencies outside the library's own locks.
 

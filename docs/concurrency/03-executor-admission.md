@@ -8,24 +8,26 @@ This bounds waiting work without quietly running SMTP on the submitting thread w
 
 | Source | Relevant methods |
 | --- | --- |
-| [MailSendExecutor](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailSendExecutor.java) | Constructor, `waitForCapacityOrReject`, `enqueueBeforeTimeout`, `beforeExecute`, `afterExecute`, `snapshot`. |
-| [MailSendOperation](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailSendOperation.java) | `schedule` distinguishes admission failure from accepted work; `run` arbitrates execution. |
-| [MailSendOperations](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailSendOperations.java) | `completeUnstarted` removes retired work from this owned queue before terminal reporting. |
+| [MailSendExecutor](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailSendExecutor.java) | `execute`, `executeReserved`, `submitAdmitted`, `handOffDuringWorkerTurnover`, `remove`, `afterExecute`, `snapshot`. |
+| [MailSendOperation](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailSendOperation.java) | `schedule` distinguishes admission failure from accepted work; `runTurn` arbitrates execution. |
+| [MailSendOperations](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailSendOperations.java) | `completeUnstarted` attempts removal before terminal reporting. A concurrent executor handoff performs the final check. |
 | [AsyncQueueConfig](../../modules/core-module/src/main/java/org/simplejavamail/api/mailer/config/AsyncQueueConfig.java) | Resolved capacity, overflow policy, wait timeout. |
-| [AsyncQueueRejectionReason](../../modules/core-module/src/main/java/org/simplejavamail/api/mailer/AsyncQueueRejectionReason.java) | Queue full, executor shutdown, wait timeout, wait interruption. |
+| [AsyncQueueRejectionReason](../../modules/core-module/src/main/java/org/simplejavamail/api/mailer/AsyncQueueRejectionReason.java) | Queue full, executor shutdown, wait timeout, wait interruption and expiry before use. |
 
-The normal `ThreadPoolExecutor.execute` path attempts admission first. SJM's handler runs only when that path rejects. `WAIT_FOR_CAPACITY` waits for admission, not send completion. It may therefore delay return from an asynchronous API, but it never invokes the SMTP action as a caller-runs fallback.
+Each built-in executor has one [admission gate](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailSendAdmission.java). Imagine a send returning from a retry wait just as an outbox wants the last place. The send knows its deadline and the outbox knows whether it has work. Only the gate can decide which request gets the place. The same rule applies if another Mailer borrows the executor through a wrapper.
 
-This policy belongs to SJM's executor. A caller-provided executor retains its own scheduling, rejection and ownership rules, including any caller-runs policy it supplies.
+Ordinary submissions enter `admitTask`. A [capacity callback](15-capacity-listeners.md) or direct reservation can acquire a place before fetching a job. Both paths use `awaitTurn` to check earlier tickets and room. A reserved send transfers its place through `executeReserved` without waiting a second time. FIFO ends at admission. No SMTP connection has been reserved.
+
+An ordinary send with a zero wait receives `QUEUE_FULL` when there is no turn. A bounded wait can time out on the submitting thread. The JDK rejection handler sees only tasks that have already won admission.
 
 Individual async sends enter this gate before destination-specific preparation. A worker selects the destination, applies its templates and mandatory
 locks, and validates the email before waiting for allowance or acquiring a connection. These ordinary checks occupy that execution slot; they are not
 full MIME rehearsal and do not move attachment encoding onto the caller. Basic argument errors still throw directly. Operational preparation failures
 complete the accepted send exceptionally. Caller-runs executors may perform the work on the submitting thread, by their own contract.
 
-`MailerGenericBuilderImpl` constructs the Mailer-local executor. With `batch-module` present it uses the configured worker count and keep-alive; without it, it retains one worker with no idle expiry. Its workers are non-daemon even when created by a daemon request thread. The optional module controls connection pooling, not executor ownership.
+For a Mailer that owns its executor, `MailerImpl` calls `MailerOperationalSettings.createOwnedExecutor()`. An explicit worker count and keep-alive also work without pooling. The no-batch fallback uses a single worker when no count is supplied. Its workers are non-daemon even when created by a daemon request thread.
 
-Queue defaults belong to `MailerGenericBuilder`; its implementation resolves `simplejavamail.defaults.async.queue.*` and Java overrides into an immutable `AsyncQueueConfig`, then supplies it to `OperationalConfigImpl`. The configuration getter does not resolve defaults. Non-default built-in queue settings cannot be combined with a caller executor; `resetAsyncQueue()` clears them. The separate `BatchTransportExecutor` still uses `NonJvmBlockingThreadPoolExecutor` by default and does not inherit this queue policy.
+Use `AsyncExecutionConfig.builder()` for typed queue settings. The Mailer resolves `simplejavamail.defaults.async.queue.*` and Java overrides before supplying the effective `AsyncQueueConfig`. A supplied executor controls its own admission. The separate `BatchTransportExecutor` still uses `NonJvmBlockingThreadPoolExecutor` by default and does not inherit this queue policy.
 
 ## Queue shapes and conceptual states
 
@@ -37,120 +39,206 @@ Queue defaults belong to `MailerGenericBuilder`; its implementation resolves `si
 
 Worker core and maximum counts both equal the configured worker limit. A positive keep-alive enables core worker expiry. Consequently even an executor that is not shut down can temporarily have zero live workers.
 
-There is **no SJM admission-state enum**. This diagram describes one call through the rejection handler; it is separate from the actual `MailSendOperation.State` and JDK executor lifecycle.
+The admission monitor protects the arrival deque, admitted turns, held places, listener decisions and executor lifecycle. With a finite queue the invariant is **admitted + held ≤ workers + waiting capacity**. Admitted work includes stopped turns waiting for reporting. The executor snapshot reports active, queued, reserved and pending completion counts separately. They are sampled at different times. Never reconstruct the gate from them.
+
+## Requests and reserved places
+
+Two checks can refuse an expired reservation. If the Mailer has closed admission when the application calls `sendMail`, the call fails at entry with `EXECUTOR_SHUT_DOWN`. Once the operation passes that check, `Place.consume` uses the first decision on that particular place. If expiry already returned the place, a later shutdown cannot replace `RESERVATION_EXPIRED`. If the deadline elapsed but nobody processed it before shutdown revoked the grant, revocation wins.
+
+The request states below describe deque membership. A place becomes `RETIRED` when spent or returned unused. When a send spends the place, the gate counts the send as admitted in the same decision. Expired and revoked places keep their separate rejection reasons. A send takes the existing [operation path](01-send-operation.md) when the application calls `sendMail`.
+
+The FIFO holds live requests. `discardInactiveHeads` checks the caller's wait budget, the send control, the callback's withdrawal marker and whether the Mailer still accepts that kind of request. A caller can discover that the head lost its turn before the waiting thread wakes up. The next eligible waiter then gets first choice. If none remain, the Mailer can signal listeners or accept a new request.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> InitialRejection: JDK execute cannot admit
-    InitialRejection --> Rejected: already shut down
-    InitialRejection --> Rejected: REJECT policy
-    InitialRejection --> Waiting: WAIT_FOR_CAPACITY
-    Waiting --> Waiting: bounded offer misses, budget remains
-    Waiting --> Offered: queue offer succeeds
-    Waiting --> Rejected: shutdown, wait expiry, or interruption
-    Waiting --> Stopped: mail-send control check throws
-    Offered --> Rejected: shutdown observed and removal succeeds
-    Offered --> Accepted: still open or removal loses to consumer
-    Accepted --> [*]
-    Rejected --> [*]
-    Stopped --> [*]
+    [*] --> Request
+    Request --> Waiting: older waiter or no place, waiting allowed
+    Request --> Granted: room and no earlier waiter
+    Request --> Refused: full or closed
+    Waiting --> Granted: first live waiter and room
+    Waiting --> Refused: timeout, stop, withdrawal or shutdown
+    Granted --> HELD: reservation
+    Granted --> Admitted: ordinary task
+    HELD --> RETIRED: unused place returns
+    HELD --> Admitted: consume retires reservation and charges turn
+    HELD --> EXPIRED: timer, FIFO head or elapsed check wins
+    HELD --> REVOKED: Mailer closes
+    Admitted --> Returned: worker finishes or initial handoff throws before entry
+    Admitted --> PendingReport: unstarted turn leaves before report pickup
+    Admitted --> AwaitingExit: reporter takes unstarted turn before physical exit
+    PendingReport --> Returned: completion worker takes result
+    AwaitingExit --> Returned: wrapper leaves executor
+    Returned --> [*]
 ```
 
-| Event / guard | Effect | Acting thread |
+| Event | Decision and side effect | Thread |
 | --- | --- | --- |
-| Initial handler sees shutdown | Throw `EXECUTOR_SHUT_DOWN`; increment that counter. | Submitting caller. |
-| Policy is `REJECT` | Throw `QUEUE_FULL`; increment that counter. | Submitting caller. |
-| Start a capacity wait | Compute monotonic admission deadline from the configured `Duration` wait timeout, checked at whole-millisecond precision. | Submitting caller. |
-| Poll a `MailSendOperation` | `checkStopped`; cap this offer by remaining send budget. | Submitting caller; may synchronously discover expired deadline. |
-| Before each timed offer | `prestartCoreThread` ensures a possible direct-handoff consumer. | Submitting caller requests worker creation; worker runs separately. |
-| Offer waits | Wait at most the smaller of current remaining budget and 50 ms. | Caller waits inside queue implementation, not holding an SJM control/owner monitor. |
-| Offer succeeds | If now shut down and `remove(operation)` succeeds, reject; otherwise prestart again and return accepted. | Submitting caller, racing a worker or shutdown initiator. |
-| Offer misses | Recompute remaining admission time; retry while time remains and executor is open. | Submitting caller. |
-| Java thread interruption | Timed queue offer throws; restore interrupt flag and throw `CAPACITY_WAIT_INTERRUPTED`. | Interrupted submitting caller. This is an actual Java interrupt, unlike ordinary cancellation signals. |
-| Wait loop ends | Check send control once more; otherwise report shutdown or capacity timeout. | Submitting caller. |
-
-A send timeout is not counted as a queue rejection: the control throws its own timeout/cancellation failure rather than calling `reject`. Which event wins a tight boundary race follows the checks shown here; the counters are not a total census of all failed sends.
+| `admitTask` | Ask for one turn, with a zero or positive wait. Register a stop wake only for a send that can wait. | Submitting caller or retry dispatcher |
+| `awaitTurn` | Register once at the tail. Timed waiting releases the monitor. Recheck the head, interest, deadline and close flags on wake. Remove the ticket on every exit. Charge the winner before removing its ticket. Removing the last live ticket can reveal a spare place, whether it won or withdrew. | Caller or grant task |
+| `reserve` | Assign a place and its owner in one step. Publish spare room after unlocking, then arm the alarm against the original deadline. If scheduling fails, retire the matching place and publish that release too. | Acquiring thread |
+| `Place.consume` | Check elapsed time even if the alarm ran late. Swap one held place for one admitted task under the same monitor. No second admission. | Sender |
+| `Place.returnUnused`, `expireDuePlaces` | The first retirement removes the place from its index and detaches its alarm. Cancel detached alarms outside the monitor. | Closing caller, callback exit, expiry timer, FIFO head or arriving caller |
+| `Admitted.start`, `Admitted.claimExit` | Start gives the worker the right to finish the turn. Only a pending turn can be withdrawn. A second exit cannot return its place. | Worker, submitter or queue remover |
+| `finishTurn` → `MailSendAdmission.leftExecutor` | The winning exit returns the place or records a pending completion for the reporter. A task waiting for an SMTP lease remains active. | Cancellation, caller or worker |
+| `beginDraining()` | Move from `OPEN` to `DRAINING`, revoke unused places and wake waiters. A previously admitted retry can still compete for its next turn. | Mailer shutdown initiator |
+| `stop()` | Move to `STOPPED` from either earlier state. All admission ends, including retries. | Cleanup or executor shutdown caller |
 
 ## Synchronization ownership
 
-| Mechanism | Protected state | What SJM does with it |
-| --- | --- | --- |
-| `ThreadPoolExecutor` internals | Worker population, execution and shutdown. | Uses `execute`, `prestartCoreThread`, `remove`, `shutdown`, and lifecycle hooks; does not acquire its private locks directly. |
-| `BlockingQueue` internals | Queue slots or synchronous producer/consumer rendezvous. | Timed `offer` waits for capacity; no SJM intrinsic monitor surrounds the wait. |
-| `AtomicLongArray rejections` | One counter per `AsyncQueueRejectionReason.ordinal()`. | Increments only when `reject(reason)` constructs a queue rejection. |
-| `CURRENT_WORKER` `ThreadLocal` | Current SJM executor identity on that worker thread. | Set before task execution, removed afterwards; used by `Mailer.close` to detect self-wait. |
-| Two `AtomicInteger` sequences | Executor/thread names. | Identification only, not admission or lifecycle state. |
-| Immutable `AsyncQueueConfig` | Capacity/policy/wait settings. | No runtime configuration lock. |
-| Per-operation control monitor | Remaining deadline and stop signal. | Each getter/check releases its monitor before `prestartCoreThread` or queue `offer`. |
+The [dispatcher](15-capacity-listeners.md#one-owner-for-grants-and-entry) chooses the gate as its decision lock once. It rotates the cursor and checks a registration's demand under that lock. Later, when the offered task reaches the head of the FIFO, the gate charges the place and records the owning invocation together. The caller installs any expiry timer and performs any final pool check after unlocking. `publishChanges` delivers wake-ups and cancels detached alarms outside the monitor.
 
-There is no `synchronized` block or explicit `wait()/notify()` in `MailSendExecutor`. JDK queues/executor provide their own coordination; this page does not assign portable lock identities to those implementation details. `snapshot()` reads queue size, active count, shutdown and counters separately, so it is a detached diagnostic sample, not one atomic admission snapshot.
+For `onAdmissionGrantedWhenPoolHasRoom`, the [listener](15-capacity-listeners.md#follow-one-callback) checks pool capacity again after leaving the admission monitor. If it finds no room, it releases the held place without entering the application or creating a send. It never waits for a connection while holding that place. `Place.availableForEntry()` verifies elapsed expiry before entering the callback, even when the timer is late. `Place.consume()` checks again at submission.
 
-## Race: the last worker expires after initial rejection
+A scheduled caller can make the same two checks with `reserveIfPoolHasRoom()`. Its immediate request respects earlier waiters. The caller owns a returned reservation. The first call to send or close takes the owner and place together under the reservation monitor, then releases the monitor before entering the Mailer or returning the place. A spent reservation can no longer keep the Mailer alive.
+
+## Race: a reservation expires while the timer is busy
+
+Imagine one worker and no queue. A dispatcher reserves the worker for 50 ms, then stops responding. A second sender waits. The timer thread is busy, but the second sender still gets a turn.
 
 ```mermaid
 sequenceDiagram
-    participant C as Submitting caller
-    participant E as Executor
-    participant W as Last worker
-    participant Q as Direct-handoff queue
-    C->>E: execute(operation) while worker is busy
-    E-->>C: Invoke capacity-wait rejection handler
-    W->>W: Finish current task, idle keep-alive expires
-    W->>E: Worker exits, pool size becomes zero
-    C->>C: Check stop and remaining budgets
-    C->>E: prestartCoreThread before offer
-    E-->>W: Start replacement worker
-    C->>Q: Timed offer(operation)
-    W->>Q: Wait for or receive operation
-    Q-->>C: Rendezvous succeeds
-    C->>E: Recheck shutdown, prestart after offer
-    W->>W: Operation CAS to RUNNING, execute work
+    participant Waiter as First live waiter
+    participant Gate as MailSendAdmission
+    participant Alarm as Deadline worker
+    Waiter->>Gate: Join FIFO behind a held place
+    Gate-->>Waiter: Wait until expiry or earlier stop
+    Waiter->>Gate: Recheck monotonic time under monitor
+    Gate->>Gate: Retire every due grant once
+    Gate-->>Waiter: Admit if still eligible
+    Alarm->>Gate: Late alarm for old grant
+    Gate-->>Alarm: Already retired
 ```
 
-The pre-offer start is essential for capacity zero: an offer cannot succeed without a consumer. The post-offer start remains necessary for a buffered queue because the worker can expire between the first prestart and successful insertion. Repeating the prestart on every poll covers expiry between polls as well. The producer does not wait for work to execute.
+Untimed places live in a set. Timed places are ordered by deadline, with a sequence number to separate equal deadlines. Prune expired entries before inserting a new deadline so live deadlines remain comparable across clock wrap. An immediate caller can discover expiry but cannot pass a waiting caller. The FIFO head waits for the earliest of its own deadline, its wait limit and the next expiry. If that caller leaves at the same instant, removing its ticket must still expose the opening to the next waiter or listener.
+
+## When can another caller use the worker?
+
+Suppose the Mailer has one worker and no queue. SMTP accepts the message and the transport returns to the pool. While the result observer is running inline, another caller still cannot reserve a place. A synchronous continuation on the completion future can see its receipt while that same worker is busy running the continuation. The worker returns its place in `MailSendExecutor.afterExecute` when the task exits.
+
+An observer handed to another executor can run much later. Once the handoff returns, the send can finish without waiting for that observer to run. With a waiting slot, a competing reservation can also succeed while the worker is busy. It reserves admission and says nothing about when its own email will start.
+
+[WorkerReleaseTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/WorkerReleaseTest.java) holds these boundaries open, probes from a second caller and claims every place after exit. The [worker scenarios](../../tools/mail-execution/README.md#when-a-successful-send-returns-its-place) use the built-in executor. Work stopped before execution follows the separate rule below.
+
+## Race: reporting and removal finish in either order
+
+A is sending and B is queued. B expires. The executor removes B and the reporter starts B's observer. Its old place can now go to C. If C expires while that observer blocks, C leaves the queue and `getPendingCompletionCount()` becomes one. All callers still see the same full gate. When the reporter takes C, its place returns before C's observer runs.
+
+Each `MailSendOperation.Turn` uses a private `ReportHandoff` for one atomic exchange between the executor and the reporter. When a stop or worker failure wins before execution, the operation marks that turn as awaiting reporting. The executor calls `Turn.holdPlaceUntilReporting` under its own gate. If the marker is still present, the executor installs that gate’s release action and counts one pending completion. This also covers a borrowed facade hiding the real executor.
+
+If the reporter takes the action, it calls `reportingStarted` after leaving the operation monitor. If it arrives first, it clears the marker and the executor releases the place when the turn leaves. The gate never takes the operation monitor. The [send and retry specification](../../tools/mail-execution/README.md) explores both orders.
+
+## Race: a retry is cancelled before insertion
+
+The dispatcher matches the waiting ticket and publishes a new `PENDING_TURN`. Cancellation can then retire the operation before the executor can see anything to remove. The executor checks the control before admission and the retirement state after handing off the individual `Admitted` wrapper. If removal loses to a worker, `runTurn` skips retired work and `afterExecute` ends physical ownership. The original SMTP refusal remains available to the completion path.
+
+## Race: two places return while one caller waits
+
+The first release wakes the FIFO head. If a second place returns before that waiter resumes, both releases still see a pending ticket and leave the listeners asleep. The gate charges the waiter and checks the remaining room as it takes the ticket off the queue. It publishes the opening before installing a timed reservation’s alarm, so a slow scheduler cannot hold up an unrelated grant. A cancelled head also exposes any spare capacity. An immediate admission creates no new opening. [CapacityDispatchTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/CapacityDispatchTest.java) holds the monitor across both returns for a waiting send and a waiting reservation.
+
+The queue policy controls the initial wait. The total send deadline can shorten it. The caller checks the control outside the admission monitor before counting a queue wait timeout. An expired send budget therefore takes effect even when the alarm thread is busy. An interrupted ordinary submission restores the caller's interrupt flag and reports `CAPACITY_WAIT_INTERRUPTED`. An interrupted direct `waitUpTo` propagates `InterruptedException`. A successful direct reservation starts no mail-send clock until used. See [the three time budgets](04-stop-and-deadline-control.md#time-before-a-send).
+
+## Race: the last worker expires while a place is held
+
+```mermaid
+sequenceDiagram
+    participant App as Report generator
+    participant Gate as MailSendAdmission
+    participant Worker as Executor
+    App->>Gate: Reserve last place
+    Worker->>Worker: Idle worker expires
+    Note over App: Render report without a worker
+    App->>Gate: Consume held place
+    Gate-->>App: Place now counts as admitted
+    App->>Worker: Execute with a fresh worker
+    Worker->>Gate: Return place in afterExecute
+```
+
+After a worker finishes its task, `afterExecute` gives back capacity just before that worker can receive the next handoff. If the physical offer misses this gap, `handOffDuringWorkerTurnover` prestarts a worker and retries the transfer of the already admitted task. The zero-capacity queue stores no task. The submitting thread never performs the send. Buffered offers also check worker availability after handoff.
+
+## Who returns one physical place
+
+The JDK can hand the task to a worker while the caller is still in `execute`. Each `MailSendExecutor.Admitted` wrapper protects a single execution turn, even when the same email later retries. The wrapper monitor protects only the following decision.
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING: admitted
+    PENDING --> STARTED: worker enters run
+    PENDING --> FINISHED: removal or failed handoff wins
+    STARTED --> FINISHED: afterExecute wins
+    FINISHED --> [*]: finishTurn releases or transfers the place
+```
+
+`claimExit` can withdraw a pending turn when a worker has taken the wrapper but has yet to call `run`. That worker skips the task and `afterExecute` leaves the place alone. If `start` won, even an exception escaping the submitting thread’s handoff cannot return the place a second time. No turn monitor spans executor work, queue operations or entry into admission. [MailSendExecutorTest.aLateHandoffFailureCannotReturnTheRunningWorkersPlace](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendExecutorTest.java) holds the worker inside the task and throws on the submitting thread.
+
+## When a worker cannot start
+
+A worker can also exit after an uncaught error while a second task is queued. The JDK normally replaces that worker. `MailSendExecutor.WorkerLoop` checks for stranded tasks after that attempt. On failure it uses the same restart and retirement rules as the original handoff. The current worker marker covers replacement, including a factory that calls back into the Mailer.
+
+The JDK can count a worker while its thread is still being created. With one worker and one queue place, B can therefore return a handle while A is still starting the only worker. The built-in factory skips inheritable thread-local hooks. This prevents a caller's context-copying code from holding up worker creation or failing it.
+
+`MailSendExecutor.finishTurn` gives the winning withdrawal or worker exit one path back to admission. A first submission can report startup failure directly to its caller. An admitted retry needs the completion worker even if thread creation threw before queue insertion. Record the report obligation before releasing the physical turn. The second acknowledgement returns the place. An unadmitted retry has only its retry permit. If there is queued work and no live worker, `restartQueuedWork` tries to start a replacement.
+
+An application that changes the exposed executor's thread factory can make it return `null`. The JDK may then accept a buffered task without starting any worker. Record that specific failure, try another worker and complete work still stranded in the queue exceptionally. With direct handoff, the initial caller sees the failure immediately. An admitted retry still needs its asynchronous report. A worker still being created by another thread is not evidence that the factory declined.
+
+```mermaid
+sequenceDiagram
+    participant A as Caller A
+    participant E as Built-in executor
+    participant B as Caller B
+    participant R as Completion worker
+    A->>E: Admit A and start the only worker
+    B->>E: Queue B behind that worker
+    E-->>B: Return handle
+    E->>E: Startup fails, release A and try replacement
+    alt Worker available
+        E->>E: Run B normally
+    else Replacement fails and removal wins
+        E->>R: Report unstarted B once
+        R-->>B: Failure and no new receipt
+    end
+    E-->>A: Original startup failure
+```
+
+Only the thread that removes B's wrapper can retire it. A worker or cancellation may already own it. `MailSendOperation.Turn.workerUnavailable` uses the existing completion path, including the previous refusal on a retry. Checks and probes have their own futures. Neither the second caller nor the recovery thread runs the queued SMTP work. Application executors own their own guarantees about accepted tasks.
+
+[MailSubmissionOutcomeTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/MailSubmissionOutcomeTest.java) holds worker creation open in `aFailedWorkerStartCannotStrandAnAlreadyAcceptedSend`. It checks both successful replacement and an unavailable replacement, including queued connection checks and shutdown. `ownedWorkerStartsWithoutInheritingTheSubmittingApplicationsState` installs a throwing inheritance hook.
 
 ## Race: shutdown happens while a capacity waiter succeeds
 
-```mermaid
-sequenceDiagram
-    participant C as Submitting caller
-    participant Q as Queue
-    participant W as Send worker
-    participant S as Shutdown initiator
-    C->>Q: Timed offer, caller waits
-    W->>Q: Consume earlier queued work, free a slot
-    Q-->>C: Offer new operation succeeds
-    S->>S: executor.shutdown
-    C->>C: Observe isShutdown
-    alt Producer removes before a worker consumes
-        C->>Q: remove(operation) succeeds
-        C->>C: Throw EXECUTOR_SHUT_DOWN
-    else Worker already consumed accepted operation
-        W->>Q: Take operation
-        C->>Q: remove(operation) fails
-        C->>C: Return accepted
-        W->>W: Run operation, graceful shutdown drains it
-    end
-```
+The Mailer counts work being scheduled so completion and observers remain safe during close. If closure wins, the initial wait fails with `EXECUTOR_SHUT_DOWN`. If a transfer wins, the Mailer drains that operation even if the JDK task has yet to start. A parked retry still belongs to the [Mailer lifetime](02-mailer-lifecycle.md#what-counts-as-active). It can compete for a new executor place during drain, even though it gave up its previous one.
 
-If no offer succeeds, 50 ms polling gives the caller another chance to see shutdown instead of waiting the entire configured admission timeout. This is a polling bound, not a hard real-time promise: scheduling delays and the queue/runtime still determine when the caller actually resumes.
+For example, one caller holds the only place and a second waits for a reservation. When shutdown revokes the first place, the second caller becomes ineligible immediately. A retry that returns before the waiting thread wakes can use the free worker. A live retry already in the FIFO keeps its turn.
+
+A timed reservation can also win a place just before shutdown revokes it. If the scheduler then refuses its alarm, the caller gets `EXECUTOR_SHUT_DOWN` with the scheduler error attached as a suppressed exception. If the gate is still open, the caller sees the scheduler error directly and another caller can use the returned place. `MailSendAdmissionTest` checks both orders.
+
+The [timer replays](../../tools/mail-execution/README.md#reference-coverage) include forced orders and an open race. In `alarm-race`, a caller who has seen the grant revoked cannot also receive the raw scheduler failure. Both individual observations are legal in different schedules. The whole history must agree with one schedule.
+
+## Reporting the initial admission decision
+
+Executor admission and physical queue entry can be observed separately. A retry in `handOffDuringWorkerTurnover` has a place but may still be waiting for pickup. A borrower also counts asynchronous work before executor admission begins. The [shared shutdown decision](02-mailer-lifecycle.md#closing-another-mailer-from-an-observer) uses this lifecycle information because a queue snapshot cannot distinguish these cases.
+
+A Mailer can borrow another Mailer's executor. If the owner has reserved its last place, the borrower sees the owner's `QUEUE_FULL` decision on its individual outcome. `MailSendExecutor.refusedByGate` identifies the exact failure for `MailSendOperation.finishRejectedAdmission`. A caller-supplied executor can also signal rejection through `RejectedExecutionException`. After admission, worker creation failure leaves the reason absent even if the thread factory throws another send's rejection. The original exception remains available on the outcome.
 
 ## Invariants and boundaries
 
-- Queue capacity excludes running workers. Capacity zero means “no stored waiting work,” not “no concurrency.”
-- Ordinary send closure construction and transport acquisition belong to execution.
-- Successful handoff means accepted work may already be running; shutdown must not turn a consumed task into an unrelated rejection.
-- Cancelling an accepted queued operation uses its state CAS before queue removal; a dequeue race cannot execute a retired wrapper.
-- The rejected call does not perform SMTP itself. Synchronous mail APIs still run on their callers as designed.
-- A capacity wait timeout and a total send timeout have different causes and exception types. Both budgets are consulted for a mail-send operation.
-- Graceful shutdown keeps accepted work; it does not call `shutdownNow()` as a cancellation strategy.
-- There is no general solution here for an inline observer submitting another async send to its own saturated executor and then waiting for it. Application-level dependency cycles can still consume all workers; the shutdown self-wait guard does not detect those cycles.
+Synchronous sends do not join the FIFO. A simple batch takes one executor place even when its iterator yields thousands of emails. A supplied executor controls its own admission. Calling a blocking wait from a worker which must itself free the last place can still delay progress. An application must avoid dependency cycles in its own handlers.
 
 ## Tests and the interleavings they establish
 
+[ReservationExpiryTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ReservationExpiryTest.java) holds alarm installation open and lets the deadline pass independently of alarm delivery. It checks expiry on callback entry and on transfer, with and without a successor already using the place. [WorkerReplacementTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/WorkerReplacementTest.java) follows an ordinary job or a retry across worker loss. A retry that cannot run retains the previous 451. [BufferedWorkerStartupTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/BufferedWorkerStartupTest.java) covers a null thread factory even when the JDK accepted the task into its queue.
+
+[RetryWorkerJoinTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/RetryWorkerJoinTest.java) blocks the completion thread with an earlier cancellation, then kills the worker with a retry queued. If the replacement fails, one place goes to the competing sender. The other remains in `getPendingCompletionCount()` until reporting starts. The test probes both places again after the send finishes.
+
+[AdmissionHandoffTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/AdmissionHandoffTest.java) keeps a waiting callback from resuming until another caller has tried an immediate reservation. A withdrawn ticket cannot hide an opening. A live ticket keeps its turn. The two-place case checks the opening announcement separately from the next offer. [DirectPoolClaimTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/DirectPoolClaimTest.java) gives a successor the expired place before the original pool check returns. Room, a full pool and an exception must all leave that successor in control.
+
+[MailSendAdmissionTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendAdmissionTest.java) runs generated actions against a separate ledger of granted, admitted and pending turns. It checks each transition against a controlled clock, including direct handoff and bounded queues. Separate races block the timer, withdraw the FIFO head and cross clock wrap. The public Mailer test holds the actual deadline worker while a waiting sender takes an expired place.
+
+`aBlockedCancellationReportBoundsAllThreeWaysToAdmitMoreWork` exercises send, reservation and listener pressure through the Mailer. `aWorkerTakingTheStoppedTaskDuringRemovalReturnsExactlyOnePlace` forces worker pickup during removal. `aWrappedMailerExecutorAlsoGetsItsPlaceBackWhenReportingStarts` exercises an executor hidden behind an application wrapper. `aDelayedDeadlineAlarmDoesNotTurnTheSendDeadlineIntoAQueueRejection` holds the timer thread past the send budget.
+
 | Test source / method | Evidence |
 | --- | --- |
-| [MailSendExecutorTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendExecutorTest.java) — `waitingAdmissionRestartsWorkersThatExpiredAfterRejection` | Wraps the rejection handler, releases the busy worker, waits for actual pool size zero, then resumes admission. Capacities zero and one both execute once on a non-caller thread without a rejection count. |
+| [MailSendExecutorTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendExecutorTest.java) — `aWaitingSenderRestartsWorkersThatExpiredWhileThePlacesWereReserved` | Holds every place until the idle worker expires, then releases a reservation. Capacities zero and one both execute once on a non-caller thread without a rejection count. |
+| Same — `failedReplacementAfterAbruptWorkerExitRetiresAlreadyQueuedWork` | The replacement factory throws or declines after an abrupt worker exit. A queued connection check must finish and give its place back. |
 | Same — `anIdleExecutorRestartsAfterItsLastWorkerExpires` | Repeats send/complete/confirmed-worker-expiry twenty times. |
 | Same — `shutdownReleasesAnAdmissionWaiterAndDoesNotDiscardAcceptedWork` | Confirms the producer is timed-waiting before shutdown, checks prompt shutdown rejection and completion of previously queued work, for capacities zero and one. |
 | Same — `concurrentProducersCannotOversubscribeTheWaitingQueue` | Holds two workers, races 24 producers for five queue slots, checks exactly five accepted and 19 queue-full rejections, then verifies those five execute. |
@@ -160,4 +248,4 @@ If no offer succeeds, 50 ms polling gives the caller another chance to see shutd
 | Same — `rejectionIsObservedOnCallerAndDoesNotOpenBatchOrConnectionTestResources` | Checks caller-thread outcome, no started timestamp/receipt, untouched rejected batch iterable, and no rejected connection-test invocation. |
 | [MailSendOperationTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendOperationTest.java) — `admissionUsesTheRemainingDeadlineAndReportsOnTheSubmittingThread` | Uses a send deadline shorter than capacity wait, checks timeout/caller notification and zero execution of expired work. |
 
-The shutdown tests cover a waiting producer, not a deterministic barrier at the exact post-offer `remove` race drawn above. Worker-expiry coverage forces expiry before the handler resumes, not every possible expiry between consecutive polls. Keep those distinctions when expanding regression coverage; neither repeated tests nor a state diagram enumerate every scheduler interleaving.
+The [public queue tests](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/MailSendQueueTest.java) cover FIFO order in `reservationsAndSendsShareArrivalOrderAndDoNotBarge`, worker expiry in `aGrantSurvivesExpiryOfTheLastIdleWorker` and closure during a pending send in `closingRejectsAWaitingSendBeforeTheBusyWorkerReturns`. These tests force specific interleavings. They cannot enumerate every instant when a worker can expire.

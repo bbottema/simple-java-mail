@@ -53,12 +53,12 @@ sequenceDiagram
     participant P as Provider invocation
     participant T as Supplied telemetry
     participant R as Result observer
-    A->>T: Capture context; begin logical span
+    A->>T: Capture context and begin logical span
     A->>O: Admit/schedule once
     O->>T: Attach logical context on this work turn
     O->>P: Invoke provider with child span attached
     P-->>O: Receipt or failure
-    O->>T: Retire child scope; end child
+    O->>T: Retire child scope and end child
     O->>O: Ordinary transport release or disposal
     O->>T: Retire work scope
     O->>T: End logical span and record final metrics once
@@ -69,6 +69,8 @@ Async retry waiting closes the work scope between turns; it is not a new logical
 succeeds. An accepted child remains accepted if later ordinary cleanup fails; the logical parent reports failure without changing the receipt.
 Loss of the final SMTP reply remains unknown acceptance and does not authorize replay.
 
+When a provider throws, use the receipt it supplied for that invocation on the child span. End the invocation’s timing at the failure, before deciding whether to retry. An adapter lookup creates no child. A `CustomMailer` callback has its own child but cannot supply another email’s status through a nested exception.
+
 Batch API entry captures its application context before executor handoff. Each reached email starts from that context, not the preceding email's
 span. Shared connection setup and final teardown remain outside per-email spans/measurements. Open-connection callbacks keep their existing
 pinned scope and each send's own observation. Untouched iterable entries have no span.
@@ -78,6 +80,8 @@ pinned scope and each send's own observation. Untouched iterable entries have no
 Telemetry-only sends reuse fixed timing fields but do not allocate public connection/submission histories, a progress recorder or stream counters.
 Result-only and fully unobserved sends do not bind or invoke the optional module. Metrics count actual invocation boundaries, never retained
 history entries or delivered progress snapshots. Missing timings are omitted, not zero.
+
+An unavailable logical duration leaves that histogram unchanged. Close the logical span, count the completion and decrement the active count even if the only available evidence is the send result. `MailSendTelemetryResolutionTest` checks this separately from a measured zero.
 
 The same frozen durations populate the logical span's `simplejavamail.send.phase.<phase>.duration` attributes and phase histograms.
 The recorder's existing first-failure measurement supplies `simplejavamail.send.failure.phase`; telemetry-only completion captures a
@@ -125,3 +129,7 @@ For intercepted TLS on Windows, use the [local TLS guidance](../DEVELOPMENT.md#t
   instance; assertions inspect public OTLP/protobuf on loopback, not private agent APIs or debug logs.
 
 The shared infographic's resource layers remain unchanged: instrumentation observes owners already pictured. No artwork regeneration is needed.
+
+## Capacity and trace ownership
+
+No mail-send span begins for a capacity notification, reservation or empty read. Submit through a grant to start the usual logical send in the submitting thread's context. A producer that needs its original trace must propagate it into its callback. Capacity callbacks do not retain the registering thread's context. Selection waiting can contribute to acquisition duration before a connection exists. The reservation wait and PDF generation are outside send timing.

@@ -28,12 +28,17 @@ callback. An unused reservation closes on any earlier failure; a charged reserva
 
 ## Reservation transitions
 
-These are conceptual states over `waiters`, `preparing` and `Reservation.finished`, not another Java enum.
+The queue holds each request until commit or withdrawal. The limiter gives the first eligible request the preparation turn.
+A request can give the turn back temporarily while keeping its place in line.
 
 ```mermaid
 stateDiagram-v2
     [*] --> Waiting: reserve and join FIFO
-    Waiting --> Preparing: head waiter and both rules permit
+    Waiting --> Preparing: first eligible request and both rules permit
+    Preparing --> WaitingForPool: last place taken, yield the turn
+    WaitingForPool --> WaitingForPool: opening lost, wake followers before sleeping
+    WaitingForPool --> Waiting: original pool has room and time remains
+    WaitingForPool --> Finished: stop, timeout or retirement
     Waiting --> Finished: cancellation, deadline or interruption
     Preparing --> Finished: observed stop or connection / MIME / compatibility failure
     Preparing --> Charged: commit records attempt immediately before provider invocation
@@ -45,16 +50,56 @@ Only one reservation per limiter can be preparing. Otherwise several slow acquis
 later, violating spreading. Once the provider is invoked, another reservation may prepare; the earlier network operation need not finish.
 Rolling-window history and optional spacing are evaluated together. Larger recipient costs can block smaller FIFO followers.
 
+### When the last connection is taken
+
+Suppose an invoice is ready to send. A batch got the last connection while the invoice was being prepared.
+If the invoice held the only preparation turn while waiting, the batch could never send its final email.
+
+[PoolAllowanceHandoff](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/PoolAllowanceHandoff.java)
+tries to borrow once. On a miss the invoice yields its turn before waiting. The batch can now send, and a different relay
+sharing the account can proceed too.
+
+Suppose two newsletters use that other relay. The first already has a turn when the batch returns its connection.
+The first newsletter keeps it. Before granting the second, the limiter reads the invoice pool’s published capacity.
+If there is room and both time limits still permit the invoice, the invoice goes next even if its thread hasn’t run yet.
+Only the invoice thread can take its turn. Its entire recipient count still has to fit.
+
+Another borrower can take the opening. The invoice then wakes followers as it goes back to waiting, including when
+the opening disappeared before it subscribed. No grant or lease travels in a wake-up. A cancelled, retired or expired
+request loses precedence. A follower can sleep only as long as the earlier borrowing and overall budgets and its own
+deadline allow. [Replay the delayed invoice](../../modules/simple-java-mail/src/test/resources/mail-execution/rate-pool-delayed.json).
+
+The same rule applies to a retry after a temporary refusal. Keep the prepared message and previous receipt. Missing a place
+does not spend a submission attempt or charge the account. Cancellation retires the request whichever wait is active.
+The [pool clock](06-pool-claims-and-leases.md#borrowing-with-a-sending-limit) pauses only after successful re-entry.
+The limiter resumes it when it grants the turn. If that worker stalls while leaving the limiter, the delay consumes
+borrowing time. A spent positive budget cannot start another provider check. The overall deadline continues throughout.
+
+Suppose the invoice spends one second waiting for room, another second waiting for allowance, then a second
+getting back to the pool after the grant. The [elapsed report](../adr/0026-actual-send-diagnostics.md#decision)
+shows one second of rate waiting. Acquisition and that connection step each show two seconds.
+`BorrowingWait` samples the attempt clock at successful re-entry and grant. The worker applies those times outside
+the monitor, even if a stop interrupts its return. The budget clock remains independent. If the optional clock fails,
+the send still uses its actual remaining time. [Replay the delayed worker](../../modules/simple-java-mail/src/test/resources/mail-execution/pool-time-after-grant.json).
+
+[PoolAllowanceProgressTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/failover/PoolAllowanceProgressTest.java)
+uses a real one-place pool and loopback SMTP. [RatePoolJoin](../../tools/mail-execution/RatePoolJoin.tla) checks the
+ordering around a return, a peer taking the turn and a second missed place. Progress assumes room stays available
+and the participating threads can run. A succession of brief openings can still be lost to competing borrowers.
+
 ### Events, guards and owning threads
 
 | Event | Guard and effect | Thread |
 | --- | --- | --- |
 | `reserve` with both rules disabled | Return the shared no-op reservation; no clock read, queue insertion or stop registration. | Sending caller/worker. |
-| `reserve` with a configured rule | Reject an email larger than the whole recipient allowance, then register the stop wake-up and join `waiters`. | Sending caller/worker. |
-| `awaitReservation` admits the head | No other reservation is preparing, both windows permit this cost, and no stop is observed. Remove the head and set `preparing`. Nothing is charged yet. | That waiting caller/worker. |
+| `reserve` with a configured rule | Reject an email larger than the whole recipient allowance, join `waiters` and register the stop wake-up before waiting. | Sending caller/worker. |
+| `awaitReservation` grants a turn | The first eligible waiter can prepare when both windows allow the cost and no stop is observed. Set `preparing` and keep the entry in the queue. | Waiting sender. |
+| `yieldForPool` | Keep the original queue entry and attach its pool wait. Clear `preparing` and wake followers before waiting for room. | Sender that missed a place. |
+| `resumeAfterPool` | Under the monitor, check the original registration and both time limits. Pause borrowing only on valid re-entry. Otherwise wake followers and check the wait again. | Sender that observed room. |
+| `rateGranted` | Resume the borrowing clock and capture the grant time. Publish progress and detach stop registrations outside the monitor. | Sender regaining its turn. |
 | Cancellation or deadline signal | Record the stop in `MailSendControl`; its registration invokes `wakeWaiters`. The signal does not remove or charge the reservation itself. | Stop requester, deadline worker or thread discovering an expired deadline. |
-| `commit` | Recheck stop, reject a finished/non-owning reservation, charge both windows at one sampled timestamp, clear `preparing`, and notify followers. | Sending caller/worker, immediately before invoking the provider or CustomMailer. |
-| `close` before commit | Remove the reservation from the queue or clear its preparation slot, mark it finished, and notify followers. No charge is added. | Reservation owner, including the failure path inside `reserve`. |
+| `commit` | Recheck stop, reject a finished/non-owning reservation, charge both windows at one sampled timestamp, remove the entry, clear `preparing`, and notify followers. | Sending caller/worker, immediately before invoking the provider or CustomMailer. |
+| `close` before commit | Remove the entry and clear any preparation turn it owns, mark it finished, and notify followers. No charge is added. | Reservation owner, including the failure path inside `reserve`. |
 | `close` after commit, or repeated close | `finished` is already true; do nothing. A provider rejection or later cleanup failure does not refund the attempt. | Reservation owner. |
 
 The stored `finished` flag means this reservation can no longer act. A charged attempt remains in the rolling-window history until it
@@ -74,10 +119,11 @@ before taking a reservation and again before charging. `requestStop` releases th
 limiter's bookkeeping checks do not introduce a reverse nested-lock edge through the wake callback. Application work stays outside both.
 All paths close unused reservations before terminal observation, allowing a pool-size-one observer to send again without retaining them.
 
-There is one short nested-lock edge: **limiter monitor → control monitor**, for stop/budget inspection. There must be no reverse edge:
-the control snapshots registrations and releases its monitor before `Registration.fire` can enter `wakeWaiters`. The registration itself
-also runs its action outside its own monitor. `reserve` closes that registration outside the limiter monitor, so fencing an already-running
-wake action cannot leave the closer holding the lock that action needs. See the [registration fence](05-stop-registration.md).
+The limiter reads published capacity and stop state without acquiring pool or control locks. It never performs selection,
+provider checks, progress reporting or exception translation for a pool wait under its monitor. The batch module wakes
+rate waiters after releasing its registration lock on retirement. The sender registers a stop wake before yielding and
+keeps it through re-entry. Registration closure can wait for an in-flight wake, so it runs outside the limiter monitor.
+See the [registration fence](05-stop-registration.md).
 
 `SendingRateWindow` has no lock of its own; all its mutable counters and charges are accessed under the owning limiter's monitor.
 The factory registry lock is used only during registration, not while reserving, waiting, charging or executing a send.
@@ -111,8 +157,7 @@ sequenceDiagram
     participant C as Control monitor
     participant S as Stop thread
     W->>L: Hold monitor while checking admission
-    W->>C: Inspect stop flag under control monitor
-    C-->>W: Not stopped, release control monitor
+    W->>W: Read published stop flag and remaining time
     S->>C: Record stop and snapshot registrations
     C-->>S: Release control monitor
     Note over S,L: Wake action needs limiter monitor, still held by W
@@ -210,3 +255,7 @@ deadlock freedom for arbitrary provider or application callbacks. Dated run resu
 [registry-tests]: ../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ratelimit/FactorySendingLimitsTest.java
 [selection-tests]: ../../modules/batch-module/src/test/java/org/simplejavamail/internal/batchsupport/BatchTransportSelectionTest.java
 [diagnostics-tests]: ../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendDiagnosticsRecorderTest.java
+
+## Which place is reserved?
+
+An [admission grant](03-executor-admission.md) belongs to the initiating Mailer before a job is read. A sending allowance belongs to the selected configuration after the envelope cost is known. Generating the invoice against an admission grant spends no sending allowance. Selection can wait for any eligible pool before reaching this gate. A later pinned claim can still wait after another borrower wins the race.

@@ -5,6 +5,7 @@
 - Applies to: `codex/10.0.0`
 - Implementation status: Implemented, unreleased 10.0.0 behavior
 - Standalone batch shutdown clarification: Accepted, 2026-10-22; implemented and reviewed for unreleased 10.0.0 under [#826](https://github.com/bbottema/simple-java-mail/issues/826) and [#827](https://github.com/bbottema/simple-java-mail/issues/827).
+- Amendment: [ADR 0047](0047-predictable-mail-execution.md) (2026-12-16) defines ownership during grants, executor handoff and retirement.
 
 ## Context
 
@@ -43,9 +44,48 @@ shutdown exception type is added.
 
 Use a dedicated daemon cleanup thread to wait outside the Mailer monitor. Reject blocking `close()` from the Mailer's own operation or owned worker to prevent a direct self-wait. Graceful shutdown does not request cancellation. Inline observer work is part of draining; accepted offloaded observer callbacks are application-owned after handoff and are not joined.
 
+When Mailers share a built-in executor, [ADR 0047](0047-predictable-mail-execution.md#coordinate-blocking-close-on-the-shared-executor) governs blocking waits between borrowers. A borrower can finish its own work while the owner still owes worker termination. Only the owner shuts down the executor. A refusal to wait leaves existing shutdown and admitted work intact.
+
+### Shutdown from pool callbacks (accepted 22 December 2026)
+
+Inside [physical pool work](0015-execution-views-and-transport-pooling.md#ownership-of-physical-pool-work-accepted-22-december-2026),
+request shutdown with `Mailer.closeAsync()` or `BatchTransportExecutor.shutdown()` and return. Observe the result from
+independent code. A blocking `close()` on either type throws `IllegalStateException` before it can start or join
+unfinished shutdown, even for a different target. A refusal leaves open admission open and any existing drain running.
+If cleanup has already finished, return its actual outcome, including a failure. A failed launch with cleanup still owed
+is different from completed cleanup.
+
+The restriction begins when the pool publishes a registration, including calls to a key or class loader under the
+registration lock. Independent inspection of a disconnected provider stays outside that interval.
+The same restriction applies to nested calls in the scope. Ordinary application code continues to use
+try-with-resources. The [reason for restricting independent waits](0047-predictable-mail-execution.md#shutdown-inside-physical-pool-work)
+is that another operation can require the same pool worker after the wait begins.
+
+### CLI shutdown
+
 The standalone CLI daemon separately owns the process deadline recorded in
 [ADR 0019](0019-local-cli-daemon.md#bounded-standalone-process-shutdown-accepted-30-october-2026) under #488. Its bounded stop and final process
 termination do not change this graceful Mailer contract or add a Mailer cancellation operation.
+
+### Ownership of a place during handoff (accepted 16 December 2026)
+
+The built-in executor has one authority for admission. It assigns a place and its owner in a single decision. For a callback this identifies the registration and invocation before the handler can enter. The same authority decides whether consumption, withdrawal, expiry or shutdown wins. Consumption transfers the place to exactly one execution turn. Executor acceptance is a separate step. A rejected or obsolete handoff can settle only the turn it owns.
+
+A waiting grant task joins the same FIFO as ordinary admission and direct reservations when the task runs. [Listener retirement](0047-predictable-mail-execution.md#9-make-completed-retirement-meaningful) withdraws its waiting requests and accounts for unused grants even if the application executor never runs a queued callback. Admitted sends remain in the Mailer's drain.
+
+Commit these decisions before waking waiters, handing work to an executor, starting cleanup or completing futures. An [application executor](0047-predictable-mail-execution.md#8-support-borrowed-executors-under-explicit-conditions) can run work inline or reject it. A progress guarantee assumes it runs accepted work and signals rejection. Silent discard can prevent the send from finishing.
+
+### When a stopped send gives back its place
+
+A finite built-in queue bounds admitted work even when reporting falls behind. Otherwise a blocked result observer could let a dispatcher keep taking jobs, cancelling them and moving the backlog to the reporting worker. All asynchronous callers share this budget, including [reservations and callback grants](0045-capacity-signals-for-pull-based-dispatch.md).
+
+Each admitted executor turn has exactly one owner for returning its place. The worker takes responsibility at entry. Withdrawal can win before that, including after the wrapper leaves the queue. An exception on the submitting thread after worker entry must leave the worker’s place occupied. [Handoff ownership](../concurrency/03-executor-admission.md#who-returns-one-physical-place)
+
+Remove a stopped task promptly and drop its captured work. Its place becomes reusable once the executor has released that turn and the completion worker has taken the result. Either can happen first. Give the place back once, before the result's own observer when removal has finished. Signal cancellation and deadlines independently of slow reporting.
+
+A returning retry can pass admission and then lose its worker before the executor even queues the task. The operation must still report the earlier SMTP refusal. Hold its admission place under the same two conditions as a queued retry that loses its worker. A retry refused at admission never acquired that place. Its retry permit still bounds the work waiting to report.
+
+`AsyncQueueSnapshot.getPendingCompletionCount()` counts places held solely because reporting has yet to start. Existing active, queued and reserved counts retain their meanings. An observer already running, an initial rejection and a parked retry with only a retry permit contribute nothing to this count. The retry owner [bounds parked work separately](0030-safe-bounded-mail-send-retries.md#keep-one-logical-operation-and-a-bounded-waiting-collection).
 
 ### Standalone batch shutdown (accepted 22 October 2026)
 
@@ -58,13 +98,22 @@ This intentionally replaces the shared future identity documented in the release
 mutable observation. Applications observe completion instead of comparing returned futures or attempting to control cleanup by completing them.
 
 Reject blocking `close()` with `IllegalStateException` before starting shutdown when called from this facade's own operation or worker.
-The boundary includes synchronous callbacks, submitted callbacks and inline completion callbacks, including work on supplied/direct executors.
+The boundary includes synchronous callbacks, submitted callbacks, inline continuations and a supplied executor's handoff
+while the operation still owes work. A completed inline operation drops its handoff obligation before the executor returns.
 Nested execution retains every participating facade owner; leaving an operation restores the prior context, including when a callback fails.
 An application can handle this rejection and later close normally from its owning thread.
 
 Callbacks may initiate `shutdown()` or `shutdownNow()` without waiting for them. Waiting for cleanup within work that cleanup must drain remains
 unsupported. This is a local self-wait guard, not a detector for arbitrary dependencies between threads or application executors. It changes a
 direct indefinite wait into an explanatory failure without changing lease handling, ordinary external close or executor ownership.
+
+Inspect the Session's default transport outside the standalone lifecycle decision. Recheck admission before publication.
+Shutdown can complete while the inspection is outstanding, in which case registration is refused. The facade records a
+cleanup launch before leaving the decision and starts a dedicated thread without inheriting application thread-local
+state. During construction, the launcher refuses a blocking close of the same executor. It can still observe the
+attempt through `shutdown()` or close an independent executor. Restore the caller's prior ownership before reporting
+a launch failure. Existing views receive that failure and the next shutdown call can retry. Admission stays
+sealed until cleanup finishes. Forced escalation remains counted until its effects return.
 
 [ADR 0015](0015-execution-views-and-transport-pooling.md) continues to own standalone resource management. The two tracking issues retain
 implementation, verification and delivery evidence; the correction targets the development branch and does not constitute a published release.
@@ -78,7 +127,15 @@ implementation, verification and delivery evidence; the correction targets the d
 | [022dbc18](https://github.com/bbottema/simple-java-mail/commit/022dbc185a41d4e68fc6db75f157d478d713c3c4) | Implements queue controls and graceful owned-executor shutdown. The message specifically identifies lazy resource acquisition and restarting expired workers during direct-handoff admission. |
 | [9b4d1118](https://github.com/bbottema/simple-java-mail/commit/9b4d1118b589926baff592d2d1c3d77d2ba6e050) and [lifetime catalogue](../concurrency/02-mailer-lifecycle.md) | Extends the integrated operation lifetime across cancellation/deadlines, resource cleanup and observer dispatch, including sends outside the owned executor. |
 
-The code makes two subtler reasons explicit. Capacity waiting periodically rechecks shutdown and send controls because a queue producer must not outlive closing admission unnoticed. It also prestarts workers before and after a successful buffered offer: a worker can expire after the original rejection, otherwise leaving accepted work with no consumer. These are implementation-derived reasons supported by comments and regression cases, not separate recovered historical decisions.
+[ADR 0045](0045-capacity-signals-for-pull-based-dispatch.md) extends the same gate to direct reservations and callback grants. A waiting request is awakened on closure, stop or capacity return. A send still waiting for its initial place is rejected at shutdown. A granted but unused place is revoked. A consumed place belongs to an admitted operation. The FIFO gate makes the complete admission decision. An executor handoff that misses a worker during turnover can retry that transfer without another admission. Applications needing their own worker policy should supply an executor.
+
+When a held place expires, an eligible waiter can use it even if the timer thread is busy. Preserve FIFO among live requests. A withdrawn, stopped or expired waiter loses its turn immediately, even if its thread has yet to wake. When shutdown revokes a reservation, a returning retry can take that place without waiting for rejected callers to leave the queue. Count a stopped task against capacity until both its executor turn has ended and the completion worker has taken responsibility for its report.
+
+Record a refusal of initial admission on the [individual outcome](0012-terminal-send-observation.md). A Mailer borrowing another Mailer's executor receives that executor's actual refusal reason. A failure after admission, including worker creation or later retry scheduling, cannot retroactively reject the operation.
+
+An accepted task needs a terminal result even when the last worker fails to start. Try to start a replacement for queued work. If that fails, retire only tasks still owned by the queue. Built-in workers use the Mailer’s construction-time provider class loader and skip inheritance of caller thread-local values. Protect the executor handoff itself against a blocking close that would wait for that handoff to return. [Worker-start and admission races](../concurrency/03-executor-admission.md#when-a-worker-cannot-start)
+
+The same terminal-result rule applies if an externally changed thread factory returns `null`: a buffered task may already be accepted even though no worker was created. A direct-handoff caller must also receive a failure instead of waiting indefinitely for a worker that was declined.
 
 ## Alternatives and consequences
 
@@ -88,15 +145,15 @@ Waiting only for owned executor termination would miss synchronous and caller-ex
 
 Draining is not instantaneous and has no independent forced-completion guarantee. Slow inline observers, synchronous future continuations, blocked custom code or an external executor that never executes accepted work can delay it. An offloaded callback may still run after shutdown completes. An explicit `closeAsync().get()` inside one's own callback bypasses the `close()` guard; cross-Mailer dependency cycles are not generally detected. Connection-test/probe tasks are separate helper paths and do not automatically acquire the complete send-operation contract.
 
-Connection tests and probes nevertheless cannot start connection work after shutdown begins. An asynchronous helper checks again when it
-executes, because the Mailer may have closed while it waited on an application-owned executor. This restriction does not turn helper tasks
-into admitted email sends or promise that shutdown drains every scheduled helper.
+Serialize connection tests and probes separately from shutdown and admission. A stalled greeting must leave the executor free to reject another check immediately when full. A check acquires a lifetime scope when it starts, including on an application-owned executor. Shutdown can close admission immediately and then wait for the running check to release its scope before retiring the Session. Reject a blocking close from inside that check to avoid waiting for itself. Once shutdown is visible, both checks fail with `IllegalStateException` before scheduling, without increasing the queue counters. A scheduling rejection on an open Mailer instead reports `MailSendRejectedException`. Apply the self-wait guard to the handoff and the check itself. A queued check must recheck shutdown before opening a connection. An unstarted check on a borrowed executor cannot delay cleanup.
 
 ## Implementation and regression anchors
 
 [ADR 0030](0030-safe-bounded-mail-send-retries.md) records the retry extension implemented under #756. Suspended retries have
 their own bounded per-initiating-Mailer collection: an executor queue cannot bound work waiting outside it. They remain part of the
-same admitted operation for cancellation and graceful draining, rather than reentering public send admission.
+same admitted operation for cancellation and graceful draining. Each executor turn has its own queue identity. Return the
+previous place before allowing the retry to compete again. If cancellation overlaps an executor handoff, recheck after
+enqueue and remove that turn alone. Successful removal or worker exit ends physical ownership. A pending report may retain the place as described above.
 
 - [MailSendExecutor](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailSendExecutor.java), [MailSendOperations](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailSendOperations.java), [MailerImpl](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailerImpl.java)
 - [Executor admission catalogue](../concurrency/03-executor-admission.md), [Mailer lifetime catalogue](../concurrency/02-mailer-lifecycle.md)

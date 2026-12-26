@@ -33,6 +33,8 @@ owns receipt facts and the explicit any/full acceptance predicates.
 
 An outcome contains initial and effective Message-IDs, request/ready/start/completion timestamps, configured logging-only mode and whole-attempt success/failure. Preparation and scheduling failures have no receipt; unstarted work has no start timestamp. `isSuccessful()` describes completion of the configured operation, not final delivery or even observed SMTP acceptance.
 
+Snapshot the initial Message-ID before invoking an application ID generator or handler factory. Another send using the same Email can write back a generated ID while these callbacks run. The effective ID belongs to the current destination. Clear it when leaving A, before selecting B can block or fail. If selection times out on B's full pool or B fails validation, progress and the outcome report an absent effective ID. A retry of the same prepared message keeps its ID.
+
 The accepted 20 October [outgoing result absence policy](0009-nullability-and-cli-optionality.md#outgoing-operation-result-absence-policy-accepted-20-october-2026)
 returns nullable ready/start timestamps directly. Required request/completion timestamps remain non-null; whole receipt, diagnostics and failure sections
 remain Optional. This return-shape correction does not change when an attempt reaches readiness, execution or completion, and preserves serialized fields.
@@ -59,6 +61,30 @@ The executor-taking overload attempts handoff before send completion without awa
 `MailSendAttempt` guards terminal construction with an atomic once-only boundary and captures completion before notification. This ensures a single terminal publication attempt; it does not turn an arbitrary application executor into a reliable event queue. Callback `RuntimeException`s are logged and ignored. They cannot change the send result, trigger retries or alter cleanup. The contract does not claim isolation from every possible JVM `Error`.
 
 Observation does not arbitrate SMTP truth. Cancellation and timeout exceptions can carry the same receipt as the underlying submission failure. First-failure classification is frozen before cleanup, so a later stop cannot replace an already observed send failure. An observed acceptance is not recalled by cancellation. Observer handoff/inline work is paused out of the send deadline, including between simple-batch emails; explicit cancellation remains effective. The stop-signal thread does not run observers or complete futures.
+
+### An individual asynchronous send owns its outcome (accepted 14 December 2026)
+
+A dispatcher that has claimed a reply needs to record the outcome against that job. The observer's executor can reject the notification, and a Message-ID can be absent or shared. The individual send handle already identifies the operation. Give it a detached view of the same terminal facts through `MailSubmission.getOutcome()`. This applies to ordinary asynchronous sends, direct reservations and [callback grants](0045-capacity-signals-for-pull-based-dispatch.md).
+
+Both views follow one completion after cleanup and the existing observer ordering. `getCompletion()` retains the receipt on success and the original exception on failure. `getOutcome()` completes normally with a `MailSendOutcome` for every attempted send, including rejection, cancellation, partial acceptance or failed cleanup. A result observer receives the same snapshot. An offloaded notification can arrive later or be rejected. Cancelling or timing out a detached view affects only that view. The existing `requestCancellation()` operation owns cancellation.
+
+Under [ADR 0047](0047-predictable-mail-execution.md#2-give-each-decision-one-owner), the logical operation commits one terminal decision before publishing its effects. A synchronous continuation may close a participating Mailer or request cancellation. Neither reentry nor a late retry handoff can publish a second decision. Ending a listener registration says nothing about the outcome of an email already handed to the Mailer.
+
+If observation-ID generation fails, no attempt starts. Both views expose that original exception. Once the send has its ID, an operational failure, including failure in the handler factory, belongs in the outcome. Preserve the actual result, this send's receipt if any, and the original failure before enriching the outcome. A failed timing, history or message-ID lookup cannot change those facts or require the application to recover them from a second future.
+
+An unexpected failure collecting optional details warrants one warning per kind per initiating Mailer, with the observation ID and no raw provider text. Normally unavailable information needs no warning. Recording a job is a separate application operation. A rejected storage task or failed write cannot change a completed send.
+
+The send attempt owns receipt evidence independently of optional measurements. Capture a produced receipt before cleanup. A provider that entered this invocation can also supply its receipt through an exception. During adapter discovery, preserve the original exception for the caller even if it carries another email's receipt. In that case the outcome's receipt is absent on the first lookup. During retry it keeps the last genuine refusal until another invocation starts. See [receipt authority](0011-transport-neutral-submission-outcomes.md#receipt-authority-across-retries-accepted-29-october-2026).
+
+An exception propagated by `CustomMailer` may describe a nested send. The outer outcome keeps its own effective Message-ID and has no receipt. If a stop wins while the callback or adapter lookup fails, the new stop exception and the outcome agree on this email’s receipt. The original cause remains available for diagnosis.
+
+An individual async handle keeps terminal facts even when the application registers no observers. [Timing and history](0026-actual-send-diagnostics.md) still require their existing reporting choices. A batch retains its completion-only handle and reports each reached email to configured observers. This avoids collecting an unbounded history for a lazy source.
+
+An outbox needs to know whether **this send** was refused before execution. Record `getAdmissionRejectionReason()` at initial refusal, including a closed Mailer, an expired place or a rejecting executor. Leave it absent for cancellation, failed setup of an application handler, unsuccessful retry scheduling and older snapshots. A callback can propagate the rejection of a different email. Neither an exception type nor an absent start time establishes the cause. [Admission](0016-bounded-async-admission-and-shutdown.md) · [Queue handoff](0044-durable-mail-queue-handoff.md)
+
+Detached futures are dependents of one completion. Their inline continuations can execute on the thread that must still publish to other views. A dispatcher should read the receipt directly from the outcome or use `thenCombine` when it needs two stages. Waiting inside an inline callback for a sibling future acquired earlier can block its completion.
+
+A slow observer can delay the next cancelled result. Retain the [admission place until reporting starts](0016-bounded-async-admission-and-shutdown.md#when-a-stopped-send-gives-back-its-place) so the pending results stay within the configured budget. A dispatcher that writes to a database can use an application executor for its outcome continuation and drain those writes separately.
 
 ## Alternatives and consequences
 

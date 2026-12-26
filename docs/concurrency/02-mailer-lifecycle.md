@@ -8,16 +8,20 @@ This lets shutdown wait for the work the Mailer still owns without making a send
 
 | Source | Relevant methods |
 | --- | --- |
-| [MailSendOperations](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailSendOperations.java) | `begin`, `openScope`, `withinOperation`, `finished`, `shutdown`, `finishShutdownIfDrained`, `completeUnstarted`. |
+| [MailSendOperations](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailSendOperations.java) | `beginEmail`, `begin`, `openScope`, `withinOperation`, `finished`, `shutdown`, `claimCleanup`, `finishShutdown`, `completeUnstarted`. |
 | [MailerImpl](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailerImpl.java) | `withOpenConnection`, `closeAsync`, `drainExecutorAndCloseConnectionPools`, `close`. |
 | [SendMailsWithOpenConnectionClosure](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/SendMailsWithOpenConnectionClosure.java) | `runOpenConnectionCallback`, `openSmtpTransport`, `sendMail`, `closeTransportIfOpened`. |
 | [MailSendOperation](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailSendOperation.java) | `executeWork` and `finish` install context and release lifetime bookkeeping. |
 
-`MailSendOperations` owns a scheduled deadline worker (`sjm-deadline-*`) and a serial terminal-reporting worker (`sjm-control-completion-*`), both lazily started. Retry-enabled work additionally starts one bounded-ledger dispatcher on demand. Normal SMTP work uses the configured send executor; timer signals never invoke observers or perform executor admission. The separate terminal worker handles sends retired before execution so a slow observer cannot occupy the deadline watcher.
+Each Mailer has one `MailSendOperations` owner. It counts all active operations and borrowed scopes for shutdown. Each [`MailSendOperation`](01-send-operation.md) coordinates its own work. An async retry can give up its executor place while it still counts against shutdown on several Mailers.
+
+`MailSendOperations` starts a deadline worker (`sjm-deadline-*`), a serial terminal-reporting worker (`sjm-control-completion-*`) and a [retry dispatcher](11-mail-send-retries.md#one-async-retry-turn) on demand. Synchronous sends run on the caller. Async sends use the configured executor. The separate terminal worker handles sends retired before execution so a slow observer cannot occupy the deadline watcher.
+
+The Mailer's built-in send, deadline, control-completion, retry, capacity and shutdown workers start with the provider class loader captured at construction. Skipping inheritable thread-local hooks keeps application code out of worker creation. A retained public send handle releases its stop action at cancellation or completion, so that reference cannot keep the scheduler and Mailer alive.
 
 ## States are derived, not an enum
 
-The implementation uses `closing`, `active`, and `drained`; the following names are conceptual combinations of those fields. “Drained” means operation bookkeeping has finished and the private workers have been told to shut down. It does **not** mean both threads have already terminated.
+The built-in gate publishes closure to new callers. A Mailer borrowing an executor reads its own `closing` flag instead. When `closing` is set and `active` reaches zero, `claimCleanup` sets `cleanupStarted` once. The winner signals shutdown to the private workers and completes `drained`. The Mailer still has to finish its own cleanup before `closeAsync()` completes.
 
 ```mermaid
 stateDiagram-v2
@@ -25,10 +29,11 @@ stateDiagram-v2
     Accepting --> Accepting: begin or openScope increments active
     Accepting --> Accepting: finished decrements active
     Accepting --> Draining: shutdown with active greater than zero
-    Accepting --> Drained: shutdown with active equal to zero
+    Accepting --> CleaningUp: shutdown with active equal to zero
     Draining --> Draining: finished but active remains positive
-    Draining --> Drained: last finished decrements active to zero
-    Drained --> Drained: repeated shutdown returns same drained future
+    Draining --> Draining: retainCurrentScope extends admitted work
+    Draining --> CleaningUp: last finished decrements active to zero
+    CleaningUp --> Drained: finishShutdown signals private workers and completes drained
     note right of Draining
         begin and openScope now reject.
         Existing work is not cancelled.
@@ -37,30 +42,61 @@ stateDiagram-v2
 
 | Event | Guard / state change | Acting thread |
 | --- | --- | --- |
-| `begin(success, failure)` | Under owner monitor, reject if `closing`; construct operation/control, then `active++`. | Send caller, or open-connection caller. |
-| `openScope()` | Under owner monitor, reject if `closing`; `active++`. | Open-connection caller or delegated sending thread. |
-| `finished()` | Under owner monitor, `active--`; if `closing && active == 0`, initiate private-worker shutdown and complete `drained`. | Completing send thread, private completion worker, or scope owner. |
-| `shutdown()` | Under owner monitor, set `closing = true`; perform the same zero-active check. | Shutdown initiator and dedicated shutdown thread. |
-| `Scope.close()` | A scope-local `closed` flag prevents sequential double release, then calls `finished`. | Thread leaving the lexical open-connection scope. |
+| `begin(success, failure)` | Check closure and increment `active` under the owner monitor. Construct the control outside it. A failed initialization releases the count. | Send caller or open-connection caller. |
+| `openScope()` | Use `tryOpenScope()` and throw if this Mailer has closed admission. | Open-connection caller or delegated sending thread. |
+| `tryOpenScope()` | Admit a selected peer or a connection check under its owner monitor. A closing Mailer declines before the operation uses its resources. | Selecting thread or thread starting the check |
+| `retainCurrentScope()` | An already admitted operation can extend its participant's lifetime through submission and cleanup. An unrelated caller cannot create a new scope during drain. | Executing send or retained connection |
+| `beginAsyncEmail` / `beginAsync` | Record the active operation and, for a direct borrower, worker demand before executor admission. | Sending thread. |
+| `finished` | Release outstanding worker demand and decrement `active`. The last participant can claim cleanup once shutdown has started. | Completing send thread, private completion worker or scope owner. |
+| `shutdown()` | Close the built-in gate before entering the owner monitor. Record closure and claim cleanup if every participant has finished. | Shutdown initiator and dedicated shutdown thread. |
+| `Scope.close()` | A scope-local `closed` flag prevents sequential double release, then calls `finished`. | Thread leaving the connection, check or delegated scope. |
 | `MailerImpl.closeAsync()` | Under Mailer monitor, reuse the owned `shutdownFuture` if present; otherwise close operation admission and start the dedicated cleanup thread. Return a detached completion view. | Any caller, including one initiating shutdown without blocking. |
-| `MailerImpl.close()` | Reject self-wait when current-operation or owned-worker marker matches; otherwise wait on the shutdown future. | Owning application thread. |
+| `MailerImpl.close()` | Check the current operation and owned workers down the private ownership chain. Coordinate a wait on a shared worker before starting or joining shutdown. | Calling thread. |
+
+## Closing while a producer prepares a job
+
+An admitted operation can still be inside `Executor.execute`. `MailSendOperations.schedule` enters the same owner scope for initial, reserved and retry handoffs. The same guard surrounds the executor call for asynchronous connection tests and probes. A blocking close inside a thread factory or rejection handler fails immediately. `closeAsync()` can request shutdown, provided that handler returns without waiting for it. See [MailSubmissionOutcomeTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/MailSubmissionOutcomeTest.java) (`rejectionHandlerCannotWaitForItsOwnHandoffToDrain` and `workerCreationCanFailWithAnotherSendsRejectionAfterAdmission`).
+
+A retry can retain the initiating Mailer A, an intermediate B and the selected destination C. The operation marker checks the retained scopes at the instant a callback asks to close a Mailer. A blocking close for A, B or C during that handoff fails immediately. An unrelated D can close. As each scope is released it ceases to count, even if an executor decorator is still returning from an inline call. [MailSendRetrySmtpContractTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/retry/MailSendRetrySmtpContractTest.java) exercises both rejection and inline execution on that route.
+
+`MailSendOperations.shutdown` closes the owned admission gate before waiting for the active count. A send waiting for its **first** place is tracked while its rejection is reported. It never reaches SMTP. A waiting reservation has no active send count. The gate rejects both waiters and revokes holds, including those without an expiry. A parked retry is already admitted and may return while the gate is draining.
+
+`MailerImpl.closeAsync` retires the [capacity dispatcher](15-capacity-listeners.md) without joining application callbacks. A registration closing on its own still lets a running callback use its place. Mailer close can revoke it. An in-progress consumption and revocation compete under the same admission monitor. An executor borrowed from another Mailer remains under that owner's control.
+
+See [MailSendQueueTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/MailSendQueueTest.java) for `closingWithoutAPlaceWakesReservationWaitersAndDoesNotInterruptHandlers` and `closingRejectsAWaitingSendBeforeTheBusyWorkerReturns`.
+
+## Closing while a connection check is running
+
+Suppose a probe is waiting for the server greeting. Another asynchronous connection test can still reach the executor's admission policy. With one worker and no queue, immediate rejection returns a failed future while the probe is still waiting. Calling `closeAsync()` closes admission and returns a future without waiting for the greeting.
+
+`MailerImpl.withConnectionCheck` serializes physical tests and probes under a separate lock. Once inside, it obtains a scope from `tryOpenScope()` before using the Session. Shutdown waits for that scope, including for synchronous probes and checks running on borrowed executors. The operation marker prevents a custom check from calling blocking `close()` on itself. Refuse new checks before handing them to a borrowed executor once shutdown is visible. A previously queued check rechecks closure at execution. Scheduling alone creates no scope.
+
+[Timed cluster validation](06-pool-claims-and-leases.md#lock-and-signal-ownership) can inspect a different Mailer's Session. `DestinationConnectionObserver.checkDeadlineSupport` uses the caller's existing scope on its own member. It briefly borrows a live peer's scope before touching that Session. A peer closing before this step cannot be selected and a stale observer cannot touch a replacement owner's Session. [PoolCapacityWatchTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/PoolCapacityWatchTest.java) blocks the check through closure and then reuses that Session.
+
+## Retiring an outbox before closing the Mailer
+
+Use [registration retirement](15-capacity-listeners.md#retiring-one-registration) when a handler should finish preparing and handing off an invoice. Await `registration.closeAsync()` first, then `mailer.closeAsync()`. The first future covers application handlers and unused grants. The second covers admitted sends and Mailer cleanup. A database continuation handed to a separate executor belongs to the application. Keep that executor alive until all sends finish, then drain its writes.
+
+Calling `mailer.closeAsync()` directly still shuts admission and revokes unused places. A callback can start shutdown without holding it open.
 
 ## Lock and ownership map
 
 | Mechanism | Protects / owns | Nesting and waiting rules |
 | --- | --- | --- |
-| `synchronized (MailSendOperations)` | `active`, `closing`, and the decision to complete `drained`. | `begin` constructs a control under this monitor, acquiring that new control's monitor. No send I/O or observer is invoked here. |
+| `synchronized (MailSendOperations)` | The active count, borrowed-worker demand, the start of draining and the right to initiate cleanup. | `enter` reads the built-in gate's published lifecycle without locking it. A borrower checks its executor's wait records before sealing entry. |
+| [WorkerCloseWaits](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/WorkerCloseWaits.java) | Blocking calls on one built-in executor. | The target's lifecycle decision may enter this monitor. Only inspect the supplied owner snapshots here. Never take a Mailer lock, invoke application code or wait here. |
 | `synchronized (MailerImpl)` | Publication and reuse of the owned `shutdownFuture`. | `closeAsync` stops logical admission through the owner while holding this monitor; it does not wait there or shut down the executor before retry drain. |
+| `connectionCheckLock` | Physical connection tests and probes on this Mailer. | Only executing checks take this lock. The shutdown thread waits for the running check through the active count. |
 | Session Properties monitor | Exclusive construction ownership token and converter retirement. | Claim before configuration; retire only the exact owner's token after drain/cleanup succeeds. No configuration, pool callbacks, I/O or waiting while held. Distinct Sessions sharing Properties still conflict. |
 | `CURRENT_OPERATION` | Per-thread stack of participating Mailer-operation owners, including required inline callbacks. | No lock. Push owner, run immediately, restore/remove in `finally`. Self-wait checks inspect the complete stack. |
-| Executor `CURRENT_WORKER` | Identity of the SJM-owned executor whose task is on this thread. | Set in `beforeExecute`, removed in `afterExecute`; covers non-send tasks too. |
-| `Scope.closed` | One lexical open-connection scope's release-once state. | Plain boolean, not a concurrent close protocol; the scope is used on its owning call stack. |
-| `ScopedMailSender.callbackThread` / `active` | Application access to one callback-owned connection. | Reject other threads before reading `active`; end the sender in `finally` before connection cleanup. No lock spans sends or the callback. |
+| Executor `CURRENT_WORKER` | Identity of the SJM-owned executor whose worker is running on this thread. | `WorkerLoop` covers task execution and replacement of a failed worker. |
+| `Scope.closed` | One participant's release status. | Its owner releases the scope once. A volatile read allows an executor hook to check for a self-wait across threads. |
+| `ScopedMailSender.callbackThread` / `delegate` | Application access to one callback-owned connection. | Check the callback thread before reading the delegate. Clear it in `finally` before connection cleanup. An escaped sender can no longer invoke or retain the route. |
 | `SEQUENCE` | Names private worker pairs uniquely. | `AtomicInteger`; no lifecycle authority. |
 
-The owner has no `wait()`/`notify()` loop. The dedicated shutdown thread waits on executor termination and futures **after leaving** both the Mailer and owner monitors. The owner calls `drained.complete(null)` while holding its monitor; in production this is an internal coordination future, not the user's send future. New dependent callbacks on that internal future would need their own lock/callback review.
+The dedicated shutdown thread waits on executor termination and futures after leaving both the Mailer and owner monitors. `finishShutdown` stops private workers and completes `drained` after the owner has committed the cleanup decision and released its monitor.
 
-The currently used nesting direction is Mailer monitor → owner monitor; operation construction can nest owner monitor → new control monitor. Normal `finish()` closes the control and invokes application code before entering `owner.finished()`, so it does not hold the owner monitor while fencing stop actions or calling observers.
+Closing admission and checking the active count are separate steps. When the built-in gate publishes closure, an operation already counted can finish its handoff or receive a refusal. A later `enter()` sees closure even if the shutdown thread has yet to reach the lifecycle monitor. The lifecycle monitor never acquires the gate or control monitor.
 
 ## Race: shutdown begins while a send is still reporting
 
@@ -82,8 +118,9 @@ sequenceDiagram
     S->>S: Await logical operation drain<br/>including parked retries<br/>No SJM monitor held
     W->>W: Observer returns<br/>Complete result and<br/>inline continuations
     W->>O: Acquire, decrement<br/>active to zero
-    O->>O: Shut down private workers<br/>complete drained
+    O->>O: Claim cleanup
     O-->>W: Release owner monitor
+    W->>W: Stop private workers and complete drained
     W->>W: Restore context<br/>task returns
     S->>S: Shut down owned executor<br/>await termination
     S->>S: Close connection pools and owned failover Mailers<br/>retire Session ownership<br/>complete shutdown future
@@ -107,26 +144,83 @@ sequenceDiagram
     participant T as CURRENT_OPERATION
     participant C as Inline<br/>observer
     participant M as Mailer.close
-    W->>T: Save previous<br/>set this owner
-    W->>W: Execute work<br/>enter finish
-    W->>T: Nested helper saves<br/>same owner, sets again
+    W->>T: Save previous frame and enter operation
+    W->>W: Execute work and release delegated scopes
     W->>C: Invoke observer<br/>on same thread
     C->>M: close
-    M->>T: Does current<br/>owner match
-    T-->>M: Yes
+    M->>T: Does any frame still retain this Mailer?
+    T-->>M: Yes, the initiating operation does
     M-->>C: Throw IllegalStateException<br/>Do not begin shutdown
     C-->>W: Return
     W->>W: Complete result<br/>owner.finished
-    W->>T: Restore inner<br/>previous owner
-    W->>T: Restore outer previous<br/>owner or remove
+    W->>T: Restore the previous frame or remove the marker
 ```
 
 The marker also surrounds synchronous sends, sends running on caller executors, private queued-completion work, and the full open-connection callback. Nested calls do not simply clear the marker: restoring the prior value preserves the surrounding operation after nested work returns or throws.
 
-This is a local self-wait guard, not a general dependency-graph detector. Delegated failover work retains all participating owners on the stack.
-For a retained batch, this includes the inline observer: closing its selected Mailer would otherwise wait for the batch holding that connection.
+Each execution frame checks the current participants. Suppose A reaches B, then C, whose cluster selects D. The initiating Mailer A owns the operation. The route retains one scope for each distinct delegate B, C and D. If D cannot be retained, release C then B. If an inline executor completes the route before returning, a close check sees immediately which delegates have already left. A surrounding operation still protects its own participants.
+
+A retained batch keeps those scopes through the inline observer and across a replacement attempt. The new route takes ownership before the old route releases its delegates. The stage list still determines which message locks apply and where a later email can resume. It cannot tell whether a live scope still belongs to this thread.
+
 The guard cannot detect arbitrary cross-thread cycles involving application locks or futures. Calling `closeAsync().get()` explicitly
 from one's own callback also bypasses the convenience `close()` guard; initiating shutdown and waiting for it are different actions.
+
+### Closing another Mailer from an observer
+
+An inline result observer still occupies the worker that called it. Suppose B borrows A's only worker. If A's observer calls `B.close()` while B needs that worker, the call throws `IllegalStateException`. B may have entered its lifecycle without reaching the queue yet. The reverse call matters too. Even after A's own operations finish, closing A waits for the worker running B's observer to terminate.
+
+```mermaid
+sequenceDiagram
+    participant W as A's worker
+    participant B as Borrowing Mailer B
+    participant E as Shared executor
+    W->>B: Request blocking close
+    B->>B: Check active scopes and worker ownership
+    opt B has unfinished async work on this executor
+        B->>E: Check remaining workers and waiting callers
+        E-->>B: Reserve a wait or refuse
+    end
+    alt Refused
+        B-->>W: Throw and preserve existing shutdown state
+    else Permitted
+        B->>B: Seal entry in the same decision
+        B-->>W: Start or join cleanup
+        W->>W: Await the future outside both monitors
+        W->>E: Retire any reservation on every exit
+    end
+```
+
+With two workers, one can wait while the other picks up B's send. If the second calls close on another borrower needing the same executor, the second wait is refused. When B's and C's callbacks wait on each other, even a third worker cannot finish either callback. Each live wait records its callers and target until the call returns or throws. The executor checks the chain before accepting another wait.
+
+An idle borrower or one with only an independent synchronous send needs no reservation. A cancelled queued send can release its worker dependency when the private reporter takes over. Inline processing on the borrowed worker retains the dependency through observer and future completion. A privately constructed failover child also protects its parent against a blocking self-wait. A supplied failover Mailer keeps its own lifecycle.
+
+An indirect wait can still occur across independent executors. A previous send from A through B can count towards B's lifetime during a retry delay. Its next turn needs A's worker. B's own queue can be empty throughout.
+
+When that dependency is possible, initiate `B.closeAsync()` and let the observer return. Await completion from an independent application thread. Waiting on the future inside the observer recreates the same dependency. An independent B with work that can finish on its own worker can still close normally. The [dependency checks](../../tools/mail-execution/README.md#who-can-end-a-wait) exercise both arrangements.
+
+### Closing from a pool callback
+
+Suppose B’s provider is closing a connection. It calls `A.close()` while A is still trying its primary relay.
+If A then fails over to B, A can wait for the same worker that is still inside the provider. A lookup of A’s
+current destination would have missed that possibility. Two providers can also join each other’s shutdown
+after all sends have finished.
+
+The [pool callback scope](../../modules/core-module/src/main/java/org/simplejavamail/api/internal/batchsupport/PoolCallbackScope.java)
+marks the physical work on the thread doing it. Both `MailerImpl.close()` and `BatchTransportExecutor.close()`
+check it before entering lifecycle locks. A completed shutdown still supplies its original result, including failure.
+An unfinished wait throws `IllegalStateException` even for another instance. Refusal leaves an open target usable
+and lets an existing shutdown continue. A failed launch of standalone cleanup leaves a retry due.
+
+The registering thread enters the scope while publishing the pool. Creating a worker can consult an overridden
+context class loader, and updating the registry can invoke the cluster key. Both calls run before the new worker
+can protect itself. A reentrant close here could otherwise wait for cleanup that needs the registration monitor.
+The earlier inspection of a disconnected transport owns no registration and remains independent.
+
+Call `closeAsync()` or standalone `shutdown()` inside the callback, return, then observe completion from independent
+code. Calling `get()` or `join()` inside that same callback can recreate the wait. Ordinary send observers, provider
+submission, application batch bodies and disconnected registration checks keep their existing rules outside
+[physical pool work](06-pool-claims-and-leases.md#who-runs-physical-pool-work). An ordinary worker still checks
+the operations it owns and the workers its target needs.
 
 ## What counts as active
 
@@ -134,12 +228,12 @@ from one's own callback also bypasses the convenience `close()` guard; initiatin
 | --- | --- |
 | Ordinary synchronous/asynchronous send | From successful `begin`, through preparation/admission/execution, cleanup, inline observer or handoff, and private future completion. |
 | Simple batch | One operation for the complete batch; per-email observers execute within it. |
-| Delegated destination | An operation scope on each participating Mailer, without using its executor or observer. A retained connection holds these scopes through final cleanup. |
+| Delegated destination | A scope on every participating Mailer. A retained batch keeps these scopes during primary reconsideration and release. A closing intermediate can drain an existing batch without accepting another one. |
 | Open connection | One scope for opening, callback gaps, per-email sends and final transport cleanup; opening and each email also register nested operations. |
 | A queued send retired by cancellation | Remains active until terminal reporting finishes on the private completion worker. |
 | Observer accepted by an external executor | Only the handoff is counted; its later application work is not. A direct executor runs within the counted handoff. |
 | Non-async future continuations | Those executed by the finishing thread can delay `complete(...)` returning and therefore delay `finished()`. Independent async continuations are not joined. |
-| Connection-test tasks | Not `MailSendOperation`s; an owned executor's termination wait accounts for accepted executor tasks. Caller-owned executor tasks do not gain send-lifetime tracking from this mechanism. |
+| Connection tests and probes | `withConnectionCheck` owns a scope from the start of the actual check through cleanup, including on borrowed executors. Both checks fail with `IllegalStateException` before scheduling on a closing Mailer. A queued check tests closure again before starting. Actual scheduling rejection uses `MailSendRejectedException`. The owned executor also drains its own queue. |
 
 Open-connection scope accounting is separate from deadlines: application gaps and final scope cleanup have no send deadline, while opening and each email have their own control. Keeping `active > 0` through those gaps prevents pool shutdown from racing the still-open scope. The callback's `MailSender` is a scoped, sequential helper, not a concurrent shared transport.
 
@@ -158,9 +252,11 @@ Graceful shutdown does not wait for work that was never started. This does not c
 | Boundary | Owner and ordering |
 | --- | --- |
 | Admission | `lifecycleMonitor` protects OPEN/CLOSING/CLOSED, the accepted-operation count and forced-shutdown escalation. Closing stops new work. |
-| Actual cleanup | Private `shutdownCompletion` represents the one drain, owned-executor termination and pool-engine shutdown. `close()` waits on this private completion. |
+| Registration | Inspect the Session and capture its token source outside the facade monitor. Recheck entry under the monitor before publishing the inspected Session. Shutdown may win while inspection runs. |
+| Actual cleanup | Private `shutdownCompletion` represents the current drain, owned-executor termination and pool-engine shutdown. `close()` waits on this private completion. Forced escalation counts until cancellation and invalidation return. |
 | Caller observation | `shutdown()` and `shutdownNow()` return fresh detached futures. Mutation, cancellation or timeout of a view cannot affect private cleanup or another view. |
-| Local self-wait | `CURRENT_EXECUTION` retains a stack of participating facade owners through synchronous work, submitted work and inline completion/cancellation callbacks. `close()` rejects a matching owner before initiating shutdown; each scope restores its predecessor in `finally`. |
+| Local self-wait | `CURRENT_EXECUTION` retains a stack of facade owners through synchronous work, supplied-executor handoff and inline completion/cancellation callbacks. `close()` rejects a matching live owner. Inline completion can release the operation before `execute` returns. Each scope restores the previous frame in `finally`. |
+| Cleanup startup | The caller that publishes the attempt owns startup outside the monitor. During thread construction the launcher is the only producer. A callback such as a custom thread’s class-loader lookup may call `shutdown()` but cannot block in `close()` on that executor. The worker keeps the provider class loader and skips application inheritance. If launch throws, its views fail with the original cause and the next shutdown call can claim a new launch while entry stays sealed. |
 
 Retirement follows the callback and its inline completion work. Forced cancellation can complete an operation future before its running callback
 has exited, but cleanup still waits for the accepted-operation count. Supplied executors remain open and must continue executing admitted work.
@@ -168,12 +264,18 @@ Callbacks can initiate graceful or forced shutdown and return; awaiting that shu
 facades preserve outer owners, so entering another facade does not permit blocking close of an outer operation's owner. This does not detect
 arbitrary cross-thread waits.
 
+Submitting threads can still receive a rejection after an executor has started the task. Rejection settles only an
+unstarted operation. Once a worker claims it, it owns the result and releases the accepted operation after notifying
+inline continuations. Forced shutdown can report cancellation earlier, while cleanup still waits for the running callback.
+
 [`BatchTransportExecutorShutdownTest`](../../modules/batch-module/src/test/java/org/simplejavamail/batch/BatchTransportExecutorShutdownTest.java)
-contains the mutation/timeout, self-close, nested-owner, context-restoration and forced-escalation regressions. Its cleanup-failure case injects a
+contains the detached-view, reentrant handoff, provider inspection, startup retry, nested-owner and forced-escalation regressions. Its cleanup-failure case injects a
 failed engine shutdown future to exercise authoritative failure propagation; it does not assert that every upstream transport-disposal failure
 fails whole-pool shutdown. Existing transport release/invalidation and consumer tests retain their separate coverage.
 
 ## Tests and boundaries
+
+[RetryEntryScopeTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/RetryEntryScopeTest.java) starts a synchronous connection check while a sender is creating a worker. A failing token source sees both owners. On return only the outer sender remains protected. [RetryTurnTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/RetryTurnTest.java) checks the initiating, intermediate, selected and unrelated Mailers during an executor handoff that can run inline and then throw.
 
 | Test source / method | Evidence |
 | --- | --- |
@@ -181,10 +283,10 @@ fails whole-pool shutdown. Existing transport release/invalidation and consumer 
 | Same — `slowTerminalObserverCannotBlockOtherDeadlineSignals` | Blocks the serial completion worker in one observer; another operation's deadline signal arrives while both result futures remain pending. |
 | Same — `callerExecutorWrapperNeverRunsAfterCancellationEvenWhenItCannotBeRemoved` | SJM drain completes without shutting down the caller executor; its later cancelled wrapper does no work. |
 | [MailSendQueueTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/MailSendQueueTest.java) — `closeFromAnObserverCannotDeadlockItsOwnWorker` | Callback receives `IllegalStateException`; send completes and executor remains open until its external owner closes it. |
-| Same — `shutdownStopsAdmissionAndDrainsAcceptedWorkBeforeClosingPools` | Holds a running send with one queued, verifies shutdown future identity and post-close rejection, then proves both accepted sends complete before shutdown returns. This fixture uses a custom transport; it does not independently observe a live pool-close event. |
+| Same — `shutdownStopsAdmissionAndDrainsAcceptedWorkBeforeClosingPools` | Holds a running send with one queued, checks that changing one caller's detached future leaves the others pending, and verifies post-close rejection. Both accepted sends finish before shutdown returns. This fixture uses a custom transport and does not observe a live pool-close event. |
 | [MailSendObserverDispatchTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/MailSendObserverDispatchTest.java) — `outcomeIsHandedOffBeforeCompletionWithoutWaitingForItsApplicationExecutor` | Mailer closes while its handed-off notification is still saved but unexecuted. |
 | [MailSendExecutionControlTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/MailSendExecutionControlTest.java) — `openConnectionGetsFreshPerEmailBudgetsAndDoesNotTimeApplicationGaps` | Two successful sends share one connection despite a callback gap longer than the per-email timeout. |
 
-There is no dedicated test in these files for restoring `CURRENT_OPERATION` after a nested different-Mailer call throws, nor a barrier-controlled shutdown race spanning an open-connection application gap. The ownership descriptions above come from the relevant `finally` and scope paths, not those tests.
+`RetryEntryScopeTest.retryWorkProtectsItsOwnParticipantsUntilCleanupReturns` checks the other side of the handoff. The delegate stays protected during retry execution and cleanup, then becomes available to close before result notification. The open-connection budget test checks time spent between sends and leaves shutdown during that gap outside its assertions.
 
 Graceful shutdown has no imposed overall timeout here. A blocked inline observer, non-async continuation, scope callback, non-cooperative application action or executor can keep it pending. The single completion worker serializes queued terminal reports; an application needing independent/buffered observer work must supply its own executor and own its drain policy. Drawing the lifecycle does not establish that arbitrary application wait graphs are safe.

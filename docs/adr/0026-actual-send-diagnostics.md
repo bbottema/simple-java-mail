@@ -22,8 +22,12 @@ Carry the logical attempt's monotonic entry origin across handler-factory execut
 ## Decision
 
 Extend [the existing terminal outcome](0012-terminal-send-observation.md) with optional immutable `MailSendDiagnostics`.
-Collect whenever an observer is registered, retaining the unobserved fast path. The original concrete outcome preserved older snapshots without diagnostics;
+Collect a public diagnostic report when a result observer is registered. The [send attempt](0012-terminal-send-observation.md) owns the receipt, refusal and invocation count used for retries and final reporting. The transport records those facts on the attempt before notifying optional diagnostics. Even when adapter discovery contributes to the submission duration, only [provider entry](0011-transport-neutral-submission-outcomes.md#receipt-authority-across-retries-accepted-29-october-2026) advances the count. Progress and telemetry retain their own opt-in rules. The original concrete outcome preserved older snapshots without diagnostics.
+
+End each invocation’s measurement when its result or thrown failure is captured. Use that same instant to finish the submission measurement. A provider exception can carry a receipt. Its status belongs to this invocation’s history and telemetry, and any subsequent retry decision falls outside the measured interval.
 [ADR 0031](0031-public-api-and-internal-construction.md) supersedes that storage-format compatibility when separating read contracts from internal implementations.
+
+Read the logical endpoint once per acquisition. A retry that acquires another connection can add a step. Reusing the connection in an open scope adds none. An unknown port stays absent, including on a failed or skipped destination. If a history entry cannot be assembled, omit that history so a later step cannot appear to follow the wrong predecessor. Preserve other trustworthy measurements and the [outcome](0012-terminal-send-observation.md).
 
 Expose explicit getters for preparation, scheduling, connection acquisition, MIME preparation, submission and cleanup. Each returns one `MailSendMeasurement`
 with elapsed time or a human-readable absence explanation. Its `isFailureObservedHere()` getter identifies the step where the send failed.
@@ -36,6 +40,14 @@ These are elapsed boundaries, not CPU measurements or deadline accounting. Prese
 Acquisition covers obtaining a usable transport or lease, including proxy negotiation during connection setup. It cannot portably distinguish pool waiting from connection creation.
 Submission includes provider preparation, serialization and protocol work; it is not pure network time. Shared-scope setup and teardown remain outside
 per-email measurements. CustomMailer is opaque and logging-only has no submission. Untouched batch entries have no event.
+
+When an ordinary sender loses a pool opening, time the [renewed wait for allowance](0027-factory-scoped-sending-limits.md#when-the-selected-pool-fills-up)
+from successful re-entry until the grant or an earlier stop. After a grant, time spent getting back to the pool belongs to
+acquisition. Apply the same intervals to the connection step and telemetry. A worker can report the stage change later.
+
+Count only the acquisition intervals for the destination in each history step. Include [disposal required to settle
+a failed claim](../concurrency/06-pool-claims-and-leases.md#acquisition-reserve-prepare-hand-off). Once the claim
+has settled, ordinary cleanup, endpoint lookup and later failure reporting cannot extend that step.
 
 Capture only the selected transport's logical host and port when available, with bounded escaping and no configured fallback or guessed port.
 
@@ -74,8 +86,9 @@ bounded and excluded from automatic report rendering. Failed/skipped endpoint fa
 interpretation; a typed direct port cannot be replaced by a shadowed inherited String default. Keep unknown/unspecified ports absent rather
 than guessing defaults, and preserve successful transport facts and caller-owned Session state. This clarification was accepted on 1 November
 2026 as follow-up work under [#755](https://github.com/bbottema/simple-java-mail/issues/755).
-No history or endpoint reads occur without an observer. Shared-scope setup is not repeated for
-every batch email. Timings and history cannot authorize replay after provider invocation.
+Only a result observer requests the public histories. [Telemetry](0034-optional-opentelemetry-integration.md) can also use endpoint facts.
+With both disabled, reporting performs no endpoint lookup. Shared setup occurs outside the individual batch emails. Only the
+[retry rules](0030-safe-bounded-mail-send-retries.md) can authorize a new submission.
 
 ## Alternatives considered
 

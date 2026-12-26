@@ -78,6 +78,13 @@ Applicable locks take precedence over all ordinary configuration and suppression
 reject conflicting fixed values and enforce mandatory additions, including required recipients in the actual SMTP envelope. Completion,
 copying, suppression, clustering and approved failover cannot bypass those restrictions. A lock is not another ordinary override template.
 
+When a completed Email serves as a template, [its private archive addresses and mandatory notification request](0046-finalizing-mail-for-queued-submission.md#reusing-an-approved-email-as-a-template-15-december-2026)
+carry their restrictions only when selected. The same address or notification value can come from an ordinary draft instead. Use the
+source that contributed the value, including after duplicate matching. The submitted Email keeps restrictions it already carries.
+When a separate delivery list applies, append missing mandatory archive mailboxes during completion. Preserve existing
+delivery occurrences and their notification choices on each pass. This also covers a copied draft whose original To or Cc
+already satisfied the archive requirement before the application redirected delivery.
+
 ### Scalars, headers and compound values retain their meaning
 
 For scalar values, select override, supplied value, then default, subject to ordinary suppression. Later defaults fill missing values and do
@@ -135,6 +142,8 @@ resources rather than risking silent content loss. Serialization or independent 
 conservative fallback applies without adding persistent provenance or changing the serialized snapshot contract.
 
 There will be **no caller-supplied resource identity API**. Do not add a deduplication key, callback or extension SPI for this purpose.
+
+Copying or completing a draft while another send assigns its Message-ID must capture the identity with its inspection. A later write to the original cannot supply a different identity or inspection to that snapshot. Restore a recipient field's history only if its selected occurrences still survive the final locks.
 
 ### Preserve suppression and sending boundaries
 

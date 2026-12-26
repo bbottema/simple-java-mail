@@ -4,11 +4,15 @@ This adapter keeps a socket handle where cancellation can reach it even while An
 
 [Catalogue](README.md) · [Pool claims and leases](06-pool-claims-and-leases.md) · [Cross-machine contracts](08-cross-machine-contracts.md)
 
+## Before a transport exists
+
+[Admission reservations](03-executor-admission.md) cannot own an abort action. During a cluster-wide wait the stop signal wakes only the waiting claimant. A transport-specific abort becomes possible during physical setup or use. An idle transport being observed for capacity retains its ordinary cancellation lifetime.
+
 ## Why `Transport.close()` is not the stop signal
 
 In Angus, `SMTPTransport.protocolConnect()`, `sendMessage()` and `close()` synchronize on the transport. If one thread is waiting for a server reply inside `sendMessage()`, a different thread calling ordinary `close()` first has to acquire that same monitor. It cannot be relied upon to break that wait.
 
-SJM still lets Angus implement SMTP. `ManagedAngusTransport` adds a separate, atomic reference to the physical socket and a latched abort bit. `abortConnection()` closes that socket **without acquiring the SMTP monitor**. The send/connect thread then encounters the resulting I/O failure, unwinds its own protocol state, and constructs the normal caller-facing result.
+SJM still lets Angus implement SMTP. `ManagedAngusTransport` adds a separate, atomic reference to the physical socket and a latched abort bit. `abortConnection()` closes that socket **without acquiring the SMTP monitor**. A blocked send or connect can then unwind on its own thread. If the provider already read the final positive reply, it can still report acceptance. The abort remains latched, so even a successful send must [retire that physical connection](06-pool-claims-and-leases.md#a-late-deadline-on-a-pinned-email).
 
 This is provider-specific behavior. The original implementation review used the Angus 2.0.5 [SMTPTransport source][upstream-transport] and [SocketFetcher source][upstream-sockets]. See the [development guide](../DEVELOPMENT.md#angus-development-dependency-for-1000) for the current dependency. Recheck the provider hooks when upgrading Angus.
 

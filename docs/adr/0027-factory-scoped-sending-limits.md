@@ -4,6 +4,7 @@
 - Decision date: 2026-09-30
 - Target: 10.0.0
 - Implementation: Implemented for 10.0.0; not released
+- Amendment accepted 2026-12-23: [The limiter decides who goes next after a missed claim](#when-the-selected-pool-fills-up). Yielding the turn and checking eligibility at grant time are implemented under [#989](https://github.com/bbottema/simple-java-mail/issues/989).
 - Tracking: [#751](https://github.com/bbottema/simple-java-mail/issues/751)
 
 ## Context and decision drivers
@@ -167,7 +168,7 @@ Use existing caller/worker threads and cancellation/deadline controls, not anoth
 counts against the existing send deadline and must wake promptly for cancellation or timeout. Keep synchronization limited to tracker
 bookkeeping; never hold its monitor during waiting, conversion, network work or application callbacks.
 
-Prefer FIFO among live waiters that have reached the gate. This is not a promise of global send order across executors and producers.
+Prefer FIFO among live waiters at the rate gate. This ordering governs access to sending allowance. It gives no priority when borrowing a connection.
 Document head-of-line blocking rather than adding priority scheduling. Preserve lazy batches, first-failure stopping, observer ordering
 and graceful draining. A batch obtains allowance per reached email, not for the entire iterable in advance.
 
@@ -178,10 +179,39 @@ Do not silently reconnect or bypass the limit to keep a scope alive.
 Explain deliberate rate-limit waiting separately in the existing send diagnostics rather than labeling it queue residence or connection
 acquisition. Preserve the established outcome and completion contracts, including the distinction between acceptance and later failure.
 
+### When the selected pool fills up
+
+An ordinary send or retry can lose the last available connection after selecting a destination. Before waiting for room, it must
+give up its unused preparation turn. Otherwise a batch holding the connection could need that very turn to send its next email.
+The batch must be able to proceed when the rate rules allow it. The waiting send keeps its destination and must check allowance
+again before borrowing. No provider invocation took place, so there is no charge for the missed claim.
+
+The rate limiter decides who goes next. Keep the waiting request in its original position. Before granting a younger
+request a preparation turn, the limiter checks the published capacity of the older request's selected pool. If that pool
+is full, the limiter can consider the next eligible request. If it has room and the older request is still live, the older request takes
+precedence even if its thread has yet to resume. A turn already granted stays with its owner.
+
+For example, an invoice on relay A arrives first. While A is full, a newsletter on relay B starts preparing under the
+same account limit. A second newsletter queues behind the invoice. The first newsletter submits. If the limiter now
+sees room at A, the invoice goes next, even if the second newsletter could fit the remaining recipient allowance sooner.
+Waiting for the invoice's thread to run can delay that newsletter. This keeps thread scheduling from deciding the order.
+
+The invoice still has to meet both rolling limits and any spacing requirement. It holds no connection while waiting for
+allowance. If another borrower takes the opening first, let other eligible work proceed and keep the invoice's original
+position. A late opening cannot take back a grant. Cancellation, retirement or expiry ends the request's claim to precedence.
+
+Keep the [borrowing time already spent](0015-execution-views-and-transport-pooling.md#how-pool-time-counts) across
+misses. Check for expiry before the sender resumes its rate wait. Pause the borrowing clock when the limiter accepts
+re-entry. Resume it when the limiter grants the turn. Those two clock updates belong to the same decisions that change
+queue ownership. Keep reporting, provider work and failure handling outside the limiter’s monitor. [ADR 0047](0047-predictable-mail-execution.md#progress-when-borrowing-a-connection) defines the
+responsibilities of the pool, sender and limiter when room changes.
+
 ## Alternatives considered
 
 | Alternative | Benefit | Reason not selected |
 | --- | --- | --- |
+| Restore precedence only when the sender resumes | Simpler bookkeeping and less waiting for a delayed thread. | A younger sender can take the next turn while the older sender's pool has room, solely because the older thread ran later. |
+| Rejoin the rate queue at the back after a missed claim | Reuses the normal enqueue operation. | Every lost connection race puts the same request behind newer work, even after its pool becomes available. |
 | Sleep after every completed send | Small implementation and an easy single-threaded model. | Makes spacing depend on send duration and poorly represents concurrent sending limits. |
 | Count only accepted mail | Can resemble some providers' quota accounting. | Needs pending reservations and refund rules, and cannot universally resolve rejection or uncertain acceptance. |
 | Always spread submissions | Smooths traffic without a burst setting. | Prevents useful bursts even when the deployment permits them. |
@@ -262,7 +292,13 @@ Implementation is tracked under [#751](https://github.com/bbottema/simple-java-m
 - **Ownership:** group agreement, private allowances, factory isolation, participant closure and relevant history retention when a
   named group is reused. Use the actual selected clustered configuration; do not infer account identity from connection settings.
 - **Resource boundaries:** no ordinary leased connection or started proxy resource while waiting, no bank of delayed reservations,
-  no network work under the tracker monitor, and no duplicate load-balancing implementation.
+  no network work under the tracker monitor, and no duplicate load-balancing implementation. Exercise a missed claim against a retained
+  borrower on the same allowance, including a retry after a temporary refusal. Both must be able to finish once capacity and rate permit.
+- **Rate-queue order after a miss.** Use two pools sharing a limit. Delay the invoice thread after room returns and let
+  the first newsletter submit. The second must wait for the invoice while it remains eligible. Also take the opening away
+  before the invoice resumes. Other eligible work must then proceed without a further return or a timeout. Cover repeated
+  misses, unequal recipient costs, cancellation, retirement and expiry. Preserve the active grant and leave the connection
+  open to competing borrowers.
 - **Envelope and content:** authoritative recipient costing, BCC and overrides, preserved duplicate occurrences, oversized-email
   rejection and unchanged serialization/attachment-read counts. Keep exact and protected content intact.
 - **Send paths:** sync/async, lazy batches, first-failure stopping, retained scopes, caller-owned Sessions, third-party providers,

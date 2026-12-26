@@ -17,6 +17,7 @@ For a first code change, start with the development and coding guides, then read
 | Add or change public APIs across builders, configuration, modules, Spring and CLI | [API expansion workflow](API_EXPANSION_WORKFLOW.md) |
 | Understand architectural decisions and find documentation by topic | [Architecture decisions and topic index](adr/README.md) |
 | Investigate sending, concurrency and resource ownership | [Concurrency and state-machine catalogue](concurrency/README.md) |
+| Reproduce a race or change a scheduling rule | [Replay a scenario in Java](../tools/mail-execution/README.md#replay-a-scenario-in-java), [trace a wait](../tools/mail-execution/README.md#who-can-end-a-wait) or [run the model checks](../tools/mail-execution/README.md#run-the-checks) |
 | Handle issues, dependency updates, verification and releases | [Maintainer workflow](MAINTAINER_WORKFLOW.md) |
 
 ## Active work and evidence

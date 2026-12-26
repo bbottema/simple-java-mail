@@ -104,6 +104,12 @@ Per-email default/override suppression must not remove a lock. Neither replaceme
 
 Collections retain their meaningful additive behavior. A locked archive BCC requires that recipient's inclusion in the actual SMTP submission envelope. It does not replace or freeze the complete recipient list. Checking only the Email's BCC getter is insufficient if an explicit envelope or receiver override later changes who receives the message. This requirement is about including the recipient in the submission, not guaranteeing delivery to the archive.
 
+For [queue finalization](0046-finalizing-mail-for-queued-submission.md), resolve the required archive address before protecting composed content. Keep the mailbox in delivery, validation and encryption-recipient decisions while omitting its private address from the outgoing Bcc header. A separately locked display name is a content requirement that exact submission cannot add. Never remove headers from supplied exact bytes. A mandatory delivery-notification request must remain mandatory when the application stores the exact EML and its delivery envelope separately.
+
+A receiving Mailer combines its own required destinations with any archive requirement carried by the supplied draft or [selected from a completed template](0037-repeatable-email-completion.md#locked-configuration-remains-binding). This still applies when the receiving factory has no locks of its own. Inspect the rehearsal's delivery envelope before redirecting test mail.
+
+An application can also [reuse a completed Email as a template](0046-finalizing-mail-for-queued-submission.md#reusing-an-approved-email-as-a-template-15-december-2026). Only the values contributed by that template carry their submission restrictions into the new message. The sending factory keeps its own lock policy. A custom sender can inspect a mandatory request on the Email even after the application has made an editable copy.
+
 Do not assume every collection or compound value can use one generic merge rule. Use the existing setting's meaning and value boundary when deciding what must be retained and what constitutes a conflict.
 
 ### Preserve exact and protected content

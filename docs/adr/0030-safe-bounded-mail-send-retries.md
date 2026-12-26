@@ -5,6 +5,7 @@
 - Target: 10.0.0.
 - Implementation: **Implemented for 10.0.0**.
 - Tracking: [#756](https://github.com/bbottema/simple-java-mail/issues/756), covering the ADR research and implementation.
+- Amendment: [ADR 0047](0047-predictable-mail-execution.md) (2026-12-16) defines turn ownership across executor handoffs.
 
 The [retry concurrency guide](../concurrency/11-mail-send-retries.md) describes the current API, resource limits and lifecycle.
 The completed [implementation record](https://github.com/bbottema/simple-java-mail/blob/45c8182b6f52429424ae08a28490bd708e4a4881/docs/plans/756-safe-mail-send-retries.md)
@@ -93,10 +94,26 @@ failure and explain why no further retry was scheduled. Do not replace SMTP fact
 
 Ordinary retry waits hold no borrowed connection or started proxy resource. Complete failed-attempt cleanup before scheduling
 another attempt. Keep the same admitted operation active while it waits, so graceful shutdown drains it rather than abandoning it.
-Cancellation removes pending continuations and prevents later submission; stale timer/resumption work must become inert.
+Count the delay from parking. The built-in executor first returns the previous admission place, then arms the timer for
+any remaining delay. Even a one-worker Mailer with no queue must be able to retry without competing with its own earlier
+turn. Other contenders retain the usual admission order. An application executor can resume after the action returns.
+
+Cancellation removes pending continuations and prevents later submission. Recheck a resumed turn after executor handoff
+in case the first removal ran before queue insertion. Remove only that turn. Its [admission place](0016-bounded-async-admission-and-shutdown.md#when-a-stopped-send-gives-back-its-place) follows the same reporting rule as any other cancelled turn.
+
+Each rejection belongs to a specific handoff. A timer can reject a waiting turn. An executor can reject a turn being resumed.
+An executor that runs the action inline and then throws has already handed off that turn. Its exception must leave any later
+retry scheduled by the action intact.
+
+[One operation](0047-predictable-mail-execution.md#2-give-each-decision-one-owner) retains every participating Mailer needed to finish the send while it parks and resumes. Protect the full set against a self-wait across the call to the executor, including inline execution and rejection. For example, a retry on A's executor after routing through B to C must also guard a blocking close of B in the rejection handler. Release the handoff's protection on every exit. The operation retains its lifecycle obligations until cleanup finishes.
+
+Withdraw a stopped retry from timers and ready work immediately. Keep its bounded retry permit until the completion worker takes the result. This also covers a failed attempt to resume. If resumption fails first, retain the original SMTP refusal and its receipt, with the resumption failure suppressed. A later cancellation or deadline while waiting to report cannot replace that decision. A stop that wins first keeps the refusal as its cause.
 
 Retry delays consume the existing overall send deadline and never renew it. Charge each provider invocation to the actual selected
-sending allowance. An unused reservation is still released before invocation, following the existing accounting contract.
+sending allowance. If another borrower takes the last connection before an ordinary retry can claim it, the retry must
+[yield unused allowance](0027-factory-scoped-sending-limits.md#when-the-selected-pool-fills-up) before waiting. It keeps the position
+it earned when this retry joined the rate queue. That position gives it no priority in the pool. A missed claim consumes no
+submission attempt and leaves the previous refusal in force.
 
 Extend the existing private operation/attempt state machines to distinguish a recoverable intermediate failure from terminal
 failure. Do not recursively call a public send method, readmit the operation, create another observer outcome, or freeze the logical
@@ -105,11 +122,21 @@ and genuine receipt/exception identity.
 
 Before another provider invocation, a library-owned retry-wait or connection-acquisition failure retains the last truthful refusal on
 the caller's common `MailException`, as well as the terminal outcome. Its current failure kind and cause remain intact; an interrupted
-wait preserves the thread's interruption. Another invocation retires those prior facts, following ADR 0011's receipt-authority boundary.
+wait preserves the thread's interruption. If a stop needs the previous refusal to restore its receipt, preserve a distinct intervening acquisition failure as suppressed evidence alongside any cleanup failures.
+
+The submission timer includes adapter discovery. Only entering the provider spends an attempt and retires the previous receipt.
+For example, after a 451 refusal, a failed adapter lookup leaves the same 451 in the outcome and adds no submission history entry.
+An exception from that lookup can describe another email. Preserve the exception while keeping the current email's
+[receipt evidence](0011-transport-neutral-submission-outcomes.md#receipt-authority-across-retries-accepted-29-october-2026)
+independent of timing and observer configuration. If a stop wins during that failed lookup, retain the lookup failure
+as its cause and the 451 as its receipt. A provider that actually entered the next invocation can supply a new receipt
+through its exception. End that invocation’s measurement before deciding whether to replay.
 
 Synchronous sends wait on the caller's thread. Intentional simple-batch and open-connection scopes retain their connection ownership
 and execution thread during retry waiting; document the server idle-timeout risk. Preserve one lazy batch iterator and stop at its
 first terminal failure. Keep the destination pinned and invoke an application open-connection callback exactly once.
+
+A 421 reply says the server is closing the connection. In a retained scope that ends retrying even if only a recipient reply carries the code. An ordinary send can still acquire a new connection when the whole-message retry rules allow it. Optional history describes that decision. A failure writing history cannot veto a safe retry, authorize a replay or replace the real result. A failure releasing the transport or sending allowance still stops retries.
 
 Do not automatically introduce relay-wide cooldown after a refused message. A busy mailbox must not pause unrelated recipients.
 A server-wide refusal can still create a backlog of pending retries: releasing workers moves waiting work, it does not remove it.

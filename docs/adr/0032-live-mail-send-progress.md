@@ -25,10 +25,14 @@ One observation UUID identifies a logical individual-email send across progress,
 a business deduplication key or telemetry trace context. Neither the Email nor transmitted bytes acquire this ID. Every logical send generates one
 before preparation and admission, including sends without reporting enabled; configured factories receive this identity exactly once.
 
+Follow [terminal observation](0012-terminal-send-observation.md) for Message-IDs. Retain the initial value throughout the send.
+Clear the previous destination’s effective ID before publishing a new `PREPARING` stage. A failed preparation can finish
+without an effective ID. A retry of the same prepared message keeps its ID.
+
 Use immutable core read contracts and producer-owned internal assembly. Stages are coarse observations, not another send state machine.
 The initiating Mailer owns reporting; destination selection does not replace observers. Shared scope setup is not repeated as per-email work.
 
-Progress dispatch is lazy, per-Mailer, daemon-owned and independent of send workers. It retains one latest pending snapshot per ID, at most 1,024 pending
+Progress dispatch is lazy, per-Mailer, daemon-owned and independent of send workers. Its thread does not inherit the submitting application's thread-local context. It retains one latest pending snapshot per ID, at most 1,024 pending
 IDs and one callback in flight. The capacity bounds lagging-dashboard retention, not batch size or mail throughput. A 250 ms upload publication interval
 provides four updates per second without a callback per buffer write. Stage changes and final upload counts bypass throttling, not coalescing.
 The application-executor overload hands off from this dispatcher, so blocking/caller-runs executors cannot execute application code on SMTP threads.
@@ -37,6 +41,10 @@ Callbacks remain serialized. Rejection and RuntimeExceptions are logged/ignored;
 The result is authoritative. Independent dispatch can deliver old progress after it; consumers retain terminal state by ID. FINISHED does not mean accepted.
 Shutdown drains sending, not reporting: discard pending progress after active sends finish, do not await/interrupt application callbacks, and never close
 a supplied executor. No monitor is held while running a callback, calling an executor or waiting for application work.
+
+An observer or a caller-runs executor can leave an interrupt on the owned progress thread. Clear that flag before
+dispatching another notification. Application executor threads own their own interrupt state. Close signals the dispatcher
+through its closed flag and wake-up.
 
 Managed Angus observes real DATA/BDAT content stream input. Counts exclude framing, dot transparency and TLS; buffered bytes do not prove server receipt.
 Reuse existing serialization for total measurement; distinguish input length from canonical SMTP SIZE. No extra reads, serialization, commands or flushes.

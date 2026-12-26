@@ -6,13 +6,20 @@ This mechanism lets an operation use another approved SMTP destination after a c
 
 ## Ownership and entry points
 
-`MailerImpl.executeEmailSend` runs on executor execution for async sends and on the caller for sync sends. `MailConnectionRoute` captures finite cluster candidates, applies each stage's policy and follows its explicit next Mailer. It never invokes another Mailer's public sending API. Each candidate prepares the original Email using its owner's templates and all applicable message locks.
+For an individual email, [the send operation](01-send-operation.md#states-and-transitions) runs `MailerImpl.executeEmailSend` on the configured executor or the synchronous caller. It delegates one search to `MailConnectionRoute`. That search captures the eligible group’s original registrations, applies each stage's policy and follows its explicit next Mailer. Each candidate prepares the original Email using its owner's templates and all applicable message locks. Entering a different Mailer borrows its lifecycle scope without scheduling a second send.
 
-`FactoryMailerRuntime.Definition` owns connection observations and named identity, separate from immutable configuration. `ConnectionRecovery` protects only observations, their generation and recheck ownership. `DestinationConnectionObserver` translates those observations into duplicate-suppressed logs. `RoutedConnectionScope` owns transport and delegated lifetimes through cleanup. `ReadyMailSend` adds one governed Email and reservation; `RoutedMailConnection` reserves separately for each retained-scope Email. `AcquiredMailTransport` owns the physical connection or pooled lease and its health decision.
+The search is local to this traversal. Other sends can use the same [pool](06-pool-claims-and-leases.md#where-this-fits) and the same destination's recovery history. `FactoryMailerRuntime.Definition` owns the history. `ConnectionRecovery` decides which observations can update it and who may claim a due recheck. [ADR 0029](../adr/0029-smtp-submission-failover.md#failure-evidence-and-retained-ownership) defines what survives until recovery.
+
+`DestinationConnectionObserver` logs the first failure at ERROR. A newly observed kind of failure or the first cleanup problem also warrants ERROR. Repeats use DEBUG. An incident has one opportunity to report continuation at INFO, claimed only as another destination is about to be tried. A delayed notice from a recovered incident cannot claim that opportunity for a new one.
+
+The search returns a `RoutedConnectionScope` that keeps the selected transport and participating Mailers alive. `ReadyMailSend` adds one governed Email and reservation. `RoutedMailConnection` reserves separately for each email in a retained scope. `AcquiredMailTransport` owns the physical connection or pooled lease and its health decision.
 
 Failed and cached-skipped connection-history entries retain only explicit logical endpoint facts. Provider-visible direct port values take
-precedence over shadowed inherited String defaults; unknown or unspecified ports remain absent. Successful acquisitions retain transport-reported
-facts. This inspection does not mutate a caller's Session or change routing, recovery, protocol phases or ownership.
+precedence over shadowed inherited String defaults. On both builder and Session paths an absent port or a value outside 1–65535 stays absent.
+Each acquired transport supplies its own logical endpoint once. Finishing MIME preparation needs no second lookup. A retained retry keeps
+its transport. A fresh acquisition replaces the previous endpoint, even if the new one is unknown. A failed history entry drops that optional
+history. It cannot change the route, the Session or the recovery decision. `ConnectionHistoryPortTest` and `RetryProviderBoundaryContractTest`
+check cached skips, changing endpoints and the unobserved path.
 
 ## Explicit private states and transitions
 
@@ -21,32 +28,70 @@ facts. This inspection does not mutate a caller's Session or change routing, rec
 `ConnectionAttemptsAllowed` permits setup attempts; it does not claim that the destination is healthy or already connected.
 
 ```mermaid
-stateDiagram-v2
-    [*] --> ConnectionAttemptsAllowed
-    ConnectionAttemptsAllowed --> ConnectionFailureRecorded: fenced connection failure
-    ConnectionFailureRecorded --> ConnectionFailureRecorded: not due / permitted caller skips
-    ConnectionFailureRecorded --> ConnectionAttemptsAllowed: overlapping current connection succeeds
-    ConnectionFailureRecorded --> ConnectionRecheckInProgress: due / new generation and one ConnectionRecoveryVisit
-    ConnectionRecheckInProgress --> ConnectionRecheckInProgress: failed setup / time updated, backoff once per visit
-    ConnectionRecheckInProgress --> ConnectionFailureRecorded: visit ends without recovery / retire owned observations
-    ConnectionRecheckInProgress --> ConnectionAttemptsAllowed: usable connection / clear failure
-    ConnectionAttemptsAllowed --> ConnectionAttemptsAllowed: successful acquisition / retire older observations
+flowchart TB
+    A["ConnectionAttemptsAllowed<br/>No incident"] -->|Setup fails| F["ConnectionFailureRecorded<br/>Keep every failure kind"]
+    F -->|Usable connection| A
+    F -->|Claim due recheck| R["ConnectionRecheckInProgress<br/>Same incident, one owner"]
+    R -->|No recovery| F
+    R -->|Usable connection| A
 ```
 
 An ineligible policy does not gain permission from a permissive caller. While the failed destination is awaiting recheck, it fails with cached evidence rather than silently moving to another destination. Once due, that stricter caller may try the original destination again; retrying its authentication is not permission to bypass it.
+
+## Choosing the next member after a failed visit
+
+Suppose A, B and C have room when A starts connecting. Another send takes B's last place. A replies with a temporary
+`421`. Once cleanup finishes, C can serve this send immediately. Waiting for B just because it came second in the first
+list would waste the available connection. If both B and C are now busy, wait for either original registration to gain room.
+A new member D can help a fresh operation. It cannot enter this one.
+
+`MailConnectionRoute.ClusterVisits` owns the original membership and the unvisited identities for one group.
+It removes the chosen identity before preparation. Same-destination setup retries belong to that visit. A qualifying failure
+returns control to the pool for a fresh choice, with the remaining selection budget and the same cancellation signal.
+Each choice records the failure kinds that allowed the current caller to skip a member. That member can still recover before
+the next choice. When all remaining members are excluded, the route records definitive skips in the diagnostics.
+A busy group cannot advance the route.
+
+The [routing model](../../tools/mail-execution/Routing.tla) checks `ChoosesAvailablePeer`, `FiniteMembership`, `OnlyOutagesAdvance`
+and `PinnedSubmission`. [PoolRoutingCapacityTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/failover/PoolRoutingCapacityTest.java)
+holds B in SMTP submission while A fails. `afterSetupFailsCurrentRoomChoosesTheNextOriginalMember` checks C's headers and
+sending allowance with zero and positive waits. `aLaterSelectionWaitsOnlyForOriginalMembersAndHonorsCancellation` keeps B
+and C busy while D joins, then checks cancellation or C's return.
+
+[RoutingConformanceTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/RoutingConformanceTest.java) lets B fill before preparation or during A's greeting. It also replaces B on the same Session before and after the first binding. `RefusalPreserved` checks that a stricter stage still sees an earlier refusal. A new registration can take a fresh send but cannot join the original traversal. [RetiredRouteMembershipTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/RetiredRouteMembershipTest.java) supplies a retained snapshot after every original member retired. Retirement by itself cannot justify contacting another relay.
+
+## When two stages share a cluster
+
+Suppose A and B share a cluster and B has a route to C. A permits continuing after an authentication rejection. B does not. One member refuses credentials and another reports a temporary outage. The final outage alone cannot justify moving to C.
+
+```mermaid
+flowchart LR
+    A[Stage A] --> First[Visit pinned members once]
+    First --> Facts[Keep one cause per kind]
+    Facts --> B{Does B permit all causes?}
+    B -->|Yes| C[Consider C]
+    B -->|No| Stop[Stop before C]
+```
+
+`MailConnectionRoute` keeps a `ConnectionSetupFailure.FailureHistory` per cluster for one pass. A failed visit contributes its own failures and the current destination's restrictions. A permitted skip contributes every kind in the incident snapshot. `PoolCapacity` applies the same test to a read of recovery state. Each stage checks its own policy without taking another turn on the balancer. A fresh pass can reconsider due members. Retained connections keep their existing lifetime and the next email does not inherit the previous pass's failures. Clear the effective Message-ID before moving on, since the next pool can refuse selection before preparing an Email.
+
+An unvisited peer can retire while another member is connecting. Its replacement cannot join, and retirement cannot erase
+an authentication failure the first choice already observed. The next stage still checks its own permissions against that evidence.
+[ConnectionFailoverTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ConnectionFailoverTest.java)
+exercises this in `aDepartingPeerCannotEraseTheAuthenticationFailureSeenByAnEarlierStage`.
 
 ## Monitors and fences
 
 | State/resource | Protection | Work explicitly outside the monitor |
 | --- | --- | --- |
 | Session/Properties ownership and converter retirement | The actual Session Properties monitor; exact Mailer-owned token | Configuration callbacks, pool registration/shutdown, waiting, proxy and network work |
-| Failure, monotonic timestamp, count, observation generation, active recheck | `ConnectionRecovery` monitor | Connection acquisition, waiting, proxy work, cleanup, logging and callbacks |
+| Failure kinds, settled cleanup, timestamp, backoff, generation, recheck owner and notice | `ConnectionRecovery` monitor | Provider exception inspection, connection acquisition, waiting, proxy work, cleanup, logging and callbacks |
 | Captured registrations and route history | Operation's executing path | No global route monitor; pinned selection preserves registration identity |
 | Delegated participant use | Existing `MailSendOperations` lifecycle monitor | Route work executes after admission; no delegation to the participant's executor/observer |
 | Stop actions | Existing `MailSendControl` registration fences | Recheck ownership is released by an idempotent stop registration |
 | Background allocation permission | Generic pool's opt-in allocator gate consults destination prerequisites and recovery state | Refusal defers replenishment before reserving capacity; it is not an allocation error |
 
-An observation captures the current generation and its explicitly supplied visit owner. Independent/background work has no visit owner;
+The recovery state advances the generation when it assigns a due recheck. The visit carries the authority to recheck. Each physical observation captures the current generation when it starts and records its visit owner, if any. Independent/background work has no visit owner;
 it never borrows the active recheck's lifetime. It can publish once, while that generation remains current and its owner remains open.
 Failure leaves the generation open so an overlapping connection can still demonstrate recovery. Success and a deliberate due recheck
 advance the generation. Closing/cancelling a visit retires only its own observations, without discarding independent work in that generation.
@@ -57,9 +102,9 @@ Recovery and the sending scope's lifetime are separate. The visit closes after a
 
 | Event under the recovery monitor | State change | Effect on other observations |
 | --- | --- | --- |
-| Current observation fails | Record failure and time; advance backoff at most once per recheck visit | Keep its generation open for a concurrent success |
+| Current observation fails | Merge its kind and any failed cleanup. Update the time. Advance backoff at most once per recheck visit. | Keep its generation open for a concurrent success |
 | Current observation succeeds | Clear failure/backoff and advance generation | Ignore older results, including late failures |
-| One caller starts a due recheck | Advance generation and assign its visit | Retire earlier connection work; other permitted callers can use failover |
+| One caller starts a due recheck | Keep the incident, advance generation and assign its visit | Older attempts lose publication rights. Their callers still need permission to move on. |
 | Owning visit closes or is cancelled | Fence unfinished observations from that visit | Do not affect a newer generation or replacement visit |
 | Completed, closed-owner or old-generation observation reports | No change | Never resurrect an incident or clear a newer failure |
 | Claim handoff is abandoned | Retire that observation without publishing | Neither outage nor recovery; unrelated observations remain valid |
@@ -82,7 +127,8 @@ sequenceDiagram
     participant S2 as Send two
     participant B as Failover destination
     S1->>R: claim due recheck under monitor
-    R-->>S1: ConnectionRecoveryVisit and observation generation
+    R-->>S1: ConnectionRecoveryVisit
+    S1->>R: Capture current generation for this connection observation
     S1->>A: connect outside monitor
     S2->>R: inspect same failed destination
     R-->>S2: recheck already owned, permitted skip
@@ -93,6 +139,8 @@ sequenceDiagram
 ```
 
 Normal pool-capacity waiting and rate-limit waiting never mark an outage or select a failover destination. Failed acquisition must finish disposal, release unused allowance and retire stop registrations before another candidate starts. A suppressed cleanup failure stops routing rather than claiming successful disposal.
+
+Eligibility can change even when no lease is returned. For example, A is in backoff and B is busy. When A's recheck becomes due, both capacity listeners and callers already waiting for selection must reconsider A. An eligibility signal requests another inspection under the original time budget. Only the winning visit can perform the recheck. A stricter policy that forbids bypassing the recorded failure must give the same answer during capacity observation and routing.
 
 Cancellation/timeout after failed acquisition cleanup also stops routing, but the resulting stop exception retains the caught setup failure and its suppressed cleanup errors. `checkStoppedAfterConnectionFailure` does not call terminal failure translation for a candidate that may be remedied. Otherwise a first failed connection could freeze the operation's failure classification and interfere with later cancellation at a working destination.
 
@@ -105,26 +153,129 @@ uses that same once-only observation. Background connections still use the indep
 
 `MailConnectionRoute` prepares a `ReadyMailSend` or `RoutedMailConnection` outside its connection-failure catch. It catches only the final
 `RoutedConnectionScope.acquireConnection` call. That method owns setup and failed-setup cleanup and has no submission callback.
-The route returns before `ReadyMailSend.sendAndClose` converts MIME or invokes a provider/CustomMailer. No submission-started routing flag is needed,
-including with diagnostics disabled. The common resource scope retains delegated Mailer lifetimes through sending and cleanup.
+The route returns before `ReadyMailSend.sendAndClose` or `MailSendRetryingSubmission` prepares MIME. A failure from the provider or `CustomMailer` cannot return to that catch, even with diagnostics disabled. The [retry continuation](11-mail-send-retries.md#owners-and-boundaries) uses the selected destination and its retained scopes. It can reacquire a transport there without reopening destination selection.
 
 `ConnectionSetupFailure` is internal routing evidence but also a `MailException`. When no route is configured, or its policy forbids continuation, callers can still catch the documented public exception family. The observer and asynchronous completion retain that same failure instance; connection setup does not manufacture a submission receipt.
 
 ## Retained scopes and shutdown
 
+Suppose A reached C via B. While choosing the next connection, `FailoverSharedSends.RetainedRoute` runs the recheck inside the previous scope's `executeWithinOwners`. If a provider on A tries to close B synchronously, the [self-wait guard](02-mailer-lifecycle.md#why-withinoperation-is-a-context-marker) sees B. A new traversal for this batch may reuse existing lifecycle admission on the retained stages. If B has begun draining, the batch can stay on C. An independent send must still obtain its own admission.
+
+The configured Mailer chain is fixed. A batch reconsidering the route starts at the initiator and stops at the stage that supplied its retained connection, or earlier if a stage is draining. Those stages already admitted this batch. The last stage may have selected a separate cluster peer. The route retains that peer too, exactly once.
+
+The batch keeps each visited cluster's original set of registration observers. Between untouched emails, a fresh traversal can reconsider those identities using current room and recovery permission. The first traversal captures the group. On later visits the pool makes a single choice among eligible original members with room. A replacement with the same Session belongs to a later send. See `retainedBatchRechecksBothRoomAndPermissionAcrossTheOriginalCluster` and `reusingAPeersSessionCannotBringItsReplacementIntoAnExistingBatch`.
+
+If A is full, or another sender wins the place after selection, the batch can stay on C and reconsider A between later
+emails. It can finish entirely on C. Both selection and borrowing skip waiting for another borrower. A free place can
+still take time to open or validate. A due recheck permits trying A. Contention alone leaves backoff and incident history unchanged.
+
+After setup and temporary visits finish, `MailConnectionRoute.checkProposedRoute` checks the path that would carry
+the next email. Suppose email one went through A → B → C.
+
+| Next connection | Whose permission does the batch need? |
+| --- | --- |
+| Keep C | A and B, even when A is busy, B is draining or both refer to the same cluster. |
+| Switch to B | A. A new refusal at A can rule out B even when B connected successfully. |
+| Switch to A | Neither. This route bypasses no earlier stage. |
+
+When keeping C, A and B make separate decisions. Suppose both stop on an authentication refusal and
+the two stages use separate pools. A passes its check. Before B checks, another sender reports a refusal.
+
+| Which stage refused? | Current decision | Next decision if the incident persists |
+| --- | --- | --- |
+| [A, after its check](../../modules/simple-java-mail/src/test/resources/mail-execution/retained-pool-after-a.json) | Send email two on C. | Stop before reading email three. |
+| [B, before its check](../../modules/simple-java-mail/src/test/resources/mail-execution/retained-pool-before-b.json) | Stop before reading email two. | The batch has ended. |
+
+The model covers one handoff. The Java replay offers a third email to verify that the late refusal is still binding.
+If A and B share a registration, B checks the evidence available to it under its own policy.
+
+Direct stages check their own incident. Pooled stages combine the original members’ current incidents with evidence
+seen during this pass. A departing peer cannot erase a refusal, and a later outage cannot obscure an unresolved cleanup
+failure. These checks do no selection or connection work. [Replay a refusal while keeping C](../../modules/simple-java-mail/src/test/resources/mail-execution/retained-pool-refusal.json).
+
+If A refuses bypass before its check, the route [returns the unused B](../../modules/simple-java-mail/src/test/resources/mail-execution/retained-pool-switch-refused.json)
+and the batch closes C. A cleanup error stays suppressed on the refusal. If A’s incident arrives
+[while C is being released](../../modules/simple-java-mail/src/test/resources/mail-execution/retained-pool-switch-late.json),
+it belongs to the next routing decision. Each stage has its own check. There is no lock across Mailers or provider work.
+
+[RetainedPoolProgressTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/failover/RetainedPoolProgressTest.java)
+puts two batches on each other's preferred relays. [RetainedPoolJoinTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/RetainedPoolJoinTest.java)
+places a competing borrower between selection and claim.
+[RetiredRouteMembershipTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/RetiredRouteMembershipTest.java)
+checks the same busy recheck with and without permission to bypass a prior refusal.
+
+When A recovers, `RetainedRoute` makes A the connection owed to outer cleanup before closing C. Even a failed close leaves A accounted for. The next `iterator.next()` waits for C's cleanup and another stop check. This leaves B protected while C's lease can already be serving another borrower.
+
+```mermaid
+sequenceDiagram
+    participant Batch as Retained batch
+    participant A as Primary A
+    participant B as Intermediate B
+    participant C as Previous lease C
+    participant Other as Another borrower
+    Batch->>A: Try selection and borrowing between emails
+    alt No room or a lost place
+        Batch->>A: Check original members and A’s policy
+        Batch->>B: Check original members and B’s policy
+        alt Both permit the route and no stop
+            Batch->>C: Read and send the next email
+        else Stop or refusal
+            Batch->>C: Release and leave the next email unread
+        end
+    else Usable B
+        Batch->>A: Check permission to bypass A
+        alt A refuses or a stop wins
+            Batch->>B: Return the candidate
+            Batch->>C: Close the original scope without reading
+        else A permits the route
+            Batch->>Batch: Adopt B
+            Batch->>C: Retire the previous scope
+            Batch->>B: Continue only if cleanup succeeds and the batch is live
+        end
+    else Usable A
+    Batch->>Batch: Take responsibility for A
+    Batch->>C: Retire old cancellation and release
+    C-->>Other: Available after a healthy return
+    C-->>Batch: Finish retiring the old scope
+    alt Cleanup failed or stop observed
+        Batch->>A: Settle A and leave the next email unread
+    else Ready to continue
+        Batch->>Batch: Read the next email
+        Batch->>A: Submit on A
+    end
+    end
+```
+
+[BatchSwitchTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/BatchSwitchTest.java) pauses both sides of the pool return. Another caller finds A occupied and can borrow the same physical C after release. A late cancellation must leave that borrower connected. [ConnectionFailoverTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ConnectionFailoverTest.java) exercises direct and pooled routes in `primaryRecoveryStillOwnsTheRetainedConnectionWhileChoosingTheNextRoute` and `eachAdmittedParticipantDrainsTheRestOfTheRetainedBatch`.
+
 One live Mailer owns each Session and its Properties object. Construction claims it before installing destination-specific configuration; a second constructor is rejected, including cross-factory use and distinct Sessions sharing Properties. Graceful shutdown holds ownership through admitted work and pool disposal, then retires only that Mailer's token/converter. Failed cleanup retains the guard. The [pool ownership page](06-pool-claims-and-leases.md#session-ownership-before-registration) and migration notes cover independent Sessions and reuse after completed shutdown.
 
-`FailoverSharedSends` preserves one lazy iterator. Between completed email/observer boundaries it may acquire a recovered earlier destination before releasing its current eligible connection. A failed recheck may retain the current one. `withOpenConnection` resolves the initial destination and then stays pinned; its application callback runs once.
+`FailoverSharedSends` preserves one lazy iterator. The first `hasNext()` precedes acquisition. Once a connection is retained, `next()`, observer handoff and every subsequent `hasNext()` run inside `executeWithinOwners`. A source calling blocking `close()` on any retained Mailer encounters the same self-wait guard as a send observer. Check the control before each source call. Between completed email/observer boundaries it may acquire a recovered earlier destination before releasing its current eligible connection. A failed recheck may retain the current one. `withOpenConnection` resolves the initial destination and then stays pinned; its application callback runs once.
 
 With failover configured and the batch module available, these scopes retain a selected pool lease and count against capacity until release/invalidation. Without that module, they own a direct connection. Without failover, the existing simple-batch/callback path remains dedicated and non-pooled. Application work, rate waits and inline observers can therefore keep a failover scope's lease occupied; a nested send cannot borrow from the same exhausted pool until the scope releases it.
 
-Connection wrappers are execution-confined, not independently thread-safe: only the owning execution sends and closes them. `ScopedMailSender` checks callback-thread identity before accessing its active flag or invoking the delegate. It rejects cross-thread use, and its `finally`-managed scope ends before connection cleanup, including when the callback throws. Both ordinary and failover callbacks use this guard. Cancellation can abort the underlying socket concurrently; it does not invoke wrapper cleanup or release a lease. No monitor spans the send or callback to enforce this boundary.
+Connection wrappers are execution-confined, not independently thread-safe: only the owning execution sends and closes them. `ScopedMailSender` checks callback-thread identity before reading the delegate. Clearing that reference in `finally` ends access and releases the sender's reference to the route before cleanup, including when the callback throws. Both ordinary and failover callbacks use this guard. Cancellation can abort the underlying socket concurrently and invalidate the lease. The owning thread still finishes wrapper cleanup and waits for disposal. No monitor spans the send or callback to enforce this boundary.
 
-A retained transport remembers send failures to decide whether its lease needs invalidation. That is separate from exception propagation: if a callback catches a send failure and returns normally, a later cleanup failure still fails the scope. If an exception escapes the callback, try-with-resources preserves it and attaches cleanup failure to that escaping exception, not to a previously handled send failure.
+Lease health and exception propagation answer different questions. If a callback catches a send failure and returns normally, a later cleanup failure still fails the scope. If an exception escapes the callback, try-with-resources preserves it and attaches cleanup failure to that escaping exception.
+
+**Can the next borrower use this lease?** Say the callback catches a provider failure and then an unsupported exact email. [AcquiredMailTransport](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/util/AcquiredMailTransport.java) remembers that the lease must be discarded. A later local error or success cannot reverse that decision. A compatibility refusal alone leaves a healthy lease reusable.
+
+Each send uses the [control for its scope](05-stop-registration.md). A batch shares one control across emails. A pinned callback gives each email its own. Check a local preparation failure against that invocation's identity while handling it. [LeaseHealthTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/LeaseHealthTest.java) checks what the next borrower actually receives in both failure orders.
+
+A physical abort consumes the lease immediately, even when the provider subsequently confirms acceptance.
+The next call on that pinned sender fails before preparation. Once the callback exits, an independent send
+can claim a fresh transport. A deadline on the previous email must never cause a later borrower to try the
+aborted transport, record a false outage and skip a healthy primary. See [the two-relay example](06-pool-claims-and-leases.md#a-late-deadline-on-a-pinned-email).
 
 Participants admit delegated use through existing lifecycle scopes. The same-thread execution-owner stack includes delegated owners so closing a participant from its own callback fails rather than waiting on itself. Borrowed Mailers are not closed by the initiator; privately constructed named Mailers are. No monitor spans application callbacks or another Mailer's drain.
 
 ## Evidence and limits
+
+[RecoveryConformanceTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/RecoveryConformanceTest.java) allows either claimant to take the due visit but requires exactly one winner. A physical setup failure stays private until the claim settles. [ClusterProgressTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ClusterProgressTest.java) sends through another cluster while validation blocks and advances a waiting selector’s recheck without returning a connection.
+
+[SelectorRecoveryJoinTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/SelectorRecoveryJoinTest.java) leaves the other connection leased throughout. It retires a listener before or after the recovery deadline and checks that the selector still wakes. If the first owner gives up its due visit, another selector needs the withdrawal signal. The test waits for its subscription to return before releasing the first owner.
+
+[RetainedScopeTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/RetainedScopeTest.java) covers two messages. If closing the previous connection fails after acquiring its replacement, the operation must still close the replacement. Its failure is suppressed on the first failure. The [disposal scenario](../../modules/simple-java-mail/src/test/resources/mail-execution/retained-disposal-failure.json) also requires the second email to remain unread. An open callback keeps its original connection even when the primary recovers.
 
 - `SelectedMailerPreparationTest` controls A-only invocation selecting B, selected templates and executor preparation.
 - `ConnectionRecoveryTest.onlyOneDueRecheckRunsAndItsCancellationFencesLateResults` uses a deterministic clock and stale observation, not timing thresholds.
@@ -143,7 +294,7 @@ Participants admit delegated use through existing lifecycle scopes. The same-thr
 - `ScopedMailSenderTest` checks both send methods, receipt identity, owner-thread access and scope expiry. `ConnectionFailoverTest.openConnectionRejectsForeignAndEscapedSenderCallsBeforeAnySendWork` checks ordinary and failover callbacks, including invalidation before physical cleanup; its throwing-callback regression preserves the original exception.
 - The retained-callback cleanup regressions cover direct and pooled failover, caught send failures followed by normal return or another send, and cleanup suppression on the exact escaping callback/send exception.
 - `SmtpConnectionFailoverWireTest` uses local SMTP sockets for greeting loss, temporary setup rejection and mandatory-STARTTLS stopping.
-- Upstream `BackgroundAllocationGateTest` and `ConnectionObservationTest` exercise the unpublished local hook changes. Their release gate remains separate.
+- The upstream tests cover background allocation gating and physical connection observations. [BackgroundAllocationGateTest](https://github.com/bbottema/generic-object-pool/blob/2.9.0/src/test/java/org/bbottema/genericobjectpool/BackgroundAllocationGateTest.java), [ConnectionObservationTest](https://github.com/simple-java-mail/smtp-connection-pool/blob/5.2.0/smtp-connection-pool/src/test/java/org/simplejavamail/smtpconnectionpool/ConnectionObservationTest.java).
 
 These controlled interleavings are not a proof against every application/provider deadlock. Full verification results belong in the implementation plan, not inferred from these diagrams.
 
@@ -155,4 +306,38 @@ The shared [resource-layer infographic](inside-a-mail-send.md) remains accurate 
 
 [Mail-send retries](11-mail-send-retries.md) may replay a safely refused temporary whole-envelope attempt on the already selected registration.
 They never reopen this route, apply another destination's templates, or weaken the no-failover-after-provider-entry boundary. Partial or uncertain
-acceptance and failed cleanup remain terminal. Dedicated scopes remain dedicated unless connection failover itself selected a pooled route.
+acceptance and failed cleanup remain terminal. If a provider exits with an undeclared checked failure after
+entry, a retained sender refuses further submissions on that connection. A later borrower needs a fresh
+connection. No outage is inferred from that failure. Dedicated scopes remain dedicated unless connection
+failover itself selected a pooled route.
+
+## Reading capacity during recovery
+
+`ConnectionRecovery.evaluate` gives inspection, pool selection and the final claim one interpretation of the current incident. Readiness is a snapshot. Only `openVisit` can recheck that decision and claim a due visit under the recovery monitor. Publish changes after leaving the monitor so a waiting selector or dispatcher can re-enter safely.
+
+| Decision | Inspect capacity | Select or claim a connection |
+| --- | --- | --- |
+| Ready | Count this member if its pool has room | Eligible for selection. Claim a due recheck only when opening a visit. |
+| Skip | Check other eligible members | Retain the reason so a later stage can apply its own policy. |
+| Blocked by policy | Report unavailable | Explain the caller’s restriction with the original failure. |
+| Blocked by cleanup | Report unavailable | Explain why cleanup prevents continuing, even if policy allows the incident. |
+
+The eligibility snapshot derives these answers from the incident and the failure blocking this caller. The observation claims its right to publish once, under the recovery monitor, before recording either success or failure.
+
+The incident supplies the failure time and backoff count. The caller's policy determines the recheck interval, so two routes can derive different deadlines from the same incident. A finite delay of `Long.MAX_VALUE` nanoseconds still counts down. When another operation holds the recheck there is no alarm to arm. Its release signals a fresh inspection.
+
+`recordFailedConnection` determines whether disposal completed before taking the recovery monitor. `eligibility` reads that fact and applies the current caller’s authentication and certificate permissions to all recorded failure kinds. The original cause stays available for reporting. Neither the recovery monitor nor a shared pool selector needs to walk the provider’s exception chain. An incomplete disposal blocks the failing send and a subsequent lookup while that failure remains cached. `ConnectionFailoverTest.incompleteDisposalStopsRoutingAndRetainsTheSuppressedFailure` checks both sends with direct and pooled transports.
+
+**Overlapping failures.** Suppose one send waits for the greeting. A second connection reports an authentication rejection and a third caller takes the due recheck. The first send finally gets a temporary refusal. It cannot change the incident because the recheck advanced the generation. Before switching relays, it must still apply its own policy to the rejection. [The late-greeting replay](../../modules/simple-java-mail/src/test/resources/mail-execution/incident-late.json) holds that reply open and checks whether the alternative actually received mail.
+
+Each incident keeps one cause per kind, the most recent failure and any unresolved cleanup. An outage cannot erase an earlier rejection in either order. The clock determines when the primary can be tried. A current usable connection clears all restrictions for future visits. A [cluster already traversed](#when-two-stages-share-a-cluster) keeps its own evidence through the rest of that pass. See the [four failover models](../../tools/mail-execution/README.md#failure-evidence-and-retained-ownership).
+
+[PoolCapacity](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/PoolCapacity.java) reads each member's recovery facts using the invoking policy. A due recheck can make a member eligible again. Only a sending operation may take the recheck. A listener's earliest eligibility alarm requests a fresh inspection and performs no network work.
+
+[PoolCapacityWatch](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/PoolCapacityWatch.java) follows the primary even if the last fallback pool disappears between inspection and subscription. It keeps the configured route subscribed for its lifetime. A failed check after a route change retains the earliest observed recovery alarm. A fresh snapshot reconciles the additional member subscriptions. A listener can then learn that the primary is ready without an application wake-up.
+
+Each recovery observation keeps the recheck deadline on its destination's monotonic clock. Both a waiting selector and a listener use the time remaining **after** inspecting the other destinations. If the recheck is already due, request a fresh inspection immediately. An operation that already owns the recheck signals its completion instead.
+
+[PoolCapacityWatchTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/PoolCapacityWatchTest.java) closes a fallback during subscription, advances the primary's clock during the second snapshot and checks that selection can inspect membership without calling the application's Session properties.
+
+Ordinary acquisition waits when the eligible group is full. A batch already holding a connection can keep using it. A full pool alone cannot authorize a new failover stage. A skipped group can lead to the next stage only under the existing failure rules. The same guard keeps a permissive caller's authentication or certificate choice from granting another caller permission to continue. Earlier retained selections preserve their original identities.

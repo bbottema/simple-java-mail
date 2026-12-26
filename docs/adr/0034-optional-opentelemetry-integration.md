@@ -206,6 +206,8 @@ delivered progress callbacks into intervals. Put the existing primary failure lo
 when it falls inside a measured boundary; omit it for success or unknown attribution. Secondary cleanup failures must not replace it.
 These attributes do not become metric labels or appear on submission children.
 
+If timing fails, finish the span, release the active-send count and count the send using its actual result. Omit an unavailable duration from the histogram. A measured zero still belongs in it.
+
 Provide duration histogram bucket advice in seconds, using the established
 [OpenTelemetry HTTP duration scale](https://opentelemetry.io/docs/specs/semconv/http/http-metrics/) from 5 ms through 10 s and extending it
 with 30, 60, 120 and 300 seconds for SMTP setup and local rate/retry waits. This supplies useful sub-second resolution without a new public

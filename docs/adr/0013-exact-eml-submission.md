@@ -116,6 +116,8 @@ The source-strategy rationale is an architectural interpretation of the checked-
 
 ## Input and transport boundaries
 
+[Finalizing a full rehearsal for a queue](0046-finalizing-mail-for-queued-submission.md) is a separate creation path. It can finish the last line of a composed message before establishing exact content and rejects unsafe outbound headers. The direct exact builder still requires complete input and preserves every supplied header.
+
 Envelope choices can be cleared without rewriting authoritative content. Clearing recipients requires a new explicit envelope before building;
 clearing the sender restores the existing provider fallback, not an empty SMTP reverse path. Structural ownership follows
 [ADR 0036](0036-structural-message-snapshots-and-borrowed-content.md).

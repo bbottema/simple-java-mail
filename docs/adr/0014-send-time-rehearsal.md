@@ -73,11 +73,15 @@ continues owning the templates and copied delivery choices; [ADR 0013](0013-exac
 
 ### Recipient addresses in a rehearsal (accepted 1 November 2026)
 
+The [address-family clarification](0046-finalizing-mail-for-queued-submission.md#preserve-the-type-of-a-destination-15-december-2026) keeps non-SMTP destinations visible in the address-only preview. Asking for an SMTP delivery envelope requires an SMTP list, including after restoring a saved rehearsal.
+
 The rehearsal's recipient list shows the addresses this Mailer would pass to the mail transport, in order. Under the 11 November header
 authority clarification above, both ordinary recipient conveniences and explicit generic To/Cc/Bcc setters use typed interpretation and
 expand group members. The earlier raw-header route could retain a group as one planned entry. If override receivers are supplied, the list
 shows those instead of the recipients from the message headers. The returned list
 cannot be changed.
+
+Keep `getEnvelopeRecipients()` for an address-only view. For [queue finalization](0046-finalizing-mail-for-queued-submission.md), use `getDeliveryEnvelope().getRecipients()` as the single typed view of each prepared address and its notification preference in that same order. Take the preference from the transport envelope. Two occurrences can have the same address with different settings, so matching by address alone would lose information. Display names, header roles and certificates stay with the effective message.
 
 Document this existing behavior without adding group expansion to the getter or changing preparation and sending. Rehearsal describes local
 preparation before the transport handles those addresses. Explicit support for preserving named RFC groups remains separate research under
@@ -120,7 +124,7 @@ Rehearsal does not acquire a Transport or pool lease, start a proxy, call a Cust
 
 For composed messages, a later send prepares again: dates, boundaries, Message-IDs and cryptographic output can differ. A rehearsal through this Mailer is not a frozen reservation of a pooled Session or future server transaction. The snapshot's envelope sender is the explicit override, or absent when a provider will derive its default. Do not claim it has predicted every provider choice.
 
-For exact Email, governance and security processing are intentionally bypassed. Both rehearsal modes expose the unchanged authoritative bytes; full mode adds the raw-size check. The normal exact source has no generated Message-ID to propagate. This exception follows source authority in ADR 0013 rather than weakening composed-message preparation.
+For exact Email, ordinary templates and outgoing protection are bypassed. Applicable locks remain binding. Both rehearsal modes expose the unchanged authoritative bytes. Full mode adds the raw-size check. The normal exact source has no generated Message-ID to propagate. This exception follows source authority in ADR 0013.
 
 The snapshot copies its byte array and recipient list, and its effective Email is the detached prepared view described by [MailRehearsal](../../modules/core-module/src/main/java/org/simplejavamail/api/mailer/MailRehearsal.java). It is not a promise to deep-copy arbitrary attachment/data-source resources or to make a later send byte-identical. Callers requiring an authoritative replay artifact can deliberately use exact EML construction with explicit envelope choices.
 

@@ -13,9 +13,13 @@ Ordinary Angus `SMTPTransport.close()` is not a reliable abort mechanism: the se
 
 ## Decision
 
-Expose `MailSend<T>` with two independent operations: `getCompletion()` creates a detached future view, and `requestCancellation()` records an idempotent stop request. Mutating a completion view cannot change the actual send. Neither a cancellation request nor deadline expiry is an acknowledgement that SMTP work has finished or that the message was unsent.
+Expose `MailSend<T>` with two independent operations: `getCompletion()` creates a detached future view, and `requestCancellation()` records an idempotent stop request. Mutating a completion view cannot change the actual send. Release the handle’s cancellation action on its first use or before publishing completion. A caller retaining the result should not keep the send control and Mailer alive through that action. Neither a cancellation request nor deadline expiry is an acknowledgement that SMTP work has finished or that the message was unsent.
 
 Use one control with monotonic elapsed-time accounting from preparation through admission, queueing, pool acquisition and transport cleanup. The total-send timeout is disabled by default. The first stop reason wins, and an already observed failure is frozen before cleanup so later expiry cannot relabel it. Simple batches share one budget and pause it around per-email observer notification/handoff. Open-connection setup and each scoped send have separate budgets; arbitrary application gaps and final scope cleanup have no send deadline.
+
+An ordinary sender may alternate between waiting for a pooled connection and waiting for sending allowance. Both intervals
+count towards the same send deadline. [The pool timeout](0015-execution-views-and-transport-pooling.md#how-pool-time-counts) counts only the time spent on pool work.
+If the send deadline expires during either wait, withdraw the pending request even if pool time remains.
 
 Separate deadline signalling from terminal reporting. A lazy deadline worker invokes short internal stop actions, while a separate completion worker retires unstarted operations and runs their terminal reporting. Running operations unwind and finish on their execution thread. This keeps a slow observer or future continuation from holding up unrelated deadline signals. A cancelled wrapper remaining in an external executor becomes inert and releases its captured work.
 
@@ -23,16 +27,37 @@ Discover physical-abort support through the provider lifecycle SPI. For compatib
 
 Carry cancellation and the remaining budget into pool claims. Fence acquisition handlers before handoff, and bind abort authority to the exclusive lease generation. Fence/detach stop registrations before successful reuse; invalidate an aborted lease and await invalidated disposal on the ordinary send cleanup path before publishing its terminal outcome. A late handle cannot abort a new borrower.
 
+The [physical pool callback decision](0047-predictable-mail-execution.md#shutdown-inside-physical-pool-work) of 22 December 2026
+also covers invocation of a pooled abort action. Enter and leave the protection on the thread that actually calls the action.
+Keep its prompt-return obligation and the separate disposal acknowledgement. Neither the cancellation requester nor the
+deadline worker acquires the send's right to use the connection.
+
+The lease owner must still be able to finish handoff if registration immediately fires a pending stop and
+disposal finishes first. Each email on a pinned pooled connection binds its own stop control to the same
+lease generation. An abort permanently ends that lease's right to serve another email, even when SMTP
+acceptance wins the race for the current result. Keep the receipt and retire the connection. An independent
+send can then obtain a fresh connection without treating the local abort as an outage at the relay.
+
 Preserve protocol facts independently of the stop reason. If the final commit may have reached SMTP but its reply was lost, report unknown acceptance and duplicate risk. Preserve observed acceptance when cancellation arrives during later cleanup. Socket closure is not an SMTP rollback.
+
+Check for an outstanding stop after adapter selection, immediately before committing the sending allowance and entering submission. Apply the same rule with unlimited sending, on retries and for custom senders. A cancellation or deadline that wins here prevents this invocation. Keep any [earlier refusal](0011-transport-neutral-submission-outcomes.md#receipt-authority-across-retries-accepted-29-october-2026) on both the stop exception and the outcome.
+
+Under [ADR 0047](0047-predictable-mail-execution.md#3-finish-the-decision-before-acting-on-it), cancellation and the deadline follow one logical operation. A late alarm, completed pool check or executor handoff must identify its own turn or visit. It can release what it still owns, but cannot revive a stopped send, withdraw a successor or overwrite a terminal result. Withdrawing an unspent callback grant ends that admission request. A send that has consumed it has its own cancellation and cleanup obligations.
+
+When a stop wins during validation, adapter lookup or a custom callback, a propagated mail failure can concern a different email. Even a cancellation or timeout from a nested send belongs to that other send. Use the current attempt’s evidence when constructing the stop exception and retain the original failure as its cause. Preserve an existing stop exception unchanged only when this control issued it. A provider that began submitting this email can still supply its receipt through a failure.
 
 The [independent-cleanup clarification](0011-transport-neutral-submission-outcomes.md#independent-cleanup-after-a-late-stop-accepted-1-november-2026)
 under [#726](https://github.com/bbottema/simple-java-mail/issues/726) keeps unrelated close/release failures visible after a late stop while
 retaining the already accepted receipt. Only the owning provider can establish an expected physical-abort socket-close consequence.
 
 Accepted 20 October 2026: timeout and cancellation remain meaningful subclasses of core `MailException`, classified as `TIMEOUT` and
-`CANCELLED`. Optional receipts are read on the common root, so stop translation retains facts from every library-owned failure without a
-`MailSendException`-specific cast. Translation does not relabel programmer errors or application callback RuntimeExceptions merely because
+`CANCELLED`. Once the send owner establishes that a failure describes this email, stop translation can read its optional receipt on the
+common root without a `MailSendException`-specific cast. Translation does not relabel programmer errors or application callback RuntimeExceptions merely because
 a stop request races their propagation. Existing first-failure, cleanup and physical-stop ordering remain binding.
+
+### When the send deadline ends an admission wait
+
+A slow deadline scheduler must not turn a send timeout into a queue rejection. Recheck elapsed time before counting a queue wait timeout. Report the winning stop reason and leave the queue timeout counter unchanged when the send deadline expires. A stopped task may still occupy [a place pending reporting](0016-bounded-async-admission-and-shutdown.md#when-a-stopped-send-gives-back-its-place). Keep notification and future completion off the deadline thread.
 
 ### Lazy simple-batch source boundaries (accepted 1 November 2026)
 
@@ -65,6 +90,8 @@ or aggregate batch receipt is introduced.
 Future-only cancellation and ordinary transport close were explicitly investigated and found insufficient in #726. The issue initially required an upstream hook if no safe provider integration could be demonstrated; the accepted managed socket-factory integration resolved that gate without an Angus patch. Replacing Angus with a wholly separate SMTP client was unnecessary to obtain this capability; that is an architectural inference, not a documented rejected proposal.
 
 Caller-owned Sessions, custom socket factories, alternate providers and `CustomMailer` do not automatically acquire physical-abort support. Unsupported sending integrations retain untimed sending with cooperative cancellation but reject a configured total deadline before sending; logging-only mode is exempt. Timed pooled routing must validate every Session it could select, including subsequent registrations into that cluster.
+
+Check provider capabilities outside shared pool bookkeeping. A slow provider for one customer must leave unrelated customers free to claim connections. If a member joins, leaves or reuses a Session during validation, recheck the current membership before authorizing a timed claim. A member joining an already checked cluster must pass the same check before becoming selectable. Keep the Session with its current owner during each check. These checks do not borrow a connection, consume sending allowance or start a recovery visit.
 
 The [managed custom-factory handling](../concurrency/07-angus-transport-abort.md) keeps that boundary. Owned custom-factory Sessions
 disable omitted fallback and close a connected socket on a failed TLS handoff, but those decorators do not manufacture abort support.

@@ -112,3 +112,11 @@ Use the concurrency guides for the mechanics within the five responsibility ring
 - Retry coordination owns pending work in the execution layer. A previous refusal receipt stays with the attempt until another provider invocation begins. [Retry ownership and receipt propagation](11-mail-send-retries.md#intermediate-versus-terminal-failure)
 - The telemetry SDK belongs to the application. Its context scopes follow execution turns and retire before work leaves the turn. [Telemetry ownership](13-mail-send-telemetry.md#context-boundaries)
 - Managed authenticated SOCKS setup claims the physical socket within the existing connection and provider layers. [Socket ownership](14-authenticated-socks-bridge.md)
+
+### Capacity and dispatch
+
+The [capacity listener](15-capacity-listeners.md) invites application work before the send enters the picture. Admission and reserved places stay in layer 02. Choosing a pool with room stays in layer 04. The [individual outcome](01-send-operation.md) is another view of the existing terminal decision. The five-layer overview retains the same workers, leases and reporting responsibilities.
+
+The shared listener watch and its callback workers can inspect a route before any email exists. A waiting caller can reclaim an expired place within admission. Neither operation acquires a transport or adds a send layer. The [execution hierarchy](README.md#execution-hierarchy) follows one operation through the existing rings. The [resource ownership graph](README.md#resource-ownership-graph) shows where several operations meet, and the [handoff diagram](README.md#capacity-and-execution-handoffs) follows listener requests.
+
+The [failed-check wait](15-capacity-listeners.md#what-can-wake-a-handler) belongs to that listener. [Worker-start recovery](03-executor-admission.md#when-a-worker-cannot-start) stays inside execution and control. Both use the existing resource layers. The diagram still shows one terminal result per reached email.

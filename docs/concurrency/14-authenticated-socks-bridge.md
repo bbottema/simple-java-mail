@@ -54,3 +54,7 @@ Supplied Sessions and opaque factories retain their existing physical-abort and 
 - [Unsupported provider](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/AuthenticatedSocksUnsupportedProviderTest.java): useful rejection before transport/factory/network effects or Session mutation.
 
 These controls describe specific contracts and interleavings. They do not promise bounded completion for arbitrary native DNS, application callbacks or opaque custom socket code.
+
+## Capacity inspection
+
+A [pool availability signal](06-pool-claims-and-leases.md#before-a-claim) can refer to an unused allocation slot. It does not construct an authenticated socket, negotiate a tunnel or change the foreground-only rule. Only the eventual physical setup can supply an abortable socket.

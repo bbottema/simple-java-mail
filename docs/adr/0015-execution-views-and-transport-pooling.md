@@ -4,6 +4,8 @@
 - Decision recorded: 2026-09-16; not the original decision date
 - Applies to: `codex/10.0.0`, including unreleased execution views
 - Implementation status: Existing pooling architecture and implemented, unreleased 10.0.0 API
+- Amendment accepted 2026-12-23: [How pool time counts](#how-pool-time-counts) when a sender has to regain its allowance. Implemented under [#989](https://github.com/bbottema/simple-java-mail/issues/989).
+- Amendment: [ADR 0047](0047-predictable-mail-execution.md) (2026-12-16) clarifies listener ownership and selection between visits.
 
 ## Context
 
@@ -17,7 +19,7 @@ Retire unstarted standalone work after an executor scheduling Error without chan
 
 ## Decision
 
-Require `mailer.sync()` or `mailer.async()` at the operation call. Both are cached immutable views of one owning `MailerImpl`. A single synchronous send returns its `MailSubmissionReceipt`; an asynchronous send returns `MailSend<MailSubmissionReceipt>`. A caller interested only in completion may ignore the receipt. Remove the Mailer-wide async default, boolean-mode overloads and separate receipt-specific families without deprecated forwarding aliases.
+Require `mailer.sync()` or `mailer.async()` at the operation call. Both are cached immutable views of one owning `MailerImpl`. A single synchronous send returns its `MailSubmissionReceipt`. An asynchronous send returns a `MailSubmission`, a `MailSend<MailSubmissionReceipt>` with a [detached outcome for that email](0012-terminal-send-observation.md#an-individual-asynchronous-send-owns-its-outcome-accepted-14-december-2026). A caller interested only in completion may ignore the receipt. Remove the Mailer-wide async default, boolean-mode overloads and separate receipt-specific families without deprecated forwarding aliases.
 
 Keep simple batches lazy, sequential and first-failure-stopping. Their return values describe batch completion, not an accumulated receipt history. The scoped `MailSender` remains synchronous and uses the same receipt-returning `sendMail(Email)` vocabulary as the synchronous view. Callers may ignore its receipt; a separate receipt-specific send method adds no behavior. Views delegate to the existing preparation, admission, control, outcome and cleanup machinery, preserving receipt identity and failure behavior.
 
@@ -74,6 +76,30 @@ The standalone shutdown clarification accepted on 22 October 2026 extends [ADR 0
 to this facade: expose detached views of authoritative cleanup and reject blocking close from its own operations or workers before initiating
 shutdown. The released shared-handle identity changes deliberately; graceful draining, forced escalation and borrowed-executor ownership remain.
 Implementation and delivery are tracked by [#826](https://github.com/bbottema/simple-java-mail/issues/826) and [#827](https://github.com/bbottema/simple-java-mail/issues/827).
+
+### Ownership of physical pool work (accepted 22 December 2026)
+
+A connection can be created before the first send and disposed of after its last borrower has gone. Its physical lifetime
+belongs to the exact pool registration, including the time between removal from selection and final disposal. The send
+owns its lease and keeps its participating Mailers alive through required cleanup. A later borrower acquires its own rights.
+
+Generic Object Pool owns maintenance, allocation and disposal. Both workers must start successfully before eager allocation
+can begin. A failed launch releases any worker already started. Once shutdown is visible, the pool owes callers a completion
+with a live producer through the final disposal. A failure to create another thread cannot strand cleanup. Clustered Object
+Pool carries worker creation settings into each pool and includes retiring registrations in aggregate shutdown. SMTP
+Connection Pool owns provider setup, reuse checks, physical abort capability and transport closure. A failure before
+handoff leaves cleanup with the layer that still owns the resource. Throwing from a callback cannot discharge that duty.
+
+A registration has one initializer, even if a factory calls back on its own thread. When a later claimant finishes an
+interrupted registration, it owes the same capacity signal or removal of the failed entry. Replacing a registration
+under the same key gives the new registration a separate lifetime.
+
+The batch module identifies when the current thread is doing physical work for an SJM pool. This includes publishing
+the registration and starting its workers, the foreground claim, maintenance, provider cleanup and physical abort
+on a cancellation thread. Use the registration's provider class
+loader for maintenance and skip inheritance of application thread-local state. Keep send admission, credentials, progress
+and callback execution separate. In particular, a maintenance callback grants no right to enter a draining Mailer.
+The [blocking-close rule](0047-predictable-mail-execution.md#shutdown-inside-physical-pool-work) belongs to the SJM lifecycle owners.
 
 ### Explicit executor tuning (accepted 19 October 2026)
 
@@ -222,3 +248,33 @@ ADR 0039 supplies shared selection for partial Mailer cluster settings over reso
 This section records the former bridge's capacity model. [ADR 0043](0043-direct-authenticated-socks-sockets.md) supersedes it on 2026-11-06 by removing setup workers and forwarding entirely. Direct authenticated sockets retain foreground-only acquisition, ordinary pool/retained transport ownership and the existing application-executor boundaries.
 
 Application send workers, transport-pool leases and the authenticated SOCKS adapter's setup workers remain separate resource layers. An established tunnel does not retain a bridge setup worker; it transfers forwarding and final cleanup to its own lifetime under [ADR 0010](0010-authenticated-socks-bridge.md#setup-capacity-is-separate-from-established-forwarding-accepted-29-october-2026). This permits new setup while existing pooled or dedicated retained connections stay open. Simultaneous unfinished proxy setups have bounded admission, and ordinary refusal affects only the new peer. It adds no public tuning setting and does not change execution views, pool sizing, retained-scope behavior, client timeout authority or the existing established-write limitation. [#921](https://github.com/bbottema/simple-java-mail/issues/921) tracks the correction for unreleased 10.0.0.
+
+## Admission and pool capacity
+
+[ADR 0045](0045-capacity-signals-for-pull-based-dispatch.md#expose-capacity-through-a-view-on-the-running-mailer) groups live checks and listener registration under the cached `mailer.capacity()` view. It shares the initiating Mailer's resources and lifetime with `sync()` and `async()`. The batch module reports whether an eligible pool can accept a claim. Only the actual send advances load balancing and acquires the selected connection. If a selected registration retires before its allowance can be bound, report a capacity failure. A replacement using the same Session cannot supply the original registration’s allowance, and retirement gives no evidence that the relay failed. A direct reservation belongs to `mailer.async().sendReservation()` and works without pooling.
+
+When a connection returns, borrowers compete for it. A sender waiting for rate allowance cannot reserve the next opening.
+[ADR 0047](0047-predictable-mail-execution.md#progress-when-borrowing-a-connection) explains when a waiting borrower must make progress.
+
+Each listener registration belongs to that Mailer and names one callback. A supplied send executor still owns its admission policy. A pooled Mailer using it can signal room in the pool without promising the executor will accept a task. When routing needs another member, retain the original membership and ask the pool to choose using current room. Pin the choice before applying that member’s templates. [Selection between visits](0047-predictable-mail-execution.md#10-freeze-membership-and-reconsider-room-at-each-selection)
+
+### How pool time counts
+
+Suppose borrowing a connection has a five-second limit and the send has twelve seconds left. The sender waits two seconds for
+room, then four seconds for permission to send again. It has three seconds left to borrow and six seconds left overall.
+This keeps a deliberate sending limit from triggering a pool timeout.
+
+Keep the two existing uses of a positive pool timeout separate. Choosing an eligible member draws on the group's selection
+limit. Once the destination is pinned and the sender starts borrowing, count the whole interval through acceptance of
+a usable lease. Include provider capability checks, repeated membership validation, waiting for room, setup and pickup.
+A connection that arrives too late still needs to be returned or disposed of. Add up the intervals across every missed
+place in the same acquisition. A wake-up, a lost race or a return to the rate queue cannot restart either limit.
+
+When only [sending allowance](0027-factory-scoped-sending-limits.md#when-the-selected-pool-fills-up) is holding the sender back,
+the borrowing clock pauses. Resume it at the grant even if the worker has yet to run again. The [overall deadline](0017-deadlines-and-physical-cancellation.md#decision) keeps running through
+both waits and setup. Measure elapsed intervals with a monotonic clock. Honor cancellation throughout. A missed place consumes
+no additional connection attempt. A separate attempt authorized by the existing retry or failover policy keeps its usual limits.
+
+An explicitly configured zero allows an immediate check for room. If the pool is full, do not wait for a return. If there is
+room, the pool can still validate or open a connection within the remaining send and setup limits. Exhausting a positive
+timeout ends the wait, with no extra immediate try.

@@ -87,6 +87,8 @@ Readable reply preparation retains explicitly preencoded selected resources in o
 
 ### Explicit edits after copying (accepted 1 November 2026)
 
+The [queue finalization decision](0046-finalizing-mail-for-queued-submission.md#mandatory-archive-copies-and-protected-content) extends this rule to envelope-only archive addresses and mandatory delivery notifications. Staging content for conversion preserves both restrictions through the same copy path.
+
 Copying supplies a new builder's starting values; subsequent builder operations are authoritative. Retained signed-content history must not
 replace an explicit body or encoding choice, resurrect a cleared field/resource, or append old resources after the caller replaces the list.
 An untouched copy retains the represented content, metadata, intentional resource occurrences and borrowed identities. Repeated copying must

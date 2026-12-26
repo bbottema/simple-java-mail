@@ -8,6 +8,10 @@ telemetry span retain that same boundary; callback placement before preparation/
 
 ## Ownership and state
 
+Read the starting Message-ID before calling the observation-ID supplier or handler factory. Another send can update the same Email during either hook.
+
+When failover leaves A, `MailConnectionRoute` clears A’s effective Message-ID on the attempt and its progress recorder. B's pool selection can block or fail before `PREPARING` runs. In that case, `ACQUIRING_CONNECTION`, `FINISHED` and the outcome carry no ID from A’s template. The same rule applies if B fails validation. The observation UUID spans all destinations. Each email on a retained connection has its own identity, and a retry keeps the prepared email's Message-ID.
+
 | Owner | State | Lifetime |
 | --- | --- | --- |
 | Initiating Mailer's `MailSendObserverNotifier` | Separate result observer and optional progress dispatcher | Mailer |
@@ -48,6 +52,13 @@ there is no inline fallback. An executor that starts a task and then throws must
 The library never waits for progress. An application that deliberately shares its executor with sending can still starve that shared resource;
 independent callback capacity is the application's responsibility when supplying an executor.
 
+The owned progress thread starts without inheriting the publisher's `InheritableThreadLocal` values. It cannot carry an earlier sender's application context into later progress callbacks.
+
+After each handoff the owned worker clears interrupt status left by an inline observer or a supplied executor's
+`execute` call. A restored interrupt from one notification therefore cannot make the next idle wait close reporting.
+An observer running on a separate application executor keeps that thread's interrupt flag. A real close still uses
+the dispatcher monitor to publish closure and wake the worker.
+
 ## Locks and fences
 
 - The recorder monitor serializes sequence/counter updates and its once-only `FINISHED` publication. Late provider observations are ignored.
@@ -70,6 +81,8 @@ task into a second callback, and an executor that starts then throws still occup
 Pooled acquisition forwards the upstream physical Transport and claim identity through `PoolConnectionObserver.connectionStarting(transport)`.
 The parameterless callback still owns logical recovery evidence, including a healthy reused lease. Physical setup progress cannot settle that evidence.
 Background allocations use their existing recovery observer without an email scope. Retained batch/open setup similarly has no individual-email recorder.
+
+The `SUBMITTING` stage begins before adapter discovery. The submission number advances and byte counters reset only at [provider entry](01-send-operation.md#local-preparation-and-provider-entry). A failed lookup during retry leaves the previous invocation count and receipt intact.
 
 On managed Angus, the provider observes the first greeting read, the EHLO/HELO and STARTTLS hooks, and the AUTH prefix on the command paths.
 Submission uses the MAIL, RCPT, DATA permission, content-stream and final-response hooks. Intermediate BDAT replies leave the final acceptance state
@@ -101,9 +114,11 @@ sequenceDiagram
 
 ## Terminal result is a separate boundary
 
-`MailSendAttempt.complete` publishes `FINISHED` once, then follows the established result notification/completion contract. Result delivery and progress
+`MailSendAttempt.complete` attempts to publish `FINISHED` once, then follows the established result notification/completion contract. Result delivery and progress
 delivery use different mechanisms. A callback already in flight can report PREPARING after the application has received the final result. Consumers
 must keep terminal state by observation ID and ignore subsequent progress; FINISHED itself says nothing about success or acceptance.
+
+If taking a progress snapshot fails, the recorder drops its targets and stops publishing for that email. Send execution continues. The attempt reports the missing detail after leaving the progress monitor, once per kind per Mailer. `MailSendAttemptDiagnosticsTest` injects a failing progress clock and verifies that the accepted receipt still reaches the job owner.
 
 Lazy batches create recorders only when reaching an email. Shared setup/teardown remains outside these recorders. Retry invocations reset bytes and
 increment the attempt counter; connection failover does neither. Every logical send generates its UUID and invokes any configured handler factory
@@ -133,3 +148,15 @@ The detailed-stage extension changes neither resource layers nor the dispatcher 
 The shared [inside-a-send infographic](assets/inside-a-mail-send.png) still describes the send engine's resource layers. Progress is an optional reporting
 side channel, not another execution layer or changed resource owner. Its final-outcome path remains accurate; this page documents the new dispatcher
 without regenerating that image or implying progress callbacks share terminal-result ordering.
+
+## Progress during a capacity wait
+
+A producer waiting for a grant has no observation ID. Submitting through a grant starts the ordinary observation. A send waiting for admission can report `WAITING_FOR_EXECUTION`. A full pool can delay destination selection before governance and report `ACQUIRING_CONNECTION` again during actual acquisition. These stages can repeat.
+For example, a borrower can report `ACQUIRING_CONNECTION`, then `WAITING_FOR_RATE_LIMIT` and then acquisition again.
+The limiter restarts the borrowing clock at the grant. The sender publishes progress outside the limiter lock,
+so a delayed worker can report the return to acquisition later. A progress callback cannot extend the timeout.
+The [result and telemetry durations](09-sending-limits.md#when-the-last-connection-is-taken) use the actual re-entry
+and grant times. They remain accurate even when the two progress updates are coalesced.
+An opening lost before re-entry stays within acquisition. An expired pool wait ends there too. No new submission number
+is assigned until the provider is invoked. See [the handoff](09-sending-limits.md#when-the-last-connection-is-taken).
+The [capacity dispatcher](15-capacity-listeners.md) and progress dispatcher have separate queues and shutdown rules.

@@ -4,6 +4,10 @@ A registration makes sure a cancellation action for one claim or lease cannot st
 
 [Catalogue](README.md) · [Stop and deadline control](04-stop-and-deadline-control.md) · [Pool claims and leases](06-pool-claims-and-leases.md)
 
+## Three meanings of registration
+
+This page concerns a stop action attached to one operation. During an initial admission wait, the action wakes the FIFO contenders. During pool selection or a claim it signals that acquisition's cancellation control. Both actions are retired when their boundary exits. A [capacity listener](15-capacity-listeners.md) can outlive many sends, and a pool registration identifies a specific destination. Closing either of those has a separate owner.
+
 ## The small machine behind `onStop`
 
 [MailSendControl.onStop / Registration.fire / Registration.close](../../modules/core-module/src/main/java/org/simplejavamail/internal/util/concurrent/MailSendControl.java) bind a short internal action to a control. These are not application observers. The action runs on the thread signalling the stop, or on the registering thread when the control was already stopped.
@@ -111,11 +115,32 @@ Self-close does not grant permission to reuse a resource while its action is sti
 | [LifecycleDelegatingTransportImpl constructor](../../modules/batch-module/src/main/java/org/simplejavamail/internal/batchsupport/LifecycleDelegatingTransportImpl.java) | Request this `SmtpTransportLease`'s cancellation, if supported | `signalTransportUsed` fences before release. `signalTransportFailed` requests abort, then fences and invalidates; invalidated disposal is awaited before returning. |
 | [MailTransportLifecycleResolver.registerAbort](../../modules/core-module/src/main/java/org/simplejavamail/internal/util/MailTransportLifecycleResolver.java) | Provider adapter's transport abort action | Direct/unpooled transport ownership, shared simple-batch transport, or an open-connection opening/per-email scope. Call sites use try-with-resources. A timed send requires a real abort capability; untimed unsupported transports receive a no-op action. |
 
-Direct abort call sites are [AcquiredMailTransport.acquireDirect](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/util/AcquiredMailTransport.java), [RoutedMailConnection.sendWithSendingAllowance](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/RoutedMailConnection.java) for each retained-scope email, [SendMailsInSimpleBatchClosure.sendEmailsUsingSingleTransport](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/SendMailsInSimpleBatchClosure.java), and [SendMailsWithOpenConnectionClosure.openSmtpTransport / sendOnOpenConnection](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/SendMailsWithOpenConnectionClosure.java). Each registration belongs to that concrete resource scope, not globally to a Jakarta Mail `Session`.
+Direct abort call sites are [AcquiredMailTransport.acquireDirect](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/util/AcquiredMailTransport.java), [RoutedMailConnection.registerEmailAbort](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/RoutedMailConnection.java) for each send inside a routed open-connection callback, [SendMailsInSimpleBatchClosure.sendEmailsUsingSingleTransport](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/SendMailsInSimpleBatchClosure.java), and [SendMailsWithOpenConnectionClosure.openSmtpTransport / sendOnOpenConnection](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/SendMailsWithOpenConnectionClosure.java). Each registration belongs to that concrete resource scope, not globally to a Jakarta Mail `Session`.
 
-During a simple batch, the shared transport's registration remains active across per-email observer notifications. Pausing the deadline does not pause explicit cancellation. In an open-connection scope, each email's registration is retired before returning to the caller's between-email application code; the shared connection itself remains open.
+During a simple batch, the shared transport or lease already has a stop registration for the batch control. It stays active across retries and observer notifications. Registering the same transport again for each email would invoke the provider's abort twice for one stop. Pausing the deadline leaves explicit cancellation active.
+
+An open-connection callback outlives the operation that opened its connection. Each send binds its own control and retires the registration before returning to the caller. [SimpleBatchTransportSetupCleanupTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/SimpleBatchTransportSetupCleanupTest.java) checks both lifetimes with and without pooling.
+
+### Where a pooled abort runs
+
+The thread that asks for cancellation can invoke the provider long after the thread that claimed the lease
+has left the pool. `PoolSettings.toSmtpClusterConfig()` wraps the provider action itself.
+`RoutedMailConnection.registerEmailAbort()` asks `AcquiredMailTransport` to bind each pinned email to its
+own control. For a pooled transport, `LifecycleDelegatingTransportImpl.registerEmailAbort()` uses the
+existing lease cancellation capability. It first invalidates that lease generation. Even if SMTP acceptance
+has already arrived, a later borrower can never receive the aborted transport. The direct callback keeps one
+transport wrapper through retries and subsequent sends. It registers the provider action against each email’s
+control. The opening control needs no duplicate registration. If stop wins before an unexpected checked
+provider exit, the stop remains primary and the provider failure stays in the cause chain. The connection
+is unsafe for any later email in that callback.
+
+In both pooled paths, the marker lasts through the actual callback, including nested work and failure.
+It confers no right to reuse a lease or to change a send result. The existing stop registration still
+fences reuse. See [shutdown from a pool callback](02-mailer-lifecycle.md#closing-from-a-pool-callback).
 
 ## Ordering and failure rules
+
+The [connection claim](06-pool-claims-and-leases.md#acquisition-reserve-prepare-hand-off) keeps its stop registration through disposal. A physical setup failure can arrive before that disposal finishes. The acquiring thread waits for settlement, retires the abort registration and checks for cancellation before publishing the incident. A cancelled acquisition still returns its own failure and cleanup evidence to the caller.
 
 - Selecting an action is not the same as starting it. A selected action whose registration is closed before `fire` acquires its monitor does nothing.
 - The action never executes under either bookkeeping monitor. Resource-level locks belong to the action's implementation; see [pool claims and leases](06-pool-claims-and-leases.md) and [Angus transport abort](07-angus-transport-abort.md).
