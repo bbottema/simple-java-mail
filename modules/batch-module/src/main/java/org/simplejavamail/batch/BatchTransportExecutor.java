@@ -26,19 +26,19 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
- * Managed callback, asynchronous-execution, and lifecycle facade over {@code smtp-connection-pool}.
+ * Reuse SMTP connections when your application already works with Jakarta Mail.
+ * Register your {@link Session} and let each callback use a connected transport.
+ * The pool can reuse the connection when the callback returns normally. If an exception
+ * or error escapes, the pool discards that connection.
  * <p>
- * This class does not implement a second physical connection pool. It registers caller-owned Jakarta Mail Sessions
- * with the upstream pool, claims one connected Transport for each operation, and keeps the raw lease private. A normal
- * callback result releases the connection; an escaping exception or error invalidates it.
- * <p>
- * The facade owns its default asynchronous executor and shuts it down during close. An executor supplied through
- * {@link BatchTransportExecutorBuilder#withExecutorService(ExecutorService)} remains caller-owned. Graceful shutdown
- * waits for all accepted work, including work queued on a caller-owned executor; that executor therefore must continue
- * making progress. Forced shutdown rejects new claims, invalidates active leases, and cancels not-yet-started facade
- * tasks, but cannot forcibly stop arbitrary callback code that ignores interruption.
+ * Use try-with-resources to finish accepted operations before closing the pools.
+ * If you supplied an {@link BatchTransportExecutorBuilder#withExecutorService(ExecutorService) executor},
+ * keep it running until then and shut it down yourself.
  *
- * @param <K> cluster-key type
+ * @param <K> type of the key that groups Sessions into a cluster
+ * @see #close()
+ * @see #shutdown()
+ * @see #shutdownNow()
  */
 public final class BatchTransportExecutor<K> implements AutoCloseable {
 
@@ -101,9 +101,9 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 	}
 
 	/**
-	 * Starts a builder for a cluster-key type.
+	 * Choose how to pool connections for your Sessions.
 	 *
-	 * @param <K> cluster-key type
+	 * @param <K> type of the key that groups Sessions into a cluster
 	 * @return a new builder
 	 */
 	public static <K> BatchTransportExecutorBuilder<K> builder() {
@@ -111,22 +111,22 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 	}
 
 	/**
-	 * Registers a Session under a cluster key. Registration is idempotent for the same key and Session identity.
+	 * Add a Session to a cluster. Registering the same Session under the same key again is safe.
+	 * You keep the Session, its properties and any token supplier. Keep their configuration stable
+	 * while registered. Choose a transport other than {@code smtppool} because this executor
+	 * already pools the connections.
 	 * <p>
-	 * The Session remains caller-owned. Its effective default transport must not be {@code smtppool}, because the batch
-	 * facade itself already owns the one physical pool. Registration captures the effective OAuth2 source without writing
-	 * credential aliases into this Session. The selected registration supplies its token when opening or reconnecting.
-	 * <p>
-	 * The existing property selection is retained: a canonical callback replaces a legacy pool callback; an otherwise
-	 * present legacy callback still takes precedence over a fixed token. Without a callback, a canonical fixed String token
-	 * precedes the legacy pool token. Ordinary Session authentication applies when neither source is present. The caller
-	 * keeps ownership of the Session, its property storage and any callback; configuration should remain stable while registered.
-	 * Shutdown may finish while the provider is being inspected. In that case this call rejects the registration.
+	 * Each Session supplies its own credentials when a connection opens or reconnects.
+	 * The executor remembers the token source at registration without adding properties to your
+	 * Session. A token supplier takes precedence over a fixed token. Within each kind, the
+	 * Simple Java Mail property takes precedence over the legacy pool property. Without either
+	 * source, the Session's normal authentication applies.
 	 *
 	 * @param clusterKey cluster to register with
-	 * @param session caller-owned Jakarta Mail Session
-	 * @return this facade
-	 * @throws BatchTransportException when shutdown has begun or the Session selects {@code smtppool}
+	 * @param session your Jakarta Mail Session
+	 * @return this executor
+	 * @throws BatchTransportException if the Session selects {@code smtppool} or shutdown starts
+	 *         before registration finishes
 	 */
 	public BatchTransportExecutor<K> registerSession(final K clusterKey, final Session session) {
 		Objects.requireNonNull(clusterKey, "clusterKey");
@@ -221,32 +221,33 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 	}
 
 	/**
-	 * Stops accepting new registration and work, waits for already accepted work, closes all physical pools, and shuts
-	 * down the module-owned executor. Calls to the same cleanup attempt return fresh, detached futures.
-	 * Completing normally or exceptionally, cancelling, or timing out a returned future affects only that caller's view, not resource cleanup,
-	 * other views, or {@link #close()}.
+	 * Start closing the pools and get a future you can wait for later. For example, a callback
+	 * can request shutdown and return so the last operation can finish.
 	 * <p>
-	 * An operation or inline completion callback may initiate shutdown, but must not wait for it: cleanup waits for
-	 * that work to finish. Wait from the owning application thread instead.
+	 * New work and registrations stop immediately. Accepted operations finish before the pools
+	 * and built-in executor close. Keep any executor you supplied running until then.
 	 * <p>
-	 * If the cleanup thread cannot start, the futures for that attempt report the startup failure. A later call can
-	 * retry cleanup. The facade stays closed to new work between attempts.
+	 * Repeated calls follow the same cleanup. Completing, cancelling or timing out one future
+	 * affects only your copy. If the cleanup thread could not start, call this method again
+	 * to retry cleanup. The executor stays closed to new work.
 	 *
-	 * @return a new detached view that completes when resource cleanup finishes, retaining any cleanup failure
+	 * @return a fresh future that completes when cleanup finishes or reports the cleanup failure
+	 * @see #close()
+	 * @see #shutdownNow()
 	 */
 	public CompletableFuture<Void> shutdown() {
 		return detachedView(beginShutdown(false));
 	}
 
 	/**
-	 * Use this to stop queued work and invalidate active connections during shutdown. It interrupts module-owned
-	 * workers and can escalate an existing graceful shutdown. Each call returns a fresh view of the current attempt
-	 * and can retry a failed cleanup launch, as described by {@link #shutdown()}.
-	 * Caller-owned executors remain running, and cleanup still waits for active callbacks to finish.
+	 * Cancel queued operations and discard active connections, even if you already called
+	 * {@link #shutdown()}. This interrupts the built-in workers and leaves your own executor
+	 * running. A callback that ignores interruption can still delay shutdown.
 	 * <p>
-	 * An operation or inline completion callback may initiate forced shutdown, but must not wait for it.
+	 * If you call this from a callback, return before waiting elsewhere. As with {@link #shutdown()},
+	 * you can call again if the cleanup thread failed to start.
 	 *
-	 * @return a new detached view that completes when resource cleanup finishes, retaining any cleanup failure
+	 * @return a fresh future for the current cleanup attempt, including any failure
 	 */
 	public CompletableFuture<Void> shutdownNow() {
 		return detachedView(beginShutdown(true));
@@ -264,23 +265,21 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 	}
 
 	/**
-	 * Performs and waits for graceful shutdown. If interrupted, this method restores the interrupt flag and throws a
-	 * credential-safe {@link BatchTransportException}. Mutating a future returned by {@link #shutdown()} or
-	 * {@link #shutdownNow()} cannot change this wait.
+	 * Finish accepted operations and close the pools before returning. Use try-with-resources
+	 * around a job that sends several reports.
 	 * <p>
-	 * This method rejects calls that would wait for their own operation to finish. That includes calls from a
-	 * supplied executor while handing it an operation that still needs to run, and from an inline completion
-	 * callback before the operation leaves. The same applies if thread creation calls your code while
-	 * this executor is starting its cleanup worker. To start shutdown from one of those calls, use {@link #shutdown()}
-	 * and return. The owning application thread can wait for cleanup.
+	 * From an operation, a completion callback or code that starts a worker, call {@link #shutdown()}
+	 * and return. Waiting there can prevent the job from finishing. Follow the same rule in a pool
+	 * callback, such as a token supplier, even when closing a different executor.
 	 * <p>
-	 * Another facade may need the same pool to finish its work. If the pool calls your code while
-	 * registering its workers or opening, checking or closing a connection, use {@link #shutdown()}
-	 * even for a different facade. Blocking close can still observe a completed shutdown, including its failure.
+	 * Changing a future returned by {@link #shutdown()} or {@link #shutdownNow()} cannot change what
+	 * this method waits for.
 	 *
-	 * @throws IllegalStateException when called from this facade's own operation or worker, or when shutdown
-	 * is unfinished and the caller is doing physical connection pool work
-	 * @throws BatchTransportException when interrupted or resource cleanup fails
+	 * @throws IllegalStateException if the call would wait for its own work or a pool callback tries
+	 *         to wait for unfinished shutdown
+	 * @throws BatchTransportException if cleanup fails or the caller is interrupted while waiting.
+	 *         An interruption leaves the thread's interrupt flag set.
+	 * @see <a href="https://www.simplejavamail.org/smtp-connection-pooling.html#option-batch-facade">Using a standalone pool</a>
 	 */
 	@Override
 	public void close() {

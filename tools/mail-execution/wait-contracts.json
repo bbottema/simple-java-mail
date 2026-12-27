@@ -34,7 +34,7 @@
     "ReadyMailSend": "ece72dd0adf3a87cc72d631a8db78a3149cfa6f1d39df7b67f85be5e8a0a4158",
     "RoutedConnectionScope": "79d6e7f9791a81fbc45395664be1c6f07dfe9dfb79668eec45997fb51a0ef3a8",
     "WorkerCloseWaits": "d69f96ed8151d7f1666d33c04bfbd60a94043e3bbc4182f8566f20241778a202",
-    "BatchTransportExecutor": "3bc0a3b91d5c90654f76e56ff6bf1cd648c9e11aa0b275a45ce9a8846dc9135d",
+    "BatchTransportExecutor": "27c65cc449ccb7e7915a71dafb1f63543f5a4a869b20e2aba51775cdaa8e752c",
     "BatchTransportEngine": "9f3c84d57cb58b26a986b51972d9e15d745d11ca4f58bef2fa3c6ceac378cd16",
     "RoutedMailConnection": "6e95e19c5a21bf427894225b4f9936f07e63c458aa8cf7de20118ed4b09d88fa",
     "PoolBorrowingBudget": "0069e8cd8b12a2f810b04cddff0ab8215b1210df46d229ca64973b38b6434765",
