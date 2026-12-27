@@ -108,6 +108,12 @@ public signatures or appear as ordinary user-facing API.
 
 ---
 
+### Help callers choose a method
+
+Read related methods side by side in the generated Javadoc summary. Can a developer choose the right call from the first sentence of each? Start with the caller's task and the difference that matters, then show how to use the method.
+
+For example, `Mailer.close()` waits for cleanup, while `closeAsync()` lets the application wait later. A developer closing a Mailer inside a callback needs to know to save the future, return and wait elsewhere. Keep the scheduling and locking details in the [concurrency guides](concurrency/README.md).
+
 ## 1. Core Model Expansion (`core-module`)
 
 The foundation of any new feature usually starts with updating the core model objects.
