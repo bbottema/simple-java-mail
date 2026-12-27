@@ -7,7 +7,14 @@ import java.util.concurrent.Executor;
 
 import static java.util.Objects.requireNonNull;
 
-/** Immutable callback choices for shared Mailer reporting or one logical send. Callbacks and executors remain application-owned. */
+/**
+ * Choose how to follow a send and where to record its result. Apply the same choices
+ * to every email or create a group for one job. Your application owns the callbacks
+ * and any executors you supply.
+ *
+ * @see MailerGenericBuilder#withSendHandlers(MailSendHandlers)
+ * @see MailerGenericBuilder#withSendHandlersFactory(java.util.function.Function)
+ */
 public final class MailSendHandlers {
 
 	@Nullable private final MailSendResultObserver resultObserver;
@@ -51,21 +58,30 @@ public final class MailSendHandlers {
 		}
 
 		/**
-		 * Receives the final outcome before send completion on the completing thread. Keep it quick and thread-safe.
-		 * Runtime callback failures are logged and ignored. Replaces the observer and restores inline execution.
-		 * @param observer Final-result callback.
-		 * @return This builder.
+		 * Run a quick action, such as updating a counter, before the send completes.
+		 * Different sends can call you concurrently. The Mailer logs and ignores runtime
+		 * exceptions from the observer. This replaces any previous result observer and
+		 * runs the new one on the thread completing the send.
+		 *
+		 * @param observer thread-safe callback for the final outcome
+		 * @return this builder
 		 */
 		@NotNull public Builder withResultObserver(@NotNull final MailSendResultObserver observer) {
 			resultObserver = requireNonNull(observer, "resultObserver"); resultObserverExecutor = null; return this;
 		}
 		/**
-		 * Hands the final outcome to the supplied executor before send completion, without awaiting callback execution.
-		 * Direct/caller-runs/blocking executors retain their behavior; rejection is logged without retry or inline fallback.
-		 * The application owns executor capacity, draining and shutdown. Callbacks can run concurrently across sends.
-		 * @param observer Final-result callback.
-		 * @param executor Borrowed callback executor.
-		 * @return This builder.
+		 * Use your own executor for slower work such as saving receipts. The Mailer submits the
+		 * notification before completing the send. It doesn't wait for a queued callback to finish,
+		 * so allow time for those writes before shutting down your executor.
+		 * <p>
+		 * Callbacks may run concurrently. An executor that blocks or runs callbacks immediately
+		 * can delay the send. If it rejects a notification, the Mailer logs the rejection and
+		 * drops that notification.
+		 *
+		 * @param observer thread-safe callback for the final outcome
+		 * @param executor the executor your application manages
+		 * @return this builder
+		 * @see #withResultObserver(MailSendResultObserver)
 		 */
 		@NotNull public Builder withResultObserver(@NotNull final MailSendResultObserver observer, @NotNull final Executor executor) {
 			requireNonNull(observer, "resultObserver"); requireNonNull(executor, "resultObserverExecutor");
@@ -77,24 +93,33 @@ public final class MailSendHandlers {
 		 */
 		@NotNull public Builder clearResultObserver() { resultObserver = null; resultObserverExecutor = null; return this; }
 		/**
-		 * Receives best-effort progress on the Mailer's shared daemon dispatcher, never on the sending thread.
-		 * Only the latest pending snapshot per ID is retained, up to 1,024 IDs and one in-flight callback; older pending IDs can be dropped.
-		 * Upload-only updates are throttled to 250 ms. Results and progress are independent: ignore progress after that ID's final outcome.
-		 * Runtime callback failures are logged and ignored. Closing the Mailer discards pending progress without awaiting running callbacks.
-		 * Replaces the observer and restores dispatcher execution.
-		 * @param observer Progress callback.
-		 * @return This builder.
+		 * Follow a send while it's running. For example, show how much of a large email
+		 * has been uploaded. This replaces the previous progress observer and runs callbacks
+		 * one at a time on a separate daemon thread. A slow callback can delay other updates.
+		 * <p>
+		 * The Mailer keeps the latest pending update for up to 1,024 sends alongside the current
+		 * callback. It drops the oldest pending update when full. Upload counts normally update
+		 * at most once every 250 milliseconds. Stage changes and the final count can arrive sooner.
+		 * Ignore late updates once you have the final result.
+		 * <p>
+		 * Runtime exceptions from the observer are logged and ignored. Closing the Mailer drops
+		 * pending updates and lets a running callback finish without waiting for it.
+		 *
+		 * @param observer callback for the latest progress
+		 * @return this builder
 		 */
 		@NotNull public Builder withProgressObserver(@NotNull final MailSendProgressObserver observer) {
 			progressObserver = requireNonNull(observer, "progressObserver"); progressObserverExecutor = null; return this;
 		}
 		/**
-		 * Delivers progress using a borrowed executor with the bounds and ordering of {@link #withProgressObserver(MailSendProgressObserver)}.
-		 * Handoff occurs on the shared dispatcher, so direct/caller-runs execution never invokes the callback on the sending thread.
-		 * Callbacks remain serialized per Mailer. Rejected handoffs are logged and dropped; supplied executors are never closed.
-		 * @param observer Progress callback.
-		 * @param executor Borrowed progress executor, preferably separate from sending workers.
-		 * @return This builder.
+		 * Use your executor for progress callbacks. The same
+		 * {@link #withProgressObserver(MailSendProgressObserver) limits and ordering} apply.
+		 * The Mailer calls your executor from its progress thread. Even if your executor runs
+		 * the task immediately, the sending thread stays free. Rejected updates are logged and dropped.
+		 *
+		 * @param observer callback for the latest progress
+		 * @param executor an executor you manage, preferably separate from your send workers
+		 * @return this builder
 		 */
 		@NotNull public Builder withProgressObserver(@NotNull final MailSendProgressObserver observer, @NotNull final Executor executor) {
 			requireNonNull(observer, "progressObserver"); requireNonNull(executor, "progressObserverExecutor");

@@ -5,20 +5,21 @@ import org.jetbrains.annotations.NotNull;
 import java.util.concurrent.Executor;
 
 /**
- * Receives one final result for each individual email send handled by a configured {@link Mailer}. Use it to record successes and failures,
- * inspect SMTP acceptance facts, or understand where a slow send spent its time.
+ * Record how each email finished, including any receipt and failure. Use the
+ * {@link MailSendOutcome#getDiagnostics() timings} to find out why a send was slow.
+ * Registering an observer enables these measurements without reading the email again.
+ * Measurement ends before the Mailer calls your observer or submits it to your executor.
  * <p>
- * By default, your callback runs on the thread completing the send, before the caller sees completion. Keep it quick, or use the builder overload
- * that takes an executor to process results separately. That overload submits the notification before completing the send, without waiting for
- * an asynchronously executed callback. Different sends can notify you concurrently or out of order, so your observer must be thread-safe.
+ * By default the observer runs on the thread finishing the send. For example, a full queue
+ * can trigger a callback on your thread before {@code sendMail} returns. A cancelled send
+ * can report on a different thread. Keep the callback quick and thread-safe because results
+ * can arrive concurrently or out of order. To stop the Mailer here, call {@link Mailer#closeAsync()}
+ * and return.
  * <p>
- * If your callback throws a {@link RuntimeException}, it is logged and ignored: recording the result cannot change that result or interfere
- * with transport cleanup.
- * <p>
- * Registering this observer also gives you {@link MailSendOutcome#getDiagnostics() timing measurements} for the send, without another setting
- * or an extra read of the message. These explain the time spent preparing, scheduling, acquiring a connection, preparing MIME, submitting and
- * cleaning up. Measurement stops before your observer is called or handed to an executor, so callback work is not included.
- * Unlike a separate connection probe, these measurements describe what happened during this particular send.
+ * For slower work such as saving receipts, supply an executor. The Mailer tries to submit the
+ * notification before completing the send. Your application waits for any resulting writes.
+ * If the observer throws a {@link RuntimeException}, the Mailer logs it and leaves the send
+ * result and cleanup unchanged.
  *
  * @see MailSendHandlers.Builder#withResultObserver(MailSendResultObserver)
  * @see MailSendHandlers.Builder#withResultObserver(MailSendResultObserver, Executor)

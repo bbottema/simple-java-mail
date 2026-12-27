@@ -23,10 +23,9 @@ public abstract class MailSubmission extends MailSend<MailSubmissionReceipt> {
     }
 
     /**
-     * Save the outcome of this email even if the relay accepted only some recipients or connection cleanup failed.
-     * The outcome keeps the original failure and any available receipt together. Use
-     * {@link MailSendOutcome#isSuccessfulAndFullyAccepted()} when your outbox requires both a clean send
-     * and confirmation that the relay accepted every recipient.
+     * Record the result of one job, including any receipt and failure.
+     * For example, a help desk can keep the receipt for a partially accepted reply even
+     * when {@link #getCompletion()} fails. This works without a result observer.
      * <pre>{@code
      * var send = grant.sendMail(replies.prepare(job));
      * var recorded = send.getOutcome()
@@ -36,27 +35,22 @@ public abstract class MailSubmission extends MailSend<MailSubmissionReceipt> {
      *     return null;
      * });
      * }</pre>
-     * A failed attempt completes this future normally with {@link MailSendOutcome#isSuccessful()} equal to
-     * {@code false}. A failure creating the observation ID prevents the attempt from starting and completes
-     * both views exceptionally. A rejected storage task or failed write in this example affects the
-     * application's continuation. The original outcome remains available. The warning can run on a send
-     * thread, so leave database recovery to a separate process.
+     * A failed send still gives you an outcome with {@link MailSendOutcome#isSuccessful()} set
+     * to {@code false}. A failure creating the observation ID prevents the send from starting
+     * and fails both futures. If saving the result fails, the original outcome remains available.
+     * Keep the warning quick because it can run on a sending thread.
      * <p>
-     * You can use this method without registering an observer. A configured result observer receives the same
-     * outcome, including diagnostics. Both views become available after inline observation or the attempt to
-     * hand off to the observer's executor, even when that executor rejects the notification.
+     * A result observer receives the same outcome, including any diagnostics. Both futures become
+     * available after the inline observer returns or the Mailer tries to submit its notification.
+     * Missing timings or a rejected notification leave the receipt and failure intact.
      * <p>
-     * Once the send has an observation ID, this future gives you the outcome even if the Mailer
-     * cannot collect a timing or a history. You can record the receipt and failure from that one
-     * outcome, as in the
-     * <a href="https://www.simplejavamail.org/integration-toolbox.html#section-track-claim">Integration Toolbox example</a>.
-     * <p>
-     * Inside an outcome callback, read {@link MailSendOutcome#getSubmissionReceipt()} directly.
-     * An inline callback that waits for another future from this send can hold up its completion.
+     * Inside the callback, use {@link MailSendOutcome#getSubmissionReceipt()} directly.
+     * Waiting for another future from this send can prevent it from completing.
      *
-     * @return A fresh future for this send. Completing, cancelling or timing out the future affects only that view.
+     * @return a fresh future for this result. Completing, cancelling or timing it out affects only your copy.
+     * @see MailSendOutcome#isSuccessfulAndFullyAccepted()
      * @see #requestCancellation()
-     * @see MailSendOutcome#getSubmissionReceipt()
+     * @see <a href="https://www.simplejavamail.org/integration-toolbox.html#section-track-claim">Recording a claimed job</a>
      */
     @NotNull public abstract CompletableFuture<MailSendOutcome> getOutcome();
 }

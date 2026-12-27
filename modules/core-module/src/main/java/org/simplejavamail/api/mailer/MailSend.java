@@ -11,8 +11,8 @@ import static java.util.Objects.requireNonNull;
 /**
  * Follow an asynchronous send through {@link #getCompletion()} and request cancellation only when needed.
  * For an individual email, {@link MailSubmission#getOutcome()} also gives you the result to record against your job.
- * A cancellation request does not prove that SMTP submission was prevented. A late request can still complete with an accepted receipt;
- * an uncertain final reply retains its duplicate-risk guidance.
+ * If you get a {@link MailSendCancelledException} or {@link MailSendTimeoutException}, check any receipt
+ * before trying again. The server may have accepted the email even if you never received its final reply.
  *
  * @param <T> The completed value, normally {@link Void} or {@link MailSubmissionReceipt}.
  */
@@ -40,13 +40,19 @@ public class MailSend<T> {
     }
 
     /**
-     * Returns a detached future for the real send result. Each call returns a new view retaining the original result or failure.
-     * Cancelling, completing, or timing out a view affects that view only; use {@link #requestCancellation()} to ask the send to stop.
-     * Inline observers return before completion. Executor-backed observers are handed off before completion but need not have run yet.
+     * Use this future to wait for success or handle a send failure as an exception.
+     * For one email, {@code getCompletion().get()} waits for the receipt. For a batch,
+     * it waits for the whole batch to finish. To record a receipt and a failure together,
+     * use {@link MailSubmission#getOutcome()} on an individual send.
      * <p>
-     * The same thread can complete several views in any order. If a continuation needs two futures,
-     * combine them with {@link CompletableFuture#thenCombine thenCombine}. Waiting inside an inline callback
-     * for a previously obtained view can block the very thread that would complete it.
+     * Each call gives you a fresh future with the same result or failure. Completing, cancelling
+     * or timing out that future affects only your copy. Use {@link #requestCancellation()} to
+     * ask the Mailer to stop this send.
+     * <p>
+     * Inline result observers finish before completion. If you supply an observer executor,
+     * the Mailer first tries to submit the callback. Your application waits for any later work.
+     * Use {@link CompletableFuture#thenCombine thenCombine} when you need two results. Waiting for
+     * a second future inside the first one's callback can prevent the second from completing.
      */
     @NotNull
     public final CompletableFuture<T> getCompletion() {
@@ -62,9 +68,12 @@ public class MailSend<T> {
     }
 
     /**
-     * Requests cancellation of remaining work. Repeated requests and requests after completion do nothing.
-     * This is not an acknowledgement that work stopped or that email was unsent: inspect the eventual completion and receipt.
-     * Supported transports abort I/O; other integrations can stop only at cooperative boundaries. Application callbacks cannot be forcibly stopped.
+     * Ask the Mailer to stop any remaining work. Repeating the request or making it after completion
+     * has no effect. Supported transports can interrupt network I/O. Other providers and your own
+     * callbacks may need to finish what they're doing first.
+     * <p>
+     * Check {@link #getCompletion()} and any receipt before sending again. The server may already
+     * have accepted the email.
      */
     public final void requestCancellation() {
         final Runnable request = cancellationRequest.getAndSet(null);

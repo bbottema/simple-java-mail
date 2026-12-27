@@ -9,17 +9,16 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Immutable terminal facts for one logical email send attempt.
+ * Find out what happened to one email, from preparation through cleanup.
+ * For example, if the send failed, check the {@link #getSubmissionReceipt() receipt} before
+ * trying again. The server may already have accepted the email. Delivery can still fail later.
  * <p>
- * This type describes the complete Simple Java Mail operation, including preparation and scheduling. When SMTP submission was reached, the optional
- * {@link MailSubmissionReceipt} provides the transport-neutral acceptance facts. It does not describe final mailbox delivery.
+ * Use {@link MailSubmission#getOutcome()} for one asynchronous send or a
+ * {@link MailSendResultObserver} for every email the Mailer attempts.
  * <p>
- * Read the outcome of an individual asynchronous send through {@link MailSubmission#getOutcome()} or
- * register a {@link MailSendResultObserver} to receive results for every email the Mailer attempts.
- * <p>
- * Outgoing operation results expose unavailable scalar facts as {@code null}, including optional timestamps, identifiers and measurements.
- * Required facts remain non-null, while optional whole sections such as receipts, diagnostics and failures use non-null {@link Optional} values.
- * Collections are non-null with their documented empty meaning. No zero, false or empty-string value is substituted for an unknown fact.
+ * The result is immutable. A missing timestamp, identifier or measurement can be {@code null}.
+ * Receipts, diagnostics and failures use {@link Optional}. Collections are always present.
+ * Unknown values are never represented by zero, {@code false} or an empty string.
  */
 public interface MailSendOutcome extends Serializable {
 
@@ -58,32 +57,32 @@ public interface MailSendOutcome extends Serializable {
 	Instant getRequestedAt();
 
 	/**
-	 * @return The time the attempt became ready for execution admission, before destination-specific preparation. Returns {@code null} if admission readiness was not reached.
+	 * @return when the Mailer was ready to start work on this email, before any queue wait
+	 *         or server-specific preparation, or {@code null} if the send never got that far
 	 */
 	@Nullable
 	Instant getReadyAt();
 
 	/**
-	 * @return The time execution began, before destination-specific preparation. Returns {@code null} if execution
-	 * never started, for example when admission failed, a worker could not start or cancellation won while queued.
+	 * @return when work began, before preparing the email for the selected server, or {@code null}
+	 *         if it never started, for example after rejection or cancellation in the queue
 	 */
 	@Nullable
 	Instant getStartedAt();
 
 	/**
-	 * Use this to decide whether to put a job back because the Mailer had no room for it.
-	 * For example, {@link AsyncQueueRejectionReason#QUEUE_FULL} means the send never entered the queue.
-	 * An application hook can throw the same exception while doing other work, so inspecting the failure
-	 * alone cannot tell you whether this particular send was refused.
+	 * Check why the Mailer turned this email away. For example, if the reason is
+	 * {@link AsyncQueueRejectionReason#QUEUE_FULL}, the email never entered the queue.
+	 * Checking the exception alone can be misleading if your own code throws the same exception.
 	 *
-	 * @return Why the Mailer refused this send at initial admission, or {@code null} if there was no
-	 *         such refusal. Cancellation, later retry failures and older snapshots also give {@code null}.
+	 * @return the reason the Mailer refused the initial send, or {@code null} otherwise.
+	 *         Cancellation, later retry failures and older snapshots also give {@code null}.
 	 */
 	@Nullable
 	AsyncQueueRejectionReason getAdmissionRejectionReason();
 
 	/**
-	 * @return The time at which the attempt reached its terminal result, before observer handoff or execution.
+	 * @return when the Mailer knew the result, before notifying the result observer
 	 */
 	@NotNull
 	Instant getCompletedAt();

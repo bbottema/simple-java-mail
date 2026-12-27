@@ -328,20 +328,21 @@ public interface MailerGenericBuilder<T extends MailerGenericBuilder<?>> {
 	T useConfiguredDebugConfig();
 
 	/**
-	 * Give a send a time budget. For one email the clock starts after the observation ID generator and handler factory
-	 * return, before admission. A simple batch has one budget that starts before scheduling and covers every reached
-	 * email. By default there is no total deadline.
+	 * Limit how long a send can take, including time waiting in the queue, preparing the message,
+	 * getting a connection, submitting it and cleaning up. By default there is no total timeout.
 	 * <p>
-	 * The budget includes queue admission, preparation, pool acquisition, connection setup, SMTP and required cleanup.
-	 * Observer callbacks/handoff are excluded. Open-connection establishment and each sender invocation receive separate budgets;
-	 * arbitrary application work between those invocations is excluded.
+	 * For one email, the clock starts after the Mailer creates the observation ID and any per-send
+	 * handlers. A simple batch has one timeout for the whole job. With {@link Mailer#withOpenConnection},
+	 * opening the connection and sending each email have separate limits. Work you do between
+	 * sends in that callback falls outside those limits. Time spent calling or scheduling
+	 * observers is excluded in all cases.
 	 * <p>
-	 * The supported managed Angus transport aborts socket I/O. A configured timeout fails before connecting when the selected
-	 * provider/custom socket configuration cannot support physical abort. Arbitrary user callbacks, DNS and custom data sources
-	 * cannot be forcibly terminated; this is not an unconditional wall-clock limit on returning to the caller.
-	 * Existing socket and acquisition timeouts remain applicable. A timeout does not prove SMTP non-acceptance: inspect any receipt.
+	 * The managed Angus transport can interrupt network I/O. If your provider or custom socket
+	 * cannot support this, the send fails before connecting. DNS lookups, application callbacks
+	 * and custom data sources can still delay the return. Socket and pool timeouts also apply.
+	 * Check any receipt before retrying because the server may already have accepted the email.
 	 *
-	 * @param timeout Positive total send budget. Property and CLI values use ISO-8601 duration text, for example {@code PT30S}.
+	 * @param timeout positive duration. For properties and the CLI, use ISO-8601 text such as {@code PT30S}.
 	 * @see #resetMailSendTimeout()
 	 * @see MailSendTimeoutException
 	 */
@@ -498,11 +499,16 @@ public interface MailerGenericBuilder<T extends MailerGenericBuilder<?>> {
 	T useConfiguredTelemetryConfig();
 
 	/**
-	 * Registers shared callbacks for every logical email send. Replaces only this group, leaving the per-send factory unchanged.
-	 * Shared callbacks are handed off before factory-created callbacks; each callback failure is isolated independently.
-	 * Executors and callbacks remain caller-owned. Clearing removes this group without closing anything.
-	 * @param handlers Immutable shared callback choices.
-	 * @return This builder.
+	 * Use the same observers for every email this Mailer sends. For example, record each result
+	 * in your application's mail log. Set job-specific callbacks with
+	 * {@link #withSendHandlersFactory(java.util.function.Function)}.
+	 * <p>
+	 * The Mailer calls or schedules shared handlers first. Callbacks on separate executors can
+	 * finish in either order. If one fails, the others can still run. Replacing or clearing
+	 * shared handlers leaves the factory in place and your executors running.
+	 *
+	 * @param handlers shared callbacks for this Mailer
+	 * @return this builder
 	 */
 	@Cli.ExcludeApi(reason = "Mail send handlers are runtime Java callbacks and cannot be represented as CLI values")
 	T withSendHandlers(@NotNull MailSendHandlers handlers);
@@ -516,15 +522,22 @@ public interface MailerGenericBuilder<T extends MailerGenericBuilder<?>> {
 	T clearSendHandlers();
 
 	/**
-	 * Creates callbacks once per logical email using its generated UUID, before preparation or individual-send admission.
-	 * Singles initialize on the caller thread; lazy batches initialize each reached email on their execution thread.
-	 * Retries and failover reuse the initial callbacks and ID. The initiating Mailer owns reporting; connection checks and rehearsals do not call this factory.
-	 * A null result or runtime exception prevents that email's submission: sync throws and async returns a failed completion.
-	 * Original runtime failures are retained without automatic retries. A batch stops at that email; earlier submissions remain completed.
-	 * A factory failure is reported through shared handlers and telemetry under the generated ID. Fatal Errors propagate normally.
-	 * Generated and shared handlers both receive notifications, shared first. Callbacks/executors remain borrowed.
-	 * @param factory Thread-safe factory returning non-null handler choices, including an empty group when no callbacks are needed.
-	 * @return This builder.
+	 * Create observers for a particular email. For example, use the observation ID to follow
+	 * an invoice through retries and failover. The Mailer you call creates the handlers once
+	 * and keeps them for that email, even if a different server sends it.
+	 * <p>
+	 * For a single email the factory runs on your thread before the Mailer accepts the send.
+	 * A batch calls it as each email is reached. Connection checks and rehearsals skip it.
+	 * The Mailer calls or schedules {@link #withSendHandlers(MailSendHandlers) shared observers}
+	 * first. Your application owns both sets of callbacks and any executors you supply.
+	 * <p>
+	 * If the factory returns {@code null} or throws a runtime exception, that email is never
+	 * submitted or retried. Synchronous sends throw and asynchronous sends fail their completion.
+	 * A batch stops there. Earlier results stand. Shared observers and telemetry receive the failure
+	 * under the generated ID. The original exception is retained. Fatal errors propagate.
+	 *
+	 * @param factory thread-safe function returning handlers or an empty group when none are needed
+	 * @return this builder
 	 */
 	@Cli.ExcludeApi(reason = "A runtime Java callback factory cannot be represented as a CLI value")
 	T withSendHandlersFactory(@NotNull java.util.function.Function<UUID, MailSendHandlers> factory);
@@ -538,14 +551,17 @@ public interface MailerGenericBuilder<T extends MailerGenericBuilder<?>> {
 	T clearSendHandlersFactory();
 
 	/**
-	 * Chooses one observation UUID per logical email send, before factory initialization and preparation/admission.
-	 * The default is {@code UUID::randomUUID}. A generator must be thread-safe and return unique, non-null IDs.
-	 * IDs stay local and never alter Email or MIME content. A failure or null ID prevents submission and has no observation outcome;
-	 * sync throws, async returns a failed completion. Batch initialization remains lazy; retries and failover retain the same ID.
-	 * A batch stops at the failing email without undoing earlier submissions. Connection checks and rehearsals do not call this supplier.
-	 * Original runtime failures are retained without retries; fatal Errors propagate normally.
-	 * @param generator Thread-safe observation-ID supplier.
-	 * @return This builder.
+	 * Supply your own ID to match a send to an application job. The default is {@code UUID::randomUUID}.
+	 * Each email gets one ID before its handlers are created. It stays the same through retries and
+	 * failover and never changes the Email or its MIME content. Connection checks and rehearsals skip it.
+	 * <p>
+	 * If the generator returns {@code null} or throws, the Mailer cannot report an outcome or send
+	 * that email. A synchronous send throws and an asynchronous send fails its completion. A batch
+	 * requests IDs as it goes and stops at that email. Earlier sends stand. Runtime exceptions keep
+	 * their identity and are never retried. Fatal errors propagate.
+	 *
+	 * @param generator thread-safe supplier of unique, non-null observation IDs
+	 * @return this builder
 	 */
 	@Cli.ExcludeApi(reason = "A runtime Java ID supplier cannot be represented as a CLI value")
 	T withSendIdGenerator(@NotNull java.util.function.Supplier<UUID> generator);
