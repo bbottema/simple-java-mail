@@ -12,10 +12,11 @@ import java.util.concurrent.ExecutorService;
 import static java.util.Objects.requireNonNull;
 
 /**
- * Immutable supplied AsyncExecutionConfig choices. Unset worker and queue choices inherit the owning Mailer factory snapshot.
- * An executor registration is Java-only; without one, the Mailer owns its executor.
- * Construction and inspection never start workers, connect, resolve configuration sources or own borrowed resources.
- * Replacing this group on a Mailer discards its previous supplied choices.
+ * Choose how many emails your Mailer can work on and how many can wait. Unset options use
+ * the factory settings. You can also supply your own executor in Java and manage it yourself.
+ * <p>
+ * Building or inspecting these immutable choices starts no workers, opens no connections and
+ * reads no configuration sources. Setting this group again replaces your earlier choices.
  */
 @Value
 public class AsyncExecutionConfig {
@@ -137,21 +138,24 @@ public class AsyncExecutionConfig {
          */
         @NotNull public Builder useConfiguredKeepAliveTime() { keepAliveTime = null; return this; }
         /**
-         * Bounds pending operations in this Mailer's built-in executor, separately from running workers and SMTP connections.
-         * The default, {@code -1}, keeps the queue unbounded; {@code 0} allows work only when a worker can accept it immediately.
-         * A positive value allows that many waiting operations. Queued operations are FIFO, but concurrent completion order is not guaranteed.
+         * Limit how many jobs can wait for a worker. For example, with two workers and a queue of
+         * twenty, you can have two invoices in progress and twenty more waiting.
          * <p>
-         * One ordinary send, receipt-returning send, simple batch, or asynchronous connection test occupies one place. A simple batch remains one lazy,
-         * sequential operation, regardless of its email count. Blocking sends and the standalone BatchTransportExecutor do not use this queue.
-         * Destination selection and ordinary email preparation run after admission, on executor execution. This bounds waiting sends, not message size
-         * or application memory. A direct/caller-runs executor can still perform the work on the calling thread.
+         * Use {@code 0} to accept work only when a worker is available, a positive number to allow
+         * that many waiting jobs, or {@code -1} for the default unbounded queue. With a finite queue,
+         * choose {@link #rejectWhenFull()} (the default) or {@link #waitForCapacity(Duration)}.
+         * The Mailer takes waiting jobs in order, but several workers can finish out of order.
          * <p>
-         * Saturation uses the immediate-rejection or bounded-wait policy; immediate rejection is the default.
-         * Choose {@link #rejectWhenFull()} or {@link #waitForCapacity(Duration)}. These policies matter only with a finite queue.
-         * Rejected operations acquire no SMTP or proxy resources.
-         * Queue settings cannot be combined with {@link #withExecutorService(ExecutorService)}: configure that caller-owned executor itself instead.
+         * Each async send, simple batch or async connection check takes one place. A batch reads its
+         * emails one at a time. Synchronous sends and the standalone batch executor use no places here.
+         * The limit controls waiting jobs, independently of connection count or attachment sizes.
+         * The Mailer selects the destination and prepares the email once work starts.
+         * <p>
+         * These settings apply to the built-in executor. If you {@link #withExecutorService(ExecutorService)
+         * supply an executor}, configure its queue directly.
          *
-         * @param queueCapacity Maximum queued operations, or -1 to retain unbounded queuing; values below -1 are invalid.
+         * @param queueCapacity maximum waiting jobs, or {@code -1} for no limit
+         * @throws IllegalArgumentException if the capacity is below {@code -1}
          * @see #useConfiguredCapacityPolicy()
          * @see Mailer#getAsyncQueueSnapshot()
          */
@@ -175,27 +179,21 @@ public class AsyncExecutionConfig {
          */
         @NotNull public Builder useConfiguredQueueCapacity() { queueCapacity = null; return this; }
         /**
-         * <strong>For advanced use cases.</strong>
+         * Use this when your application already manages a pool of threads for sending mail.
+         * Keep it running until the Mailer closes, then shut it down yourself.
          * <p>
-         * Sets the executor service used for asynchronous operations, including individual sends and simple batches. This lets the caller manage the thread
-         * pool, threads and concurrency characteristics directly.
+         * Choose an executor that runs every accepted task and throws
+         * {@link java.util.concurrent.RejectedExecutionException} when full. A silently dropped task
+         * can leave the Mailer waiting forever during shutdown. Use {@link #resetQueue()} to remove
+         * any non-default built-in queue settings before supplying your own executor.
          * <p>
-         * Without a caller-provided executor, the built-in executor honors explicit worker count and keep-alive choices, whether supplied through
-         * Java or properties, with or without the batch module. Unspecified worker count defaults to one without the batch module or
-         * {@value org.simplejavamail.api.mailer.MailerGenericBuilder#DEFAULT_POOL_SIZE} with it. Unspecified keep-alive defaults to zero without the batch module or
-         * {@link org.simplejavamail.api.mailer.MailerGenericBuilder#DEFAULT_POOL_KEEP_ALIVE_TIME} with it. A positive keep-alive lets core workers stop once idle.
-         * The executor uses named non-daemon workers and an unbounded queue unless configured through {@link #withQueueCapacity(int)}.
-         * <p>
-         * Choose an executor that runs accepted tasks and signals rejection by throwing
-         * {@link java.util.concurrent.RejectedExecutionException}. If a task disappears silently, the Mailer
-         * can wait indefinitely for that send to finish during shutdown.
-         * <p>
-         * Simple Java Mail will <strong>not</strong> shut down the provided executor service when the Mailer or its connection pool is closed. The caller remains
-         * responsible for the executor's lifecycle. Non-default built-in queue settings cannot be combined with a caller-owned executor and are rejected
-         * when building the Mailer. Call {@link #resetQueue()} to discard property-backed queue settings when taking over executor configuration.
+         * By default the Mailer starts its own named, non-daemon workers as needed with an unbounded queue.
+         * You can set the {@link #withThreadPoolSize(Integer) worker count},
+         * {@link #withKeepAliveTime(Duration) idle time} and {@link #withQueueCapacity(int) queue limit}
+         * in Java or properties, with or without the batch module.
          *
-         * @param executorService A caller-owned executor service replacing Simple Java Mail's default executor.
-         * @see <a href="https://www.simplejavamail.org/configuration.html#section-mailer-lifecycle">Mailer lifecycle and resource ownership</a>
+         * @param executorService your executor for asynchronous sends, batches and connection checks
+         * @see <a href="https://www.simplejavamail.org/sending-and-execution.html#section-mailer-lifecycle">Closing a Mailer</a>
          */
         @NotNull public Builder withExecutorService(@NotNull final ExecutorService executorService) { this.executorService = requireNonNull(executorService, "executorService"); executorServiceCleared = false; return this; }
         /**
@@ -216,26 +214,32 @@ public class AsyncExecutionConfig {
          */
         @NotNull public Builder useConfiguredExecutorService() { executorService = null; executorServiceCleared = false; return this; }
         /**
-         * Rejects a new asynchronous submission immediately when all workers and waiting slots are occupied.
-         * This is the default policy and matters only with a finite queue. No SMTP work runs on the submitting thread.
-         * The returned async send completes exceptionally with {@link org.simplejavamail.api.mailer.MailSendRejectedException};
-         * its observer runs on the submitting thread before submission returns. A rejected simple batch never opens its iterable or notifies per email.
-         * Removes any supplied admission wait; no SMTP or proxy resources are acquired for rejected work.
+         * Turn away a new job immediately when the workers and queue are full. This is the default
+         * for a finite queue and clears any wait set by {@link #waitForCapacity(Duration)}.
+         * <p>
+         * The send fails with {@link org.simplejavamail.api.mailer.MailSendRejectedException}
+         * before using any SMTP or proxy resources. An inline result observer runs on the calling thread.
+         * A rejected batch leaves its source untouched and reports no individual results.
+         *
          * @see #waitForCapacity(Duration)
          */
         @NotNull public Builder rejectWhenFull() { rejectWhenFull = true; capacityWait = null; return this; }
         /**
-         * Waits for queue capacity on the submitting thread, up to the supplied positive limit.
-         * This policy matters only with a finite queue. The admission wait is not a socket timeout; it is included in any total mail-send deadline,
-         * rather than extending that deadline. It does not run SMTP work on this thread.
-         * Avoid waiting on event-loop threads. Waiting from a Mailer worker, for example inside an observer, also occupies that worker until admission
-         * succeeds or times out. Interruption rejects admission and preserves the interrupt flag. Rejected sends and batches follow
-         * {@link #rejectWhenFull()}'s completion and observation contract.
-         * Configure a caller-owned executor directly instead of combining it with built-in queue choices.
-         * The captured property-backed wait defaults to {@link MailerGenericBuilder#DEFAULT_ASYNC_QUEUE_WAIT_TIMEOUT} (one second);
-         * this method always supplies an explicit limit.
-         * @param wait Positive whole-millisecond duration within the integer-millisecond range.
-         * @throws IllegalArgumentException If the duration is not positive or cannot be represented exactly.
+         * Give the Mailer a little time to find room when its queue is full. For example, allow
+         * {@code Duration.ofMillis(250)} for a busy worker to finish. Your thread waits without
+         * doing SMTP work. Avoid this on an event loop or inside an observer that may be keeping
+         * the only worker busy.
+         * <p>
+         * The wait counts toward the total send timeout and can end sooner if that deadline expires.
+         * Interruption rejects the request and preserves the interrupt flag. A rejection is reported
+         * as described by {@link #rejectWhenFull()}.
+         * <p>
+         * Use this with a finite built-in queue. The property default is
+         * {@link MailerGenericBuilder#DEFAULT_ASYNC_QUEUE_WAIT_TIMEOUT one second}.
+         * This method sets an explicit limit. Configure a supplied executor directly instead.
+         *
+         * @param wait positive duration in whole milliseconds within the integer range
+         * @throws IllegalArgumentException if the duration is not positive or cannot be represented exactly
          * @see #rejectWhenFull()
          */
         @NotNull public Builder waitForCapacity(@NotNull final Duration wait) {

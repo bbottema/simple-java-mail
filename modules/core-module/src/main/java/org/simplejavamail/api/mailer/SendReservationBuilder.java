@@ -45,19 +45,21 @@ public interface SendReservationBuilder {
 	@Nullable Duration getExpiry();
 
 	/**
-	 * Use this when you can leave the job in your queue and try again later. You get a place immediately
-	 * if one is free and nobody is ahead of you. With an unbounded queue the Mailer can always take more
-	 * work while admission is open.
+	 * Reserve a place immediately if the Mailer has room, even when all SMTP connections are busy.
+	 * If another sender is waiting ahead of you, leave the job in your queue and try again later.
+	 * With an unbounded queue the Mailer can keep accepting work until shutdown.
 	 *
 	 * @return a reservation you own, or empty if you would have to wait
-	 * @throws MailSendRejectedException if the Mailer has closed admission
+	 * @throws MailSendRejectedException if the Mailer has started closing
 	 * @see #reserveIfPoolHasRoom()
+	 * @see #waitUpTo(Duration)
 	 */
 	@NotNull Optional<SendReservation> reserveIfAvailable();
 
 	/**
-	 * Use this when your job runner already decides when to check the outbox. For example, a scheduled
-	 * invoice run can leave the next row untouched while the customer's SMTP pool is full.
+	 * Reserve a place only if both the Mailer and an eligible SMTP pool have room now.
+	 * For example, a scheduled invoice run can leave the next row untouched while the
+	 * customer's pool is full.
 	 * <pre>{@code
 	 * var available = mailer.async().sendReservation().reserveIfPoolHasRoom();
 	 * if (available.isPresent()) {
@@ -66,27 +68,27 @@ public interface SendReservationBuilder {
 	 *     }
 	 * }
 	 * }</pre>
-	 * The Mailer checks for room in an eligible pool, requests one place in the usual admission order
-	 * and checks the pool again before returning. It gives the place back if the pool filled up.
-	 * Other senders can still take a connection while you prepare the email, so submission may wait.
+	 * The reservation holds a place on the Mailer. Other senders can still take a connection
+	 * while you prepare the email.
 	 *
 	 * @return a reservation you own, or empty if either resource is unavailable or the place expired during the check
 	 * @throws IllegalStateException if this Mailer sends without an SMTP pool
-	 * @throws MailSendRejectedException if the Mailer has closed admission
+	 * @throws MailSendRejectedException if the Mailer has started closing
 	 * @see #reserveIfAvailable()
 	 * @see CapacityListenerBuilder#onAdmissionGrantedWhenPoolHasRoom(java.util.function.Function)
 	 */
 	@NotNull Optional<SendReservation> reserveIfPoolHasRoom();
 
 	/**
-	 * Use this if you can wait briefly for a busy Mailer. Time spent waiting leaves the full
+	 * Wait up to the given time for a place on a busy Mailer. Time spent waiting leaves the full
 	 * {@link #withExpiry(Duration) preparation period} available once you get a place.
 	 *
 	 * @param wait maximum time to wait for a place
 	 * @return a reservation you own, or empty if the wait expired
 	 * @throws IllegalArgumentException if the duration is zero, negative or too large to express in nanoseconds
 	 * @throws InterruptedException if interrupted while waiting
-	 * @throws MailSendRejectedException if the Mailer closes admission
+	 * @throws MailSendRejectedException if the Mailer starts closing
+	 * @see #reserveIfAvailable()
 	 */
 	@NotNull Optional<SendReservation> waitUpTo(@NotNull Duration wait) throws InterruptedException;
 }

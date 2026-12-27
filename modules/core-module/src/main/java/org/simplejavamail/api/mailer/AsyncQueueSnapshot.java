@@ -6,9 +6,12 @@ import org.simplejavamail.api.mailer.config.AsyncQueueConfig;
 import java.util.Map;
 
 /**
- * Content-free diagnostic snapshot of one Mailer's built-in executor, including sends, simple batches and asynchronous connection tests.
- * Queued and active counts are instantaneous estimates, not admission guarantees. Rejection counters are cumulative for this executor.
- * The configuration snapshot and built Mailer's OperationalConfig describe settings; this snapshot describes changing executor activity.
+ * See how busy the Mailer's built-in executor is. Each count is a separate estimate.
+ * Use {@link Mailer.Capacity#hasAsyncCapacity()} to check for room or
+ * {@link Mailer.Async#sendReservation()} to hold a place.
+ * <p>
+ * The snapshot includes sends, simple batches and asynchronous connection checks.
+ * It contains no email content. Rejection counts accumulate over the executor's lifetime.
  */
 public interface AsyncQueueSnapshot {
 	/** Immutable queue settings used by this executor. */
@@ -24,13 +27,12 @@ public interface AsyncQueueSnapshot {
 	 */
 	int getReservedCount();
 	/**
-	 * A queue can look empty while a cancelled send still holds the last place. This happens when
-	 * another result is taking time to report. Count places held after the executor has let go
-	 * and before reporting starts. This includes admitted retries whose worker failed to start,
-	 * as well as cancelled or expired tasks. The callback already running doesn't
-	 * count, and a retry waiting solely on its retry permit uses no executor place.
+	 * Check this count if the queue looks empty but the Mailer still has no room.
+	 * A cancelled or expired invoice can hold a place while its result waits to be reported.
+	 * The same can happen if a retry got a place but its worker could not start.
 	 * <p>
-	 * These counts are sampled separately. Use {@link Mailer.Capacity#hasAsyncCapacity()} to check for room.
+	 * A result stops counting when reporting starts, even if the callback is still running.
+	 * Retries waiting for permission to retry hold no place here.
 	 */
 	int getPendingCompletionCount();
 	/** Approximate number of executing workers, including observer and pool waits. */

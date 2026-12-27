@@ -14,20 +14,19 @@ import java.util.concurrent.CompletableFuture;
  */
 public interface CapacityRegistration extends AutoCloseable {
 	/**
-	 * Call this when new jobs arrive or a failed handler is ready to try again. If the outbox was empty,
-	 * the SMTP pool might still have room and there may be no new capacity signal to wake the listener.
+	 * Wake the dispatcher after saving a job. If it found an empty outbox last time, there might
+	 * be no change in capacity to prompt another check. Even if that earlier read finishes late,
+	 * the Mailer remembers your wake-up. If paused, it waits until you resume.
 	 * <p>
-	 * A wake-up takes precedence over an empty read that started earlier, even if that callback returns
-	 * later. If you have paused the registration, the Mailer remembers the wake-up until you resume it.
-	 * After a database outage, check any unfinished claims and wake the listener once the outbox is
-	 * readable again. A wake-up only asks your handler to look for eligible work.
+	 * After an outage, check unfinished claims before waking the dispatcher. A wake-up only
+	 * asks it to look for eligible work.
 	 */
 	void wakeUp();
 
 	/**
-	 * Suspend new callbacks until you call {@link #resume()}. Callbacks already running can finish.
-	 * A task still queued on your executor skips your handler when it runs, even if you have since resumed.
-	 * Its place in the registration's parallelism limit becomes available again when it leaves that executor.
+	 * Pause this listener during maintenance. Running callbacks can finish. Callbacks still
+	 * waiting on your executor will be skipped even if you {@link #resume()} first. They count toward
+	 * your parallelism limit until the executor runs or rejects them.
 	 */
 	void pause();
 
@@ -40,32 +39,37 @@ public interface CapacityRegistration extends AutoCloseable {
 	void resume();
 
 	/**
-	 * Stop this registration permanently. You can call this from inside a callback. It returns immediately
-	 * and lets running callbacks finish with their grants, subject to expiry and Mailer shutdown.
-	 * Closing the Mailer itself closes all its registrations and revokes unused places.
-	 * Use {@link #closeAsync()} if you need to know when the last handler returns.
+	 * Stop new callbacks immediately and leave the Mailer open. For example, end a newsletter
+	 * campaign while Billing keeps sending invoices. You can call this from inside a callback.
+	 * <p>
+	 * Running handlers can still use their grants until they expire or the Mailer starts closing.
+	 * Use {@link #closeAsync()} if you need to know when those handlers have finished.
 	 */
 	@Override
 	void close();
 
 	/**
-	 * Use this when you want to retire a dispatcher while it may still be preparing a job.
-	 * New callbacks stop immediately, just as with {@link #close()}. The future completes once
-	 * every call already in progress has returned or thrown and the Mailer has reclaimed every
-	 * unused grant, even one it was still checking against the pool. A task left on your executor
-	 * cannot start another call or hold a place. Closure does not wait for that task to run.
-	 * <p>
-	 * If your outbox stores a callback to this registration, unsubscribe it or redirect it to the
-	 * replacement. For example, let the last invoice reach the Mailer before changing credentials.
+	 * Stop this listener and get a future that tells you when its last handler has finished.
+	 * For example, give Billing time to sign and submit an invoice before replacing its Mailer.
 	 * <pre>{@code
-	 * registration.closeAsync().thenCompose(ignored -> mailer.closeAsync());
+	 * var listenerStopped = registration.closeAsync();
+	 * var mailerClosed = listenerStopped.thenCompose(ignored -> mailer.closeAsync());
 	 * }</pre>
-	 * The Mailer drains admitted sends separately. Your application still owns any later storage
-	 * work. A handler can request closure but must return before its own registration can finish
-	 * closing. Avoid waiting while holding a lock that a handler needs.
+	 * New callbacks stop immediately. Once {@code listenerStopped} completes, the Mailer has
+	 * reclaimed all unused grants. Tasks still queued on your executor cannot call the handler
+	 * or delay closure.
+	 * <p>
+	 * Here Billing owns its Mailer, so the example also closes it. {@code mailerClosed} tells
+	 * you when accepted sends and cleanup have finished. If other dispatchers share the
+	 * Mailer, close it only after they have finished too.
+	 * <p>
+	 * Disconnect the outbox or redirect it to the replacement. Wait for any database writes
+	 * separately. A handler can request closure, but it must return before closure can finish.
+	 * Release any locks the handler needs before waiting.
 	 *
-	 * @return A fresh view of the same closure, even after {@code close()}. Cancelling or timing
-	 * out that view affects only the caller. Handler failures follow the usual reporting rules.
+	 * @return a fresh future for this registration's closure, even after {@link #close()}.
+	 *         Cancelling or timing it out affects only your copy. Handler failures follow the usual reporting rules.
+	 * @see Mailer#closeAsync()
 	 */
 	@NotNull CompletableFuture<Void> closeAsync();
 }

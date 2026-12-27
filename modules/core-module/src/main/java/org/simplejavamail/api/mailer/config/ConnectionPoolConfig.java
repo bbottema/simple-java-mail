@@ -140,22 +140,23 @@ public class ConnectionPoolConfig {
          */
         @NotNull public Builder useConfiguredMaxSize() { maxSize = null; return this; }
         /**
-         * How long can a send wait for a connection? A positive limit applies once when choosing an eligible pool
-         * and again when borrowing from that pool after preparing the email. Borrowing includes the provider
-         * checks and setup needed to hand you a usable connection. If another sender takes the last place,
-         * the time already spent borrowing still counts. The borrowing clock pauses when you rejoin the
-         * rate queue and resumes as soon as the limiter grants your turn. The overall send deadline keeps running. For example, two seconds at the pool leave three of a five-second claim
-         * timeout, even if the sender then spends four seconds waiting for its rate limit.
-         * Use {@link Duration#ZERO} to try immediately. An idle connection can still need a health check, and a
-         * cold pool with room can open a connection. The overall send deadline still applies during that work.
-         * The default {@link org.simplejavamail.api.mailer.MailerGenericBuilder#DEFAULT_CONNECTIONPOOL_CLAIMTIMEOUT} is approximately 24.9 days.
+         * Limit how long a send can wait for an SMTP connection. Use {@link Duration#ZERO} to
+         * try immediately. The pool can still check an idle connection or open one if it has room.
          * <p>
-         * When using clustered batch sending, the first {@link Mailer} registered for a cluster determines this setting for that cluster.
+         * A positive limit applies once when choosing a pool and again when getting a usable
+         * connection after preparation. The second limit includes setup and checks. If another
+         * sender takes the last connection, time already spent still counts.
          * <p>
-         * <strong>Note:</strong> this is only used in combination with the {@value org.simplejavamail.internal.modules.BatchModule#NAME}.
+         * Suppose you set a five-second limit. After two seconds at the pool, you have three
+         * seconds left, even if your sending limit makes you wait another four seconds before
+         * you can try again. The overall send timeout keeps running throughout.
+         * <p>
+         * This requires the {@value org.simplejavamail.internal.modules.BatchModule#NAME}. The first
+         * {@link Mailer} registered in a cluster sets the limit for that cluster. The default is
+         * {@link MailerGenericBuilder#DEFAULT_CONNECTIONPOOL_CLAIMTIMEOUT approximately 24.9 days}.
          *
-         * @param claimTimeout Nonnegative duration, exactly representable as integer milliseconds.
-         * @throws IllegalArgumentException If the duration has fractional milliseconds or exceeds the integer-millisecond range.
+         * @param claimTimeout nonnegative duration in whole milliseconds within the integer range
+         * @throws IllegalArgumentException if the duration has fractional milliseconds or exceeds the integer range
          */
         @NotNull public Builder withClaimTimeout(final Duration claimTimeout) { DurationMillis.toNullableInt(claimTimeout, "claimTimeout"); this.claimTimeout = requireNonNull(claimTimeout, "claimTimeout"); return this; }
         /** @see #withClaimTimeout(Duration) */
