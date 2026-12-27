@@ -414,34 +414,37 @@ public interface Mailer extends AutoCloseable {
 	<E extends Exception> void withOpenConnection(@NotNull OpenConnectionCallback<E> openConnectionCallback) throws E;
 
 	/**
-	 * Previews how this Mailer prepares the supplied {@link Email}, without opening an SMTP connection.
+	 * Preview the email, check its encoded size or inspect the recipients before sending.
+	 * For example, see which addresses this Mailer would use for an invoice.
+	 * <pre>{@code
+	 * MailRehearsal preview = mailer.rehearse(invoice);
+	 * long bytes = preview.getEncodedSize();
+	 * var recipients = preview.getEnvelopeRecipients();
+	 * }</pre>
+	 * Rehearsal includes all the checks in {@link #validate(Email)}. Choose that method if
+	 * you only need to know whether preparation succeeds. Calling both prepares the email twice.
 	 * <p>
-	 * For a composed email, defaults and overrides are applied to a separate effective Email, ordinary client-side validation runs, the complete MIME
-	 * message is rendered, configured S/MIME, OpenPGP and DKIM processing runs, and the final encoded size is checked against the configured maximum. For
-	 * an exact email, those transforming steps are deliberately bypassed: its explicit envelope is validated, its authoritative EML is parsed without
-	 * alteration, and its supplied byte length is checked against the configured maximum. The returned snapshot
-	 * exposes the effective Email, defensive EML bytes, encoded size, Message-ID and transport envelope addresses.
-	 * This offline preview uses the Mailer you call. It does not choose a cluster or failover destination; an actual send through another member
-	 * can therefore apply different defaults, overrides, validation or security settings.
+	 * The Mailer prepares a copy of your draft without connecting to SMTP. It applies defaults
+	 * and overrides, validates the result and builds the MIME message. It then applies any
+	 * configured S/MIME, OpenPGP and DKIM protection and checks the final size.
+	 * For an exact email it checks the envelope, parses the EML and checks its size without
+	 * changing the supplied bytes.
+	 * A different Mailer selected during a clustered send or failover may use different settings.
 	 * <p>
-	 * <strong>When to use:</strong> choose rehearsal when the caller will inspect or retain any of those prepared facts, for example for a preview, EML
-	 * export, size diagnostics or transport-envelope inspection. A successful rehearsal already performs the same preparation and checks as
-	 * {@link #validate(Email)}; do not call {@code validate(email)} before this method, because that prepares the message twice. Use
-	 * {@code validate(email)} instead when the caller needs only a success-or-exception gate and will discard the prepared result.
+	 * Sending a draft later prepares it again. Generated dates, MIME boundaries, Message-IDs
+	 * and signatures can change. To send the version you inspected, pass the full rehearsal to
+	 * {@link org.simplejavamail.api.integration.MailIntegration#finalizeForQueue(MailRehearsal) mail.integration().finalizeForQueue(preview)}.
 	 * <p>
-	 * The supplied Email is not changed. A later send prepares a composed message again, so generated dates, MIME boundaries, Message-IDs and
-	 * cryptographic output can differ unless the caller fixes those inputs. Exact email is the exception: its authoritative bytes remain identical.
-	 * To keep the version you inspected for a later send, pass the full rehearsal to
-	 * {@link org.simplejavamail.api.integration.MailIntegration#finalizeForQueue(MailRehearsal) mail.integration().finalizeForQueue(rehearsal)}.
-	 * <p>
-	 * Rehearsal and validation remain available while this Mailer is closing and after it has closed. Each preparation retains this Mailer's
-	 * rules and a stable view of its MIME settings. Open calls observe effective Session settings; calls during or after shutdown use the view
-	 * retained when shutdown began. Reusing the sending Session with another Mailer cannot change these preparations.
-	 * Preparation itself does not delay sending-resource cleanup. Work explicitly run inside an accepted send or on this Mailer's owned executor
-	 * still follows that enclosing lifetime. Keep borrowed content available and stable until its preparation finishes.
+	 * While the Mailer is open, previews and validation use its current Session settings.
+	 * During and after shutdown they use the settings the Mailer kept when it started closing,
+	 * even if another Mailer reuses the Session.
+	 * A separate preview can outlast shutdown, so keep its attachments available and unchanged
+	 * until it finishes. Work inside an accepted send or on the Mailer's own executor still
+	 * finishes before the Mailer closes.
 	 *
 	 * @param email The email to rehearse with this mailer's configuration.
-	 * @return The immutable result of this preparation.
+	 * @return an immutable snapshot with the effective Email, a copy of the EML bytes, the encoded
+	 *         size, the Message-ID and the delivery envelope
 	 * @throws MailException If validation, MIME construction or security processing fails.
 	 * @throws EmailTooBigException If the final encoded message exceeds the configured maximum size.
 	 * @see #rehearse(Email, boolean)
@@ -451,23 +454,23 @@ public interface Mailer extends AutoCloseable {
 	MailRehearsal rehearse(Email email) throws MailException;
 
 	/**
-	 * Prepares the supplied {@link Email} without opening an SMTP connection, with control over expensive final-message processing.
+	 * Pass {@code false} to inspect the base MIME message before signing, encryption and the final size check.
+	 * Use {@link #rehearse(Email)} for the finished message. It is equivalent to passing {@code true}.
 	 * <p>
-	 * For a composed email, defaults, overrides, ordinary validation and base MIME construction always run. When
-	 * {@code processSecurityAndValidateSize} is {@code true},
-	 * configured S/MIME, OpenPGP and DKIM processing also runs and the final encoded size is checked. When it is {@code false}, the returned bytes and
-	 * encoded size describe the unsecured base MIME message and the configured maximum size is not enforced. All other snapshot fields remain available.
-	 * Exact email is never transformed in either mode; the flag controls only validation of its supplied byte length against the configured maximum.
-	 * Automatically reused confidential reply/forward content retains its output safeguard in either mode. Without deliberate helper permission,
-	 * unsecured base output is refused. A helper-required draft with encryption configured must use secured rehearsal even when disclosure permission
-	 * was supplied: that permission does not authorize skipping configured encryption.
-	 * Neither mode invokes transport-mode logging or a custom mailer.
-	 * Both use this Mailer's configuration, without selecting or validating a future cluster/failover route.
-	 * Both remain available during and after sending-resource shutdown, with the lifetime and retained MIME settings described by
-	 * {@link #rehearse(Email)}.
+	 * Both options apply this Mailer's templates, validate the composed email and build the MIME message.
+	 * With {@code false}, the bytes and size describe the unsecured message. The Mailer skips the
+	 * configured size limit. All other preview fields remain available. For exact EML the flag
+	 * controls only the size check.
 	 * <p>
-	 * Choose this result-returning overload instead of {@link #validate(Email, boolean)} when the caller needs the base or final EML, size, effective
-	 * Email, Message-ID or envelope facts. A successful call has already validated to the requested depth.
+	 * If a reply or forward automatically includes confidential content, an unsecured preview
+	 * requires explicit permission to disclose it. When that draft requires protection and has
+	 * encryption configured, the Mailer requires full rehearsal even with that permission.
+	 * <p>
+	 * The preview uses this Mailer's settings, including during and after shutdown. It skips server
+	 * selection, transport logging and any {@link CustomMailer}.
+	 * <p>
+	 * To check preparation and discard the result, use {@link #validate(Email, boolean)}.
+	 * Both methods work offline and perform the same checks for the option you choose.
 	 *
 	 * @param email The email to rehearse with this mailer's configuration.
 	 * @param processSecurityAndValidateSize Whether to run configured message security and validate the resulting encoded size.
@@ -481,35 +484,28 @@ public interface Mailer extends AutoCloseable {
 	MailRehearsal rehearse(Email email, boolean processSecurityAndValidateSize) throws MailException;
 	
 	/**
-	 * Checks whether the supplied {@link Email} can be prepared for sending through this mailer, without opening an SMTP connection.
+	 * Check whether this Mailer can prepare the email without contacting the mail server.
+	 * For example, call {@code mailer.validate(invoice)} in a test for a new invoice template.
+	 * The call succeeds or throws an exception. If you also need the message, size or recipients,
+	 * call {@link #rehearse(Email)} instead. It already includes these checks.
 	 * <p>
-	 * <strong>When to use:</strong> choose this method when the caller needs only a success-or-exception gate, such as rejecting an invalid request or
-	 * asserting in a test that this Mailer can prepare the message. It delegates to {@link #rehearse(Email)} and discards that method's snapshot; it is
-	 * not a cheaper or less thorough preparation path. If the caller needs the effective Email, EML bytes, size, Message-ID or envelope addresses, call
-	 * {@code rehearse(email)} directly instead of validating first.
-	 * <p>
-	 * For composed email, the mailer's defaults and overrides are applied first. In normal validation mode this method then:
+	 * For a composed email, the Mailer applies its defaults and overrides to a copy of your draft.
+	 * In normal validation mode it performs these checks and preparation steps.
 	 * <ul>
-	 *     <li>requires a From recipient and at least one To, Cc or Bcc recipient;</li>
-	 *     <li>rejects encoded-word content in address fields and applies the mailer's configured {@link com.sanctionco.jmail.EmailValidator}, if any;</li>
-	 *     <li>scans the subject, headers, address fields, attachment metadata and embedded-image metadata for CRLF injection.</li>
-	 *     <li>builds the complete MIME message, including configured S/MIME, OpenPGP and DKIM processing;</li>
-	 *     <li>checks the final encoded message size against the configured maximum, if any.</li>
+	 *     <li>Requires a sender and at least one To, Cc or Bcc recipient. The subject and body may be empty.</li>
+	 *     <li>Rejects encoded words in addresses and applies your configured {@link com.sanctionco.jmail.EmailValidator}, if any.
+	 *         This includes To, Cc and Bcc recipients supplied through {@code withHeader(...)}
+	 *         and delivery addresses supplied through {@code withOverrideReceivers(...)}.</li>
+	 *     <li>Scans the subject, headers, addresses, attachment metadata and embedded image metadata for CRLF injection.</li>
+	 *     <li>Builds the MIME message, applies configured S/MIME, OpenPGP and DKIM protection and checks the encoded size.</li>
 	 * </ul>
-	 * Completeness here means a sender and recipient; an empty subject or body is permitted.
-	 * Address validation includes typed delivery-recipient overrides supplied through {@code withOverrideReceivers(...)} as well as visible
-	 * typed recipients. Raw custom To/Cc/Bcc headers remain an expert escape from mailbox validation; general header injection scanning and
-	 * mandatory configuration locks still apply.
-	 * Exact email instead requires canonical, parseable EML and at least one explicit SMTP-envelope recipient. It deliberately bypasses mailer defaults,
-	 * overrides, composed-content validation, and configured security processing; full validation checks the supplied byte length against the configured
-	 * maximum without changing the message.
+	 * Exact emails require canonical, parseable EML and at least one explicit SMTP envelope recipient.
+	 * The Mailer checks the original byte length against the configured maximum. It skips templates,
+	 * composed-message checks and security processing. Applicable configuration locks still apply.
 	 * <p>
-	 * The supplied Email is not changed. Validation creates a separate governed Email and MIME message for composed mail; exact mail retains its original
-	 * Email and bytes. Sending still performs its own size check. When all client validation is disabled, ordinary validation findings are logged instead
-	 * of being thrown, but MIME construction, security processing, encoded-size failures, and exact-mail invariants still fail this rehearsal.
-	 *
-	 * Returns normally after {@link #rehearse(Email)} succeeds; invalid preparation is reported by exception.
-	 * This preparation remains available during and after sending-resource shutdown under the same retained settings as rehearsal.
+	 * In warnings-only mode, ordinary validation problems are logged. MIME construction, protection,
+	 * size checks and exact-email requirements can still fail. Sending checks the size again.
+	 * Validation remains available during and after shutdown, as described by {@link #rehearse(Email)}.
 	 *
 	 * @param email The email to validate with this mailer's configuration.
 	 * @throws MailException If validation, MIME construction or security processing fails.
@@ -520,20 +516,14 @@ public interface Mailer extends AutoCloseable {
 	void validate(Email email) throws MailException;
 
 	/**
-	 * Checks whether the supplied {@link Email} can be prepared for sending through this mailer, with control over expensive final-message processing.
+	 * Pass {@code false} to check a draft before signing, encryption and the final size check.
+	 * For the full checks use {@link #validate(Email)}, which is equivalent to passing {@code true}.
 	 * <p>
-	 * For a composed email, defaults, overrides, ordinary validation and base MIME construction always run. When
-	 * {@code processSecurityAndValidateSize} is {@code true},
-	 * configured S/MIME, OpenPGP and DKIM processing also runs and the final encoded message size is checked. When it is {@code false}, validation stops
-	 * after constructing the unsecured base MIME message and does not enforce the configured maximum size.
-	 * Exact email is never transformed in either mode; the flag controls only its supplied-byte size check.
-	 * <p>
-	 * Neither mode opens an SMTP connection or changes the supplied Email.
-	 * Use this success-or-exception overload when the caller does not need the prepared result. If it needs any result fields, call
-	 * {@link #rehearse(Email, boolean)} directly; validating first would prepare the message twice.
-	 *
-	 * Returns normally after {@link #rehearse(Email, boolean)} succeeds; invalid preparation is reported by exception.
-	 * Both modes remain available during and after sending-resource shutdown under the same retained settings as rehearsal.
+	 * Both options apply the Mailer's defaults and overrides, validate the composed email and build
+	 * the base MIME message. For an exact email, the flag controls only the size check.
+	 * To inspect the prepared message, use {@link #rehearse(Email, boolean)}. Validation performs
+	 * the same offline preparation and discards the result. Both methods preserve your original
+	 * Email and remain available during and after shutdown.
 	 *
 	 * @param email The email to validate with this mailer's configuration.
 	 * @param processSecurityAndValidateSize Whether to run configured message security and validate the resulting encoded size.

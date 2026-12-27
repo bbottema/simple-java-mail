@@ -10,17 +10,17 @@ import java.io.Serializable;
 import java.util.List;
 
 /**
- * Immutable snapshot of preparing an {@link Email} through one {@link Mailer}, without submitting it to a mail server.
+ * Inspect the email your Mailer prepared without sending it. For example, use {@link #getEncodedSize()}
+ * to check the size of an invoice including its attachments, or {@link #getEmlBytes()} to export a copy.
+ * If you only need to check that preparation succeeds, use {@link Mailer#validate(Email)}.
  * <p>
- * The EML representation is the authoritative output of this rehearsal. It is returned defensively and no mutable Jakarta Mail message is exposed.
- * A later send prepares the message again, so generated dates, MIME boundaries, Message-IDs and cryptographic output can differ unless the caller fixes
- * those inputs. For an exact email, the supplied bytes are already authoritative and therefore remain identical across rehearsal and sending.
- * Callers that need only a success-or-exception preparation check can use {@link Mailer#validate(Email)} instead. A successful rehearsal has already
- * performed that validation, so calling {@code validate} before {@code rehearse} is redundant.
+ * Sending the draft later can produce different dates, MIME boundaries, Message-IDs or signatures.
+ * To send the approved version, pass a full rehearsal to {@link MailIntegration#finalizeForQueue(MailRehearsal)}.
+ * Use the returned Email for the archive too, since finalization can add a final line break.
+ * An exact email already preserves its supplied bytes.
  * <p>
- * The rendered bytes and captured facts remain available after the Mailer closes. New rehearsal and validation calls also remain available
- * through that Mailer's retained preparation settings. The effective Email keeps its ordinary borrowed-content ownership; it is not a deep
- * copy of arbitrary attachment sources.
+ * You can keep this immutable snapshot after the Mailer closes. Its {@link #getEffectiveEmail() effective Email}
+ * can still refer to the original attachment sources. Keep them available if you intend to read them again.
  *
  * @see Mailer#rehearse(Email)
  * @see MailIntegration#finalizeForQueue(MailRehearsal)
