@@ -22,7 +22,8 @@ CONNECTIONS = set()
 CONNECTION_REVISION = 0
 RELEASE = threading.Event()
 RELEASE.set()
-STATE = {"online": True, "connections": 0, "active": 0, "authFailures": 0, "dataStarted": 0, "messages": []}
+STATE = {"online": True, "connections": 0, "active": 0, "authFailures": 0, "dataStarted": 0,
+         "refuseWarehouse": False, "warehouseRefusals": 0, "messages": []}
 PASSWORD = os.environ.get("FIXTURE_PASSWORD", "local-demo-only")
 USERNAME = os.environ.get("FIXTURE_USER", "platform")
 DOMAIN = os.environ.get("FIXTURE_DOMAIN", "example.test")
@@ -114,6 +115,8 @@ class SMTP(socketserver.StreamRequestHandler):
             elif verb == "RCPT":
                 if not authenticated or not sender:
                     self.reply("503 present an authenticated, accepted sender first")
+                elif "warehouse@example.test" in command.lower() and refuse_warehouse():
+                    self.reply("550 5.7.1 warehouse delivery not authorized")
                 elif "reject@example.test" in command.lower():
                     self.reply("550 5.1.1 synthetic recipient rejected")
                 else:
@@ -172,6 +175,14 @@ def belongs_to_fixture_tenant(command):
     return sender is not None and sender.group(1).rpartition("@")[2].lower() == DOMAIN.lower()
 
 
+def refuse_warehouse():
+    with LOCK:
+        if not STATE["refuseWarehouse"]:
+            return False
+        STATE["warehouseRefusals"] += 1
+        return True
+
+
 class HTTP(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
@@ -192,6 +203,8 @@ class HTTP(http.server.BaseHTTPRequestHandler):
             return self.send_error(404)
         changes = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 4096)))
         with LOCK:
+            if "refuseWarehouse" in changes:
+                STATE["refuseWarehouse"] = bool(changes["refuseWarehouse"])
             if "online" in changes:
                 STATE["online"] = bool(changes["online"])
             if "password" in changes:

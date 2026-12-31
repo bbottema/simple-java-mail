@@ -59,13 +59,22 @@ RelayDesk saves the pause in `rd_routes` before retiring credentials. `claimNext
 checks the pause and the handler's approved revision in the transaction that claims the reply. If the pause wins,
 even an older callback leaves the reply in `READY`. If the claim wins, the transaction releases the lock before preparation.
 `TenantRoute.retire` stops new callbacks and waits for active handlers with `closeAsync()`.
-The old Mailer then drains admitted sends. Once the new credentials pass the probe,
+The old Mailer then drains admitted sends. The replacement previews the approved sample locally before login.
+If its return address or delivery list changed, the route stays paused. Once the authenticated recipient probe
+also confirms the approved addresses,
 RelayDesk records a new revision, uses `registerPaused()`, publishes the registration and calls `resume()`. The first check
 includes replies saved during replacement. At shutdown the application drains storage workers before closing PostgreSQL.
+
+The scenario prints the operator response when the relay refuses the warehouse copy. Look for
+`Recipient #2: PERMANENTLY_REJECTED 550 5.7.1` and `Route paused.` The next attempt uses a wrong password
+and reports a failed login instead. Only the operator can request a replacement. The response omits addresses,
+credentials and the relay's free text. Other exceptions keep the generic HTTP error.
 
 Startup and shutdown take turns. If shutdown wins first, startup cannot reopen a retired route. If the second route fails to start, RelayDesk drains the first one and closes storage before returning the startup error.
 
 ## Try the isolation boundary
+
+Check `refusedRecipientBlockedActivation` in the scenario result. The sample login succeeds and the first recipient passes, but the relay refuses the warehouse. `checkRoute` keeps A paused. The scenario verifies that this check never started an upload. Only the local fixtures see these sample addresses.
 
 Look for `independentTenantProgress` and `waitingReplyStayedInDatabase` when A stalls and B keeps sending. Then check `inFlightReplyDrained` and `oldRouteRetired`. While the relay holds the `_active` reply at DATA, another HTTP request changes A’s password. The scenario waits for the route to pause before enqueueing `_during`. Releasing DATA lets the first reply finish on the old revision. The next one uses the replacement. The scenario checks both revisions, the retirement count and a single SMTP copy of each reply.
 

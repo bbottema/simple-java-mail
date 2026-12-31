@@ -55,6 +55,8 @@ class RelayDeskApplicationTest {
                             .thenReturn(List.of(Map.of("revision", 1, "paused", false))));
              var servers = mockConstruction(ExampleHttp.class);
              var examples = mockStatic(RelayDeskMailExamples.class, call -> {
+                 // Only Mailer construction starts a new route. Let the first route's sample check succeed.
+                 if (call.getMethod().getReturnType() != Mailer.class) return null;
                  if (starts.incrementAndGet() == 1) return first;
                  throw failed;
              })) {

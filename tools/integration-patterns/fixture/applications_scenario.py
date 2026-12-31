@@ -65,12 +65,13 @@ def relaydesk():
     prove_tenant_isolation(prefix)
     selected = prove_route_replacement(prefix)
     prove_feedback_stays_with_its_tenant(selected)
+    prove_refused_warehouse_keeps_route_paused()
     route = prove_failed_replacement_pauses_only_its_tenant(prefix)
     print(json.dumps({"pattern": "relaydesk", "tenantIsolation": True, "independentTenantProgress": True,
                       "waitingReplyStayedInDatabase": True,
                       "credentialRevision": next(item["revision"] for item in route if item["tenant"] == "a"),
                       "oldRouteRetired": True, "inFlightReplyDrained": True, "partialAndUnknownHeld": True,
-                      "crossTenantFeedbackRejected": True,
+                      "crossTenantFeedbackRejected": True, "refusedRecipientBlockedActivation": True,
                       "failedReplacementPausedOnlyItsTenant": True}), flush=True)
 
 
@@ -165,8 +166,28 @@ def prove_feedback_stays_with_its_tenant(selected):
     assert tenant_report("a", partial)["result"] == "CORRELATED"
 
 
+def prove_refused_warehouse_keeps_route_paused():
+    # A correct password alone cannot qualify this replacement. The customer also requires its warehouse copy.
+    before = request("http://smtp-a:8025/stats")
+    request("http://smtp-a:8025/control", {"refuseWarehouse": True})
+    try:
+        refused = request(f"{APP}/routes?tenant=a", {"password": "rotated-local-only"}, OPERATOR, 500)
+        assert "Recipient #2" in refused["error"] and "550 5.7.1" in refused["error"]
+        assert "@" not in refused["error"] and "rotated-local-only" not in refused["error"]
+        print(refused["error"], flush=True)
+        assert route_a()["paused"]
+        after = request("http://smtp-a:8025/stats")
+        assert after["authFailures"] == before["authFailures"]
+        assert after["warehouseRefusals"] == before["warehouseRefusals"] + 1
+        assert after["dataStarted"] == before["dataStarted"]
+    finally:
+        request("http://smtp-a:8025/control", {"refuseWarehouse": False})
+
+
 def prove_failed_replacement_pauses_only_its_tenant(prefix):
-    request(f"{APP}/routes?tenant=a", {"password": "wrong-local"}, OPERATOR, 500)
+    refused = request(f"{APP}/routes?tenant=a", {"password": "wrong-local"}, OPERATOR, 500)
+    assert "login" in refused["error"] and "wrong-local" not in refused["error"] and "@" not in refused["error"]
+    print(refused["error"], flush=True)
     route = request(f"{APP}/routes", headers=OPERATOR)
     assert any(item["tenant"] == "a" and item["paused"] for item in route)
     request(f"{APP}/jobs?id={prefix}_paused", {}, tenant("a"))

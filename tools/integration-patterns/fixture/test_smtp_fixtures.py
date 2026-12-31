@@ -54,7 +54,8 @@ class MemoryConnection:
 class CaptureBoundaryTest(unittest.TestCase):
     def setUp(self):
         server.MESSAGES.clear()
-        relay.STATE.update(online=True, connections=0, active=0, authFailures=0, dataStarted=0, messages=[])
+        relay.STATE.update(online=True, connections=0, active=0, authFailures=0, dataStarted=0, messages=[],
+                           refuseWarehouse=False, warehouseRefusals=0)
         relay.CONNECTIONS.clear()
         relay.CONNECTION_REVISION = 0
         relay.RELEASE.set()
@@ -153,6 +154,15 @@ class CaptureBoundaryTest(unittest.TestCase):
                 self.assertEqual(1, saved)
                 self.assertEqual(1, len(facts))
                 self.assertIn(b"554", response)
+
+    def test_correct_login_can_still_fail_the_warehouse_check_without_data(self):
+        relay.STATE["refuseWarehouse"] = True
+        sample = self.authentication(relay) + f"MAIL FROM:<returns@{relay.DOMAIN}>\r\n".encode()
+        response, saved, _ = self.run_exchange(relay, sample + b"RCPT TO:<warehouse@example.test>\r\nRSET\r\nQUIT\r\n")
+        self.assertIn(b"550 5.7.1", response)
+        self.assertEqual(0, saved)
+        self.assertEqual(1, relay.STATE["warehouseRefusals"])
+        self.assertEqual(0, relay.STATE["authFailures"])
 
     def test_tenant_match_uses_the_actual_domain(self):
         self.assertTrue(relay.belongs_to_fixture_tenant(f"MAIL FROM:<sender@{relay.DOMAIN.upper()}" + "> SIZE=12"))

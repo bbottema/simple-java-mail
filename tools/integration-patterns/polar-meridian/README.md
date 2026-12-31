@@ -32,6 +32,8 @@ The dispatcher polls each workload separately. Urgent and routine requests share
 
 Follow `reserveBeforePreparing` for a bulk request. Once composition has identified the Mailer, the dispatcher can defer for one second if no place is free. That avoids signing, charging and archiving a message that cannot yet enter the local queue. A granted place stays held through those steps. The other workloads submit normally after preparation.
 
+For every workload, `prepareAndSend` previews all configured routes. They must agree on delivery instructions. The first quota check (`deferIfInsufficient`) can leave a statement in the database before signing. It creates no charge. The final transaction (`tryAcquireOrDefer`) checks the count from the rehearsed envelope again in case the other process spent the allowance while this one was preparing.
+
 On that ordinary path, the dispatcher defers a job when `outcome.getAdmissionRejectionReason() == QUEUE_FULL`. That tells it this attempt never reached SMTP. A similar exception from an application callback might describe a different email.
 
 A job refused after archiving can have more than one archived copy. `markSubmitted` saves the receipt's Message-ID as `submitted_attempt_id` in the same guarded job update. Both the retained bytes and the relay lookup use that attempt. Try `/archive-proof?id=<job-id>` after the observer-write failure scenario. The response still identifies the submitted attempt. If an older demo volume has no submitted attempt ID, run a new protected job. The endpoint returns 404 rather than guessing which copy was sent.

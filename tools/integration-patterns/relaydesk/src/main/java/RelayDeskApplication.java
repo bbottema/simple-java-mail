@@ -139,7 +139,12 @@ public final class RelayDeskApplication implements AutoCloseable {
                 if (route == null) {
                     throw new ExampleHttp.Rejection(400, "Choose configured tenant a or b");
                 }
-                route.replace(String.valueOf(request.json().get("password")));
+                try {
+                    route.replace(String.valueOf(request.json().get("password")));
+                } catch (RelayDeskMailExamples.RoutePaused refused) {
+                    // This is the operator-only endpoint. Other exceptions keep the HTTP server's generic response.
+                    throw new ExampleHttp.Rejection(500, refused.getMessage());
+                }
             }
             return routes.values().stream().map(TenantRoute::evidence).toList();
         });
@@ -338,6 +343,7 @@ public final class RelayDeskApplication implements AutoCloseable {
             }
             Mailer initial = build("local-demo-only");
             try {
+                checkRoute(initial);
                 activate(initial, saved.revision());
             } catch (RuntimeException failed) {
                 ResourceCleanup.afterFailure(failed, initial);
@@ -380,6 +386,16 @@ public final class RelayDeskApplication implements AutoCloseable {
                     observers);
         }
 
+        private void checkRoute(Mailer candidate) {
+            // Use an approved return address and two local sample mailboxes in a known order.
+            Email sample = mail.emailBuilder().startingBlank()
+                    .withBounceTo("support@" + tenant + ".example.test")
+                    .to("reader@example.test")
+                    .cc("warehouse@example.test")
+                    .buildEmail();
+            RelayDeskMailExamples.checkRecipients(candidate, sample);
+        }
+
         private void requireOpen() {
             if (closed) {
                 throw new IllegalStateException("This tenant route has closed.");
@@ -397,7 +413,7 @@ public final class RelayDeskApplication implements AutoCloseable {
             }
             Mailer replacement = build(password);
             try {
-                RelayDeskMailExamples.checkCredentials(replacement);
+                checkRoute(replacement);
                 var approved = database.rows("UPDATE rd_routes SET revision=revision+1,paused=false "
                         + "WHERE tenant=? AND paused RETURNING revision", tenant).getFirst();
                 activate(replacement, (int) approved.get("revision"));
