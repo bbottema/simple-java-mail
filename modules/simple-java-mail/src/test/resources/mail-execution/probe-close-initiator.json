@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "probe-close-initiator",
+  "model": "ProbeHandoff",
+  "variant": "correct",
+  "bounds": {"recipients": 1},
+  "constants": {"Fault": "none"},
+  "source": "ProbeHandoff-InitiatorReach",
+  "guarantee": "NoInitiatorClosure",
+  "driver": "probe",
+  "suite": "ProbeHandoffTest",
+  "actors": ["caller", "relay"],
+  "cycle": "none",
+  "coverage": ["initiator", "draining"],
+  "inputs": ["release", "admit", "reply", "reset", "shutdown", "close", "return", "peer", "finish", "report", "drain"],
+  "checkpoints": ["during", "peer", "recipient", "reset", "destination", "outcome", "after"],
+  "histories": [
+    ["pending", "skipped", "accepted", "confirmed", "success", "retired", "closed"]
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "probe-setup-interrupted",
+  "model": "ProbeStartup",
+  "variant": "correct",
+  "bounds": {"routes": 2},
+  "constants": {"Fault": "none"},
+  "source": "ProbeStartup-Command",
+  "guarantee": "NoLateCommand",
+  "driver": "probe-startup",
+  "suite": "ProbeStartupTest",
+  "actors": ["caller", "worker", "supplier"],
+  "cycle": "none",
+  "coverage": ["setup", "interrupted", "auth"],
+  "inputs": ["pickup", "token", "ready", "connect", "interrupt", "reply", "write", "cleanup", "peer"],
+  "checkpoints": ["command", "next", "outcome"],
+  "histories": [
+    ["skipped", "skipped", "interrupted"]
+  ]
+}

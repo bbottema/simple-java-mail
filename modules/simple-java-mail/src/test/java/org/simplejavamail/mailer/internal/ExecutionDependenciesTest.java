@@ -98,7 +98,7 @@ class ExecutionDependenciesTest {
             sendThroughTwoMailers(handlers, scenario);
         }
         replay.finish();
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     // Only the second result in the failover case tries to close B. The first send may still need B.

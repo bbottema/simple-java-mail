@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "probe-local-continue",
+  "model": "ProbeStartup",
+  "variant": "correct",
+  "bounds": {"routes": 2},
+  "constants": {"Fault": "none"},
+  "source": "ProbeStartup-LocalReach",
+  "guarantee": "NoLocalVisit",
+  "driver": "probe-startup",
+  "suite": "ProbeStartupTest",
+  "actors": ["caller", "worker", "supplier"],
+  "cycle": "none",
+  "coverage": ["uninterrupted", "local"],
+  "inputs": ["pickup", "local", "capture", "validate", "prepare", "support", "relay", "peer"],
+  "checkpoints": ["connection", "next", "outcome"],
+  "histories": [
+    ["started", "requested", "reported"]
+  ]
+}

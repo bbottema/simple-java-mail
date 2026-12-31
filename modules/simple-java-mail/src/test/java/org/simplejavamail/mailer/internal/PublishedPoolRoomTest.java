@@ -1,14 +1,17 @@
 package org.simplejavamail.mailer.internal;
 
 import jakarta.mail.AuthenticationFailedException;
+import jakarta.mail.Session;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.internal.batchsupport.LifecycleDelegatingTransport;
+import org.simplejavamail.api.internal.batchsupport.PoolConnectionObserver;
 import org.simplejavamail.api.internal.batchsupport.SelectedPoolTransport;
 import org.simplejavamail.api.mailer.CapacityRegistration;
+import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.config.AsyncExecutionConfig;
 import org.simplejavamail.api.mailer.config.ConnectionConfig;
 import org.simplejavamail.api.mailer.config.ConnectionPoolConfig;
@@ -16,18 +19,22 @@ import org.simplejavamail.api.mailer.config.FailoverPolicy;
 import org.simplejavamail.api.mailer.config.TlsConfig;
 import org.simplejavamail.api.mailer.config.TransportStrategy;
 import org.simplejavamail.internal.modules.BatchModule;
+import org.simplejavamail.mailer.internal.ratelimit.FactorySendingLimits;
 import testutil.ConfigLoaderTestHelper;
 import testutil.smtp.RecordingSmtpServer;
 
 import java.net.ConnectException;
 import java.time.Duration;
 import java.util.ArrayDeque;
+import java.util.LinkedHashMap;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -368,6 +375,162 @@ class PublishedPoolRoomTest {
                 release.countDown();
             }
             awaitState(() -> jobs.get() == 1, "Orders can enter once the inspection finishes");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anOutstandingReadCannotEraseAnotherListenersInspection(final boolean replace) throws Exception {
+        final var firstReading = new CountDownLatch(1);
+        final var releaseFirst = new CountDownLatch(1);
+        final var replacementReading = new CountDownLatch(1);
+        final var releaseReplacement = new CountDownLatch(1);
+        final var reads = new AtomicInteger();
+        final var firstCalls = new AtomicInteger();
+        final var nextCalls = new AtomicInteger();
+        try (var owner = ObservedPool.build(() -> {
+            final int read = reads.incrementAndGet();
+            if (read == 1) {
+                firstReading.countDown();
+                await(releaseFirst, "first inspection returns");
+            } else if (read == 2 && replace) {
+                replacementReading.countDown();
+                await(releaseReplacement, "replacement inspection returns");
+            }
+        }, () -> sender(1, UUID.randomUUID(), null));
+             var workers = captureInspections();
+             var dispatcher = new CapacityDispatcher(owner);
+             var first = dispatcher.builder().onPoolCapacity(firstCalls::incrementAndGet).register()) {
+            final var original = runInspection();
+            try {
+                await(firstReading, "first inspection started");
+                if (replace) {
+                    await(first.closeAsync(), "retire the first watch");
+                }
+                try (var next = dispatcher.builder().onPoolCapacity(nextCalls::incrementAndGet).register()) {
+                    final var following = runInspection();
+                    if (replace) {
+                        await(replacementReading, "replacement owns a new inspection");
+                    } else {
+                        await(following, "sibling requested its own inspection");
+                    }
+                    releaseFirst.countDown();
+                    await(original, "original inspection settled");
+                    if (replace) {
+                        // The old reply cannot free the replacement's inspection slot.
+                        final var arrivals = new AtomicInteger();
+                        try (var other = dispatcher.builder().onPoolCapacity(arrivals::incrementAndGet).register()) {
+                            inspectOnce();
+                            assertThat(reads).as("the replacement still owns the inspection").hasValue(2);
+                            releaseReplacement.countDown();
+                            await(following, "replacement finished");
+                            drain();
+                            assertThat(arrivals).hasValue(1);
+                        }
+                    } else {
+                        drain();
+                    }
+                    assertThat(firstCalls).hasValue(replace ? 0 : 1);
+                    assertThat(nextCalls).hasValue(1);
+                }
+            } finally {
+                releaseFirst.countDown();
+                releaseReplacement.countDown();
+            }
+        }
+    }
+
+    private FutureTask<Void> runInspection() {
+        assertThat(inspections).hasSize(1);
+        final var worker = new FutureTask<Void>(inspections.remove(), null);
+        new Thread(worker, "watch-inspection").start();
+        return worker;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void theSecondSnapshotCanDiscoverAPeerThatAlreadyChanged(final boolean replace) throws Exception {
+        final UUID cluster = UUID.randomUUID();
+        final var now = new AtomicLong();
+        final var runtime = new FactoryMailerRuntime(mail.getConfig(), new FactorySendingLimits(), now::get);
+        final var wait = Duration.ofHours(1);
+        final var pool = ConnectionPoolConfig.builder().withClusterKey(cluster).withCoreSize(0).withMaxSize(1).build();
+        final var policy = FailoverPolicy.builder().withPrimaryRecheckInterval(wait).build();
+        try (var smtp = new RecordingSmtpServer();
+             var fallback = sender(smtp.port(), UUID.randomUUID(), null);
+             var owner = (MailerImpl) new MailerRegularBuilderImpl(mail.getConfig(), runtime).withSMTPServer("localhost", smtp.port())
+                     .withProperty("mail.host", "localhost").withTransportStrategy(TransportStrategy.SMTP)
+                     .withTlsConfig(TlsConfig.builder().withOpportunisticTLS(false).build())
+                     .withConnectionConfig(ConnectionConfig.builder().withSmtpClientHostname("probe.example.test").build())
+                     .withConnectionPoolConfig(pool).withFailoverMailer(fallback, policy).buildMailer();
+             var peer = sender(smtp.port(), cluster, null);
+             var held = new HeldConnection(owner);
+             var other = replace ? new HeldConnection(peer) : null) {
+            // The first pass stops at the primary. The peer becomes visible on the second pass,
+            // when the primary is due for a recheck but still has no free connection.
+            owner.connectionObserver().connectionStarting().failed(new AuthenticationFailedException("blocked"));
+            final var module = owner.poolModule();
+            final var observed = mock(BatchModule.class, delegatesTo(module));
+            final var stage = spy(owner);
+            doReturn(observed).when(stage).poolModule();
+            final var lookups = new AtomicInteger();
+            doAnswer(call -> {
+                final var members = module.poolMembers(cluster);
+                final var ordered = new LinkedHashMap<Session, PoolConnectionObserver>();
+                ordered.put(owner.getSession(), members.get(owner.getSession()));
+                ordered.put(peer.getSession(), members.get(peer.getSession()));
+                if (lookups.incrementAndGet() == 2) {
+                    now.set(wait.toNanos());
+                }
+                return ordered;
+            }).when(observed).poolMembers(cluster);
+
+            if (replace) {
+                replaceDuringAddressedLookup(stage, peer, other, pool, cluster, observed, module);
+            } else {
+                recoverBeforeSubscription(stage, peer, cluster, observed, module);
+            }
+        }
+    }
+
+    private void replaceDuringAddressedLookup(final MailerImpl stage, final MailerImpl peer, final HeldConnection held,
+            final ConnectionPoolConfig pool, final UUID cluster, final BatchModule observed, final BatchModule module) throws Exception {
+        final var replacement = new AtomicReference<Mailer>();
+        final Session session = peer.getSession();
+        doAnswer(call -> {
+            held.close();
+            peer.close();
+            replacement.set(mail.mailerBuilder(session).withConnectionPoolConfig(pool).buildMailer());
+            return module.selectTransport(cluster, session, true, null);
+        }).when(observed).selectTransport(eq(cluster), eq(session), eq(true), isNull());
+        try (var watch = new PoolCapacityWatch(stage, () -> { })) {
+            watch.followBusyMembers();
+            assertThat(watch.refreshAndCheckCapacity()).isFalse();
+            assertThat(replacement.get()).isNotNull();
+            assertThat(watch.hasPublishedRoom()).as("the new registration needs its own inspection").isFalse();
+            assertThat(watch.refreshAndCheckCapacity()).isTrue();
+        } finally {
+            if (replacement.get() != null) {
+                replacement.get().close();
+            }
+        }
+    }
+
+    private static void recoverBeforeSubscription(final MailerImpl stage, final MailerImpl peer, final UUID cluster,
+            final BatchModule observed, final BatchModule module) {
+        peer.connectionObserver().connectionStarting().failed(new ConnectException("outage"));
+        final var signals = new AtomicInteger();
+        doAnswer(call -> {
+            final boolean room = module.hasPoolCapacity(cluster, call.getArgument(1));
+            if (!room) {
+                peer.connectionObserver().connectionStarting().connected();
+            }
+            return room;
+        }).when(observed).hasPoolCapacity(eq(cluster), any());
+        try (var watch = new PoolCapacityWatch(stage, signals::incrementAndGet)) {
+            assertThat(watch.refreshAndCheckCapacity()).isFalse();
+            assertThat(signals).as("peer recovered after the last read and before subscription").hasValue(1);
+            assertThat(watch.refreshAndCheckCapacity()).isTrue();
         }
     }
 

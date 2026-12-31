@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "daemon-admission-shared",
+  "model": "DaemonAdmission",
+  "variant": "correct",
+  "bounds": {"replies": 2, "workers": 1, "waiting": 1},
+  "constants": {"Slots": 2, "Workers": 1, "Fault": "none"},
+  "source": "DaemonAdmission-Duplicate",
+  "guarantee": "OriginalOnly",
+  "driver": "daemon-admission",
+  "suite": "DaemonAdmissionReplayTest",
+  "actors": ["original", "duplicate", "other", "control"],
+  "cycle": "none",
+  "coverage": ["disconnect", "duplicate", "accepted"],
+  "inputs": ["original", "duplicate", "disconnect", "stop", "finish", "replies"],
+  "checkpoints": ["application", "shared", "client", "atStop", "duplicateReply", "commands", "owners"],
+  "histories": [
+    ["running", "pending", "held", "pending", "success", "one", "free"]
+  ]
+}

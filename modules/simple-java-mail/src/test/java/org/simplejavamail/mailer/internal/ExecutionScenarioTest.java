@@ -12,6 +12,45 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ExecutionScenarioTest {
     @Test
+    void admissionCannotBeReplayedAtTheDiagnosticLock() throws IOException {
+        for (String id : List.of("probe-admission-interrupt", "probe-admission-retired")) {
+            final String original = ExecutionScenario.resource(id);
+            final String earlier = ExecutionScenario.resource(id.endsWith("interrupt") ? "probe-wait" : "probe-retired");
+            final String changed = original.replace(probeInputs(original), probeInputs(earlier));
+            assertThatThrownBy(() -> ExecutionScenario.parse(id, changed))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("wait");
+        }
+    }
+
+    @Test
+    void retirementCannotChangeOwnerOrMoveAcrossTheRecipientReply() throws IOException {
+        rejectSwappedInputs(List.of("probe-close-initiator", "probe-close-stage", "probe-close-member", "probe-admitted-retirement"),
+                "retirement");
+    }
+
+    @Test
+    void equalProbeOutcomesCannotHideSwappedInterrupts() throws IOException {
+        rejectSwappedInputs(List.of("probe-reply", "probe-reset", "probe-close", "probe-return", "probe-normal"), "interrupt point");
+    }
+
+    private static void rejectSwappedInputs(final List<String> ids, final String reason) throws IOException {
+        for (String id : ids) {
+            final String original = ExecutionScenario.resource(id);
+            for (String other : ids) {
+                if (!other.equals(id)) {
+                    final String changed = original.replace(probeInputs(original), probeInputs(ExecutionScenario.resource(other)));
+                    assertThatThrownBy(() -> ExecutionScenario.parse(id, changed))
+                            .isInstanceOf(IllegalArgumentException.class).hasMessageContaining(reason);
+                }
+            }
+        }
+    }
+
+    private static String probeInputs(final String json) {
+        return json.lines().filter(line -> line.contains("\"inputs\"")).findFirst().orElseThrow();
+    }
+
+    @Test
     void eitherCompleteHistoryIsLegal() throws Exception {
         final var scenario = ExecutionScenario.load("alarm-race");
         for (String[] row : List.of(
@@ -52,6 +91,30 @@ class ExecutionScenarioTest {
         replay.observe("retired", "retired/free");
         replay.finish();
         assertThatThrownBy(() -> replay.observe("entered", "open/held")).hasMessageContaining("entered");
+    }
+
+    @Test
+    void aMarkerRequiresEveryReplayOfThisFixtureToFinishOnce() throws IOException {
+        final var scenario = ExecutionScenario.load("listener-granted-close");
+        final var first = scenario.replay();
+        first.observe("installing", "open/held");
+        assertThatThrownBy(scenario::report).isInstanceOf(AssertionError.class).hasMessageContaining("retired");
+        first.observe("retired", "retired/free");
+        assertThatThrownBy(scenario::report).hasMessageContaining("missing finish");
+        first.finish();
+
+        // A complete history on another instance of the same ID cannot stand in for this one.
+        final var other = ExecutionScenario.load(scenario.id);
+        assertThatThrownBy(other::report).isInstanceOf(AssertionError.class).hasMessageContaining(scenario.id);
+        assertThatThrownBy(() -> scenario.report(2)).hasMessageContaining("expected 2");
+        assertThatThrownBy(first::finish).hasMessageContaining("already finished");
+
+        final var second = scenario.replay();
+        second.observe("installing", "open/held");
+        assertThatThrownBy(() -> scenario.report(2)).hasMessageContaining("retired");
+        second.observe("retired", "retired/free");
+        second.finish();
+        assertThatThrownBy(scenario::report).hasMessageContaining("expected 1");
     }
 
     @Test

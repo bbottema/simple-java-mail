@@ -26,6 +26,7 @@ import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -799,14 +800,15 @@ class CapacityDispatchTest {
     void closingWaitsForEnteredHandlersAndGrantCleanupButNeverForAnUnstartedHandoff() throws Exception {
         final var tasks = new LinkedBlockingQueue<Runnable>();
         final var entered = new CountDownLatch(2);
-        final var release = new CountDownLatch(1);
+        final var firstExit = new CountDownLatch(1);
+        final var lastExit = new CountDownLatch(1);
         final var called = new AtomicInteger();
         try (Mailer mailer = mailer(3)) {
             final var registration = mailer.capacity().listener().withParallelism(3).withExecutor(tasks::add)
                     .onAdmissionGranted(grant -> {
-                        called.incrementAndGet();
+                        final boolean first = called.getAndIncrement() == 0;
                         entered.countDown();
-                        await(release);
+                        await(first ? firstExit : lastExit);
                         throw new IllegalStateException("signer failed");
                     }).register();
             final var first = CompletableFuture.runAsync(take(tasks));
@@ -819,14 +821,20 @@ class CapacityDispatchTest {
                 assertThat(registration.closeAsync().cancel(false)).isTrue();
                 assertThat(drained).isNotDone();
                 final var unused = drained.thenApply(ignored -> mailer.getAsyncQueueSnapshot().orElseThrow().getReservedCount());
-                release.countDown();
+                firstExit.countDown();
+                CompletableFuture.anyOf(first, second).get(3, SECONDS);
+                assertThat(mailer.getAsyncQueueSnapshot().orElseThrow().getReservedCount()).isOne();
+                assertThat(drained).as("one entered handler still owns its grant").isNotDone();
+                assertThat(registration.closeAsync()).isNotDone();
+                lastExit.countDown();
                 assertThat(unused.get(3, SECONDS)).isZero();
                 assertThat(registration.closeAsync()).isCompleted();
                 late.run();
                 CompletableFuture.allOf(first, second).get(3, SECONDS);
                 assertThat(called).hasValue(2);
             } finally {
-                release.countDown();
+                firstExit.countDown();
+                lastExit.countDown();
             }
         }
     }
@@ -1025,6 +1033,7 @@ class CapacityDispatchTest {
     @Test
     void wrappedSendExecutorCannotMakeAGrantWaitForItsOwnWorker() throws Exception {
         final AtomicInteger entries = new AtomicInteger();
+        final var worker = new AtomicReference<Thread>();
         final AtomicInteger attempts = new AtomicInteger();
         final CountDownLatch returned = new CountDownLatch(1);
         try (Mailer mailer = mailer(1)) {
@@ -1033,6 +1042,7 @@ class CapacityDispatchTest {
                 attempts.incrementAndGet();
                 sender.execute(() -> {
                     try {
+                        worker.set(Thread.currentThread());
                         action.run();
                     } finally {
                         returned.countDown();
@@ -1042,7 +1052,11 @@ class CapacityDispatchTest {
                 entries.incrementAndGet();
                 return WAIT_FOR_WORK;
             }).register()) {
-                assertThat(returned.await(3, SECONDS)).isTrue();
+                ReplayBarrier.awaitState(() -> returned.getCount() == 0 || worker.get() != null
+                        && Arrays.stream(worker.get().getStackTrace())
+                        .anyMatch(frame -> frame.getClassName().equals(MailSendAdmission.class.getName() + "$Waiter")
+                                && frame.getMethodName().equals("awaitOpening")), "the wrapped handoff returned or requested its own place");
+                assertThat(returned.getCount()).as("a send worker cannot enter the FIFO for its own place").isZero();
                 registration.wakeUp();
                 try (var held = mailer.async().sendReservation().waitUpTo(Duration.ofSeconds(3)).orElseThrow()) {
                     assertThat(entries).hasValue(0);

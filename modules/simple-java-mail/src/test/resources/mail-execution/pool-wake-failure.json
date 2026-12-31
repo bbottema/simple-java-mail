@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "pool-wake-failure",
+  "model": "PoolCheck",
+  "variant": "current",
+  "bounds": {"places": 1},
+  "constants": {"Variant": "current"},
+  "source": "PoolCheck-Safety",
+  "guarantee": "RefreshAfterChange",
+  "driver": "pool-recheck",
+  "suite": "PoolRecheckTest",
+  "actors": ["listener", "successor"],
+  "cycle": "none",
+  "coverage": ["wake", "final", "failure"],
+  "inputs": ["inspect", "wake", "failure", "opening", "recover", "restart"],
+  "checkpoints": ["final-check", "reply", "opening", "recovery", "restart"],
+  "histories": [
+    ["checking", "skipped", "entered", "quiet", "entered"]
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "probe-invalid-interrupted",
+  "model": "ProbeStartup",
+  "variant": "correct",
+  "bounds": {"routes": 2},
+  "constants": {"Fault": "none"},
+  "source": "ProbeStartup-Invalid",
+  "guarantee": "StopBeforePeer",
+  "driver": "probe-startup",
+  "suite": "ProbeStartupTest",
+  "actors": ["caller", "worker", "supplier"],
+  "cycle": "none",
+  "coverage": ["draft", "interrupted", "lookup"],
+  "inputs": ["pickup", "draft", "interrupt", "invalid", "discover", "peer"],
+  "checkpoints": ["next", "outcome"],
+  "histories": [
+    ["skipped", "interrupted"]
+  ]
+}

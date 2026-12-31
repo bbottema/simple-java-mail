@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "probe-reply",
+  "model": "ProbeHandoff",
+  "variant": "correct",
+  "bounds": {"recipients": 1},
+  "constants": {"Fault": "none"},
+  "source": "ProbeHandoff-Late",
+  "guarantee": "StopPreserved",
+  "driver": "probe",
+  "suite": "ProbeHandoffTest",
+  "actors": ["caller", "relay"],
+  "cycle": "none",
+  "coverage": ["outstanding", "last-recipient"],
+  "inputs": ["release", "admit", "interrupt", "reply", "reset", "close", "return", "finish", "report"],
+  "checkpoints": ["recipient", "reset", "destination", "outcome"],
+  "histories": [
+    ["accepted", "confirmed", "interrupted", "interrupted"]
+  ]
+}

@@ -31,6 +31,7 @@ class CallbackOverlapTest {
     private Runnable pending;
     private boolean reject;
     private boolean failCheck;
+    private boolean wokeDuringBothReads;
 
     static Stream<ExecutionScenario> scenarios() throws IOException {
         return ExecutionScenario.select(CallbackOverlapTest.class);
@@ -50,6 +51,9 @@ class CallbackOverlapTest {
                 for (String input : scenario.inputs) {
                     apply(source, input, replay);
                 }
+                if (scenario.id.equals("callbacks-two-reads-wake")) {
+                    assertThat(wokeDuringBothReads).as("application wake while both reads were waiting").isTrue();
+                }
                 source.checkHeld(0);
                 replay.finish();
             } finally {
@@ -59,7 +63,7 @@ class CallbackOverlapTest {
                 ReplayBarrier.awaitTermination(callbacks);
             }
         }
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private void apply(final DispatchReplay source, final String input, final ExecutionScenario.Replay replay) throws Exception {
@@ -75,7 +79,13 @@ class CallbackOverlapTest {
                 source.resume();
                 break;
             case "wake":
+                final long before = source.wakeGeneration();
                 source.wake();
+                if (old.reading() && fresh.reading()) {
+                    source.checkHeld(2);
+                    assertThat(source.wakeGeneration()).as("application wake before either reply").isGreaterThan(before);
+                    wokeDuringBothReads = true;
+                }
                 break;
             case "overlap":
                 fresh.begin(source);
@@ -189,6 +199,10 @@ class CallbackOverlapTest {
             done = callbacks.submit(offer);
             await(inside, "application read started");
             next = null;
+        }
+
+        boolean reading() {
+            return inside.getCount() == 0 && release.getCount() == 1;
         }
 
         void finish(final String result) throws Exception {

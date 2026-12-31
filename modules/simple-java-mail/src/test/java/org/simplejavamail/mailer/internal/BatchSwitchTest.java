@@ -102,7 +102,7 @@ class BatchSwitchTest {
             assertThat(reports).hasSize(reads).allMatch(MailSendOutcome::isSuccessfulAndFullyAccepted);
         }
         replay.finish();
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private void play(final List<String> inputs, final ExecutionScenario.Replay replay,

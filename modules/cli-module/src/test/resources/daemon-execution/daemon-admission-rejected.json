@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "daemon-admission-rejected",
+  "model": "DaemonAdmission",
+  "variant": "correct",
+  "bounds": {"replies": 2, "workers": 1, "waiting": 1},
+  "constants": {"Slots": 2, "Workers": 1, "Fault": "none"},
+  "source": "DaemonAdmission-Progress",
+  "guarantee": "Accounting",
+  "driver": "daemon-admission",
+  "suite": "DaemonAdmissionReplayTest",
+  "actors": ["original", "duplicate", "other", "control"],
+  "cycle": "none",
+  "coverage": ["enqueue", "rejection"],
+  "inputs": ["original", "reject", "stop", "finish", "replies"],
+  "checkpoints": ["application", "duplicateRejection", "newRejection", "retained", "atStop", "originalReply", "commands", "owners"],
+  "histories": [
+    ["running", "rejected", "refused", "pending", "pending", "success", "one", "free"]
+  ]
+}

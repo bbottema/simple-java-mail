@@ -52,6 +52,6 @@ class RetainedScopeTest {
         final var replay = scenario.replay();
         new RetainedScopeReplay(scenario.inputs, scenario.variant.equals("cluster"), replay::observe).run();
         replay.finish();
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 }

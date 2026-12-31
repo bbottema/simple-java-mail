@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "daemon-shutdown-disconnect",
+  "model": "DaemonShutdown",
+  "variant": "embedded",
+  "bounds": {"grace": 1, "deadline": 2},
+  "constants": {"Fault": "none"},
+  "source": "DaemonShutdown-Twice",
+  "guarantee": "SingleCommand",
+  "driver": "daemon-shutdown",
+  "suite": "DaemonShutdownReplayTest",
+  "actors": ["command", "observer", "control", "cleanup"],
+  "cycle": "none",
+  "coverage": ["saturation", "retained", "close"],
+  "inputs": ["saturate", "stop", "respond", "replies", "held", "release"],
+  "checkpoints": ["control", "accepted", "queued", "commands", "lock", "instance"],
+  "histories": [
+    ["success", "success", "refused", "one", "held", "released"]
+  ]
+}

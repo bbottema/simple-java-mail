@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "probe-normal",
+  "model": "ProbeHandoff",
+  "variant": "correct",
+  "bounds": {"recipients": 1},
+  "constants": {"Fault": "none"},
+  "source": "ProbeHandoff-Progress",
+  "guarantee": "NormalResult",
+  "driver": "probe",
+  "suite": "ProbeHandoffTest",
+  "actors": ["caller", "relay"],
+  "cycle": "none",
+  "coverage": ["uninterrupted", "cleanup"],
+  "inputs": ["release", "admit", "reply", "reset", "close", "return", "finish", "report"],
+  "checkpoints": ["recipient", "reset", "destination", "outcome"],
+  "histories": [
+    ["accepted", "confirmed", "success", "success"]
+  ]
+}

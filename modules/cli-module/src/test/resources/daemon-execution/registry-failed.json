@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "registry-failed",
+  "model": "DaemonMailerRegistry",
+  "variant": "correct",
+  "bounds": {"capacity": 2},
+  "constants": {"Fault": "none"},
+  "source": "DaemonMailerRegistry-FailedReach",
+  "guarantee": "Capacity",
+  "driver": "daemon-registry",
+  "suite": "DaemonMailerRegistryReplayTest",
+  "actors": ["command", "registry", "shutdown"],
+  "cycle": "none",
+  "coverage": ["failure", "forced"],
+  "inputs": ["begin", "shutdown", "fail", "drain"],
+  "checkpoints": ["pending", "shutdown", "factory", "drain", "closes"],
+  "histories": [
+    ["miss", "waiting", "failed", "clean", "none"]
+  ]
+}

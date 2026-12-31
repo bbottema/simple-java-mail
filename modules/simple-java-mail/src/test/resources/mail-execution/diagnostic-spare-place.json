@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "diagnostic-spare-place",
+  "model": "PooledDiagnostic",
+  "variant": "allocator",
+  "bounds": {"connections": 2},
+  "constants": {"Arrangement": "self", "CloseMode": "wait", "OtherWork": false, "Fault": "none", "Mode": "allocator", "Rule": "guard"},
+  "source": "PooledDiagnostic-AllocatorWait",
+  "guarantee": "BorrowerReturns",
+  "driver": "pooled-diagnostic",
+  "suite": "PooledDiagnosticReplayTest",
+  "actors": ["borrower", "health"],
+  "cycle": "stutter",
+  "coverage": ["pooled", "allocator"],
+  "inputs": ["reserve", "setup", "compete", "request", "handoff", "return", "health", "later"],
+  "checkpoints": ["nested", "health", "later"],
+  "histories": [
+    ["refused", "finished", "allowed"]
+  ]
+}

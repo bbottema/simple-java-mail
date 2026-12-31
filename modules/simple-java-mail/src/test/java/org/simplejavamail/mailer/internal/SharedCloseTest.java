@@ -97,7 +97,7 @@ class SharedCloseTest {
             }
         }
         replay.finish();
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private void observe(final MailSendOutcome result) {

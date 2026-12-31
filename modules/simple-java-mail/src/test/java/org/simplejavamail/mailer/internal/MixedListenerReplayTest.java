@@ -95,7 +95,7 @@ class MixedListenerReplayTest {
             }
         }
         replay.finish();
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private void register(final CapacityDispatcher dispatcher) {

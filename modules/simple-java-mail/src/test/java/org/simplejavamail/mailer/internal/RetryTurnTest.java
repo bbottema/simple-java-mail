@@ -116,7 +116,7 @@ class RetryTurnTest {
             retry(scenario.variant, replay::observe);
         }
         replay.finish();
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private void retry(final String mode, final BiConsumer<String, String> observe) throws Exception {

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "registry-interrupted",
+  "model": "DaemonMailerRegistry",
+  "variant": "correct",
+  "bounds": {"capacity": 2},
+  "constants": {"Fault": "none"},
+  "source": "DaemonMailerRegistry-InterruptedReach",
+  "guarantee": "FrozenOwnership",
+  "driver": "daemon-registry",
+  "suite": "DaemonMailerRegistryReplayTest",
+  "actors": ["command", "registry", "shutdown"],
+  "cycle": "none",
+  "coverage": ["interrupted", "detached"],
+  "inputs": ["idle", "interrupt", "replace", "shutdown", "cleanup", "drain"],
+  "checkpoints": ["removed", "replacement", "shutdown", "afterCleanup", "drain", "closes"],
+  "histories": [
+    ["miss", "ready", "waiting", "closed", "interrupted", "both"]
+  ]
+}

@@ -60,7 +60,7 @@ class DispatchAdmissionJoinTest {
     @MethodSource("scenarios")
     void replay(final ExecutionScenario scenario) throws Exception {
         runSchedule(scenario, false);
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     void runSchedule(final ExecutionScenario scenario, final boolean pooled) throws Exception {

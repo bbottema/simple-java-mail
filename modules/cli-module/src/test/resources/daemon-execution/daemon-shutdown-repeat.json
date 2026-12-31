@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "daemon-shutdown-repeat",
+  "model": "DaemonShutdown",
+  "variant": "standalone",
+  "bounds": {"grace": 1, "deadline": 2},
+  "constants": {"Fault": "none"},
+  "source": "DaemonShutdown-Extended",
+  "guarantee": "OriginalDeadline",
+  "driver": "daemon-shutdown",
+  "suite": "DaemonShutdownReplayTest",
+  "actors": ["command", "observer", "control", "cleanup"],
+  "cycle": "none",
+  "coverage": ["duplicate", "deadline"],
+  "inputs": ["authenticate", "grace", "repeat", "deadline", "watchdog"],
+  "checkpoints": ["grace", "remaining", "deadline", "termination"],
+  "histories": [
+    ["expired", "one", "expired", "halt"]
+  ]
+}

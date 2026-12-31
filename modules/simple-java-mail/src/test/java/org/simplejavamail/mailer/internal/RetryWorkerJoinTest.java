@@ -89,7 +89,7 @@ class RetryWorkerJoinTest {
         replay = scenario.replay();
         run(scenario.inputs.get(2));
         replay.finish();
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private void run(final String mode) throws Exception {

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "probe-finish",
+  "model": "ProbeHandoff",
+  "variant": "correct",
+  "bounds": {"recipients": 1},
+  "constants": {"Fault": "none"},
+  "source": "ProbeHandoff-Finish",
+  "guarantee": "StopPreserved",
+  "driver": "probe",
+  "suite": "ProbeHandoffTest",
+  "actors": ["caller", "relay"],
+  "cycle": "none",
+  "coverage": ["interrupted", "initiator-release"],
+  "inputs": ["release", "admit", "reply", "reset", "close", "return", "interrupt", "finish", "report"],
+  "checkpoints": ["recipient", "reset", "destination", "outcome"],
+  "histories": [
+    ["accepted", "confirmed", "success", "interrupted"]
+  ]
+}

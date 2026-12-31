@@ -10,6 +10,20 @@ import static org.simplejavamail.mailer.internal.ExecutionScenario.require;
 
 /** The configurations each Java driver can actually reproduce, independently of the TLC tooling. */
 enum ExecutionDriver {
+    POOLED_DIAGNOSTIC("pooled-diagnostic", "PooledDiagnostic", PooledDiagnosticReplayTest.class,
+            List.of("borrower", "health"), Set.of("open", "reserve", "setup", "compete", "request", "handoff", "return", "health", "later"),
+            PooledDiagnosticReplayTest::validate),
+    PROBE_CAPTURE("probe-capture", "ProbeCapture", ProbeCaptureReplayTest.class, List.of("caller", "other"),
+            Set.of("capture", "acquire", "nested", "return", "verify"), ProbeCaptureReplayTest::validate),
+    PROBE_STARTUP("probe-startup", "ProbeStartup", ProbeStartupTest.class, List.of("caller", "worker", "supplier"),
+            Set.of("pickup", "reject", "interrupt", "source", "token", "fail", "translate", "ready", "connect", "decide", "task", "routes", "socket",
+                    "draft", "invalid", "discover", "reply", "write", "cleanup", "peer",
+                    "local", "capture", "session", "settings", "validate", "prepare", "support", "relay"),
+            ProbeStartupTest::validate),
+    PROBE("probe", "ProbeHandoff", ProbeHandoffTest.class, List.of("caller", "relay"),
+            Set.of("interrupt", "retire", "shutdown", "drain", "release", "admit", "reply", "reset", "close", "consume",
+                    "return", "peer", "finish", "report", "member"),
+            ProbeHandoffTest::validate),
     RATE_POOL("rate-pool", "RatePoolJoin", RatePoolJoinTest.class, List.of("sender", "holder", "peer"),
             Set.of("miss", "peer", "return", "finish", "lose", "send", "delay", "continue"), RatePoolJoinTest::validate),
     POOL_TIME("pool-time", "PoolTime", PoolTimeTest.class, List.of("sender", "holder"),

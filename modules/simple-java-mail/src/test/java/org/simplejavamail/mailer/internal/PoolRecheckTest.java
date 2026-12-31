@@ -58,7 +58,10 @@ class PoolRecheckTest {
                             replay.observe("final-check", "checking");
                             break;
                         case "wake":
+                            final long before = source.wakeGeneration();
                             source.wake();
+                            assertThat(answer.getCount()).isOne();
+                            assertThat(source.wakeGeneration()).as("application wake before the pool reply").isGreaterThan(before);
                             break;
                         case "signal":
                             source.signal();
@@ -119,7 +122,7 @@ class PoolRecheckTest {
             callback.shutdownNow();
             ReplayBarrier.awaitTermination(callback);
         }
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private boolean readPool() {

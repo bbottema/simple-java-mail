@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "registry-capacity",
+  "model": "DaemonMailerRegistry",
+  "variant": "correct",
+  "bounds": {"capacity": 2},
+  "constants": {"Fault": "none"},
+  "source": "DaemonMailerRegistry-CapacityReach",
+  "guarantee": "FrozenOwnership",
+  "driver": "daemon-registry",
+  "suite": "DaemonMailerRegistryReplayTest",
+  "actors": ["command", "registry", "shutdown"],
+  "cycle": "none",
+  "coverage": ["interrupted", "capacity"],
+  "inputs": ["idle", "hold-peer", "interrupt-capacity", "shutdown", "cleanup", "drain"],
+  "checkpoints": ["pending", "removed", "peer", "contender", "shutdown", "afterCleanup", "drain", "closes"],
+  "histories": [
+    ["miss", "miss", "ready", "ready", "waiting", "closed", "interrupted", "three"]
+  ]
+}

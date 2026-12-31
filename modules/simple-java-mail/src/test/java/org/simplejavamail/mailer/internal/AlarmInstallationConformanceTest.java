@@ -19,6 +19,6 @@ class AlarmInstallationConformanceTest {
         try (var timer = new AlarmReplay()) {
             timer.run(scenario);
         }
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 }

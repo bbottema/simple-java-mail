@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "probe-close-member",
+  "model": "ProbeHandoff",
+  "variant": "correct",
+  "bounds": {"recipients": 1},
+  "constants": {"Fault": "none"},
+  "source": "ProbeHandoff-MemberReach",
+  "guarantee": "NoMemberClosure",
+  "driver": "probe",
+  "suite": "ProbeHandoffTest",
+  "actors": ["caller", "relay"],
+  "cycle": "none",
+  "coverage": ["former-member", "independent"],
+  "inputs": ["release", "admit", "reply", "reset", "member", "close", "return", "peer", "finish", "report"],
+  "checkpoints": ["peer", "recipient", "reset", "destination", "outcome"],
+  "histories": [
+    ["contacted", "accepted", "confirmed", "success", "success"]
+  ]
+}

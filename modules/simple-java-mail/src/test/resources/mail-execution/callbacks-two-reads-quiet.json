@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "callbacks-two-reads-quiet",
+  "model": "Dispatch",
+  "variant": "current",
+  "bounds": {"places": 2, "parallelism": 2},
+  "constants": {"Limit": 2, "Variant": "current"},
+  "source": "Dispatch-Parallel",
+  "guarantee": "CurrentEmptyParks",
+  "driver": "callbacks",
+  "suite": "CallbackOverlapTest",
+  "actors": ["old", "fresh"],
+  "cycle": "none",
+  "coverage": ["two-reads", "quiet"],
+  "inputs": ["start", "overlap", "old-empty", "fresh-empty", "probe", "opening", "recover", "restart"],
+  "checkpoints": ["first", "overlap", "old-left", "fresh-left", "probe", "opening", "recovery", "restart"],
+  "histories": [
+    ["1", "2", "1", "0", "quiet", "quiet", "quiet", "entered"]
+  ]
+}

@@ -97,7 +97,7 @@ class ExecutionHandoffTest {
             reportingBeforePickup(scenario, replay);
         }
         replay.finish();
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private void successfulSend(final ExecutionScenario scenario, final ExecutionScenario.Replay replay) throws Exception {

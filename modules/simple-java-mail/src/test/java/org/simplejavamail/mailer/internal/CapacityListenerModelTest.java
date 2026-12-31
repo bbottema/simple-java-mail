@@ -35,6 +35,7 @@ import java.util.function.Function;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
@@ -157,6 +158,48 @@ class CapacityListenerModelTest {
                 handler.capacityChanged(handler.mode().needsAdmission(), handler.mode().needsPool());
                 assertThat(handler.canRequestTurn(1)).isTrue();
             }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aFailedExecutorHandoffFreesItsSlotAndFencesTheRetainedTask(final boolean error) throws Exception {
+        final var tasks = new ArrayDeque<Runnable>();
+        final var calls = new AtomicInteger();
+        final var fatal = new AssertionError("executor failed before callback entry");
+        try (var owner = (MailerImpl) offlineMailer();
+             var dispatcher = DispatchReplay.manualDispatcher(owner);
+             var registration = (CapacityRegistrationImpl) dispatcher.builder().withParallelism(1).withExecutor(task -> {
+                 tasks.add(task);
+                 if (tasks.size() == 1) {
+                     if (error) {
+                         throw fatal;
+                     }
+                     throw new IllegalStateException("executor unavailable");
+                 }
+             }).onAdmissionGranted(grant -> {
+                 calls.incrementAndGet();
+                 return WAIT_FOR_WORK;
+             }).register()) {
+            final var first = DispatchReplay.offer(registration, 0, 0);
+            if (error) {
+                assertThatThrownBy(first::run).isSameAs(fatal);
+            } else {
+                first.run();
+            }
+            assertThat(DispatchReplay.offer(registration, 0, 0)).isNull();
+            registration.wakeUp();
+            final var next = DispatchReplay.offer(registration, 0, 0);
+            assertThat(next).as("the rejected task must release the only callback slot").isNotNull();
+            next.run();
+
+            // The executor kept the rejected task. Run it while its successor holds the callback slot.
+            assertThat(tasks).hasSize(2);
+            tasks.removeFirst().run();
+            assertThat(calls).hasValue(0);
+            tasks.removeFirst().run();
+            assertThat(calls).hasValue(1);
+            assertThat(owner.requireAdmission().availablePlaces()).isEqualTo(PLACES);
         }
     }
 

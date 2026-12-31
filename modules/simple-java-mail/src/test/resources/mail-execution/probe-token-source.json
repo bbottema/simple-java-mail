@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "probe-token-source",
+  "model": "ProbeStartup",
+  "variant": "correct",
+  "bounds": {"routes": 2},
+  "constants": {"Fault": "none"},
+  "source": "ProbeStartup-Source",
+  "guarantee": "NoLateCredentials",
+  "driver": "probe-startup",
+  "suite": "ProbeStartupTest",
+  "actors": ["caller", "worker", "supplier"],
+  "cycle": "none",
+  "coverage": ["provider", "fixed-token"],
+  "inputs": ["pickup", "interrupt", "source", "token", "decide", "routes"],
+  "checkpoints": ["credentials", "next", "outcome"],
+  "histories": [
+    ["skipped", "skipped", "interrupted"]
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "daemon-admission-changed",
+  "model": "DaemonAdmission",
+  "variant": "correct",
+  "bounds": {"replies": 3, "workers": 2, "waiting": 1},
+  "constants": {"Slots": 3, "Workers": 2, "Fault": "none"},
+  "source": "DaemonAdmission-Spare",
+  "guarantee": "OriginalOnly",
+  "driver": "daemon-admission",
+  "suite": "DaemonAdmissionReplayTest",
+  "actors": ["original", "duplicate", "other", "control"],
+  "cycle": "none",
+  "coverage": ["content", "spare-worker"],
+  "inputs": ["original", "change", "other", "stop", "finish", "replies"],
+  "checkpoints": ["application", "content", "other", "atStop", "originalReply", "otherReply", "commands", "owners"],
+  "histories": [
+    ["running", "changed", "running", "pending", "success", "success", "two", "free"]
+  ]
+}

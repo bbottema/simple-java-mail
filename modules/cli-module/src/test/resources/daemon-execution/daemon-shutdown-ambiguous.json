@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "daemon-shutdown-ambiguous",
+  "model": "DaemonShutdown",
+  "variant": "embedded",
+  "bounds": {"grace": 1, "deadline": 2},
+  "constants": {"Fault": "none"},
+  "source": "DaemonShutdown-Progress",
+  "guarantee": "LockRetained",
+  "driver": "daemon-shutdown",
+  "suite": "DaemonShutdownReplayTest",
+  "actors": ["command", "observer", "control", "cleanup"],
+  "cycle": "none",
+  "coverage": ["ambiguous", "late-command"],
+  "inputs": ["saturate", "stop", "grace", "replies", "held", "release"],
+  "checkpoints": ["control", "accepted", "queued", "commands", "lock", "command", "instance"],
+  "histories": [
+    ["success", "ambiguous", "refused", "one", "held", "held", "released"]
+  ]
+}

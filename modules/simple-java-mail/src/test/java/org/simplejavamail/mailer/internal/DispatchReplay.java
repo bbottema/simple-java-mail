@@ -90,6 +90,12 @@ final class DispatchReplay implements AutoCloseable {
         registration.resume();
     }
 
+    long wakeGeneration() {
+        synchronized (registration.decisions()) {
+            return registration.wakeGeneration();
+        }
+    }
+
     void wake() {
         registration.wakeUp();
     }

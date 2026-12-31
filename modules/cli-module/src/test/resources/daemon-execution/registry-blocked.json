@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "registry-blocked",
+  "model": "DaemonMailerRegistry",
+  "variant": "correct",
+  "bounds": {"capacity": 2},
+  "constants": {"Fault": "none"},
+  "source": "DaemonMailerRegistry-BlockedReach",
+  "guarantee": "Capacity",
+  "driver": "daemon-registry",
+  "suite": "DaemonMailerRegistryReplayTest",
+  "actors": ["command", "registry", "shutdown"],
+  "cycle": "none",
+  "coverage": ["blocked", "independent"],
+  "inputs": ["idle", "hold-peer", "contend", "shutdown", "release", "drain"],
+  "checkpoints": ["pending", "removed", "peer", "shutdown", "contender", "drain", "closes"],
+  "histories": [
+    ["miss", "miss", "ready", "waiting", "refused", "clean", "both"]
+  ]
+}

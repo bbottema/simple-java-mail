@@ -103,10 +103,10 @@ class ProviderEvidenceTest {
                 replay.observe("outcome", observation(outcome, failure));
                 replay.finish();
                 checkIdentity(outcome, failure);
-                checkCause(failure);
+                checkCause(failure, inputs);
             }
         }
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private String observation(final MailSendOutcome outcome, final Throwable failure) {
@@ -122,7 +122,11 @@ class ProviderEvidenceTest {
     private void checkIdentity(final MailSendOutcome outcome, final Throwable failure) {
         assertThat(outcome.getFailure().orElse(null)).isSameAs(failure);
         assertThat(outcome.getEffectiveMessageId()).isEqualTo(ORIGINAL);
-        assertThat(outcome.getDiagnostics().orElseThrow().getSubmissionHistory()).hasSize(state.invocations.get());
+        final var history = outcome.getDiagnostics().orElseThrow().getSubmissionHistory();
+        assertThat(history).hasSize(state.invocations.get());
+        for (int index = 0; index < history.size(); index++) {
+            assertThat(history.get(index).getAttemptNumber()).isEqualTo(index + 1);
+        }
         outcome.getSubmissionReceipt().ifPresent(receipt -> assertThat(receipt.getEmailId()).isEqualTo(ORIGINAL));
         // A propagated lookup exception can still carry the other email's receipt.
         if (failure instanceof MailException && failure != unrelated) {
@@ -201,7 +205,7 @@ class ProviderEvidenceTest {
         }
     }
 
-    private void checkCause(final Throwable failure) {
+    private void checkCause(final Throwable failure, final List<String> inputs) {
         if (state.laterInvocationFailure != null) {
             assertThat(failure).isSameAs(noReply);
         }
@@ -211,7 +215,7 @@ class ProviderEvidenceTest {
         if (state.laterConnectionFailure != null) {
             assertThat(failure).hasRootCause(state.laterConnectionFailure);
         }
-        if (state.failCleanup) {
+        if (inputs.contains("fail-close")) {
             if (failure instanceof MailSubmissionException || failure == noReply) {
                 assertThat(failure.getSuppressed()).anySatisfy(cause -> assertThat(cause).hasMessage("fixture cleanup failed"));
             } else {

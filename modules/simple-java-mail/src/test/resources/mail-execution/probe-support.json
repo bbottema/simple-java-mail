@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "probe-support",
+  "model": "ProbeStartup",
+  "variant": "correct",
+  "bounds": {"routes": 2},
+  "constants": {"Fault": "none"},
+  "source": "ProbeStartup-Support",
+  "guarantee": "NoLateConnect",
+  "driver": "probe-startup",
+  "suite": "ProbeStartupTest",
+  "actors": ["caller", "worker", "supplier"],
+  "cycle": "none",
+  "coverage": ["support", "before-adapter"],
+  "inputs": ["pickup", "local", "capture", "validate", "prepare", "interrupt", "support", "relay", "peer"],
+  "checkpoints": ["connection", "next", "outcome"],
+  "histories": [
+    ["skipped", "skipped", "interrupted"]
+  ]
+}

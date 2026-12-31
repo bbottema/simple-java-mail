@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "pool-wake-room",
+  "model": "PoolCheck",
+  "variant": "current",
+  "bounds": {"places": 1},
+  "constants": {"Variant": "current"},
+  "source": "PoolCheck-Safety",
+  "guarantee": "ValidEntry",
+  "driver": "pool-recheck",
+  "suite": "PoolRecheckTest",
+  "actors": ["listener", "successor"],
+  "cycle": "none",
+  "coverage": ["wake", "final", "room"],
+  "inputs": ["inspect", "wake", "room", "opening", "recover", "restart"],
+  "checkpoints": ["final-check", "reply", "opening", "recovery", "restart"],
+  "histories": [
+    ["checking", "entered", "quiet", "quiet", "entered"]
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "probe-visit-peer",
+  "model": "ProbeHandoff",
+  "variant": "correct",
+  "bounds": {"recipients": 1},
+  "constants": {"Fault": "none"},
+  "source": "ProbeHandoff-PeerReach",
+  "guarantee": "NoHealthyPeer",
+  "driver": "probe",
+  "suite": "ProbeHandoffTest",
+  "actors": ["caller", "relay"],
+  "cycle": "none",
+  "coverage": ["uninterrupted", "cleanup", "peer"],
+  "inputs": ["release", "admit", "reply", "reset", "close", "return", "peer", "finish", "report"],
+  "checkpoints": ["peer", "recipient", "reset", "destination", "outcome"],
+  "histories": [
+    ["contacted", "accepted", "confirmed", "success", "success"]
+  ]
+}

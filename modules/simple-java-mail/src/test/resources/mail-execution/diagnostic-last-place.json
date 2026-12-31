@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "diagnostic-last-place",
+  "model": "PooledDiagnostic",
+  "variant": "reserved",
+  "bounds": {"connections": 1},
+  "constants": {"Arrangement": "self", "CloseMode": "wait", "OtherWork": false, "Fault": "none", "Mode": "reserved", "Rule": "guard"},
+  "source": "PooledDiagnostic-ReserveWait",
+  "guarantee": "BorrowerReturns",
+  "driver": "pooled-diagnostic",
+  "suite": "PooledDiagnosticReplayTest",
+  "actors": ["borrower", "health"],
+  "cycle": "stutter",
+  "coverage": ["pooled", "reserved"],
+  "inputs": ["reserve", "setup", "compete", "request", "handoff", "return", "health", "later"],
+  "checkpoints": ["nested", "health", "later"],
+  "histories": [
+    ["refused", "finished", "allowed"]
+  ]
+}

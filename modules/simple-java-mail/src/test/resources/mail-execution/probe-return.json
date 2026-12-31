@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "probe-return",
+  "model": "ProbeHandoff",
+  "variant": "correct",
+  "bounds": {"recipients": 1},
+  "constants": {"Fault": "none"},
+  "source": "ProbeHandoff-Return",
+  "guarantee": "StopPreserved",
+  "driver": "probe",
+  "suite": "ProbeHandoffTest",
+  "actors": ["caller", "relay"],
+  "cycle": "none",
+  "coverage": ["interrupted", "returning-scope"],
+  "inputs": ["release", "admit", "reply", "reset", "close", "interrupt", "return", "finish", "report"],
+  "checkpoints": ["recipient", "reset", "destination", "outcome"],
+  "histories": [
+    ["accepted", "confirmed", "interrupted", "interrupted"]
+  ]
+}

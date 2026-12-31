@@ -46,6 +46,6 @@ class ListenerContinuityTest {
             dispatcher.checkSuccessor(scenario.inputs.contains("add-paused"), true, replay);
         }
         replay.finish();
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 }

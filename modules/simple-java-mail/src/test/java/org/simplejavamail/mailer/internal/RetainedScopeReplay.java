@@ -82,6 +82,30 @@ final class RetainedScopeReplay {
         this.observe = observe;
     }
 
+    void closeFromProvider() throws Exception {
+        c.onRelease = () -> {
+            final var operations = ((MailerImpl) middle).operations();
+            // Bound an accidental self-wait. A real refusal precedes entry into shutdown.
+            Thread.currentThread().interrupt();
+            try {
+                assertThatThrownBy(middle::close).isInstanceOf(IllegalStateException.class).hasMessageContaining("own shutdown");
+            } finally {
+                Thread.interrupted();
+            }
+            assertThat(operations.isCurrentOperation()).isTrue();
+            assertThat(operations.isClosing()).isFalse();
+            draining = middle.closeAsync();
+            assertThat(operations.shutdown()).as("B still owes C's physical close").isNotDone();
+            assertThat(draining).isNotDone();
+        };
+        run();
+        assertThat(draining).isCompleted();
+        assertThat(((MailerImpl) middle).operations().isCurrentOperation()).isFalse();
+        try (Mailer next = mail.mailerBuilder(middle.getSession()).withTransportModeLoggingOnly(true).buildMailer()) {
+            assertThat(next.getSession()).isSameAs(middle.getSession());
+        }
+    }
+
     @SuppressWarnings("try")
     void run() throws Exception {
         // Direct connections make a failing close observable. Cluster cases use the actual pooled provider path.
@@ -341,6 +365,8 @@ final class RetainedScopeReplay {
     }
 
     private void closeFromRecheck() {
+        // A missing participant would block the setup thread on its own batch.
+        assertThat(((MailerImpl) middle).operations().isCurrentOperation()).isTrue();
         assertThatThrownBy(middle::close).isInstanceOf(IllegalStateException.class).hasMessageContaining("own shutdown");
         observe.accept("owner", "guarded");
     }

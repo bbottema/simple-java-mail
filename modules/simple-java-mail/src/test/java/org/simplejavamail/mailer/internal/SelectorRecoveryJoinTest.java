@@ -86,7 +86,7 @@ class SelectorRecoveryJoinTest {
         replay = scenario.replay();
         run(scenario.inputs);
         replay.finish();
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private void run(final List<String> inputs) throws Exception {

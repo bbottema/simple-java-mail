@@ -129,7 +129,7 @@ class ReservationExpiryTest {
             ReplayBarrier.awaitTermination(caller);
             ReplayBarrier.awaitTermination(alarm);
         }
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private void apply(final String input, final ExecutorService caller, final ExecutionScenario.Replay replay) throws Exception {

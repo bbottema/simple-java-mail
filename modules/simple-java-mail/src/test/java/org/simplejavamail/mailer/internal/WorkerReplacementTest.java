@@ -94,7 +94,7 @@ class WorkerReplacementTest {
         replay = scenario.replay();
         execute(scenario.inputs, scenario.bound("queue"));
         replay.finish();
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private void execute(final List<String> inputs, final int queue) throws Exception {

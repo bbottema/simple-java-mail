@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "diagnostic-busy-turn",
+  "model": "PooledDiagnostic",
+  "variant": "busy",
+  "bounds": {"connections": 1},
+  "constants": {"Arrangement": "self", "CloseMode": "wait", "OtherWork": false, "Fault": "none", "Mode": "busy", "Rule": "guard"},
+  "source": "PooledDiagnostic-BusyTurn",
+  "guarantee": "BorrowerReturns",
+  "driver": "pooled-diagnostic",
+  "suite": "PooledDiagnosticReplayTest",
+  "actors": ["borrower", "health"],
+  "cycle": "stutter",
+  "coverage": ["pooled", "busy"],
+  "inputs": ["open", "compete", "request", "return", "health", "later"],
+  "checkpoints": ["nested", "health", "later"],
+  "histories": [
+    ["refused", "finished", "allowed"]
+  ]
+}

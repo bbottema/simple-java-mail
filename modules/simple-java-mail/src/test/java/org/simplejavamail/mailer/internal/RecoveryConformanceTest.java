@@ -79,7 +79,7 @@ class RecoveryConformanceTest {
             }
             await(operations.shutdown(), "stop observation timers");
         }
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private static String checkpoint(final String input) {

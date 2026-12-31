@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "probe-rejected",
+  "model": "ProbeStartup",
+  "variant": "correct",
+  "bounds": {"routes": 2},
+  "constants": {"Fault": "none"},
+  "source": "ProbeStartup-Rejected",
+  "guarantee": "PickupFinal",
+  "driver": "probe-startup",
+  "suite": "ProbeStartupTest",
+  "actors": ["caller", "worker", "supplier"],
+  "cycle": "none",
+  "coverage": ["rejected", "late-worker"],
+  "inputs": ["reject", "pickup", "task"],
+  "checkpoints": ["work", "outcome"],
+  "histories": [
+    ["skipped", "rejected"]
+  ]
+}

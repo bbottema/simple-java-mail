@@ -54,7 +54,7 @@ class RatePoolJoinTest {
         if (scenario.inputs.contains("delay")) {
             new SharedPoolTurn().run(SharedPoolTurn.Change.NONE, replay);
             replay.finish();
-            System.out.println("SJM-REPLAY " + scenario.id);
+            scenario.report();
             return;
         }
         final var limiter = new MailSendRateLimiter(new SendingRateLimit(3, Duration.ofMinutes(1)), null, true);
@@ -93,6 +93,6 @@ class RatePoolJoinTest {
             assertThat(worker.awaitTermination(5, SECONDS)).isTrue();
         }
         replay.finish();
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 }

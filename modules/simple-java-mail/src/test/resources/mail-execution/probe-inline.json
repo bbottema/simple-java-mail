@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "probe-inline",
+  "model": "ProbeStartup",
+  "variant": "correct",
+  "bounds": {"routes": 2},
+  "constants": {"Fault": "none"},
+  "source": "ProbeStartup-Inline",
+  "guarantee": "PickupFinal",
+  "driver": "probe-startup",
+  "suite": "ProbeStartupTest",
+  "actors": ["caller", "worker", "supplier"],
+  "cycle": "none",
+  "coverage": ["inline", "late-rejection"],
+  "inputs": ["pickup", "token", "fail", "decide", "reject", "task"],
+  "checkpoints": ["work", "outcome"],
+  "histories": [
+    ["started", "reported"]
+  ]
+}

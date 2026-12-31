@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "daemon-shutdown-jvm",
+  "model": "DaemonShutdown",
+  "variant": "standalone",
+  "bounds": {"grace": 1, "deadline": 2},
+  "constants": {"Fault": "none"},
+  "source": "DaemonShutdown-Progress",
+  "guarantee": "ExitAuthority",
+  "driver": "daemon-shutdown",
+  "suite": "DaemonShutdownReplayTest",
+  "actors": ["command", "observer", "control", "cleanup"],
+  "cycle": "none",
+  "coverage": ["signal", "first"],
+  "inputs": ["jvm", "authenticate", "grace", "repeat", "deadline", "watchdog"],
+  "checkpoints": ["grace", "remaining", "deadline", "termination"],
+  "histories": [
+    ["expired", "one", "expired", "none"]
+  ]
+}

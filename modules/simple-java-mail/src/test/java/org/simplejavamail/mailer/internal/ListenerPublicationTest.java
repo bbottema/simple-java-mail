@@ -83,7 +83,7 @@ class ListenerPublicationTest {
         final var replay = scenario.replay();
         play(scenario.inputs, replay);
         replay.finish();
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     @SuppressWarnings("try")

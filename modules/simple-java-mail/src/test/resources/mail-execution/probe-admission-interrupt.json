@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "probe-admission-interrupt",
+  "model": "ProbeHandoff",
+  "variant": "correct",
+  "bounds": {"recipients": 1},
+  "constants": {"Fault": "none"},
+  "source": "ProbeHandoff-AdmissionInterrupt",
+  "guarantee": "NoInterruptedProbe",
+  "driver": "probe",
+  "suite": "ProbeHandoffTest",
+  "actors": ["caller", "relay"],
+  "cycle": "none",
+  "coverage": ["lifecycle", "before-login"],
+  "inputs": ["release", "interrupt", "admit", "finish", "report"],
+  "checkpoints": ["recipient", "reset", "destination", "outcome"],
+  "histories": [
+    ["absent", "skipped", "interrupted", "interrupted"]
+  ]
+}

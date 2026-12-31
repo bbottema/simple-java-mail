@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "daemon-admission-refused",
+  "model": "DaemonAdmission",
+  "variant": "correct",
+  "bounds": {"replies": 2, "workers": 1, "waiting": 1},
+  "constants": {"Slots": 2, "Workers": 1, "Fault": "none"},
+  "source": "DaemonAdmission-RefusedReach",
+  "guarantee": "AcceptedSurvives",
+  "driver": "daemon-admission",
+  "suite": "DaemonAdmissionReplayTest",
+  "actors": ["original", "duplicate", "other", "control"],
+  "cycle": "none",
+  "coverage": ["reply-queue", "full", "control"],
+  "inputs": ["original", "queue-reply", "overflow", "stop", "finish", "replies"],
+  "checkpoints": ["application", "other", "capacity", "control", "atStop", "originalReply", "otherReply", "commands", "owners"],
+  "histories": [
+    ["running", "queued", "full", "ready", "pending", "success", "refused", "one", "free"]
+  ]
+}

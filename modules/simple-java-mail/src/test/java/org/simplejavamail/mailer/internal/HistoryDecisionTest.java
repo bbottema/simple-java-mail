@@ -72,7 +72,7 @@ class HistoryDecisionTest {
         replay.finish();
         assertThat(state.invocations).hasValue(1);
         verify(diagnostics).submissionStep(anyInt(), any(), isNull(), anyBoolean());
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private static String decision(final MailSendRetryingSubmission work) {

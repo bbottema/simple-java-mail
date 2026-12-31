@@ -38,12 +38,14 @@ import static org.simplejavamail.mailer.internal.ReplayBarrier.await;
 
 /** Stop at application boundaries. Only the callback thread ever sees or spends a grant. */
 final class ListenerReplay {
+    enum Provider { CUSTOM, SMTP }
+
     private final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final LinkedBlockingQueue<Runnable> tasks = new LinkedBlockingQueue<>();
     private final CountDownLatch entered = new CountDownLatch(1);
     private final CountDownLatch decide = new CountDownLatch(1);
-    private final CountDownLatch submitted = new CountDownLatch(1);
+    private final CompletableFuture<Provider> submitted = new CompletableFuture<>();
     private final CountDownLatch exit = new CountDownLatch(1);
     private final CountDownLatch reply = new CountDownLatch(1);
     private final CompletableFuture<MailSubmission> handle = new CompletableFuture<>();
@@ -52,6 +54,7 @@ final class ListenerReplay {
     private final PausedAlarm alarm = new PausedAlarm();
     private final ExecutionScenario.Replay replay;
     private final boolean closeFirst;
+    private int reservedAtFirst = -1;
     private boolean spend;
     private Mailer mailer;
     private CapacityRegistration registration;
@@ -64,11 +67,16 @@ final class ListenerReplay {
         this.closeFirst = closeFirst;
     }
 
-    static void run(final ExecutionScenario scenario, final boolean smtp) throws Exception {
-        new ListenerReplay(scenario, true).execute(scenario, smtp);
+    static Provider run(final ExecutionScenario scenario, final boolean smtp) throws Exception {
+        final var first = new ListenerReplay(scenario, true);
+        first.execute(scenario, smtp);
         if (scenario.inputs.contains("race-return")) {
-            new ListenerReplay(scenario, false).execute(scenario, smtp);
+            final var second = new ListenerReplay(scenario, false);
+            second.execute(scenario, smtp);
+            assertThat(new int[]{first.reservedAtFirst, second.reservedAtFirst})
+                    .as("reservations after the first action").containsExactlyInAnyOrder(1, 0);
         }
+        return first.submitted.getNow(null);
     }
 
     @SuppressWarnings("try") // Both public close contracts allow interruption. Propagate it to JUnit.
@@ -121,7 +129,7 @@ final class ListenerReplay {
         return new RecordingSmtpServer((peer, connection) -> {
             connection.greet(peer, "250 localhost");
             connection.acceptMessages(peer, number -> {
-                holdProvider();
+                holdProvider(Provider.SMTP);
                 return "250 accepted";
             });
         });
@@ -257,9 +265,9 @@ final class ListenerReplay {
         }
     }
 
-    private void holdProvider() {
+    private void holdProvider(final Provider provider) {
         calls.incrementAndGet();
-        submitted.countDown();
+        submitted.complete(provider);
         await(reply, "provider reply");
     }
 
@@ -281,6 +289,9 @@ final class ListenerReplay {
         final int held = mailer.getAsyncQueueSnapshot().orElseThrow().getReservedCount();
         final boolean outstanding = handle.isDone() && !handle.join().getCompletion().isDone();
         final String place = outstanding ? "sending" : held == 1 ? "held" : "free";
+        if ("first".equals(checkpoint)) {
+            reservedAtFirst = held;
+        }
         replay.observe(checkpoint, lifecycle + "/" + place);
         assertThat(held).isEqualTo(place.equals("held") ? 1 : 0);
         assertThat(mailer.capacity().hasAsyncCapacity()).isEqualTo(place.equals("free"));
@@ -292,7 +303,7 @@ final class ListenerReplay {
         }
 
         @Override public void sendMessage(final OperationalConfig config, final Session session, final Email email, final MimeMessage message) {
-            holdProvider();
+            holdProvider(Provider.CUSTOM);
         }
     }
 }

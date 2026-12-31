@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "registry-replaced",
+  "model": "DaemonMailerRegistry",
+  "variant": "correct",
+  "bounds": {"capacity": 2},
+  "constants": {"Fault": "none"},
+  "source": "DaemonMailerRegistry-Replacement",
+  "guarantee": "EntryIdentity",
+  "driver": "daemon-registry",
+  "suite": "DaemonMailerRegistryReplayTest",
+  "actors": ["command", "registry", "shutdown"],
+  "cycle": "none",
+  "coverage": ["interrupted", "replacement"],
+  "inputs": ["idle", "interrupt", "replace", "cleanup", "shutdown", "drain"],
+  "checkpoints": ["removed", "replacement", "afterCleanup", "shutdown", "drain", "closes"],
+  "histories": [
+    ["miss", "ready", "ready", "done", "clean", "both"]
+  ]
+}

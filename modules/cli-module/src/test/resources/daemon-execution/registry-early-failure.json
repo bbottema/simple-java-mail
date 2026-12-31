@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "registry-early-failure",
+  "model": "DaemonMailerRegistry",
+  "variant": "correct",
+  "bounds": {"capacity": 2},
+  "constants": {"Fault": "none"},
+  "source": "DaemonMailerRegistry-EarlyFailure",
+  "guarantee": "StableJoin",
+  "driver": "daemon-registry",
+  "suite": "DaemonMailerRegistryReplayTest",
+  "actors": ["command", "registry", "shutdown"],
+  "cycle": "none",
+  "coverage": ["failed", "peer"],
+  "inputs": ["begin", "fail-peer", "shutdown", "succeed", "drain"],
+  "checkpoints": ["pending", "shutdown", "factory", "drain", "closes"],
+  "histories": [
+    ["miss", "waiting", "refused", "failed", "both"]
+  ]
+}

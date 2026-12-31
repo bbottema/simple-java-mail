@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "daemon-admission-ambiguous",
+  "model": "DaemonAdmission",
+  "variant": "correct",
+  "bounds": {"replies": 2, "workers": 1, "waiting": 1},
+  "constants": {"Slots": 2, "Workers": 1, "Fault": "none"},
+  "source": "DaemonAdmission-Progress",
+  "guarantee": "Disposition",
+  "driver": "daemon-admission",
+  "suite": "DaemonAdmissionReplayTest",
+  "actors": ["original", "duplicate", "other", "control"],
+  "cycle": "none",
+  "coverage": ["incomplete", "drain"],
+  "inputs": ["original", "duplicate", "lost", "stop", "drain", "replies"],
+  "checkpoints": ["application", "shared", "worker", "atStop", "afterDrain", "originalReply", "duplicateReply", "commands", "owners"],
+  "histories": [
+    ["running", "pending", "pending", "pending", "ambiguous", "ambiguous", "ambiguous", "one", "free"]
+  ]
+}

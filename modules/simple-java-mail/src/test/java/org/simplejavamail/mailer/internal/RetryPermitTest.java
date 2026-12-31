@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -30,15 +31,18 @@ import static org.simplejavamail.mailer.internal.ReplayBarrier.await;
 @Timeout(25)
 class RetryPermitTest {
     private final CountDownLatch startDispatcher = new CountDownLatch(1);
-    private final CountDownLatch dispatched = new CountDownLatch(1);
+    private final LinkedBlockingQueue<MailSendRetryCoordinator.Ticket> dispatched = new LinkedBlockingQueue<>();
     private final CountDownLatch stopped = new CountDownLatch(1);
     private final MailSendOperation<?> operation = mock(MailSendOperation.class);
     private final AtomicReference<Runnable> alarm = new AtomicReference<>();
+    private final AtomicReference<ScheduledFuture<?>> scheduled = new AtomicReference<>();
     private final ScheduledThreadPoolExecutor timers = new ScheduledThreadPoolExecutor(1) {
         @Override
         public ScheduledFuture<?> schedule(final Runnable action, final long delay, final TimeUnit unit) {
             alarm.set(action);
-            return super.schedule(action, delay, unit);
+            final var future = super.schedule(action, delay, unit);
+            scheduled.set(future);
+            return future;
         }
     };
     private final MailSendRetryCoordinator coordinator = new MailSendRetryCoordinator(2, timers, task -> new Thread(() -> {
@@ -71,7 +75,7 @@ class RetryPermitTest {
             return null;
         }).when(operation).withinParticipants(any(Runnable.class));
         doAnswer(call -> {
-            dispatched.countDown();
+            dispatched.add(call.getArgument(0));
             return null;
         }).when(operation).resume(any());
 
@@ -81,9 +85,10 @@ class RetryPermitTest {
             alarm.get().run();
             if (scenario.inputs.contains("dispatch")) {
                 startDispatcher.countDown();
-                await(dispatched, "retry handed to operation");
+                assertThat(dispatched.poll(5, TimeUnit.SECONDS)).as("retry handed to operation").isSameAs(first);
             }
             first.withdraw();
+            assertThat(scheduled.get().isCancelled()).as("withdrawing first cancels its own alarm").isTrue();
             // The dispatcher may now run, but cannot take the withdrawn ticket.
             startDispatcher.countDown();
             replay.observe("waiting", room());
@@ -99,8 +104,9 @@ class RetryPermitTest {
             try (var barrier = reserve()) {
                 barrier.activate();
                 alarm.get().run();
-                await(dispatched, "dispatcher ran after withdrawal");
+                assertThat(dispatched.poll(5, TimeUnit.SECONDS)).as("dispatcher ran after withdrawal").isSameAs(barrier);
             }
+            verify(operation, never()).resume(second);
             if (!scenario.inputs.contains("dispatch")) {
                 verify(operation, never()).resume(first);
             }
@@ -112,7 +118,7 @@ class RetryPermitTest {
             await(stopped, "dispatcher shutdown");
             ReplayBarrier.awaitTermination(timers);
         }
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private MailSendRetryCoordinator.Ticket reserve() {

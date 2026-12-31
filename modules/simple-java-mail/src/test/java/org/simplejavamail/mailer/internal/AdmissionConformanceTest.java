@@ -5,7 +5,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.simplejavamail.mailer.internal.ListenerReplay.Provider;
 
 /** The same reviewed schedule must work with a callback provider and a real SMTP exchange. */
 @Timeout(40)
@@ -19,9 +23,10 @@ class AdmissionConformanceTest {
     void replay(final ExecutionScenario scenario) throws Exception {
         switch (scenario.driver) {
             case LISTENER:
-                ListenerReplay.run(scenario, false);
+                final var first = ListenerReplay.run(scenario, false);
                 if (scenario.inputs.contains("submit")) {
-                    ListenerReplay.run(scenario, true);
+                    final var second = ListenerReplay.run(scenario, true);
+                    assertThat(Arrays.asList(first, second)).containsExactlyInAnyOrder(Provider.CUSTOM, Provider.SMTP);
                 }
                 break;
             case FIFO:
@@ -30,6 +35,8 @@ class AdmissionConformanceTest {
             default:
                 throw new AssertionError("Unsupported admission driver " + scenario.driver);
         }
-        System.out.println("SJM-REPLAY " + scenario.id);
+        final int providers = scenario.inputs.contains("submit") ? 2 : 1;
+        final int orders = scenario.inputs.contains("race-return") ? 2 : 1;
+        scenario.report(providers * orders);
     }
 }

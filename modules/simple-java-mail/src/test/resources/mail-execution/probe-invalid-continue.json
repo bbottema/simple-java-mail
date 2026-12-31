@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "probe-invalid-continue",
+  "model": "ProbeStartup",
+  "variant": "correct",
+  "bounds": {"routes": 2},
+  "constants": {"Fault": "none"},
+  "source": "ProbeStartup-InvalidReach",
+  "guarantee": "NoVisitAfterInvalid",
+  "driver": "probe-startup",
+  "suite": "ProbeStartupTest",
+  "actors": ["caller", "worker", "supplier"],
+  "cycle": "none",
+  "coverage": ["draft", "ordinary", "lookup"],
+  "inputs": ["pickup", "draft", "invalid", "discover", "peer"],
+  "checkpoints": ["next", "outcome"],
+  "histories": [
+    ["requested", "reported"]
+  ]
+}

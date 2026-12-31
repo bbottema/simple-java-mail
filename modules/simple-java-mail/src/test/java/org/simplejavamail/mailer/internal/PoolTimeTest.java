@@ -53,12 +53,15 @@ class PoolTimeTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("scenarios")
     void replay(final ExecutionScenario scenario) throws Exception {
-        checkElapsedTime(scenario, false);
-        checkElapsedTime(scenario, true);
-        System.out.println("SJM-REPLAY " + scenario.id);
+        final long onMiss = checkElapsedTime(scenario, false);
+        final long onWait = checkElapsedTime(scenario, true);
+        final long misses = scenario.inputs.stream().filter("miss"::equals).count();
+        assertThat(new long[]{onMiss, onWait}).as("time inside awaitCapacity")
+                .containsExactlyInAnyOrder(0L, SECONDS.toNanos(misses));
+        scenario.report(2);
     }
 
-    private void checkElapsedTime(final ExecutionScenario scenario, final boolean tickDuringWait) throws Exception {
+    private long checkElapsedTime(final ExecutionScenario scenario, final boolean tickDuringWait) throws Exception {
         final var session = mock(Session.class);
         when(session.getProperties()).thenReturn(new Properties());
         final var settings = mock(OperationalConfig.class);
@@ -72,7 +75,7 @@ class PoolTimeTest {
         pools.registerToCluster(settings, group, session, mock(SendingAllowance.class));
         try {
             final var selected = pools.selectTransport(group, session, true, null);
-            replayMisses(scenario, tickDuringWait, selected);
+            return replayMisses(scenario, tickDuringWait, selected);
         } finally {
             pools.shutdownConnectionPools(session).get(5, SECONDS);
         }
@@ -82,11 +85,12 @@ class PoolTimeTest {
         return Long.toString(Duration.ofNanos(budget.remainingNanos()).getSeconds());
     }
 
-    private void replayMisses(final ExecutionScenario scenario, final boolean tickDuringWait, final SelectedPoolTransport selected)
+    private long replayMisses(final ExecutionScenario scenario, final boolean tickDuringWait, final SelectedPoolTransport selected)
             throws Exception {
         final var replay = scenario.replay();
         final var actions = new ArrayDeque<>(scenario.inputs);
         final var clock = new AtomicLong();
+        final var waiting = new AtomicLong();
         final var pool = mock(SelectedPoolTransport.class, delegatesTo(selected));
         final var lease = mock(LifecycleDelegatingTransport.class);
         final var turn = mock(SendingAllowance.Reservation.class);
@@ -112,9 +116,11 @@ class PoolTimeTest {
         }).when(pool).tryAcquireTransport(any(), any(), any());
         doAnswer(call -> {
             activeBudget.set(call.getArgument(1));
+            final long start = clock.get();
             if (tickDuringWait) {
                 clock.addAndGet(SECONDS.toNanos(1));
             }
+            waiting.addAndGet(clock.get() - start);
             return null;
         }).when(pool).awaitCapacity(any(), any(), any());
         doAnswer(call -> {
@@ -156,5 +162,6 @@ class PoolTimeTest {
         verify(lease).signalTransportUsed();
         assertThat(actions).isEmpty();
         replay.finish();
+        return waiting.get();
     }
 }

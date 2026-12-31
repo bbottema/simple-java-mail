@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "probe-nested-capture",
+  "model": "ProbeCapture",
+  "variant": "correct",
+  "bounds": {"checks": 2},
+  "constants": {"Guard": true},
+  "source": "ProbeCapture-Wait",
+  "guarantee": "NoCycle",
+  "driver": "probe-capture",
+  "suite": "ProbeCaptureReplayTest",
+  "actors": ["caller", "other"],
+  "cycle": "none",
+  "coverage": ["capture", "competing-check"],
+  "inputs": ["capture", "acquire", "nested", "return", "verify"],
+  "checkpoints": ["nested", "checks"],
+  "histories": [
+    ["refused", "done"]
+  ]
+}

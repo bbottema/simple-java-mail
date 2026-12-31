@@ -88,7 +88,7 @@ class InspectionHandoffTest {
             }
         }
         replay.finish();
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private void step(final String input, final CapacityDispatcher dispatcher, final CapacityRegistration billing,

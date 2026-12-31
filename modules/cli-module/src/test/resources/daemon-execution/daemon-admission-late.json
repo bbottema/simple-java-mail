@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "daemon-admission-late",
+  "model": "DaemonAdmission",
+  "variant": "correct",
+  "bounds": {"replies": 2, "workers": 1, "waiting": 1},
+  "constants": {"Slots": 2, "Workers": 1, "Fault": "none"},
+  "source": "DaemonAdmission-Progress",
+  "guarantee": "Disposition",
+  "driver": "daemon-admission",
+  "suite": "DaemonAdmissionReplayTest",
+  "actors": ["original", "duplicate", "other", "control"],
+  "cycle": "none",
+  "coverage": ["accepted-channels", "closed-gate"],
+  "inputs": ["original", "prepare", "stop", "late", "finish", "replies"],
+  "checkpoints": ["application", "atStop", "lateDuplicate", "lateOriginal", "originalReply", "commands", "owners"],
+  "histories": [
+    ["running", "pending", "stopped", "stopped", "success", "one", "free"]
+  ]
+}

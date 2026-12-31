@@ -58,7 +58,7 @@ class IncidentTest {
         final var policy = policy(inputs.get(inputs.size() - 1));
         replay.observe("decision", inputs.contains("late") ? lateCaller(policy) : inspect(inputs, policy));
         replay.finish();
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private String inspect(final List<String> inputs, final FailoverPolicy policy) {

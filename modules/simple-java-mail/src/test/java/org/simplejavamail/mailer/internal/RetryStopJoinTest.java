@@ -65,9 +65,14 @@ class RetryStopJoinTest {
         when(config.getMailSendRetryPolicy()).thenReturn(MailSendRetryPolicy.builder().withWaitingCapacity(1).build());
         final var owner = new MailSendOperations(config, timer);
         final var release = new CountDownLatch(1);
+        final var observing = new CountDownLatch(1);
+        final var finishObserver = new CountDownLatch(1);
         try {
             final var snapshot = new MailSubmissionImpl.Snapshot();
-            final var attempt = new MailSendObserverNotifier(null, false).beginSubmission(mock(Email.class), snapshot);
+            final var attempt = new MailSendObserverNotifier(outcome -> {
+                observing.countDown();
+                await(finishObserver, "return from result observer");
+            }, false).beginSubmission(mock(Email.class), snapshot);
             final var operation = owner.beginEmail(attempt);
             final var send = new MailSubmissionImpl(operation.completion(), operation.control()::requestCancellation, snapshot);
             final var receipt = mock(MailSubmissionReceipt.class);
@@ -88,6 +93,10 @@ class RetryStopJoinTest {
             final var drained = owner.shutdown();
             assertThat(drained).isNotDone();
             release.countDown();
+            await(observing, "reporter picked up cancellation");
+            assertThat(send.getCompletion()).isNotDone();
+            final String duringObserver = permit(owner, draining);
+            finishObserver.countDown();
             await(caughtUp, "all queued reports processed");
 
             final var outcome = send.getOutcome().getNow(null);
@@ -106,15 +115,17 @@ class RetryStopJoinTest {
             replay.observe("restored", permit(owner, draining));
             draining.executeSync(() -> null);
             await(drained, "shutdown after reporting");
+            assertThat(duringObserver).as("waiting capacity during the result observer").isEqualTo("free");
             verify(timer.alarm).cancel(false);
             replay.finish();
         } finally {
             release.countDown();
+            finishObserver.countDown();
             owner.shutdown();
             timer.shutdownNow();
             workers.shutdownNow();
         }
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     @SuppressWarnings("unchecked")

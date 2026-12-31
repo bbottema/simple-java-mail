@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "probe-token-failure",
+  "model": "ProbeStartup",
+  "variant": "correct",
+  "bounds": {"routes": 2},
+  "constants": {"Fault": "none"},
+  "source": "ProbeStartup-Token",
+  "guarantee": "StopBeforePeer",
+  "driver": "probe-startup",
+  "suite": "ProbeStartupTest",
+  "actors": ["caller", "worker", "supplier"],
+  "cycle": "none",
+  "coverage": ["token", "cause", "next-route"],
+  "inputs": ["pickup", "token", "interrupt", "fail", "translate", "decide", "routes"],
+  "checkpoints": ["credentials", "next", "outcome"],
+  "histories": [
+    ["requested", "skipped", "interrupted"]
+  ]
+}

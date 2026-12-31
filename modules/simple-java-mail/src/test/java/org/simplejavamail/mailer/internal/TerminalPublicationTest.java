@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -60,7 +61,11 @@ class TerminalPublicationTest {
         attempt.diagnostics().submissionStep(attempt.submissionEvidence().invocationCount(), receipt, null,
                 receipt.getStatus() != MailSubmissionStatus.ACCEPTED);
         final Throwable failure = finishProvider(attempt, scenario.inputs, receipt);
-        when(receipt.getEmailId()).thenThrow(new IllegalArgumentException("private optional detail"));
+        final var detailFailed = new AtomicBoolean();
+        when(receipt.getEmailId()).thenAnswer(call -> {
+            detailFailed.set(true);
+            throw new IllegalArgumentException("private optional detail");
+        });
         if (failure == null) {
             attempt.completeSuccessfully(receipt);
             completion.complete(receipt);
@@ -72,12 +77,13 @@ class TerminalPublicationTest {
         final var outcome = submission.getOutcome().exceptionally(error -> null).join();
         replay.observe("outcome", outcome == null ? "missing" : describe(outcome));
         replay.finish();
+        assertThat(detailFailed).as("The optional ID read must actually fail").isTrue();
         assertThat(observed).singleElement().isSameAs(outcome);
         assertThat(outcome.getEffectiveMessageId()).isNull();
         assertThat(outcome.getSubmissionReceipt()).containsSame(receipt);
         assertThat(outcome.getFailure().orElse(null)).isSameAs(failure);
         assertThat(submission.getCompletion().handle((value, error) -> error).join()).isSameAs(failure);
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private static MailSubmissionReceipt reply(final String input) {

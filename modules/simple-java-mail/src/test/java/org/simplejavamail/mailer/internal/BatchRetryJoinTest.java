@@ -64,6 +64,8 @@ class BatchRetryJoinTest {
     private final AtomicInteger tasks = new AtomicInteger();
     private final AtomicInteger uploads = new AtomicInteger();
     private final AtomicReference<String> guard = new AtomicReference<>();
+    private final AtomicReference<String> reportGuard = new AtomicReference<>();
+    private final AtomicReference<Duration> requestedDelay = new AtomicReference<>();
     private MailerImpl middle;
 
     private ExecutionScenario.Replay replay;
@@ -88,7 +90,7 @@ class BatchRetryJoinTest {
         replay = scenario.replay();
         run(scenario.inputs);
         replay.finish();
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private void run(final List<String> inputs) throws Exception {
@@ -152,6 +154,7 @@ class BatchRetryJoinTest {
                     wait.when(() -> MailSendRetryWait.await(any(Duration.class), any(MailSendControl.class)))
                             .thenAnswer(invocation -> {
                                 threads.add(Thread.currentThread());
+                                requestedDelay.set(invocation.getArgument(0));
                                 guard.set(closeFromWorker());
                                 waiting.countDown();
                                 await(resume, "complete the retry wait");
@@ -200,6 +203,7 @@ class BatchRetryJoinTest {
         threads.add(Thread.currentThread());
         reports.add(result);
         if (reports.size() == 2) {
+            reportGuard.set(closeFromWorker());
             reporting.countDown();
             await(finish, "release the second outcome");
         }
@@ -214,6 +218,7 @@ class BatchRetryJoinTest {
         readNext.countDown();
         await(waiting, "second email temporarily refused");
         replay.observe("worker", guard.get());
+        assertThat(requestedDelay.get()).isEqualTo(Duration.ofNanos(1));
         assertThat(uploads).hasValue(2);
         assertThat(reports).hasSize(1);
         if (closing == null && inputs.get(2).equals("close")) {
@@ -224,6 +229,7 @@ class BatchRetryJoinTest {
         }
         resume.countDown();
         await(reporting, "second outcome still holds B");
+        assertThat(reportGuard.get()).isEqualTo("guarded");
         if (closing == null) {
             closing = middle.closeAsync();
         }

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "diagnostic-own-lease",
+  "model": "PooledDiagnostic",
+  "variant": "own",
+  "bounds": {"connections": 1},
+  "constants": {"Arrangement": "self", "CloseMode": "wait", "OtherWork": false, "Fault": "none", "Mode": "own", "Rule": "guard"},
+  "source": "PooledDiagnostic-OwnWait",
+  "guarantee": "BorrowerReturns",
+  "driver": "pooled-diagnostic",
+  "suite": "PooledDiagnosticReplayTest",
+  "actors": ["borrower", "health"],
+  "cycle": "stutter",
+  "coverage": ["pooled", "own"],
+  "inputs": ["open", "request", "return", "later"],
+  "checkpoints": ["nested", "health", "later"],
+  "histories": [
+    ["refused", "absent", "allowed"]
+  ]
+}

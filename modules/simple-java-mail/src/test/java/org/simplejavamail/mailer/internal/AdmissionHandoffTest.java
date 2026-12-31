@@ -104,7 +104,7 @@ class AdmissionHandoffTest {
             }
         }
         replay.finish();
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     // Only the FIFO ticket needs the clock here. All places are untimed. The next

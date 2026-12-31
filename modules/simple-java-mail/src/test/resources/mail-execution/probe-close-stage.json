@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "probe-close-stage",
+  "model": "ProbeHandoff",
+  "variant": "correct",
+  "bounds": {"recipients": 1},
+  "constants": {"Fault": "none"},
+  "source": "ProbeHandoff-SharedReach",
+  "guarantee": "NoSharedClosure",
+  "driver": "probe",
+  "suite": "ProbeHandoffTest",
+  "actors": ["caller", "relay"],
+  "cycle": "none",
+  "coverage": ["shared-stage", "retired"],
+  "inputs": ["release", "admit", "reply", "reset", "retire", "close", "return", "peer", "finish", "report"],
+  "checkpoints": ["peer", "recipient", "reset", "destination", "outcome"],
+  "histories": [
+    ["skipped", "accepted", "confirmed", "success", "retired"]
+  ]
+}

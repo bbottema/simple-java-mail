@@ -60,6 +60,6 @@ class RoutingConformanceTest {
         final var replay = scenario.replay();
         new RoutingReplay(scenario.variant, scenario.bound("waitSeconds"), scenario.inputs, replay::observe).run();
         replay.finish();
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 }

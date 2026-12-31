@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "daemon-admission-evicted",
+  "model": "DaemonAdmission",
+  "variant": "correct",
+  "bounds": {"replies": 2, "workers": 1, "waiting": 1},
+  "constants": {"Slots": 2, "Workers": 1, "Fault": "none"},
+  "source": "DaemonAdmission-Progress",
+  "guarantee": "CapturedOutput",
+  "driver": "daemon-admission",
+  "suite": "DaemonAdmissionReplayTest",
+  "actors": ["original", "duplicate", "other", "control"],
+  "cycle": "none",
+  "coverage": ["retained", "output", "expiry"],
+  "inputs": ["original", "hold-duplicate", "finish", "evict", "revisit", "expire", "stop", "replies"],
+  "checkpoints": ["application", "captured", "earlier", "later", "retention", "atStop", "originalReply", "commands", "owners"],
+  "histories": [
+    ["running", "queued", "success", "ambiguous", "expired", "success", "success", "one", "free"]
+  ]
+}

@@ -77,7 +77,7 @@ class WorkerReleaseTest {
                 returnFromContinuation.countDown();
             }
         }
-        System.out.println("SJM-REPLAY " + scenario.id);
+        scenario.report();
     }
 
     private MailSendHandlers handlers(final String variant) {
