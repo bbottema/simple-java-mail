@@ -1,29 +1,37 @@
 package org.simplejavamail.mailer;
 
-import org.simplejavamail.api.mailer.config.ValidationConfig;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.Recipient;
+import org.simplejavamail.api.email.SmtpDeliveryEnvelope;
 import org.simplejavamail.api.email.config.DkimConfig;
 import org.simplejavamail.api.mailer.EmailTooBigException;
 import org.simplejavamail.api.mailer.MailRehearsal;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailerRegularBuilder;
-import org.simplejavamail.converter.EmailConverter;
+import org.simplejavamail.api.mailer.config.ValidationConfig;
 import org.simplejavamail.config.ConfigLoader;
+import org.simplejavamail.converter.EmailConverter;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
 import org.simplejavamail.internal.modules.DKIMModule;
 import org.simplejavamail.internal.util.FinalizedMimeMessage;
 import testutil.ConfigLoaderTestHelper;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static jakarta.mail.Message.RecipientType.TO;
@@ -32,6 +40,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.simplejavamail.api.email.config.DeliveryStatusNotification.NotifyOption.FAILURE;
 import static org.simplejavamail.internal.util.FinalizedMimeMessage.ProtectionState.FINAL_WIRE_SIGNED;
 
 class MailerRehearsalTest {
@@ -220,6 +229,62 @@ class MailerRehearsalTest {
 			assertThatThrownBy(() -> tooSmall.rehearse(email))
 					.isInstanceOf(EmailTooBigException.class)
 					.hasMessageContaining(exactEml.length + " bytes exceeds maximum allowed size of " + (exactEml.length - 1) + " bytes");
+		}
+	}
+
+	@Test
+	void onePreparedGroupContributesEachMailboxAndItsOwnNotificationPreference() throws Exception {
+		final Recipient team = new Recipient(null, "Orders: first@example.org, second@example.org;", TO, null,
+				Set.of(FAILURE));
+		final Email order = simpleJavaMail.emailBuilder().startingBlank().from("orders@example.org")
+				.withRecipients(team, recipient("first@example.org")).withPlainText("Order").buildEmail();
+		try (Mailer mailer = mailerBuilder().withValidationConfig(ValidationConfig.builder()
+				.withClientValidationWarningsOnly(true).build()).buildMailer()) {
+			final MailRehearsal rehearsal = mailer.rehearse(order);
+			assertThat(order.getRecipients()).hasSize(2);
+			assertThat(rehearsal.getEnvelopeRecipients()).containsExactly("first@example.org", "second@example.org", "first@example.org");
+			assertThat(mailer.previewDeliveryEnvelope(order)).isEqualTo(rehearsal.getDeliveryEnvelope());
+			assertThat(roundTrip(rehearsal.getDeliveryEnvelope())).isEqualTo(rehearsal.getDeliveryEnvelope());
+			assertThat(mailer.rehearse(order, false).getDeliveryEnvelope()).isEqualTo(rehearsal.getDeliveryEnvelope());
+			final var mailboxes = rehearsal.getDeliveryEnvelope().getRecipients();
+			assertThat(mailboxes).extracting(Recipient::getAddress).containsExactlyElementsOf(rehearsal.getEnvelopeRecipients());
+			assertThat(mailboxes.get(0).getDeliveryStatusNotificationNotifyOptions()).containsExactly(FAILURE);
+			assertThat(mailboxes.get(1).getDeliveryStatusNotificationNotifyOptions()).containsExactly(FAILURE);
+			assertThat(mailboxes.get(2).getDeliveryStatusNotificationNotifyOptions()).isEmpty();
+			assertThat(simpleJavaMail.integration().finalizeForQueue(rehearsal).getDeliveryEnvelope()).isEqualTo(rehearsal.getDeliveryEnvelope());
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {":first@example.org,second@example.org;", "Outer:Inner:first@example.org,second@example.org;;"})
+	void ambiguousGroupsCannotProduceAnEnvelopeThatChangesOnRestoration(final String group) {
+		assertThatThrownBy(() -> SmtpDeliveryEnvelope.builder().withRecipients(List.of(recipient(group))).build())
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("group").hasMessageNotContaining("first@example.org");
+	}
+
+	@Test
+	void mixedRehearsalExpandsSmtpGroupsAndKeepsTheNewsDestinationSeparate() throws Exception {
+		final Email mixed = simpleJavaMail.emailBuilder().startingBlank().from("orders@example.org")
+				.withRecipients(recipient("Orders: first@example.org, second@example.org;"))
+				.withHeader("Newsgroups", "news.example").withPlainText("Order").buildEmail();
+		try (Mailer mailer = mailerBuilder().withValidationConfig(ValidationConfig.builder()
+				.withClientValidationWarningsOnly(true).build()).buildMailer()) {
+			for (boolean full : List.of(false, true)) {
+				final MailRehearsal rehearsal = mailer.rehearse(mixed, full);
+				assertThat(rehearsal.getEnvelopeRecipients()).containsExactly("first@example.org", "second@example.org", "news.example");
+				assertThatThrownBy(rehearsal::getDeliveryEnvelope).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("non-SMTP");
+			}
+		}
+	}
+
+	private static SmtpDeliveryEnvelope roundTrip(final SmtpDeliveryEnvelope envelope) throws Exception {
+		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
+			out.writeObject(envelope);
+		}
+		try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+			return (SmtpDeliveryEnvelope) in.readObject();
 		}
 	}
 

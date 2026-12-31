@@ -20,8 +20,9 @@ import static java.util.Objects.requireNonNull;
  * mailbox that never appears in its headers. Each address has its own entry, even when it occurs twice.
  * Save this snapshot alongside the EML if you store them separately.
  * <p>
- * Use {@link Email#getDeliveryEnvelope()} on a finished exact Email or {@link MailRehearsal#getDeliveryEnvelope()}
- * on a preview. The snapshot contains no message content, certificates or connection settings. Your application
+ * Use {@link org.simplejavamail.api.mailer.Mailer#previewDeliveryEnvelope(Email)} to check a draft across its routes,
+ * {@link Email#getDeliveryEnvelope()} on a finished exact Email or {@link MailRehearsal#getDeliveryEnvelope()}
+ * on a rehearsal. The snapshot contains no message content, certificates or connection settings. Your application
  * should protect the addresses it stores, including any hidden recipients.
  *
  * @see ExactEmailBuilder#withDeliveryEnvelope(SmtpDeliveryEnvelope)

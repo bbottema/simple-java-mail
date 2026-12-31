@@ -8,8 +8,13 @@ import org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder;
 import org.simplejavamail.api.internal.clisupport.model.CliBuilderApiType;
 import org.simplejavamail.api.internal.clisupport.model.CliReceivedCommand;
 import org.simplejavamail.api.internal.clisupport.model.CliReceivedOptionData;
+import org.simplejavamail.api.mailer.MailRouteReport;
 import org.simplejavamail.api.mailer.MailerGenericBuilder;
 import org.simplejavamail.api.mailer.SmtpConnectionReport;
+import org.simplejavamail.api.mailer.SmtpProbe;
+import org.simplejavamail.api.mailer.SmtpRecipientProbeReport;
+import org.simplejavamail.internal.util.SmtpDiagnosticText;
+import org.simplejavamail.internal.util.SmtpProbeReports;
 import org.slf4j.Logger;
 
 import java.io.PrintStream;
@@ -40,8 +45,8 @@ class CliCommandLineConsumerResultHandler {
 			case send -> sendEmail(receivedOptions, environment, profileKey);
 			case validate -> validateEmail(receivedOptions, environment, profileKey);
 			case connect -> testConnection(receivedOptions, environment, profileKey);
-			case probe -> {
-				return probeConnection(receivedOptions, cliReceivedCommand.isAuthenticationRequested(), environment, profileKey, out);
+			case probe, probe_recipients -> {
+				return runProbe(cliReceivedCommand, environment, profileKey, out);
 			}
 		}
 		return CliExitCode.SUCCESS;
@@ -72,16 +77,60 @@ class CliCommandLineConsumerResultHandler {
 		}
 	}
 
-	private static CliExitCode probeConnection(final List<CliReceivedOptionData> receivedOptions, final boolean authenticate,
-			final CliExecutionEnvironment environment, final byte[] profileKey, final PrintStream out) {
-		final MailerGenericBuilder<?> mailerBuilder = applyBuilderOptions(receivedOptions, CliBuilderApiType.MAILER,
+	private static CliExitCode runProbe(final CliReceivedCommand command, final CliExecutionEnvironment environment,
+			final byte[] profileKey, final PrintStream out) {
+		final List<CliReceivedOptionData> options = command.getReceivedOptions();
+		final MailerGenericBuilder<?> builder = applyBuilderOptions(options, CliBuilderApiType.MAILER,
 				environment.simpleJavaMail().mailerBuilder());
-		final CliMailerProfile profile = CliMailerProfile.create(environment.config(), receivedOptions, profileKey,
+		final CliMailerProfile profile = CliMailerProfile.create(environment.config(), options, profileKey,
 				environment.configurationWorkingDirectory());
-		try (MailerProvider.Lease lease = environment.mailerProvider().acquire(profile, mailerBuilder::buildMailer)) {
-			final SmtpConnectionReport report = lease.mailer().sync().probeConnection(authenticate);
-			out.println(report);
-			return report.isSuccessful() ? CliExitCode.SUCCESS : CliExitCode.COMMAND_FAILED;
+		try (MailerProvider.Lease lease = environment.mailerProvider().acquire(profile, builder::buildMailer)) {
+			final SmtpProbe.Sync request = lease.mailer().sync().probe();
+			final SmtpProbe.Sync probe = command.isAuthenticationRequested() ? request.withAuthentication() : request;
+			if (command.getSender() != null) {
+				probe.withEnvelopeSender(command.getSender());
+			}
+			final boolean successful = printProbe(command, probe, out);
+			return successful ? CliExitCode.SUCCESS : CliExitCode.COMMAND_FAILED;
+		}
+	}
+
+	private static boolean printProbe(final CliReceivedCommand command, final SmtpProbe.Sync probe, final PrintStream out) {
+		if (command.isAllRoutes()) {
+			final var routes = probe.allRoutes();
+			final MailRouteReport<?> report = command.getRecipients() == null
+					? routes.connection() : routes.recipients(command.getRecipients());
+			int number = 0;
+			for (var route : report.getRoutes()) {
+				out.printf("Route #%d (stage %d)%n", ++number, route.getStage());
+				if ((command.getRecipients() != null || route.getResult().isEmpty()) && route.getSmtpHost() != null) {
+					final String port = route.getSmtpPort() == null ? "" : ":" + route.getSmtpPort();
+					out.println("Endpoint: " + SmtpDiagnosticText.display(route.getSmtpHost()) + port);
+				}
+				route.getResult().ifPresentOrElse(result -> printProbeResult(result, out),
+						() -> out.println(route.getFailureDescription()));
+			}
+			if (report.isInterrupted()) {
+				out.println("The route inspection was interrupted. The individual results above are still available.");
+			}
+			return report.isSuccessful();
+		}
+		if (command.getRecipients() != null) {
+			final var report = probe.recipients(command.getRecipients());
+			printProbeResult(report, out);
+			return report.isSuccessful();
+		}
+		final SmtpConnectionReport report = probe.connection();
+		out.println(report);
+		return report.isSuccessful();
+	}
+
+	private static void printProbeResult(final Object result, final PrintStream out) {
+		// Other failures before MAIL FROM also leave the sender absent. Keep their original remedy.
+		if (result instanceof SmtpRecipientProbeReport report && SmtpProbeReports.MISSING_SENDER.equals(report.getFailureDescription())) {
+			out.println(report.toBuilder().failureDescription("Cannot determine the return mailbox. Add --sender <mailbox>.").build());
+		} else {
+			out.println(result);
 		}
 	}
 

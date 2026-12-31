@@ -26,6 +26,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 /** The submitting thread can wait for admission. Only a worker executes the admitted task. */
@@ -183,27 +184,64 @@ final class MailSendExecutor extends ThreadPoolExecutor {
         submitAdmitted(task);
     }
 
-    /** A probe has no send operation. Keep its future reachable if the last worker fails to start. */
-    <T> CompletableFuture<T> submitConnectionCheck(final Supplier<T> check) {
-        final CompletableFuture<T> result = new CompletableFuture<>();
-        execute(new WorkerTask() {
-            @Override
-            public void run() {
-                if (!result.isDone()) {
-                    try {
-                        result.complete(check.get());
-                    } catch (RuntimeException | Error failure) {
-                        result.completeExceptionally(failure);
-                    }
-                }
+    /** A supplied executor can run the probe before throwing. Only a failure that wins pickup can reject it. */
+    static <T> CompletableFuture<T> submitConnectionCheck(final ExecutorService executor, final Supplier<T> check) {
+        final PendingCheck<T> pending = new PendingCheck<>(check);
+        final ConnectionCheck<T> task = new ConnectionCheck<>(pending);
+        try {
+            executor.execute(task);
+        } catch (RuntimeException | Error failure) {
+            // Retire unclaimed work even when the caller must see the Error regardless of pickup.
+            if (task.claim() != null || failure instanceof Error) {
+                throw failure;
             }
+        }
+        return pending.result;
+    }
 
-            @Override
-            public void workerUnavailable(final RuntimeException failure) {
-                result.completeExceptionally(failure);
+    /** A stale task on a borrowed executor must retain neither the Mailer closure nor its future. */
+    private static final class PendingCheck<T> {
+        private final CompletableFuture<T> result = new CompletableFuture<>();
+        private final Supplier<T> check;
+
+        private PendingCheck(final Supplier<T> check) {
+            this.check = check;
+        }
+    }
+
+    /** Share one pickup decision between the worker, the submitting thread and failed worker replacement. */
+    private static final class ConnectionCheck<T> implements WorkerTask {
+        private final AtomicReference<PendingCheck<T>> pending;
+
+        private ConnectionCheck(final PendingCheck<T> pending) {
+            this.pending = new AtomicReference<>(pending);
+        }
+
+        @Nullable
+        private PendingCheck<T> claim() {
+            return pending.getAndSet(null);
+        }
+
+        @Override
+        public void run() {
+            final PendingCheck<T> action = claim();
+            if (action == null || action.result.isDone()) {
+                return;
             }
-        });
-        return result;
+            try {
+                action.result.complete(action.check.get());
+            } catch (RuntimeException | Error failure) {
+                action.result.completeExceptionally(failure);
+            }
+        }
+
+        @Override
+        public void workerUnavailable(final RuntimeException failure) {
+            final PendingCheck<T> action = claim();
+            if (action != null) {
+                action.result.completeExceptionally(failure);
+            }
+        }
     }
 
     private static MailSendRejectedException refusedByGate(final Runnable task, final MailSendRejectedException refusal) {

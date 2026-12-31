@@ -317,6 +317,8 @@ public class Email implements Serializable {
 	private final Boolean sendingToAcceptedRecipients;
 
 	/**
+	 * Inspect the separate delivery list supplied on this Email. Mailer templates and mandatory
+	 * copies may still affect delivery. See {@link #getRecipients()} for the message recipients.
 	 * @see EmailPopulatingBuilder#withOverrideReceivers(Recipient...)
 	 */
 	private List<Recipient> overrideReceivers;
@@ -828,6 +830,8 @@ public class Email implements Serializable {
 	}
 
 	/**
+	 * Inspect the separate delivery list supplied on this Email. Mailer templates and mandatory
+	 * copies may still affect delivery. See {@link #getRecipients()} for the message recipients.
 	 * @see EmailPopulatingBuilder#withOverrideReceivers(Recipient...)
 	 */
 	@NotNull
@@ -838,8 +842,8 @@ public class Email implements Serializable {
 	/**
 	 * Save these delivery instructions with the EML when your queue stores the two separately. An exact Email
 	 * already has an explicit envelope. For a draft the sending Mailer still has to resolve the recipients and
-	 * delivery settings, so use a {@link org.simplejavamail.api.mailer.MailRehearsal#getDeliveryEnvelope() rehearsal}
-	 * when you need to inspect those choices.
+	 * delivery settings. Use {@link org.simplejavamail.api.mailer.Mailer#previewDeliveryEnvelope(Email)}
+	 * to inspect those choices without rendering the message.
 	 *
 	 * @return the explicit envelope of an exact Email, or {@code null} for a composed Email
 	 * @see org.simplejavamail.api.integration.MailIntegration#finalizeForQueue(org.simplejavamail.api.mailer.MailRehearsal)
@@ -978,6 +982,16 @@ public class Email implements Serializable {
 	}
 	
 	/**
+	 * Lists the To, Cc and Bcc recipients recorded on this Email.
+	 * Suppose you addressed an invoice to one customer. The Mailer can add an archive copy or redirect
+	 * delivery to a test inbox while the original customer still appears here.
+	 * <p>
+	 * To see the intended SMTP destinations before preparing content, use
+	 * {@link org.simplejavamail.api.mailer.Mailer#previewDeliveryEnvelope(Email)}.
+	 * On an exact Email these recipients describe the parsed message headers. Its separate
+	 * {@link #getDeliveryEnvelope() delivery envelope} supplies the delivery addresses.
+	 *
+	 * @see #getOverrideReceivers()
 	 * @see EmailPopulatingBuilder#withRecipients(Recipient...)
 	 * @see EmailPopulatingBuilder#withRecipients(Collection)
 	 */
@@ -987,6 +1001,7 @@ public class Email implements Serializable {
 	}
 
 	/**
+	 * Returns the To entries on this Email. See {@link #getRecipients()} for how delivery can differ.
 	 * @see EmailPopulatingBuilder#withRecipients(Recipient...)
 	 * @see EmailPopulatingBuilder#withRecipients(Collection)
 	 */
@@ -996,6 +1011,7 @@ public class Email implements Serializable {
 	}
 
 	/**
+	 * Returns the Cc entries on this Email. See {@link #getRecipients()} for how delivery can differ.
 	 * @see EmailPopulatingBuilder#withRecipients(Recipient...)
 	 * @see EmailPopulatingBuilder#withRecipients(Collection)
 	 */
@@ -1005,6 +1021,7 @@ public class Email implements Serializable {
 	}
 
 	/**
+	 * Returns the Bcc entries on this Email. See {@link #getRecipients()} for how delivery can differ.
 	 * @see EmailPopulatingBuilder#withRecipients(Recipient...)
 	 * @see EmailPopulatingBuilder#withRecipients(Collection)
 	 */

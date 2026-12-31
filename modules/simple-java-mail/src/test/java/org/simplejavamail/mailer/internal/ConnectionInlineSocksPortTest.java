@@ -66,7 +66,7 @@ class ConnectionInlineSocksPortTest {
         if (source.equals("JAVA_RAW")) { builder.withProperties(raw); }
         if (credentials) { builder.withProxyConfig(SocksProxyConfig.builder().withUsername("test-user").withPassword("test-password").build()); }
         final AuthenticatedSocksModule module = mock(AuthenticatedSocksModule.class);
-        when(module.createSocketProvider(any())).thenReturn(rawSocket -> {
+        when(module.createSocketProvider(any())).thenReturn((rawSocket, probe) -> {
             throw new AssertionError("Building an inline authenticated route must not wrap or connect a socket");
         });
         try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {

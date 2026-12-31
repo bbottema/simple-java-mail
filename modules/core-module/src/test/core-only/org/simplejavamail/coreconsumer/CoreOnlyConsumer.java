@@ -33,6 +33,17 @@ import java.time.Duration;
 
 /** Compile-only application code: bootstrap supplies these core contracts; no main implementation or transport provider is on the compile path. */
 public final class CoreOnlyConsumer {
+    public static void inspectDelivery(final Mailer mailer, final Email email) {
+        final var preview = mailer.previewDeliveryRoutes(email);
+        preview.getCommonDeliveryEnvelope().ifPresent(envelope -> {
+            mailer.sync().probe().withAuthentication().recipients(envelope).getRecipientResults();
+            mailer.async().probe().allRoutes().recipients(envelope.getRecipients()).join().getRoutes();
+        });
+        final var inspection = mailer.sync().probe().allRoutes().connection();
+        inspection.getRoutes();
+        inspection.isInterrupted();
+    }
+
     public static void reserveOrListen(final Mailer mailer, final Email email) throws InterruptedException {
         final Mailer.Capacity capacity = mailer.capacity();
         try (var registration = capacity.listener().onAsyncCapacity(() -> { }).registerPaused()) {

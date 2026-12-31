@@ -192,7 +192,7 @@ class SmtpsOAuth2Test {
             quit(peer);
         }); Mailer mailer = trustedBuilder(server.port(), name)
                 .withOAuth2AccessTokenProvider(() -> { calls.incrementAndGet(); return TOKEN; }).buildMailer()) {
-            final SmtpConnectionReport report = mailer.sync().probeConnection();
+            final SmtpConnectionReport report = mailer.sync().probe().connection();
             assertThat(report.isSuccessful()).as(report.toString()).isTrue();
             assertThat(report.isTlsActive()).isTrue();
             assertThat(report.isAuthenticated()).isFalse();
@@ -211,7 +211,7 @@ class SmtpsOAuth2Test {
             quit(peer);
         }); Mailer mailer = trustedBuilder(server.port(), name)
                 .withOAuth2AccessTokenProvider(() -> { calls.incrementAndGet(); return TOKEN; }).buildMailer()) {
-            final SmtpConnectionReport report = mailer.sync().probeConnection(true);
+            final SmtpConnectionReport report = mailer.sync().probe().withAuthentication().connection();
             assertThat(report.isSuccessful()).as(report.toString()).isTrue();
             assertThat(report.isAuthenticated()).isTrue();
             assertThat(report.getAuthenticationMechanism()).isEqualTo("XOAUTH2");

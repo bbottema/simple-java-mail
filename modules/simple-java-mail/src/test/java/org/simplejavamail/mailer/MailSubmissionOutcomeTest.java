@@ -305,7 +305,7 @@ class MailSubmissionOutcomeTest {
                 assertThat(starting.await(5, SECONDS)).isTrue();
                 second = mailer.async().sendMail(message());
                 test = replacementStarts ? null : mailer.async().testConnection();
-                probe = replacementStarts ? null : mailer.async().probeConnection();
+                probe = replacementStarts ? null : mailer.async().probe().connection();
                 assertThat(executor.getQueue()).hasSize(replacementStarts ? 1 : 3);
             } finally {
                 release.countDown();

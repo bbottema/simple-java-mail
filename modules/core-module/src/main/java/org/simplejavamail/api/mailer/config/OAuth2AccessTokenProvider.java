@@ -12,6 +12,8 @@ import java.util.function.Supplier;
  * thread-safe and should return cached tokens cheaply while acquiring or refreshing them when needed.
  * <p>
  * Implementations own token acquisition, expiry handling, caching and refresh and expose only the resulting access token.
+ * If you want to test the refreshed credentials, run the check separately. A connection pool can be waiting
+ * for this method to return before it can finish that check.
  */
 @FunctionalInterface
 public interface OAuth2AccessTokenProvider extends Supplier<String> {

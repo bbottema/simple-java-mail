@@ -1,9 +1,11 @@
 # ADR 0014: Rehearse governed send preparation without SMTP
 
-- Status: Accepted; retrospective record of implemented behavior
+- Status: Accepted
 - Decision recorded: 2026-09-16; not the original introduction date
-- Applies to: Unreleased 10.0.0 validation and rehearsal APIs
+- Applies to: 10.0.0 validation, rehearsal and delivery envelope inspection
 - Implementation baseline: `codex/10.0.0` at `a4eda9e6`
+- [Envelope inspection](#preview-delivery-before-preparing-content) accepted 27 December 2026. Implemented under [#1001](https://github.com/bbottema/simple-java-mail/issues/1001).
+- [Session settings during shutdown](#session-settings-during-shutdown) and [group resolution](#resolving-a-group-for-delivery) accepted 29 December 2026. Implemented for 10.0.0.
 - Related decisions: [ADR 0002: Governance](0002-email-defaults-and-overrides.md), [ADR 0013: Exact EML](0013-exact-eml-submission.md)
 
 ## Context
@@ -32,7 +34,7 @@ sizes, logging mode or module availability. [#488](https://github.com/bbottema/s
 
 ### Preparation outlives sending resources (accepted 2 November 2026)
 
-Closing a Mailer releases sending resources while rehearsal and validation remain available through that Mailer's own preparation rules. Full/base modes and exact EML share this lifetime. Neither existing nor new preparation is admitted as send work or delays send draining, resource cleanup or Session reuse.
+Closing a Mailer releases sending resources while rehearsal and validation remain available through that Mailer's own preparation rules. Full/base modes and exact EML share this lifetime. Preparation takes no send place. Only a reader still copying the live settings can delay release of that Session. Once it has a private copy, even a long rehearsal can finish after the Session changes owners.
 
 Give each preparation a stable receiver-owned context before invoking application content or security code. While open, preserve effective supplied Session authority. When shutdown starts, retain an independent preparation view for calls during/after closing; another owner of the sending Session cannot replace its size, governance or MIME configuration. Capture metadata only, without attachment/key reads or transport work. Public getSession() retains the sending Session's identity; borrowed content keeps its existing ownership and stability requirements.
 
@@ -50,6 +52,31 @@ Provide `rehearse(email, false)` and the matching validation overload for a deli
 
 Share preparation rules with sending without calling public rehearsal from the send path. Sending validates the governed Email and converts it once when using the sending Session. Calling full rehearsal first inside every send would render/sign twice, perform unnecessary work and potentially produce two different generated representations.
 
+#### Session settings during shutdown
+
+A preview that holds the preparation lock while waiting for `Properties.clone()` can block shutdown. Meanwhile,
+a callback inside `Properties.forEach()` can hold the properties lock and ask the Mailer to close.
+If shutdown needs the preparation lock, neither thread can return, even when the callback never waits
+on the future. Follow the [Mailer shutdown decision](0016-bounded-async-admission-and-shutdown.md#one-owner-for-mailer-shutdown)
+to establish who will freeze the settings before shutdown invokes any callbacks.
+
+Keep the current snapshot point. The initiating `closeAsync()` captures the settings or records the
+capture failure before returning, even when accepted sends still have to drain. Deferring the copy to
+the cleanup worker would let a later change to `mail.from` alter an earlier Mailer's rehearsal.
+A caller joining a shutdown already in progress gets its own future without waiting for the copy.
+Only completed cleanup releases the Session for another owner.
+
+Keep caller-controlled property access outside the Mailer and preparation monitors. Coordinate the
+choice of live or frozen settings with Session retirement so a racing preparation can never read a
+replacement owner's settings. A preparation that already has its private copy can finish independently.
+This rule also covers metadata capture by a delivery preview or an Email probe. Those operations keep
+their own rules for whether a route is still available.
+
+**Amended 30 December 2026.** While copying live settings, a supplied getter can hold a lock
+needed by a connection check. Apply the [same-thread diagnostic restriction](0016-bounded-async-admission-and-shutdown.md#checks-during-route-capture)
+to that copy, including the shutdown freeze. End it before continuing preparation with
+private settings. A caller can still preview a draft without acquiring a connection or a send place.
+
 ### Typed delivery overrides and raw header control (accepted 29 October 2026)
 
 **11 November 2026.** Explicit generic To/Cc/Bcc setters on a composed Email now populate the corresponding typed recipient fields.
@@ -60,7 +87,8 @@ owns the received-header and reconstructed-output distinction.
 
 Normal composed-message preparation validates typed `withOverrideReceivers` recipients with the selected Mailer's configured address validator,
 encoded-word address protection and name/address injection scanning. Visible typed fields remain validated too. Apply this after ordinary
-governance and applicable locks, retaining supplied order, duplicate occurrences and recipient metadata without reparsing or normalizing values.
+governance and applicable locks, retaining supplied order, duplicate occurrences and recipient metadata without reparsing or normalizing
+the values on the draft. [Resolving a group for delivery](#resolving-a-group-for-delivery) is a separate operation.
 Validation, rehearsal and sending share this boundary; warnings-only mode still reports ordinary findings without blocking preparation.
 
 The earlier development contract allowed raw custom To/Cc/Bcc headers to bypass typed mailbox validation. It still applied general header injection
@@ -83,14 +111,100 @@ cannot be changed.
 
 Keep `getEnvelopeRecipients()` for an address-only view. For [queue finalization](0046-finalizing-mail-for-queued-submission.md), use `getDeliveryEnvelope().getRecipients()` as the single typed view of each prepared address and its notification preference in that same order. Take the preference from the transport envelope. Two occurrences can have the same address with different settings, so matching by address alone would lose information. Display names, header roles and certificates stay with the effective message.
 
-Document this existing behavior without adding group expansion to the getter or changing preparation and sending. Rehearsal describes local
-preparation before the transport handles those addresses. Explicit support for preserving named RFC groups remains separate research under
-[#727](https://github.com/bbottema/simple-java-mail/issues/727). This clarification applies to both rehearsal modes in unreleased 10.0.0.
+The November decision described the addresses passed to the transport. A group supplied as a prepared recipient could still
+appear as one entry. The [December amendment](#one-entry-per-smtp-mailbox) supersedes that part of the decision for both
+rehearsal modes. Preserving named groups in message headers remains separate research under [#727](https://github.com/bbottema/simple-java-mail/issues/727).
 
 Accepted 5 November 2026: logging-only receipts use this same prepared recipient boundary rather than reconstructing a different list from
 typed Email recipients alone. Preserve prepared occurrence order and apply delivery overrides without another MIME
 render. This does not change rehearsal or imply SMTP acceptance. [ADR 0011](0011-transport-neutral-submission-outcomes.md#prepared-recipient-intent-without-transport-evidence-accepted-5-november-2026)
 and [#723](https://github.com/bbottema/simple-java-mail/issues/723) own the recipient-result correction.
+
+### Preview delivery before preparing content
+
+Accepted 27 December 2026 for [#1001](https://github.com/bbottema/simple-java-mail/issues/1001). Implemented for 10.0.0.
+
+A statement addressed to one customer can cost two recipient places when Finance requires an archive copy. A dispatcher
+can defer that statement before opening its attachments or signing it. Even base rehearsal renders the message, so give
+the caller a separate way to inspect delivery instructions.
+
+`Email.getRecipients()` describes the To, Cc and Bcc values on that Email. A Mailer can add a copy, redirect delivery
+or enforce a locked destination. An exact Email can have an explicit delivery list unrelated to its headers.
+Expose the intended SMTP delivery through the existing immutable [SmtpDeliveryEnvelope](0046-finalizing-mail-for-queued-submission.md#delivery-instructions-at-each-stage).
+Preserve the explicit envelope sender, including absence when the provider chooses it, and all delivery instructions.
+
+Resolve each composed draft with the relevant Mailer’s defaults, overrides, suppression and mandatory settings.
+If a setting is locked, compare the effective value on that route, even when it is absent from the returned envelope.
+For example, a locked selector needs the selected signing configuration, and an earlier Mailer’s locked subject
+must agree with the selected Mailer’s subject override. A required S/MIME certificate must also be
+compatible with the selected protection family. Detect a conflict with OpenPGP on the first route
+as well as on later routes. These checks require no signing or encryption.
+For exact mail, start with the supplied envelope and apply compatible locks. Inspect only the metadata needed to resolve
+delivery. Skip attachment reads, image resolution, MIME rendering, signing, encryption, size checks and identifier
+generation. A preview consumes no send admission, connection or sending allowance.
+
+For composed recipients, use the same header writer and mailbox resolution as a send.
+Keep mandatory private copies out of those headers and restore their original envelope
+occurrences in order. Preview and allowance costing must agree with the final envelope
+even when the header writer would change a private address.
+
+`previewDeliveryRoutes(email)` reports each [configured route](0029-smtp-submission-failover.md#inspecting-configured-delivery-routes)
+and any local problem resolving it. `previewDeliveryEnvelope(email)` returns a common envelope only when every captured
+route resolves and agrees. Otherwise it throws an exception directing the caller to the route details.
+An application that needs only the recipient count can still compare those counts across differing envelopes.
+
+The snapshot holds no draft, borrowed content or live route. Rehearsal and sending resolve their own inputs again.
+This keeps a slow approval or quota decision independent of resource lifetimes. Applications own any shared charge,
+authorization and consistency across their configured routes. Only a full rehearsal qualifies for queue finalization.
+
+[Route preview tests](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/MailDeliveryRoutePreviewTest.java)
+exercise redirected invoices, mandatory copies, exact content and disagreeing failover destinations.
+
+### One entry per SMTP mailbox
+
+Count and expose each intended SMTP mailbox occurrence in delivery order. Expand an explicit address group into its
+members and carry the group’s notification choice to each member. An empty group contributes zero and cannot
+require per-recipient notification support. Reject ambiguous or nested groups when forming a delivery envelope
+so restoring a snapshot cannot change the mailbox count. Preserve repeated
+addresses and their individual choices. A server-managed list address counts once because the relay owns its expansion.
+Keep the original message headers and exact bytes intact.
+
+When a completed invoice supplies defaults or overrides, it can contain separate Bcc entries for the same
+archive and auditor that the draft names in one group. Compare those copies before
+[adding template recipients](0037-repeatable-email-completion.md#add-only-missing-template-collection-values). The invoice costs
+three places for the buyer, archive and auditor. A deliberate second auditor in the draft still costs another place.
+
+For the same resolved inputs, the address-only and typed SMTP rehearsal views, envelope preview, queue handoff,
+[sending limits](0027-factory-scoped-sending-limits.md#count-attempted-submissions) and
+[recipient probes](0020-dedicated-smtp-connection-diagnostics.md#checking-recipients-before-upload) must agree.
+Callers can count the entries in `envelope.getRecipients()`. Report an unresolvable SMTP list explicitly. Preserve
+the address-only inspection of non-SMTP destinations described above. A real submission can still supply different
+[observed results](0011-transport-neutral-submission-outcomes.md#prepared-recipient-intent-without-transport-evidence-accepted-5-november-2026).
+
+#### Resolving a group for delivery
+
+An application can supply `Accounts: buyer@example.org, archive@example.org; (Finance)` as one typed
+recipient. A trailing comment, space or tab must not turn its two members into one mailbox. When
+Jakarta Mail recognizes one unambiguous named group, use its members. An empty group contributes
+no mailboxes. Reject unnamed, nested, malformed or ambiguous groups when forming the delivery list.
+Keep ordinary mailboxes intact, including punctuation inside a quoted local part.
+
+For example, `Accounts: <buyer@example.org> auditor;` is missing a comma. A parser can return only
+the buyer. The local name `auditor` contains no `@`, so counting those characters would miss the loss.
+Check that parsing retained the address text, including local names, before accepting a list or a
+single mailbox. Preserve malformed draft input for validation and reject it when restoring exact mail.
+
+Use one interpretation of the delivery list for a given set of inputs. Keep each member's source
+position and notification preference through archive matching, counting, preview, rehearsal,
+[queue restoration](0046-finalizing-mail-for-queued-submission.md#persisting-the-envelope-independently-of-the-content),
+probing and submission. A required copy satisfied by a group member must also appear in the actual
+transport recipients. Expanding only the list used for reporting could leave the provider trying
+to submit the whole group as one address.
+
+Keep [builder interpretation](0001-email-configuration-scopes-and-inheritance.md#accepted-address-list-follow-up-20-october-2026)
+and configured validation intact. The original typed values still undergo the selected checks.
+Do not rewrite visible headers, modify exact bytes or relax single-mailbox inputs to accept lists.
+Each operation resolves its own current inputs. A preview never fixes a later send's destination.
 
 ## Recorded rationale and evidence
 

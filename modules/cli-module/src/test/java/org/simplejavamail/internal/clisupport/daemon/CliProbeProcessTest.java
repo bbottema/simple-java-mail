@@ -94,6 +94,10 @@ class CliProbeProcessTest {
 		assertThat(invalid.exitCode()).as(invalid.toString()).isEqualTo(CliExitCode.CLI_ERROR.code());
 		assertThat(invalid.stdout()).doesNotContain("SMTP connection probe:");
 		assertThat(invalid.stderr()).contains("--email:from");
+		final Invocation malformed = invoke("probe-recipients", daemon ? "--daemon=require" : "--daemon=off",
+				"--daemon-instance=probe", "--recipient", "buyer@example.org", "warehouse@example.org");
+		assertThat(malformed.exitCode()).isEqualTo(CliExitCode.CLI_ERROR.code());
+		assertThat(malformed.stderr()).contains("--recipient").doesNotContain("@example.org");
 	}
 
 	@Test
@@ -129,6 +133,71 @@ class CliProbeProcessTest {
 		} finally {
 			finish.countDown();
 			workers.shutdownNow();
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void checksOnlyTheRequestedRecipientsAndResetsBeforeQuitting(final boolean daemon) throws Exception {
+		final ExecutorService peers = Executors.newSingleThreadExecutor();
+		try (ServerSocket smtp = smtpEndpoint()) {
+			if (daemon) {
+				assertSuccess(invoke("daemon", "start", "--daemon-instance=probe"));
+			}
+			try {
+				final Invocation invalid = invoke("probe-recipients", daemon ? "--daemon=require" : "--daemon=off",
+						"--daemon-instance=probe", "--sender", "private@example.org,other@example.org",
+						"--recipient", "buyer@example.org");
+				assertThat(invalid.exitCode()).isEqualTo(CliExitCode.CLI_ERROR.code());
+				assertThat(invalid.stderr()).contains("--sender").doesNotContain("@example.org");
+				for (String sender : List.of("one@example.org", "two@example.org")) {
+					final Future<?> conversation = peers.submit(() -> {
+						inspectRecipients(smtp, sender);
+						return null;
+					});
+					final List<String> arguments = new ArrayList<>(List.of(probeArguments(smtp.getLocalPort(), daemon, false)));
+					arguments.set(0, "probe-recipients");
+					arguments.addAll(List.of("--sender", sender, "--recipient", "buyer@example.org",
+							"--recipient", "archive@example.org"));
+					if (daemon) {
+						arguments.add("--all-routes");
+					}
+					final Invocation result = invoke(arguments.toArray(new String[0]));
+					assertThat(result.exitCode()).as(result.toString()).isEqualTo(3);
+					conversation.get(10, SECONDS);
+					assertThat(result.stdout()).contains("ACCEPTED", "PERMANENTLY_REJECTED", "5.7.1").doesNotContain("@example.org");
+				}
+				if (daemon) {
+					assertThat(invoke("daemon", "status", "--daemon-instance=probe").stdout()).contains("mailers=1");
+				}
+			} finally {
+				if (daemon) {
+					assertSuccess(invoke("daemon", "stop", "--daemon-instance=probe"));
+				}
+			}
+		} finally {
+			peers.shutdownNow();
+		}
+	}
+
+	private static void inspectRecipients(final ServerSocket smtp, final String sender) throws Exception {
+		try (Socket socket = smtp.accept()) {
+			socket.setSoTimeout(10000);
+			final var reader = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+			final var writer = new PrintWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.US_ASCII));
+			reply(writer, "220 sample relay");
+			assertThat(reader.readLine()).startsWith("EHLO ");
+			reply(writer, "250 localhost");
+			assertThat(reader.readLine()).isEqualTo("MAIL FROM:<" + sender + ">");
+			reply(writer, "250 OK");
+			assertThat(reader.readLine()).isEqualTo("RCPT TO:<buyer@example.org>");
+			reply(writer, "250 OK");
+			assertThat(reader.readLine()).isEqualTo("RCPT TO:<archive@example.org>");
+			reply(writer, "550 5.7.1 refused archive@example.org");
+			assertThat(reader.readLine()).isEqualTo("RSET");
+			reply(writer, "250 OK");
+			assertThat(reader.readLine()).isEqualTo("QUIT");
+			reply(writer, "221 bye");
 		}
 	}
 

@@ -225,7 +225,7 @@ class SmtpWriteTimeoutOwnershipCharacterizationTest {
             final ScheduledThreadPoolExecutor active = scheduler(socket(retained));
             final Object owner = mailer.getSession().getProperties().get("mail.smtp.executor.writetimeout");
             for (int index = 0; index < 2; index++) {
-                final SmtpConnectionReport report = mailer.sync().probeConnection();
+                final SmtpConnectionReport report = mailer.sync().probe().connection();
                 assertThat(report.isSuccessful()).isTrue();
                 assertThat(active.isShutdown()).isFalse();
                 assertThat(schedulerGeneration(owner)).isSameAs(active);

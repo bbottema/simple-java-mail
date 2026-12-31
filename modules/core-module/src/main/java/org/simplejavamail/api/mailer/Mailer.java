@@ -5,6 +5,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.MailException;
 import org.simplejavamail.api.email.Email;
+import org.simplejavamail.api.email.SmtpDeliveryEnvelope;
 import org.simplejavamail.api.mailer.config.EmailGovernance;
 import org.simplejavamail.api.mailer.config.OperationalConfig;
 import org.simplejavamail.api.mailer.config.ProxyConfig;
@@ -147,6 +148,9 @@ public interface Mailer extends AutoCloseable {
 		 * The batch normally opens a dedicated connection outside the pool. With failover and the
 		 * batch module, it borrows a connection that counts against the pool limit until returned.
 		 * The pool may reuse it afterward. Without the module, the batch always connects directly.
+		 * If you need a connection test or probe, run it before or after the batch. Even between
+		 * emails, your source or result observer may still be holding a pooled connection.
+		 * <p>
 		 * The batch can switch back to a recovered server between emails. Failover never repeats a
 		 * submission. A {@link org.simplejavamail.api.mailer.config.MailSendRetryPolicy retry policy}
 		 * can retry a safe refusal on the same server before the batch continues.
@@ -160,8 +164,13 @@ public interface Mailer extends AutoCloseable {
 
 		/**
 		 * Check that you can connect and log in with the configured settings, including any proxy.
-		 * This opens a real connection even in logging-only mode. It sends no email, produces no
-		 * receipt and skips send observers. A {@link CustomMailer} provides its own check.
+		 * This uses a real connection even in logging-only mode. It can reuse a pooled connection.
+		 * For a fresh connection, use {@link #probe()}. Neither check sends an email or calls
+		 * send observers. A {@link CustomMailer} provides its own connection test.
+		 * <p>
+		 * If you want to check a server before a batch, do it before borrowing a connection.
+		 * A test inside the batch could wait for the very connection you need to return.
+		 * If the pool calls your code to open a connection, let that call finish first too.
 		 * <p>
 		 * The call waits for connection and proxy cleanup. A cleanup failure after a successful
 		 * check has kind {@link MailFailureKind#CLEANUP}. If setup also failed, its exception
@@ -169,47 +178,33 @@ public interface Mailer extends AutoCloseable {
 		 * <p>
 		 * Checks and probes take turns on this Mailer. Use the provider's connection and read
 		 * timeouts to limit the wait. The total send timeout does not apply. Closing the Mailer
-		 * lets a running check finish.
+		 * lets a running check finish. Let a check or a custom Session settings callback return
+		 * before testing another connection, even on a different Mailer.
 		 *
 		 * @throws MailException if connection, authentication or cleanup fails
-		 * @throws IllegalStateException if the Mailer has started closing
+		 * @throws java.util.concurrent.CancellationException if the calling thread is interrupted before the check starts
+		 * @throws IllegalStateException if the Mailer has started closing, or this thread is already
+		 *         running a connection check, reading route or preparation settings, holding a pooled
+		 *         SMTP connection or working on behalf of a connection pool, even for another Mailer
 		 * @see Async#testConnection()
 		 */
 		void testConnection();
 
 		/**
-		 * See what this server offers without logging in or sending mail. The probe opens a fresh
-		 * connection to the configured server, even in a cluster. It skips SMTP credentials,
-		 * authenticators and token suppliers. Proxy and TLS client authentication still apply.
+		 * Check one server or a sample of recipients before enabling a customer’s mail route.
+		 * <pre>{@code
+		 * var report = mailer.sync().probe().withAuthentication().recipients(invoice);
+		 * }</pre>
+		 * The check opens a dedicated connection to this Mailer's own server, even in a cluster
+		 * or logging-only mode. Choose {@link SmtpProbe.Sync#allRoutes()} to inspect the other
+		 * destinations too. By default it skips SMTP credentials, authenticators and token suppliers.
+		 * Run the probe outside pool callbacks and before borrowing a connection or after returning it.
+		 * Use connection and read timeouts to limit waits. The send timeout and observers do not apply.
 		 *
-		 * @return a report with available details, including any connection problem or unsupported operation
-		 * @throws IllegalStateException if the Mailer has started closing
-		 * @see #probeConnection(boolean)
+		 * @return a fresh diagnostic request. Running it after shutdown starts throws {@link IllegalStateException}.
+		 * @see Async#probe()
 		 */
-		@NotNull SmtpConnectionReport probeConnection();
-
-		/**
-		 * Find out which features this server offers and, if you choose, whether your credentials
-		 * work. The report lists connection and login separately. Neither guarantees the server
-		 * will accept a particular email or that the email will arrive.
-		 * <p>
-		 * The probe sends no email and skips send observers. It opens a separate connection even
-		 * in logging-only mode, leaving the pool and Session unchanged. A {@link CustomMailer} or
-		 * unsupported provider returns an unsupported report without connecting.
-		 * <p>
-		 * If you supply a Session, set {@code mail.transport.protocol}. Otherwise the report explains
-		 * why the check is unsupported, with {@code "unknown"} for host and protocol and no port.
-		 * Custom providers or security settings can limit TLS details. The report omits authentication
-		 * exchanges and raw exceptions.
-		 * <p>
-		 * The same timeout and shutdown rules apply as for {@link #testConnection()}.
-		 *
-		 * @param authenticate whether to try the configured password, authenticator or OAuth2 token provider
-		 * @return an immutable report after cleanup, including any connection or cleanup failure and earlier findings
-		 * @throws IllegalStateException if the Mailer has started closing
-		 * @see Async#probeConnection(boolean)
-		 */
-		@NotNull SmtpConnectionReport probeConnection(boolean authenticate);
+		@NotNull SmtpProbe.Sync probe();
 	}
 
 	/**
@@ -292,11 +287,15 @@ public interface Mailer extends AutoCloseable {
 		/**
 		 * Check the connection while your application continues working. The future completes
 		 * normally if {@link Sync#testConnection()} succeeds. For details about the server,
-		 * use {@link #probeConnection()}.
+		 * use {@link #probe()}.
 		 * <p>
 		 * If shutdown starts before the check runs, the future reports {@link IllegalStateException}
 		 * without connecting. If the executor refuses the check, the future reports
 		 * {@link MailSendRejectedException} and keeps the original rejection from a supplied executor.
+		 * <p>
+		 * Avoid waiting for the result while holding a pooled connection. The test may need it.
+		 * If your executor runs the test on the borrowing thread or directly inside a pool
+		 * or Session settings callback, the future reports {@link IllegalStateException}.
 		 * <p>
 		 * Send observers and the total send timeout do not apply. Use the provider's connection
 		 * and read timeouts to limit network waits. Cancelling the future cannot stop network I/O.
@@ -306,28 +305,20 @@ public interface Mailer extends AutoCloseable {
 		@NotNull CompletableFuture<Void> testConnection();
 
 		/**
-		 * Check what the server offers without logging in, as in {@link Sync#probeConnection()}.
-		 * Read the report for connection problems.
-		 *
-		 * @return a future with the report after cleanup, or a scheduling or shutdown failure
-		 * @see #probeConnection(boolean)
-		 */
-		@NotNull CompletableFuture<SmtpConnectionReport> probeConnection();
-
-		/**
-		 * Check the server's capabilities and optionally try your credentials, as in
-		 * {@link Sync#probeConnection(boolean)}. The report measures the check itself, excluding time
-		 * in the queue. Read it even if the connection failed.
+		 * Inspect a connection or try recipients on this Mailer’s executor, as in {@link Sync#probe()}.
+		 * The future completes with the report after cleanup. The report measures the check itself,
+		 * excluding queue time. Connection problems remain available in the report.
 		 * <p>
-		 * If shutdown starts before the check runs, the future reports {@link IllegalStateException}.
-		 * If the executor refuses the check, it reports {@link MailSendRejectedException} with the
-		 * original cause. As with {@link #testConnection()}, use connection and read timeouts to limit
-		 * network waits. Cancelling the future cannot stop network I/O.
+		 * Return the connection or finish the pool or Session settings callback before waiting for a probe.
+		 * If your executor runs the probe inline there, the future reports {@link IllegalStateException}.
+		 * <p>
+		 * Shutdown before execution fails the future with {@link IllegalStateException}. Executor
+		 * rejection reports {@link MailSendRejectedException} with the original cause. Use the
+		 * provider’s timeouts to limit network waits. Cancelling the future cannot stop network I/O.
 		 *
-		 * @param authenticate whether to try the configured credentials
-		 * @return a future with the report after cleanup, or a scheduling or shutdown failure
+		 * @return a fresh diagnostic request
 		 */
-		@NotNull CompletableFuture<SmtpConnectionReport> probeConnection(boolean authenticate);
+		@NotNull SmtpProbe.Async probe();
 	}
 
 	/**
@@ -414,7 +405,9 @@ public interface Mailer extends AutoCloseable {
 	 * The Mailer normally opens a dedicated connection and closes it when the callback exits.
 	 * With failover, it selects a server up front and borrows a pooled connection if the batch
 	 * module is available. That connection counts against the pool limit even between sends.
-	 * The pool can reuse it afterward. {@link CustomMailer} cannot provide this operation.
+		 * The pool can reuse it afterward. Run connection tests and probes outside the callback
+		 * so the checks can finish even if the pool has just one connection.
+		 * {@link CustomMailer} cannot provide this operation.
 	 * <p>
 	 * The send timeout applies separately to opening the connection and to each send. Work between
 	 * sends and final cleanup are outside those limits. If a timeout closes a pooled connection,
@@ -428,6 +421,37 @@ public interface Mailer extends AutoCloseable {
 	 * @throws MailException if opening the connection, preparing an email or sending fails
 	 */
 	<E extends Exception> void withOpenConnection(@NotNull OpenConnectionCallback<E> openConnectionCallback) throws E;
+
+	/**
+	 * Find out who would receive this email before you open attachments or sign it.
+	 * For example, an invoice addressed to one customer can cost two recipient places
+	 * when your company requires an archive copy.
+	 * <pre>{@code
+	 * int places = mailer.previewDeliveryEnvelope(invoice).getRecipients().size();
+	 * }</pre>
+	 * This checks every configured route, including failover. Each must agree on delivery addresses,
+	 * their order and the other envelope choices. The sender can be absent when the provider chooses it.
+	 * A later send selects its own route, so recheck any application limits before submitting.
+	 * If you supply custom Session settings, let the preview finish reading them before starting
+	 * a connection test or probe from the same thread.
+	 *
+	 * @return the shared delivery instructions at the time of inspection
+	 * @throws MailException if any route is unavailable, cannot resolve the envelope or disagrees
+	 * @see #previewDeliveryRoutes(Email)
+	 * @see #rehearse(Email)
+	 */
+	@NotNull SmtpDeliveryEnvelope previewDeliveryEnvelope(@NotNull Email email);
+
+	/**
+	 * See why a cluster member or failover destination would send a different copy.
+	 * Inspect each route’s result or failure, even when another route cannot be evaluated.
+	 * The preview uses local configuration, including busy and recovering destinations.
+	 * It leaves connections, sending allowance and load balancing available for actual sends.
+	 *
+	 * @return a detached snapshot of this Mailer’s possible routes
+	 * @see #previewDeliveryEnvelope(Email)
+	 */
+	@NotNull MailDeliveryRoutePreview previewDeliveryRoutes(@NotNull Email email);
 
 	/**
 	 * Preview the email, check its encoded size or inspect the recipients before sending.
@@ -562,6 +586,9 @@ public interface Mailer extends AutoCloseable {
 	 * running connection checks. When this method returns normally, you can reuse a supplied {@link Session}.
 	 * To see which invoices succeeded, use a {@link MailSendResultObserver}.
 	 * <p>
+	 * With pooling, the Mailer waits for all connection close attempts to finish and reports pool
+	 * shutdown failures. Shutdown can still succeed if an individual connection failed to close.
+	 * <p>
 	 * Keep any executor you supplied running until the Mailer closes. Your application is responsible
 	 * for finishing queued observer callbacks and closing that executor. Inside a callback, use
 	 * {@link #closeAsync()} and return.
@@ -588,9 +615,10 @@ public interface Mailer extends AutoCloseable {
 	 * Inside a callback, save the future and return. Wait elsewhere because the Mailer may
 	 * need that callback to finish before it can close.
 	 * <p>
-	 * As with {@link #close()}, the Mailer refuses new sends immediately. Repeated calls give you
-	 * separate futures for the same cleanup. Cancelling, completing or timing out one future
-	 * affects only your copy.
+	 * As with {@link #close()}, the Mailer refuses new sends immediately. Even a callback triggered
+	 * while shutdown starts can call this method to follow the same cleanup. Each caller gets its
+	 * own future. Cancelling, completing or timing out one future affects only your copy.
+	 * Wait for successful cleanup before reusing a Session you supplied.
 	 *
 	 * @return a future that completes normally after cleanup or exceptionally if cleanup fails
 	 * @see #close()

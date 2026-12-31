@@ -6,6 +6,7 @@ import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.internet.MimeUtility;
 import lombok.val;
+import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.MailException;
@@ -25,6 +26,7 @@ import org.slf4j.Logger;
 
 import java.util.Collection;
 import java.util.Map;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 import static jakarta.mail.Message.RecipientType.TO;
@@ -81,7 +83,8 @@ public class MailerHelper {
 
 	/**
 	 * Runs the same completeness, address and CRLF-injection checks as {@link #validate(Email, EmailValidator)}, but logs findings instead of throwing
-	 * them to the caller.
+	 * them to the caller. Warnings omit addresses and message values. To inspect a validation error directly, call
+	 * {@link #validate(Email, EmailValidator)} and handle the exception.
 	 *
 	 * @see #validateCompleteness(Email)
 	 * @see #validateAddresses(Email, EmailValidator)
@@ -89,6 +92,10 @@ public class MailerHelper {
 	 */
 	public static void validateLenient(@NotNull final Email email, @Nullable final EmailValidator emailValidator)
 			throws MailException {
+		validateWithWarnings(email, emailValidator == null ? null : emailValidator::isValid);
+	}
+
+	private static void validateWithWarnings(final Email email, @Nullable final Predicate<String> validator) {
 		LOGGER.debug("validating email...");
 		try {
 			MailerHelper.validateCompleteness(email);
@@ -96,14 +103,14 @@ public class MailerHelper {
 			LOGGER.warn("encountered (and ignored) missing field: {}", e.getMessage());
 		}
 		try {
-			MailerHelper.validateAddresses(email, emailValidator);
-		} catch (MailInvalidAddressException e) {
-			LOGGER.warn("encountered (and ignored) invalid address: {}", e.getMessage());
+			checkAddresses(email, validator);
+		} catch (MailInvalidAddressException invalidAddress) {
+			LOGGER.warn("Ignoring an invalid address. Use strict validation to identify the affected field.");
 		}
 		try {
 			MailerHelper.scanForInjectionAttacks(email);
-		} catch (MailSuspiciousCRLFValueException e) {
-			LOGGER.warn("encountered (and ignored) suspected CRLF injection: {}", e.getMessage());
+		} catch (MailSuspiciousCRLFValueException suspiciousValue) {
+			LOGGER.warn("Ignoring a suspected CRLF injection. Use strict validation to identify the affected field.");
 		}
 		LOGGER.debug("...no blocking problems found");
 	}
@@ -137,6 +144,37 @@ public class MailerHelper {
 	 * </ol>
 	 */
 	public static void validateAddresses(final @NotNull Email email, final @Nullable EmailValidator emailValidator) {
+		checkAddresses(email, emailValidator == null ? null : emailValidator::isValid);
+	}
+
+	/**
+	 * A draft can have a return mailbox supplied by the probe or the relay configuration.
+	 * Observe every return from application validation before another address can consume an interrupt.
+	 * @hidden
+	 */
+	@ApiStatus.Internal
+	public static void validateForInspection(final Email draft, @Nullable final EmailValidator validator,
+			final boolean warningsOnly, final Runnable observeInterruption) {
+		final Predicate<String> observed = validator == null ? null : address -> {
+			observeInterruption.run();
+			try {
+				return validator.isValid(address);
+			} finally {
+				observeInterruption.run();
+			}
+		};
+		if (warningsOnly) {
+			validateWithWarnings(draft, observed);
+		} else {
+			if (draft.getRecipients().isEmpty()) {
+				validateCompleteness(draft);
+			}
+			checkAddresses(draft, observed);
+			scanForInjectionAttacks(draft);
+		}
+	}
+
+	private static void checkAddresses(final Email email, @Nullable final Predicate<String> emailValidator) {
 		rejectEncodedWordAddress(email.getFromRecipient(), MailInvalidAddressException.INVALID_SENDER);
 		for (final Recipient recipient : email.getRecipients()) {
 			switch (ofNullable(recipient.getType()).orElse(TO).toString()) {
@@ -182,13 +220,13 @@ public class MailerHelper {
 			validateAddress(emailValidator, email.getBounceToRecipient(), MailInvalidAddressException.INVALID_BOUNCETO);
 			if (TRUE.equals(email.getUseDispositionNotificationTo())) {
 				for (final Recipient destination : email.getDispositionNotificationToRecipients()) {
-				validateAddress(emailValidator, destination, MailInvalidAddressException.INVALID_DISPOSITIONNOTIFICATIONTO);
-			}
+					validateAddress(emailValidator, destination, MailInvalidAddressException.INVALID_DISPOSITIONNOTIFICATIONTO);
+				}
 			}
 			if (TRUE.equals(email.getUseReturnReceiptTo())) {
 				for (final Recipient destination : email.getReturnReceiptToRecipients()) {
-				validateAddress(emailValidator, destination, MailInvalidAddressException.INVALID_RETURNRECEIPTTO);
-			}
+					validateAddress(emailValidator, destination, MailInvalidAddressException.INVALID_RETURNRECEIPTTO);
+				}
 			}
 		}
 	}
@@ -199,8 +237,9 @@ public class MailerHelper {
 		}
 	}
 
-	private static void validateAddress(@NotNull EmailValidator emailValidator, @Nullable Recipient recipient, @NotNull String errorTemplate) {
-		if (recipient != null && !emailValidator.isValid(recipient.getAddress())) {
+	private static void validateAddress(@NotNull final Predicate<String> emailValidator, @Nullable final Recipient recipient,
+			@NotNull final String errorTemplate) {
+		if (recipient != null && !emailValidator.test(recipient.getAddress())) {
 			throw new MailInvalidAddressException(format(errorTemplate, recipient.getAddress()));
 		}
 	}

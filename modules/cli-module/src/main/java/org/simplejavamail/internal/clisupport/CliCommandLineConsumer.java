@@ -1,31 +1,33 @@
 package org.simplejavamail.internal.clisupport;
 
+import jakarta.mail.internet.MimeMessage;
 import org.bbottema.javareflection.valueconverter.IncompatibleTypeException;
 import org.bbottema.javareflection.valueconverter.ValueConversionHelper;
 import org.bbottema.javareflection.valueconverter.ValueFunction;
 import org.bbottema.javareflection.valueconverter.converters.FileConverters;
 import org.jetbrains.annotations.NotNull;
+import org.simplejavamail.api.SimpleJavaMail;
+import org.simplejavamail.api.email.EmailStartingBuilder;
+import org.simplejavamail.api.email.ExactEmailBuilder;
+import org.simplejavamail.api.email.Recipient;
+import org.simplejavamail.api.internal.clisupport.CliEmailHelperBuilder;
+import org.simplejavamail.api.internal.clisupport.CliEmailRecipientBuilder;
 import org.simplejavamail.api.internal.clisupport.model.Cli;
 import org.simplejavamail.api.internal.clisupport.model.CliCommandType;
 import org.simplejavamail.api.internal.clisupport.model.CliDeclaredOptionSpec;
 import org.simplejavamail.api.internal.clisupport.model.CliReceivedCommand;
 import org.simplejavamail.api.internal.clisupport.model.CliReceivedOptionData;
-import org.simplejavamail.api.internal.clisupport.CliEmailRecipientBuilder;
-import org.simplejavamail.api.internal.clisupport.CliEmailHelperBuilder;
-import org.simplejavamail.api.email.ExactEmailBuilder;
-import org.simplejavamail.api.email.EmailStartingBuilder;
-import org.simplejavamail.api.SimpleJavaMail;
-import jakarta.mail.internet.MimeMessage;
+import org.simplejavamail.email.internal.ExactEmlValidator;
 import org.simplejavamail.internal.clisupport.valueinterpreters.MessageFilePathToMimeMessageFunction;
 import org.simplejavamail.internal.clisupport.valueinterpreters.PemFilePathToX509CertificateFunction;
 import org.simplejavamail.internal.clisupport.valueinterpreters.StringToFileFunction;
-import org.simplejavamail.recipient.internal.MailboxInterpretation;
 import org.simplejavamail.internal.util.MiscUtil;
+import org.simplejavamail.recipient.internal.MailboxInterpretation;
 import org.slf4j.Logger;
 import picocli.CommandLine.ParseResult;
 
-import java.lang.annotation.Annotation;
 import java.io.File;
+import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
@@ -58,7 +60,9 @@ class CliCommandLineConsumer {
         assumeTrue(providedCommand.hasSubcommand(), "Command was empty, expected one of: " + Arrays.toString(CliCommandType.values()));
         
         final ParseResult mailCommand = providedCommand.subcommand();
-        final CliCommandType matchedCommand = CliCommandType.valueOf(mailCommand.commandSpec().name());
+        final String commandName = mailCommand.commandSpec().name();
+        final CliCommandType matchedCommand = commandName.equals(CliCommandLineProducer.PROBE_RECIPIENTS)
+                ? CliCommandType.probe_recipients : CliCommandType.valueOf(commandName);
         final Map<String, CliDeclaredOptionSpec> declaredOptionsByName = new HashMap<>();
         for (CliDeclaredOptionSpec declaredOption : declaredOptions) {
             declaredOptionsByName.put(declaredOption.getName(), declaredOption);
@@ -80,8 +84,46 @@ class CliCommandLineConsumer {
 			receivedOptions.add(new CliReceivedOptionData(declaredOption, convertProvidedOptionValues(providedStringValues, sourceMethod, factory)));
         }
         
-        return new CliReceivedCommand(matchedCommand, receivedOptions,
-                mailCommand.matchedOptionValue(CliCommandLineProducer.AUTHENTICATE_OPTION, false));
+        final var command = CliReceivedCommand.builder()
+                .matchedCommand(matchedCommand)
+                .receivedOptions(receivedOptions)
+                .authenticationRequested(mailCommand.matchedOptionValue(CliCommandLineProducer.AUTHENTICATE_OPTION, false))
+                .allRoutes(mailCommand.matchedOptionValue(CliCommandLineProducer.ALL_ROUTES, false));
+        if (matchedCommand == CliCommandType.probe_recipients) {
+            final String sender = mailCommand.matchedOptionValue(CliCommandLineProducer.SENDER, null);
+            command.sender(sender == null ? null : probeMailbox(sender, "--sender"));
+            command.recipients(probeRecipients(mailCommand, factory));
+        }
+        return command.build();
+    }
+
+    private static List<Recipient> probeRecipients(final ParseResult command, final SimpleJavaMail factory) {
+        final String[] inputs = command.matchedOptionValue(CliCommandLineProducer.RECIPIENT, new String[0]);
+        final var recipients = factory.recipientsBuilder();
+        for (int i = 0; i < inputs.length; i++) {
+            try {
+                recipients.withRecipientsWithDefaultName(null, null, inputs[i]);
+            } catch (IllegalArgumentException invalidList) {
+                throw new IllegalArgumentException("Supply a valid mailbox or address list for --recipient #" + (i + 1) + ".");
+            }
+        }
+        final List<Recipient> addresses = recipients.buildRecipients();
+        if (addresses.isEmpty()) {
+            throw new IllegalArgumentException("Supply at least one --recipient mailbox to check.");
+        }
+        for (int i = 0; i < addresses.size(); i++) {
+            probeMailbox(addresses.get(i).getAddress(), "--recipient mailbox #" + (i + 1));
+        }
+        return addresses;
+    }
+
+    private static String probeMailbox(final String address, final String option) {
+        try {
+            return ExactEmlValidator.parseMailbox(address, option).getAddress();
+        } catch (IllegalArgumentException invalidAddress) {
+            // The validator's exception includes the address. Diagnostic output identifies only the option and position.
+            throw new IllegalArgumentException("Supply one valid mailbox for " + option + ".");
+        }
     }
 	
 	static List<Object> convertProvidedOptionValues(List<String> providedStringValues, Method m) {

@@ -2,11 +2,15 @@ package org.simplejavamail.email.internal;
 
 import org.simplejavamail.internal.smime.FactorySmimeRuntime;
 
+import jakarta.mail.Address;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
+import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.InternetHeaders;
 import jakarta.mail.internet.MimeMessage;
+import jakarta.mail.util.SharedByteArrayInputStream;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.mailer.config.EmailGovernance;
 import org.simplejavamail.api.mailer.spi.ContentRequirement;
@@ -29,6 +33,13 @@ final class ExactEmlSource implements EmailSource {
 	@NotNull
 	InternetHeaders readHeaders() throws MessagingException {
 		return new InternetHeaders(new ByteArrayInputStream(emlBytes));
+	}
+
+	/** Use the delivery Session's header decoding. A shared stream lets Jakarta Mail leave the body untouched. */
+	@Nullable
+	String readSender(final Session session) throws MessagingException {
+		final Address[] from = new MimeMessage(session, new SharedByteArrayInputStream(emlBytes)).getFrom();
+		return from == null || from.length == 0 ? null : ((InternetAddress) from[0]).getAddress();
 	}
 
 	@Override

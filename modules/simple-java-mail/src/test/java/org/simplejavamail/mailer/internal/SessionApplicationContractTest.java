@@ -225,7 +225,7 @@ class SessionApplicationContractTest {
             modules.when(ModuleLoader::loadBatchModule).thenReturn(batch);
             modules.when(ModuleLoader::batchModuleAvailable).thenReturn(true);
             modules.when(ModuleLoader::loadAuthenticatedSocksModule).thenReturn(socks);
-            when(socks.createSocketProvider(any())).thenReturn(raw -> raw);
+            when(socks.createSocketProvider(any())).thenReturn((raw, probe) -> raw);
             doThrow(failure).when(batch).registerToCluster(any(), any(), any(), any(), any(), any());
             when(batch.shutdownConnectionPools(session)).thenReturn(CompletableFuture.completedFuture(null));
             assertThatThrownBy(() -> SimpleJavaMail.withConfig(ConfigLoader.builder().load()).mailerBuilder(session)

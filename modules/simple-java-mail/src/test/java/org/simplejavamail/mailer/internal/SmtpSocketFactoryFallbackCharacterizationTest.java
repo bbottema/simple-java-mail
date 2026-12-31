@@ -26,6 +26,7 @@ import javax.net.SocketFactory;
 import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLPeerUnverifiedException;
+import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -37,6 +38,8 @@ import java.security.KeyStore;
 import java.util.Properties;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
@@ -358,6 +361,99 @@ class SmtpSocketFactoryFallbackCharacterizationTest {
             assertThatThrownBy(() -> mailer.sync().sendMail(email())).hasRootCauseInstanceOf(SSLPeerUnverifiedException.class);
             assertThat(verificationCalls).hasValue(1);
         }
+    }
+
+    @Test
+    void sharedTlsFactoryKeepsSimultaneousProbesAndSendIndependent() throws Exception {
+        final var threads = Executors.newFixedThreadPool(3);
+        final var together = new CyclicBarrier(3);
+        final var application = mock(SSLSocketFactory.class);
+        final var delegate = tlsContext(testTrustStoreWithSystemRoots()).getSocketFactory();
+        try (var stopped = new ScriptedSmtpServer(1, SmtpConversation::expectClosed);
+             var healthy = new ScriptedSmtpServer(1, peer -> {
+                 beginTls(peer, SMTPS);
+                 peer.greet("250 localhost");
+                 peer.expect("QUIT");
+                 peer.reply("221 bye");
+                 peer.expectClosed();
+             });
+             var sending = new ScriptedSmtpServer(1, peer -> {
+                 beginTls(peer, SMTPS);
+                 acceptAfterTls(peer, SMTPS);
+             });
+             var first = usingTlsFactory(stopped.port(), application);
+             var second = usingTlsFactory(healthy.port(), application);
+             var sender = usingTlsFactory(sending.port(), application)) {
+            when(application.createSocket(any(Socket.class), anyString(), anyInt(), eq(true))).thenAnswer(call -> {
+                together.await(5, SECONDS);
+                final int port = call.getArgument(2);
+                if (port == stopped.port()) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("interrupted during TLS setup");
+                }
+                return delegate.createSocket(call.getArgument(0), call.getArgument(1), port, true);
+            });
+            final var interrupted = threads.submit(() -> {
+                final var report = first.sync().probe().allRoutes().connection();
+                return report.isInterrupted() && Thread.currentThread().isInterrupted();
+            });
+            final var checked = threads.submit(() -> second.sync().probe().connection().isSuccessful());
+            final var sent = threads.submit(() -> sender.sync().sendMail(email()).getStatus());
+            assertThat(interrupted.get(10, SECONDS)).isTrue();
+            assertThat(checked.get(10, SECONDS)).isTrue();
+            assertThat(sent.get(10, SECONDS)).isEqualTo(ACCEPTED);
+            verify(application, times(3)).createSocket(any(Socket.class), anyString(), anyInt(), eq(true));
+        } finally {
+            threads.shutdownNow();
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"SMTPS,true", "SMTPS,false", "SMTP_TLS,true", "SMTP_TLS,false"})
+    void aThrowingTrustCallbackReleasesItsSocketBeforeReturning(final TransportStrategy strategy, final boolean probe) throws Exception {
+        final var tls = tlsContext(testTrustStoreWithSystemRoots()).getSocketFactory();
+        final var wrapped = new AtomicReference<SSLSocket>();
+        final var raw = new AtomicReference<Socket>();
+        final var thrown = new IllegalStateException("application trust callback failed");
+        final var application = new MailSSLSocketFactory() {
+            @Override public Socket createSocket(final Socket socket, final String host, final int port, final boolean autoClose) throws IOException {
+                raw.set(socket);
+                final var secured = (SSLSocket) tls.createSocket(socket, host, port, autoClose);
+                wrapped.set(secured);
+                return secured;
+            }
+            @Override public boolean isServerTrusted(final String host, final SSLSocket socket) {
+                assertThat(socket).isSameAs(wrapped.get());
+                throw thrown;
+            }
+        };
+        try (var relay = new ScriptedSmtpServer(java.nio.charset.StandardCharsets.US_ASCII, peer -> {
+            beginTls(peer, strategy);
+            peer.expectClosed();
+        }); var mailer = builder(relay.port(), strategy).withTlsConfig(TlsConfig.builder()
+                .withCustomSSLFactoryInstance(application).build()).buildMailer()) {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    if (probe) {
+                        assertThat(mailer.sync().probe().connection().isSuccessful()).isFalse();
+                    } else {
+                        assertThatThrownBy(() -> mailer.sync().sendMail(email())).hasStackTraceContaining(thrown.getMessage());
+                    }
+                    assertThat(wrapped.get()).isNotNull();
+                    assertThat(wrapped.get().isClosed()).as("TLS wrapper after failure").isTrue();
+                    assertThat(raw.get().isClosed()).as("underlying socket").isTrue();
+                } finally {
+                    if (wrapped.get() != null) {
+                        wrapped.getAndSet(null).close();
+                    }
+                }
+            }
+        }
+    }
+
+    private static Mailer usingTlsFactory(final int port, final SSLSocketFactory application) {
+        final var builder = builder(port, SMTPS);
+        return builder.withTlsConfig(builder.getTlsConfig().toBuilder().withCustomSSLFactoryInstance(application).build()).buildMailer();
     }
 
     private static void beginTls(final SmtpConversation peer, final TransportStrategy strategy) throws Exception {

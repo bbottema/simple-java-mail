@@ -42,7 +42,7 @@ class SmtpConnectionProbePortTest {
             try (Mailer mailer = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig())
                     .mailerBuilder(session).buildMailer()) {
                 final Properties beforeProbe = (Properties) properties.clone();
-                final SmtpConnectionReport report = mailer.sync().probeConnection();
+                final SmtpConnectionReport report = mailer.sync().probe().connection();
 
                 assertThat(report.isSuccessful()).as(report.toString()).isTrue();
                 assertThat(report.isConnected()).isTrue();

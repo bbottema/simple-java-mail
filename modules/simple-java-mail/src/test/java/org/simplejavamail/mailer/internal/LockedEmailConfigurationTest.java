@@ -1,5 +1,6 @@
 package org.simplejavamail.mailer.internal;
 
+import jakarta.mail.util.ByteArrayDataSource;
 import org.simplejavamail.api.email.config.EmailTemplateOptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -12,13 +13,19 @@ import org.simplejavamail.api.email.config.DkimConfig;
 import org.simplejavamail.api.email.config.SmtpDeliveryOptions;
 import org.simplejavamail.api.mailer.MailRehearsal;
 import org.simplejavamail.api.mailer.Mailer;
+import org.simplejavamail.api.mailer.MailerRegularBuilder;
+import org.simplejavamail.api.mailer.config.ConnectionPoolConfig;
+import org.simplejavamail.api.mailer.config.FailoverPolicy;
+import org.simplejavamail.api.mailer.config.TransportStrategy;
 import org.simplejavamail.config.ConfigLoader;
 import org.simplejavamail.email.internal.InternalEmail;
 
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -212,6 +219,80 @@ class LockedEmailConfigurationTest {
 				.mailerBuilder().withTransportModeLoggingOnly(true).buildMailer()) {
 			assertThat(mailer.rehearse(exact).getEmlBytes()).containsExactly(bytes);
 		}
+	}
+
+	@Test
+	void previewCanVerifyAPartialSigningLockWithoutSigningOrReadingTheAttachment() throws Exception {
+		final DkimConfig dkim = DkimConfig.builder().dkimPrivateKeyData("not-used-for-signing").dkimSigningDomain("example.org")
+				.dkimSelector("company").build();
+		final Email draft = ordinary.emailBuilder().startingBlank().from("accounts@example.org").to("buyer@example.org")
+				.signWithDomainKey(dkim).withAttachment("invoice.pdf", new ByteArrayDataSource(new byte[0], "application/pdf") {
+					@Override public InputStream getInputStream() { throw new AssertionError("Preview read the invoice"); }
+				}).buildEmail();
+		try (Mailer mailer = locked(Map.of("dkim.signing.selector", "company")).mailerBuilder().withTransportModeLoggingOnly(true).buildMailer()) {
+			assertThat(mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(draft).getDkimConfig()).isEqualTo(dkim);
+			assertThat(mailer.previewDeliveryEnvelope(draft).getRecipients()).extracting(Recipient::getAddress).containsExactly("buyer@example.org");
+		}
+	}
+
+	@Test
+	void anArchiveLockDoesNotTurnThePreviewIntoFullContentValidation() throws Exception {
+		final SimpleJavaMail owner = locked(Map.of("defaults.bcc.address", "archive@example.org"));
+		final Email draft = ordinary.emailBuilder().startingBlank().from("accounts@example.org").to("buyer@example.org")
+				.withSubject("A draft\r\nthat still needs editing").buildEmail();
+		try (Mailer mailer = owner.mailerBuilder().withTransportModeLoggingOnly(true).buildMailer()) {
+			assertThat(mailer.previewDeliveryEnvelope(draft).getRecipients()).extracting(Recipient::getAddress)
+					.containsExactly("buyer@example.org", "archive@example.org");
+		}
+	}
+
+	@Test
+	void previewComparesTheSelectedSubjectWithEarlierOwnersLocksOnlyIfTheOverrideApplies() throws Exception {
+		final Email override = ordinary.emailBuilder().startingBlank().withSubject("Private override").buildEmail();
+		final var invoice = ordinary.emailBuilder().startingBlank().from("accounts@example.org").to("buyer@example.org");
+		final SimpleJavaMail owner = locked(Map.of("defaults.subject", "Company invoice"));
+		try (Mailer alternate = ordinary.mailerBuilder().withSMTPServer("localhost", 2527)
+					.withConnectionPoolConfig(ConnectionPoolConfig.builder().withCoreSize(0).build()).withEmailOverrides(override).buildMailer();
+			 Mailer primary = owner.mailerBuilder().withSMTPServer("localhost", 2525)
+					.withConnectionPoolConfig(ConnectionPoolConfig.builder().withCoreSize(0).build())
+					.withFailoverMailer(alternate, FailoverPolicy.builder().build()).buildMailer()) {
+			final var report = primary.previewDeliveryRoutes(invoice.buildEmail());
+			assertThat(report.getCommonDeliveryEnvelope()).isEmpty();
+			assertThat(report.getRoutes()).hasSize(2);
+			assertThat(report.getRoutes().get(0).getResult()).isPresent();
+			assertThat(report.getRoutes().get(1).getResult()).isEmpty();
+			assertThat(report.getRoutes().get(1).getFailureDescription()).contains("simplejavamail.locked.defaults.subject")
+					.doesNotContain("Private override", "Company invoice");
+
+			final Email suppressed = invoice.withTemplateOptions(EmailTemplateOptions.builder().dontApplyOverrideValueFor(SUBJECT).build()).buildEmail();
+			assertThat(primary.previewDeliveryRoutes(suppressed).getCommonDeliveryEnvelope()).isPresent();
+		}
+	}
+
+	@Test
+	void aConflictingFailoverSubjectStopsEmailProbingBeforeRequestingCredentials() throws Exception {
+		final Email override = ordinary.emailBuilder().startingBlank().withSubject("Private override").buildEmail();
+		final Email invoice = ordinary.emailBuilder().startingBlank().from("accounts@example.org").to("buyer@example.org").buildEmail();
+		final SimpleJavaMail owner = locked(Map.of("defaults.subject", "Company invoice"));
+		final AtomicInteger primaryChecks = new AtomicInteger();
+		final AtomicInteger alternateChecks = new AtomicInteger();
+		try (Mailer alternate = oauthProbeMailer(ordinary, alternateChecks).withEmailOverrides(override).buildMailer();
+			 Mailer primary = oauthProbeMailer(owner, primaryChecks).withFailoverMailer(alternate, FailoverPolicy.builder().build()).buildMailer()) {
+			final var report = primary.sync().probe().withAuthentication().allRoutes().recipients(invoice);
+			assertThat(primaryChecks).hasValue(1);
+			assertThat(alternateChecks).hasValue(0);
+			assertThat(report.getRoutes().get(1).getResult().orElseThrow().getFailureDescription())
+					.contains("simplejavamail.locked.defaults.subject").doesNotContain("Private override", "Company invoice");
+		}
+	}
+
+	private static MailerRegularBuilder<?> oauthProbeMailer(final SimpleJavaMail mail, final AtomicInteger checks) {
+		return mail.mailerBuilder().withSMTPServer("localhost", 1, "probe-user")
+				.withConnectionPoolConfig(ConnectionPoolConfig.builder().withCoreSize(0).build())
+				.withTransportStrategy(TransportStrategy.SMTP_OAUTH2).withOAuth2AccessTokenProvider(() -> {
+					checks.incrementAndGet();
+					throw new IllegalStateException("Stop before opening a connection");
+				});
 	}
 
 	@Test

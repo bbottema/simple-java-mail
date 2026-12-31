@@ -146,12 +146,12 @@ class MailFailureContractTest {
         try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true)
                 .withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(executor).build())
                 .withSendHandlers(handlers(observed)).buildMailer()) {
-            final Throwable failure = completionFailure(probe ? mailer.async().probeConnection() : mailer.async().testConnection());
+            final Throwable failure = completionFailure(probe ? mailer.async().probe().connection() : mailer.async().testConnection());
             assertThat(failure).isInstanceOf(MailSendRejectedException.class).hasCause(rejection);
             assertThat(((MailSendRejectedException) failure).getReason()).isEqualTo(AsyncQueueRejectionReason.EXECUTOR_REJECTED);
             assertThat(((MailException) failure).getKind()).isEqualTo(MailFailureKind.CAPACITY);
             assertThat(((MailException) failure).getSubmissionReceipt()).isEmpty();
-            assertThat(completionFailure(probe ? mailer.async().probeConnection() : mailer.async().testConnection()))
+            assertThat(completionFailure(probe ? mailer.async().probe().connection() : mailer.async().testConnection()))
                     .isSameAs(applicationFailure);
             assertThat(observed).isEmpty();
         }

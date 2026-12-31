@@ -60,7 +60,7 @@ class AnonymousSocksIpv6Test {
                      .withConnectionConfig(ConnectionConfig.builder().withSmtpClientHostname("sender.example.test")
                              .withConnectTimeout(Duration.ofSeconds(10)).withReadTimeout(Duration.ofSeconds(10)).build())
                      .withProxyConfig(SocksProxyConfig.builder().withHost(host).withPort(proxy.port()).build()).buildMailer()) {
-            assertThat(mailer.sync().probeConnection().isSuccessful()).isTrue();
+            assertThat(mailer.sync().probe().connection().isSuccessful()).isTrue();
             proxy.finished.get(5, TimeUnit.SECONDS);
         }
     }

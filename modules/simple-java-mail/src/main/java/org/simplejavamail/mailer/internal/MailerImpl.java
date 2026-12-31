@@ -1,11 +1,5 @@
 package org.simplejavamail.mailer.internal;
 
-import org.simplejavamail.internal.smime.FactorySmimeRuntime;
-
-import org.simplejavamail.api.mailer.MailFailureKind;
-
-import static org.simplejavamail.internal.config.ConfigurationSnapshot.locksOf;
-
 import com.sanctionco.jmail.EmailValidator;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
@@ -14,12 +8,15 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.MailException;
 import org.simplejavamail.api.email.Email;
+import org.simplejavamail.api.email.SmtpDeliveryEnvelope;
 import org.simplejavamail.api.internal.batchsupport.PoolCallbackScope;
 import org.simplejavamail.api.internal.batchsupport.SelectedPoolTransport;
 import org.simplejavamail.api.internal.batchsupport.SendingAllowance;
 import org.simplejavamail.api.mailer.AsyncQueueRejectionReason;
 import org.simplejavamail.api.mailer.AsyncQueueSnapshot;
 import org.simplejavamail.api.mailer.CapacityListenerBuilder;
+import org.simplejavamail.api.mailer.MailDeliveryRoutePreview;
+import org.simplejavamail.api.mailer.MailFailureKind;
 import org.simplejavamail.api.mailer.MailRehearsal;
 import org.simplejavamail.api.mailer.MailSend;
 import org.simplejavamail.api.mailer.MailSendRejectedException;
@@ -29,7 +26,7 @@ import org.simplejavamail.api.mailer.MailSubmissionReceipt;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.OpenConnectionCallback;
 import org.simplejavamail.api.mailer.SendReservationBuilder;
-import org.simplejavamail.api.mailer.SmtpConnectionReport;
+import org.simplejavamail.api.mailer.SmtpProbe;
 import org.simplejavamail.api.mailer.config.EmailGovernance;
 import org.simplejavamail.api.mailer.config.OperationalConfig;
 import org.simplejavamail.api.mailer.config.ProxyConfig;
@@ -41,11 +38,13 @@ import org.simplejavamail.converter.internal.mimemessage.SpecializedMimeMessageP
 import org.simplejavamail.email.internal.InternalEmail;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
 import org.simplejavamail.internal.modules.BatchModule;
+import org.simplejavamail.internal.smime.FactorySmimeRuntime;
 import org.simplejavamail.internal.telemetry.MailSendTelemetryBridge;
 import org.simplejavamail.internal.util.MailTransportLifecycleResolver;
 import org.simplejavamail.internal.util.PropertyDiagnosticText;
 import org.simplejavamail.internal.util.concurrent.AsyncOperationHelper;
 import org.simplejavamail.internal.util.concurrent.MailSendControl;
+import org.simplejavamail.mailer.MailerHelper;
 import org.simplejavamail.mailer.internal.ratelimit.FactorySendingLimits;
 import org.simplejavamail.mailer.internal.ratelimit.MailSendRateLimiter;
 import org.simplejavamail.mailer.internal.util.SmtpAuthenticator;
@@ -63,6 +62,7 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
@@ -78,6 +78,7 @@ import static java.util.Objects.requireNonNull;
 import static org.simplejavamail.api.mailer.config.TransportStrategy.SMTP;
 import static org.simplejavamail.api.mailer.config.TransportStrategy.SMTP_OAUTH2;
 import static org.simplejavamail.api.mailer.config.TransportStrategy.SMTP_TLS;
+import static org.simplejavamail.internal.config.ConfigurationSnapshot.locksOf;
 import static org.simplejavamail.internal.util.MiscUtil.valueNullOrEmpty;
 import static org.simplejavamail.internal.util.Preconditions.checkNonEmptyArgument;
 import static org.simplejavamail.internal.util.Preconditions.verifyNonnull;
@@ -149,7 +150,6 @@ public class MailerImpl implements Mailer {
 	private final Sync synchronousView = new SynchronousView();
 	private final Async asynchronousView = new AsynchronousView();
 	private final Capacity capacityView = new CapacityView();
-	private final Object connectionCheckLock = new Object();
 
 	@Nullable private volatile ShutdownAttempt shutdownAttempt;
 
@@ -652,10 +652,12 @@ public class MailerImpl implements Mailer {
 
 	/** @see Mailer.Sync#testConnection() */
 	private void testConnectionSynchronously() {
-		withConnectionCheck("testing", () -> {
-			new TestConnectionClosure(operationalConfig, session).run();
-			return null;
-		});
+		try (var interruption = new SmtpProbeRequest.Interruption()) {
+			withConnectionCheck("testing", List.of(), interruption, () -> {
+				new TestConnectionClosure(operationalConfig, session).run();
+				return null;
+			});
+		}
 	}
 
 	/** @see Mailer.Async#testConnection() */
@@ -668,51 +670,66 @@ public class MailerImpl implements Mailer {
 
 	private void ensureConnectionTestAllowed(final String action) {
 		if (mailSendOperations.isClosing()) {
-			throw closedConnectionCheck(action);
+			throw new ConnectionCheckClosed(action);
 		}
 	}
 
-	private static IllegalStateException closedConnectionCheck(final String action) {
-		return new IllegalStateException("This Mailer is shutting down. Build a new Mailer before " + action + " another connection.");
+	/** An all-route report can distinguish retirement from a failure in the provider. */
+	static final class ConnectionCheckClosed extends IllegalStateException {
+		private static final long serialVersionUID = 1L;
+
+		private ConnectionCheckClosed(final String action) {
+			super("This Mailer is shutting down. Build a new Mailer before " + action + " another connection.");
+		}
 	}
 
 	// Serialize checks without blocking admission or shutdown on network I/O. Only a check
 	// that actually starts owns a scope, including on an application executor.
-	private <T> T withConnectionCheck(final String action, final Supplier<T> check) {
+	<T> T withConnectionCheck(final String action, final List<MailerImpl> stages,
+			final SmtpProbeRequest.Interruption interruption, final Supplier<T> check) {
 		ensureConnectionTestAllowed(action);
-		synchronized (connectionCheckLock) {
+		MailSendOperations.rejectNestedConnectionCheck();
+		synchronized (mailSendOperations.connectionCheckLock) {
+			// The check lock and the destination's active count have separate monitors.
+			// Only after both waits can we admit the exchange on the captured path.
 			try (MailSendOperations.Scope scope = mailSendOperations.tryOpenScope()) {
+				// Thread.isInterrupted() can call close() on an application thread. Only an admitted check holds up shutdown.
+				final boolean interrupted = scope == null ? interruption.observe() : mailSendOperations.withinOperation(interruption::observe);
+				if (interrupted) {
+					throw new CancellationException("The connection check was interrupted while waiting for this Mailer.");
+				}
 				if (scope == null) {
-					throw closedConnectionCheck(action);
+					throw new ConnectionCheckClosed(action);
+				}
+				for (MailerImpl stage : stages) {
+					stage.ensureConnectionTestAllowed(action);
 				}
 				return mailSendOperations.withinOperation(() -> {
-					SessionBasedEmailToMimeMessageConverter.verifySelectedSession(session, session);
+					SessionBasedEmailToMimeMessageConverter.verifySelectedSession(session, session, interruption::read);
+					interruption.observe();
 					return check.get();
 				});
 			}
 		}
 	}
 
-	/** @see Mailer.Sync#probeConnection(boolean) */
-	private SmtpConnectionReport probeConnectionSynchronously(final boolean authenticate) {
-		return withConnectionCheck("probing", () -> SmtpConnectionProbe.probe(session, operationalConfig, authenticate));
+	/** Keep an all-route check alive without holding this Mailer’s check lock during a peer’s network calls. */
+	<T> T inspectAllRoutes(final Supplier<T> inspection) {
+		MailSendOperations.rejectNestedConnectionCheck();
+		try (MailSendOperations.Scope scope = mailSendOperations.tryOpenScope()) {
+			if (scope == null) {
+				throw new ConnectionCheckClosed("probing");
+			}
+			return mailSendOperations.withinOperation(inspection);
+		}
 	}
 
-	/** @see Mailer.Async#probeConnection(boolean) */
-	private CompletableFuture<SmtpConnectionReport> probeConnectionAsynchronously(final boolean authenticate) {
-		return scheduleConnectionCheck("probing", () -> probeConnectionSynchronously(authenticate));
-	}
-
-	private <T> CompletableFuture<T> scheduleConnectionCheck(final String action, final Supplier<T> check) {
+	<T> CompletableFuture<T> scheduleConnectionCheck(final String action, final Supplier<T> check) {
 		try {
 			ensureConnectionTestAllowed(action);
 			// As with a send, the thread factory or executor can call back into close() during handoff.
-			return mailSendOperations.withinOperation(() -> {
-				final ExecutorService executor = operationalConfig.getExecutorService();
-				return executor instanceof MailSendExecutor
-						? ((MailSendExecutor) executor).submitConnectionCheck(check)
-						: CompletableFuture.supplyAsync(check, executor);
-			});
+			return mailSendOperations.withinOperation(() ->
+					MailSendExecutor.submitConnectionCheck(operationalConfig.getExecutorService(), check));
 		} catch (RuntimeException failure) {
 			return failedConnectionCheckAdmission(failure);
 		}
@@ -849,14 +866,18 @@ public class MailerImpl implements Mailer {
 		if (internalEmail.isExactEml() || !(destination.emailGovernance instanceof EmailGovernanceImpl)) {
 			return internalEmail.prepareForConversion(destination.emailGovernance);
 		}
+		return ((EmailGovernanceImpl) destination.emailGovernance)
+				.produceEmailApplyingDefaultsAndOverrides(originalEmail, additionalLockOwners(destination, stages));
+	}
+
+	private static List<EmailGovernanceImpl> additionalLockOwners(final MailerImpl destination, final List<MailerImpl> stages) {
 		final List<EmailGovernanceImpl> additionalLockOwners = new ArrayList<>();
 		for (final MailerImpl stage : stages) {
 			if (stage != destination && stage.emailGovernance instanceof EmailGovernanceImpl) {
 				additionalLockOwners.add((EmailGovernanceImpl) stage.emailGovernance);
 			}
 		}
-		return ((EmailGovernanceImpl) destination.emailGovernance)
-				.produceEmailApplyingDefaultsAndOverrides(originalEmail, additionalLockOwners);
+		return additionalLockOwners;
 	}
 
 	private Email applyTraversedMessageLocks(final Email governedEmail, final MailerImpl destination, final List<MailerImpl> stages) {
@@ -1025,6 +1046,45 @@ public class MailerImpl implements Mailer {
 	private Email prepareEmailForSending(final Email userProvidedEmail) {
 		return InternalEmail.requireInternalEmail(verifyNonnull(userProvidedEmail)).prepareForSending(
 				emailGovernance, operationalConfig.isClientValidationWarningsOnly());
+	}
+
+	/** @see Mailer#previewDeliveryEnvelope(Email) */
+	@Override
+	@NotNull
+	public SmtpDeliveryEnvelope previewDeliveryEnvelope(final Email email) {
+		return previewDeliveryRoutes(email).getCommonDeliveryEnvelope().orElseThrow(() ->
+				new MailerException(MailFailureKind.PREPARATION, "The routes differ or could not all be inspected. "
+						+ "Use previewDeliveryRoutes(email) to check each destination.", null));
+	}
+
+	/** @see Mailer#previewDeliveryRoutes(Email) */
+	@Override
+	@NotNull
+	public MailDeliveryRoutePreview previewDeliveryRoutes(final Email email) {
+		verifyNonnull(email);
+		return new MailDeliveryRoutePreviewImpl(DeliveryRoute.preview(this, email));
+	}
+
+	/** Use the same lock owners as sending, without choosing a connection or converting content. */
+	Email deliveryMetadata(final Email original, final List<MailerImpl> stages, final SmtpProbeRequest.Interruption interruption) {
+		verifySelectedCustomMailerLockCompatibility(this, stages);
+		final Email selected = ((EmailGovernanceImpl) emailGovernance)
+				.previewDelivery(original, additionalLockOwners(this, stages));
+		final Email governed = applyTraversedMessageLocks(selected, this, stages);
+		interruption.observe();
+		if (InternalEmail.requireInternalEmail(governed).isExactEml()) {
+			validateSelectedEmail(governed, this);
+		} else {
+			MailerHelper.validateForInspection(governed, emailGovernance.getEmailValidator(),
+					operationalConfig.isClientValidationWarningsOnly(), interruption::observe);
+		}
+		interruption.observe();
+		return governed;
+	}
+
+	SmtpDeliveryEnvelope intendedEnvelope(final Email metadata, final SessionPropertyReader reader) throws MessagingException {
+		return SessionBasedEmailToMimeMessageConverter.deliveryEnvelope(metadata,
+				EmailSendingAllowance.resolveIntendedRecipients(metadata, rehearsalSessionContext.capture(reader)));
 	}
 
 	/**
@@ -1355,18 +1415,11 @@ public class MailerImpl implements Mailer {
 			testConnectionSynchronously();
 		}
 
-		/** @see Mailer.Sync#probeConnection() */
+		/** @see Mailer.Sync#probe() */
 		@Override
 		@NotNull
-		public SmtpConnectionReport probeConnection() {
-			return probeConnection(false);
-		}
-
-		/** @see Mailer.Sync#probeConnection(boolean) */
-		@Override
-		@NotNull
-		public SmtpConnectionReport probeConnection(final boolean authenticate) {
-			return probeConnectionSynchronously(authenticate);
+		public SmtpProbe.Sync probe() {
+			return new SmtpProbeRequest.Sync(MailerImpl.this);
 		}
 	}
 
@@ -1400,18 +1453,11 @@ public class MailerImpl implements Mailer {
 			return testConnectionAsynchronously();
 		}
 
-		/** @see Mailer.Async#probeConnection() */
+		/** @see Mailer.Async#probe() */
 		@Override
 		@NotNull
-		public CompletableFuture<SmtpConnectionReport> probeConnection() {
-			return probeConnection(false);
-		}
-
-		/** @see Mailer.Async#probeConnection(boolean) */
-		@Override
-		@NotNull
-		public CompletableFuture<SmtpConnectionReport> probeConnection(final boolean authenticate) {
-			return probeConnectionAsynchronously(authenticate);
+		public SmtpProbe.Async probe() {
+			return new SmtpProbeRequest.Async(MailerImpl.this);
 		}
 	}
 }

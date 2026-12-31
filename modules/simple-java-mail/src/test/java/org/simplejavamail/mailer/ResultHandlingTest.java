@@ -242,7 +242,7 @@ public class ResultHandlingTest {
 			assertSchedulingFailure(mailer.async().sendMail(email).getCompletion());
 			assertSchedulingFailure(mailer.async().sendMailsInSimpleBatch(Collections.singletonList(email)).getCompletion());
 			assertSchedulingFailure(mailer.async().testConnection());
-			assertSchedulingFailure(mailer.async().probeConnection());
+			assertSchedulingFailure(mailer.async().probe().connection());
 		} finally {
 			executorService.shutdownNow();
 		}

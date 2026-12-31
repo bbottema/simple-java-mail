@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -44,7 +45,7 @@ class MailSendExecutorTest {
                 throw new AssertionError("worker died");
             });
             await(entered);
-            final var check = executor.submitConnectionCheck(() -> "ran");
+            final var check = MailSendExecutor.submitConnectionCheck(executor, () -> "ran");
             executor.setThreadFactory(task -> {
                 if (decline) {
                     return null;
@@ -89,6 +90,50 @@ class MailSendExecutorTest {
             executor.shutdown();
             assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
         }
+    }
+
+    @Test
+    void interruptionDuringWorkerTurnoverKeepsOneHandoffAndRestoresTheFlag() throws Exception {
+        final var executor = new MailSendExecutor(1, 0,
+                new AsyncQueueConfig(0, AsyncQueueOverflowPolicy.REJECT, Duration.ofSeconds(1)));
+        final var handoff = executor.getRejectedExecutionHandler();
+        final var ready = new CountDownLatch(1);
+        final var start = new CountDownLatch(1);
+        final var calls = new AtomicInteger();
+        final var worker = new CompletableFuture<Thread>();
+        executor.setThreadFactory(task -> null);
+        executor.setRejectedExecutionHandler((task, pool) -> {
+            // Admission has succeeded. Interrupt the physical transfer before the worker can take it.
+            executor.setThreadFactory(loop -> new Thread(() -> {
+                await(start);
+                loop.run();
+            }));
+            Thread.currentThread().interrupt();
+            ready.countDown();
+            handoff.rejectedExecution(task, pool);
+        });
+        final var submission = new FutureTask<>(() -> {
+            executor.execute(() -> {
+                calls.incrementAndGet();
+                worker.complete(Thread.currentThread());
+            });
+            return Thread.currentThread().isInterrupted();
+        });
+        final var caller = new Thread(submission);
+        try {
+            caller.start();
+            await(ready);
+            ReplayBarrier.awaitState(() -> !caller.isInterrupted(), "the interrupted offer returned");
+            assertThat(executor.admission.hasCapacity()).isFalse();
+            start.countDown();
+            assertThat(ReplayBarrier.await(submission, "handoff accepted")).isTrue();
+            assertThat(ReplayBarrier.await(worker, "task entry")).isNotSameAs(caller);
+        } finally {
+            start.countDown();
+            executor.shutdown();
+            ReplayBarrier.awaitTermination(executor);
+        }
+        assertThat(calls).hasValue(1);
     }
 
     @Test

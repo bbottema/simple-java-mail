@@ -358,6 +358,9 @@ public class ConnectionConfig {
          * This option lets Simple Java Mail try that address unchanged; it does not turn {@code josé@example.org} into {@code jose@example.org}, or make
          * an incompatible server support internationalized addresses. Server acceptance still does not prove onward preservation or final delivery.
          * <p>
+         * A recipient probe uses the same permission for the sender and recipient addresses. When you check all routes,
+         * each Mailer supplies its own setting. A probe never uploads the message body or headers.
+         * <p>
          * The same permission covers raw UTF-8 headers and raw 8-bit bodies, such as those already present in an exact EML file. Those are different from
          * the normally MIME-encoded subjects and bodies described above. Defaults to {@value org.simplejavamail.api.mailer.MailerGenericBuilder#DEFAULT_LEGACY_SMTP_CONTENT_SUPPORT}. The bundled Angus adapter
          * still uses advertised SMTPUTF8/8BITMIME extensions when available; otherwise it attempts the unchanged submission without automatically adding
@@ -373,6 +376,7 @@ public class ConnectionConfig {
          *
          * @param legacySmtpContentSupport Whether to try the original address and content even when this verified legacy server does not announce the required support.
          * @see OperationalConfig#isLegacySmtpContentSupportEnabled()
+         * @see org.simplejavamail.api.mailer.SmtpProbe#recipients(org.simplejavamail.api.email.Email)
          * @see <a href="https://www.rfc-editor.org/rfc/rfc6531.html#section-3.2">SMTPUTF8 negotiation</a>
          * @see <a href="https://www.rfc-editor.org/rfc/rfc6152.html#section-3">8BITMIME negotiation</a>
          */

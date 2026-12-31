@@ -83,13 +83,35 @@ public final class ConfigurationLocks {
 	}
 
 	public IllegalArgumentException conflict(final String propertyName, final String remedy) {
-		return new IllegalArgumentException("Configuration property " + fullLockedPropertyName(propertyName)
+		final String lockedProperty = fullLockedPropertyName(propertyName);
+		return new Conflict(lockedProperty, "Configuration property " + lockedProperty
 				+ " is locked by " + escapeControlCharacters(sources.get(propertyName))
 				+ ". This key uses simplejavamail.locked.*, so its setting is fixed within this factory's configured objects and operations. "
 				+ "Ordinary properties, builder calls, Email settings and conversion options cannot override it. " + remedy);
 	}
 
+	/** Diagnostics can identify the setting without quoting the configuration source or parsing exception text. */
+	@ApiStatus.Internal
+	public static final class Conflict extends IllegalArgumentException {
+		private static final long serialVersionUID = 1L;
+		private final String lockedPropertyName;
+
+		private Conflict(final String lockedPropertyName, final String message) {
+			super(message);
+			this.lockedPropertyName = lockedPropertyName;
+		}
+
+		@NotNull
+		public String getLockedPropertyName() {
+			return lockedPropertyName;
+		}
+	}
+
 	/** Named Mailer definitions store ordinary schema keys, but errors must identify the property the user actually configured. */
+	public String fullLockedPropertyName(final Property property) {
+		return fullLockedPropertyName(property.key());
+	}
+
 	private String fullLockedPropertyName(final String ordinaryPropertyName) {
 		final String propertyTail = ordinaryPropertyName.substring("simplejavamail.".length());
 		return escapeControlCharacters(lockedName(displayPropertyPrefix + propertyTail));

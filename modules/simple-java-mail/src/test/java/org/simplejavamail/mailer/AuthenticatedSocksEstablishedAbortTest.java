@@ -134,9 +134,9 @@ class AuthenticatedSocksEstablishedAbortTest {
             final AuthenticatedSocksModule observedModule = spy(actualModule);
             doAnswer(invocation -> {
                 final AuthenticatedSocksSocketProvider provider = (AuthenticatedSocksSocketProvider) invocation.callRealMethod();
-                return (AuthenticatedSocksSocketProvider) raw -> {
+                return (AuthenticatedSocksSocketProvider) (raw, control) -> {
                     assertThat(raw.isConnected()).as("the raw socket is captured before setup").isFalse();
-                    final Socket direct = provider.wrap(raw);
+                    final Socket direct = provider.wrap(raw, control);
                     assertThat(raw.isConnected()).as("wrapping is offline").isFalse();
                     captures.add(new UpstreamOwner(raw, direct));
                     return direct;

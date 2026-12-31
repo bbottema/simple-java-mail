@@ -30,6 +30,8 @@ public class GenerateCliHelpTest {
 	@Test
 	public void testListAllUsagesWithoutError() {
 		CliSupport.listUsagesForAllOptions();
+		assertThat(outContent.toString(UTF_8).replaceAll("\\s+", " ")).contains(
+				"Check each configured cluster member", "Check this mailbox or address list", "Use this return address");
 	}
 
 	@Test

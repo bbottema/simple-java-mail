@@ -121,6 +121,21 @@ class ClientValidationWarningsTest {
     }
 
     @Test
+    void deliveryPreviewWarningsOmitTheInvalidAddressAndHeaderContents() throws Exception {
+        final Email draft = mail.emailBuilder().copying(validEmail())
+                .from(new Recipient(null, "private-invalid-address", null, null))
+                .withHeader("X-Private", "confidential\r\nX-Extra: details").buildEmail();
+        final ValidationConfig config = ValidationConfig.builder().withClientValidationWarningsOnly(true).build();
+        try (Mailer warning = mail.mailerBuilder().withValidationConfig(config).withTransportModeLoggingOnly(true).buildMailer();
+             WarningCapture warnings = new WarningCapture()) {
+            warning.previewDeliveryRoutes(draft);
+            assertThat(warnings.messages).anyMatch(message -> message.contains("invalid address"))
+                    .anyMatch(message -> message.contains("suspected CRLF injection"))
+                    .allSatisfy(message -> assertThat(message).doesNotContain("private-invalid-address", "confidential", "X-Extra"));
+        }
+    }
+
+    @Test
     void warningModeDoesNotSuppressSizeSecurityOrContentPreparationFailures() throws Exception {
         final Email email = validEmail();
         try (Mailer limited = mail.mailerBuilder().withSMTPServer("unused.example.invalid", 25).withValidationConfig(ValidationConfig.builder()

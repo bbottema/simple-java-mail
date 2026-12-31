@@ -326,10 +326,10 @@ public final class ProviderNeutralConsumer {
 
 	/** The connection report and its optional adapter must link without Angus, including all four Mailer entry points. */
 	private static void assertConnectionProbeApiIsAvailable() {
-		@SuppressWarnings("unused") final Function<Mailer.Sync, SmtpConnectionReport> probe = Mailer.Sync::probeConnection;
-		@SuppressWarnings("unused") final BiFunction<Mailer.Sync, Boolean, SmtpConnectionReport> authenticatedProbe = Mailer.Sync::probeConnection;
-		@SuppressWarnings("unused") final Function<Mailer.Async, CompletableFuture<SmtpConnectionReport>> asyncProbe = Mailer.Async::probeConnection;
-		@SuppressWarnings("unused") final BiFunction<Mailer.Async, Boolean, CompletableFuture<SmtpConnectionReport>> asyncAuthProbe = Mailer.Async::probeConnection;
+		@SuppressWarnings("unused") final Function<Mailer.Sync, SmtpConnectionReport> probe = view -> view.probe().connection();
+		@SuppressWarnings("unused") final BiFunction<Mailer.Sync, Boolean, SmtpConnectionReport> authenticatedProbe = (view, auth) -> (auth ? view.probe().withAuthentication() : view.probe()).connection();
+		@SuppressWarnings("unused") final Function<Mailer.Async, CompletableFuture<SmtpConnectionReport>> asyncProbe = view -> view.probe().connection();
+		@SuppressWarnings("unused") final BiFunction<Mailer.Async, Boolean, CompletableFuture<SmtpConnectionReport>> asyncAuthProbe = (view, auth) -> (auth ? view.probe().withAuthentication() : view.probe()).connection();
 		@SuppressWarnings("unused") final Function<SmtpConnectionProbeAdapter, Class<?>> adapterType = Object::getClass;
 		final SmtpConnectionReport report = SmtpConnectionReport.builder().host("localhost").port(25).protocol("smtp")
 				.startedAt(Instant.EPOCH).completedAt(Instant.EPOCH).supported(true).connected(true).tlsActive(true)

@@ -85,7 +85,7 @@ class SmtpServerConformanceIT {
 	@EnumSource(RealSmtpServer.class)
 	void discoversExpectedCapabilitiesAndAuthenticatesOverVerifiedTls(final RealSmtpServer server) throws Exception {
 		try (Mailer mailer = server.mailer().buildMailer()) {
-			final SmtpConnectionReport report = mailer.sync().probeConnection(true);
+			final SmtpConnectionReport report = mailer.sync().probe().withAuthentication().connection();
 			assertThat(report.isSuccessful()).as(report.toString()).isTrue();
 			assertThat(report.isTlsActive()).isTrue();
 			assertThat(report.isAuthenticated()).isTrue();
@@ -215,7 +215,7 @@ class SmtpServerConformanceIT {
 	@EnumSource(RealSmtpServer.class)
 	void acceptsOrdinaryMailButRejectsAnInternationalAddressWithoutAdvertisement(final RealSmtpServer server) throws Exception {
 		try (Mailer mailer = server.mailer(SMTP).buildMailer()) {
-			final SmtpCapabilities capabilities = mailer.sync().probeConnection(false).getBeforeTls().orElseThrow();
+			final SmtpCapabilities capabilities = mailer.sync().probe().connection().getBeforeTls().orElseThrow();
 			assertThat(capabilities.supports("SMTPUTF8")).isFalse();
 			assertThat(capabilities.supports("DSN")).isFalse();
 			assertThat(mailer.sync().sendMail(server.email("limited").buildEmail()).getStatus()).isEqualTo(ACCEPTED);
@@ -232,7 +232,7 @@ class SmtpServerConformanceIT {
 		try (Mailer mailer = server.mailer(SMTPS).buildMailer()) {
 			assertThat(mailer.getSession().getProperties().get("mail.smtps.ssl.socketFactory")).isInstanceOf(SSLSocketFactory.class);
 			mailer.async().testConnection().get(15, SECONDS);
-			assertThat(mailer.async().probeConnection(true).get(15, SECONDS).isAuthenticated()).isTrue();
+			assertThat(mailer.async().probe().withAuthentication().connection().get(15, SECONDS).isAuthenticated()).isTrue();
 			assertThat(mailer.sync().sendMail(server.email("smtps").buildEmail()).getStatus()).isEqualTo(ACCEPTED);
 			final Email outsideFixture = server.email("external-address").clearRecipients()
 					.withRecipients(new Recipient(null, "recipient@outside.invalid", TO, null)).buildEmail();
@@ -240,7 +240,7 @@ class SmtpServerConformanceIT {
 					failure -> assertThat(failure.getStatus()).isEqualTo(REJECTED));
 		}
 		try (Mailer mailer = server.mailer().withSMTPServerPassword("deliberately-wrong").buildMailer()) {
-			assertThat(mailer.sync().probeConnection(true).isSuccessful()).isFalse();
+			assertThat(mailer.sync().probe().withAuthentication().connection().isSuccessful()).isFalse();
 			assertThatThrownBy(() -> mailer.sync().sendMail(server.email("bad-auth").buildEmail())).isInstanceOf(RuntimeException.class);
 		}
 		server.awaitDeliveries(server.messageId("smtps"), 1);

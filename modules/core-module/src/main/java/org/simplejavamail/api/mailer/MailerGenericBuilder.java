@@ -405,7 +405,7 @@ public interface MailerGenericBuilder<T extends MailerGenericBuilder<?>> {
 	 * @param transportModeLoggingOnly Flag {@code true} or {@code false} that enables or disables logging only mode when sending emails.
 	 *
 	 * @see #resetTransportModeLoggingOnly()
-	 * @see Mailer.Sync#probeConnection()
+	 * @see Mailer.Sync#probe()
 	 */
 	T withTransportModeLoggingOnly(@NotNull Boolean transportModeLoggingOnly);
 

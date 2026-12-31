@@ -112,6 +112,22 @@ An application can also [reuse a completed Email as a template](0046-finalizing-
 
 Do not assume every collection or compound value can use one generic merge rule. Use the existing setting's meaning and value boundary when deciding what must be retained and what constitutes a conflict.
 
+### Message locks and targeted diagnostics
+
+Accepted 27 December 2026 for [#1001](https://github.com/bbottema/simple-java-mail/issues/1001) and
+[#1002](https://github.com/bbottema/simple-java-mail/issues/1002). Implemented for 10.0.0.
+
+A company can require an archive copy on every invoice. Its administrator still needs to check whether the relay
+accepts a single customer address in isolation. Adding the archive to that diagnostic would disclose an extra address
+and could obscure which permission is missing.
+
+When an [envelope preview](0014-send-time-rehearsal.md#preview-delivery-before-preparing-content) or
+[recipient probe](0020-dedicated-smtp-connection-diagnostics.md#the-input-determines-the-question) starts with an Email,
+honor the applicable message locks along the inspected route, including the mandatory archive. An explicit envelope or
+recipient list defines a diagnostic sample. Leave that sample free of message templates and message locks. The Mailer’s
+connection restrictions apply to every network check. An actual submission always enforces its own applicable locks,
+including when it uses a previously inspected envelope.
+
 ### Preserve exact and protected content
 
 Locks do not authorize rewriting exact EML, signed content or other protected message bytes. Honor compatible envelope-only locks without changing those bytes. If a path cannot honor a lock while preserving its other contracts, reject the incompatible operation instead of silently ignoring the lock or rewriting the content.

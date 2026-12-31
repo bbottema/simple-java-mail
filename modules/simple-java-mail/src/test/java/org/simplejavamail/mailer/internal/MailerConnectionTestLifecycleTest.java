@@ -40,7 +40,7 @@ class MailerConnectionTestLifecycleTest {
         final Mailer mailer = mail().mailerBuilder().withCustomMailer(new CountingCustomMailer()).buildMailer();
         mailer.close();
         assertShutdownFailure(mailer.async().testConnection());
-        assertThatThrownBy(mailer.async().probeConnection()::join).hasCauseInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(mailer.async().probe().connection()::join).hasCauseInstanceOf(IllegalStateException.class);
         assertThat(mailer.getAsyncQueueSnapshot().orElseThrow().getRejectionCounts().values()).containsOnly(0L);
     }
 
@@ -61,7 +61,7 @@ class MailerConnectionTestLifecycleTest {
                 }
                 return factory.newThread(task);
             });
-            final var check = probe ? mailer.async().probeConnection() : mailer.async().testConnection();
+            final var check = probe ? mailer.async().probe().connection() : mailer.async().testConnection();
             assertThat(guarded.get(3, SECONDS)).isTrue();
             check.handle((report, failure) -> null).get(3, SECONDS);
         }
@@ -73,7 +73,7 @@ class MailerConnectionTestLifecycleTest {
         try (Mailer mailer = mail().mailerBuilder().withCustomMailer(new CountingCustomMailer())
                 .withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(executor).build()).buildMailer()) {
             executor.shutdown();
-            for (var check : List.of(mailer.async().testConnection(), mailer.async().probeConnection())) {
+            for (var check : List.of(mailer.async().testConnection(), mailer.async().probe().connection())) {
                 assertThatThrownBy(check::join).hasCauseInstanceOf(MailSendRejectedException.class)
                         .hasRootCauseInstanceOf(RejectedExecutionException.class);
             }

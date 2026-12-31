@@ -88,6 +88,9 @@ public final class PublicJavadocContractCheck {
         requireNullableScalars("mailer/MailSendSubmissionStep", "getSmtpReplyCode", "getRetryDelay", "getExplanation");
         requireNullableScalars("mailer/MailSendProgress", "getBytesWritten", "getTotalBytes");
         requireNullableScalars("mailer/MailRecipientResult", "getEnvelopeAddress", "getRcptAttempted");
+        requireGetters("mailer/SmtpConnectionReport", "isInterrupted");
+        requireGetters("mailer/SmtpRecipientProbeReport", "isInterrupted");
+        requireGetters("mailer/MailRouteReport", "isInterrupted");
         requireNullableScalars("mailer/SmtpConnectionReport", "getGreeting", "getAuthenticationMechanism", "getFailurePhase", "getFailureDescription", "getPort");
         requireNullableScalars("mailer/SmtpCapabilities", "getMaximumMessageSize");
         requireNullableScalars("mailer/SmtpTlsDetails", "getCustomHostnameVerifierAccepted");

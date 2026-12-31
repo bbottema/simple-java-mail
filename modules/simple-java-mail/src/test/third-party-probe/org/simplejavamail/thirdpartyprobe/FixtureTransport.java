@@ -60,6 +60,9 @@ public final class FixtureTransport extends Transport {
         closeCalls++;
         closed = true;
         super.close();
+        if (Boolean.parseBoolean(session.getProperty("fixture.interrupt.close"))) {
+            Thread.currentThread().interrupt();
+        }
         if (Boolean.parseBoolean(session.getProperty("fixture.fail.close"))) {
             throw new MessagingException("Private cleanup failure: " + PASSWORD);
         }

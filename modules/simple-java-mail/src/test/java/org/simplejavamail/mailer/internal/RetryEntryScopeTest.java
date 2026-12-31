@@ -51,6 +51,16 @@ class RetryEntryScopeTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void directConnectionCloseStillOwnsTheIntermediateMailer(final boolean batch) throws Exception {
+        final var history = new ArrayList<String>();
+        final var route = new RetainedScopeReplay(List.of(batch ? "batch" : "open", "first", "next", "finish"),
+                false, (event, value) -> history.add(event + " " + value));
+        route.closeFromProvider();
+        assertThat(history).containsExactly("first C", "next C", "finish released");
+    }
+
     @Test
     void closingARouteInsideItsHandoffStopsGuardingTheReleasedDelegates() throws Exception {
         final var mail = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
@@ -132,7 +142,7 @@ class RetryEntryScopeTest {
             worker.setThreadFactory(task -> {
                 observations.add("startup sender " + testClose(sender));
                 if (probe) {
-                    checks.add(String.valueOf(check.sync().probeConnection(true).getFailurePhase()));
+                    checks.add(String.valueOf(check.sync().probe().withAuthentication().connection().getFailurePhase()));
                 } else {
                     final var failure = catchThrowable(check.sync()::testConnection);
                     checks.add(failure == null ? "unexpected success" : "failed");

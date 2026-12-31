@@ -19,6 +19,7 @@ import org.simplejavamail.api.email.SmtpDeliveryEnvelope;
 import org.simplejavamail.api.email.config.SmtpDeliveryOptions;
 import org.simplejavamail.api.mailer.config.EmailGovernance;
 import org.simplejavamail.api.mailer.spi.ContentRequirement;
+import org.simplejavamail.converter.internal.mimemessage.MimeMessageHelper;
 
 import java.io.IOException;
 import java.io.ObjectInputStream;
@@ -199,6 +200,15 @@ public class InternalEmail extends Email {
             throw new IllegalStateException("Only exact EML has preserved original headers to inspect");
         }
         return ((ExactEmlSource) emailSource).readHeaders();
+    }
+
+    /** A probe and a send must interpret the original From header using the same destination settings. */
+    @Nullable
+    public String messageFrom(final Session session) throws MessagingException {
+        if (isExactEml()) {
+            return ((ExactEmlSource) emailSource).readSender(session);
+        }
+        return MimeMessageHelper.resolveFromHeader(this, session);
     }
 
     /** Copies resolved envelope metadata without replacing the source that owns preserved MIME bytes. */

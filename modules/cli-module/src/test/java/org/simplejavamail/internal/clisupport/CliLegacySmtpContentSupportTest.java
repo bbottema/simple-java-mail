@@ -45,6 +45,9 @@ class CliLegacySmtpContentSupportTest {
             final CliExecutionResult optionHelp = execute(environment, "send", "--mailer:withLegacySmtpContentSupport--help");
             assertThat(optionHelp.exitCode()).isZero();
             assertThat(optionHelp.stdout()).contains("SMTPUTF8", "8BITMIME", "delivery route", "José <jose@example.org>", "josé@example.org");
+            final var probeHelp = execute(environment, "probe-recipients", "--mailer:withLegacySmtpContentSupport--help");
+            assertThat(probeHelp.exitCode()).as(probeHelp.stderr()).isZero();
+            assertThat(probeHelp.stdout()).contains("probe-recipients", "SMTPUTF8", "each Mailer");
         }
     }
 

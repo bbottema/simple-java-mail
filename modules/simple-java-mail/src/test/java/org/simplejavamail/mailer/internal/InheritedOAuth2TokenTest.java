@@ -273,7 +273,7 @@ class InheritedOAuth2TokenTest {
                 mailer.sync().testConnection();
                 break;
             case AUTHENTICATED_PROBE:
-                final SmtpConnectionReport report = mailer.sync().probeConnection(true);
+                final SmtpConnectionReport report = mailer.sync().probe().withAuthentication().connection();
                 assertThat(report.isSuccessful()).as(report.toString()).isTrue();
                 assertThat(report.isAuthenticated()).isTrue();
                 assertThat(report.isTlsActive()).isTrue();

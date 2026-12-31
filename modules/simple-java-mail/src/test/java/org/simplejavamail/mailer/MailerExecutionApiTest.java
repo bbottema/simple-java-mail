@@ -15,7 +15,7 @@ import org.simplejavamail.api.mailer.MailSubmissionReceipt;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailerGenericBuilder;
 import org.simplejavamail.api.mailer.SendReservationBuilder;
-import org.simplejavamail.api.mailer.SmtpConnectionReport;
+import org.simplejavamail.api.mailer.SmtpProbe;
 import org.simplejavamail.api.mailer.config.OperationalConfig;
 import org.simplejavamail.mailer.internal.MailerImpl;
 
@@ -50,21 +50,19 @@ class MailerExecutionApiTest {
 	void viewsExposeExactlyTheApprovedAbstractOperations() throws Exception {
 		assertThat(Mailer.class.getMethod("sync").getReturnType()).isEqualTo(Mailer.Sync.class);
 		assertThat(Mailer.class.getMethod("async").getReturnType()).isEqualTo(Mailer.Async.class);
-		assertView(Mailer.Sync.class, 5);
-		assertView(Mailer.Async.class, 6);
+		assertView(Mailer.Sync.class, 4);
+		assertView(Mailer.Async.class, 5);
 		assertThat(Mailer.Sync.class.getMethod("sendMail", Email.class).getReturnType()).isEqualTo(MailSubmissionReceipt.class);
 		assertThat(Mailer.Sync.class.getMethod("sendMailsInSimpleBatch", Iterable.class).getReturnType()).isEqualTo(void.class);
 		assertThat(Mailer.Sync.class.getMethod("testConnection").getReturnType()).isEqualTo(void.class);
-		assertThat(Mailer.Sync.class.getMethod("probeConnection").getReturnType()).isEqualTo(SmtpConnectionReport.class);
-		assertThat(Mailer.Sync.class.getMethod("probeConnection", boolean.class).getReturnType()).isEqualTo(SmtpConnectionReport.class);
+		assertThat(Mailer.Sync.class.getMethod("probe").getReturnType()).isEqualTo(SmtpProbe.Sync.class);
 		assertThat(Mailer.Async.class.getMethod("sendMail", Email.class).getReturnType()).isEqualTo(MailSubmission.class);
 		assertThat(AdmissionGrant.class.getMethod("sendMail", Email.class).getReturnType()).isEqualTo(MailSubmission.class);
 		assertThat(MailSubmission.class.getConstructors()).isEmpty();
 		assertGenericReturn(MailSubmission.class.getMethod("getOutcome"), CompletableFuture.class, MailSendOutcome.class);
 		assertGenericReturn(Mailer.Async.class.getMethod("sendMailsInSimpleBatch", Iterable.class), MailSend.class, Void.class);
 		assertGenericReturn(Mailer.Async.class.getMethod("testConnection"), CompletableFuture.class, Void.class);
-		assertGenericReturn(Mailer.Async.class.getMethod("probeConnection"), CompletableFuture.class, SmtpConnectionReport.class);
-		assertGenericReturn(Mailer.Async.class.getMethod("probeConnection", boolean.class), CompletableFuture.class, SmtpConnectionReport.class);
+		assertThat(Mailer.Async.class.getMethod("probe").getReturnType()).isEqualTo(SmtpProbe.Async.class);
 		assertThat(Mailer.Async.class.getMethod("sendReservation").getReturnType()).isEqualTo(SendReservationBuilder.class);
 		for (Class<?> owner : List.of(Mailer.class, MailerImpl.class)) {
 			assertThat(owner.getMethods()).extracting(Method::getName).doesNotContain(
@@ -115,8 +113,8 @@ class MailerExecutionApiTest {
 				+ "CompletableFuture<MailSubmissionReceipt> completed = send.getCompletion();"
 				+ "sync.sendMailsInSimpleBatch(emails); MailSend<Void> batch = async.sendMailsInSimpleBatch(emails);"
 				+ "sync.testConnection(); CompletableFuture<Void> test = async.testConnection();"
-				+ "SmtpConnectionReport probe = sync.probeConnection(); probe = sync.probeConnection(true);"
-				+ "CompletableFuture<SmtpConnectionReport> pending = async.probeConnection(); pending = async.probeConnection(true);");
+				+ "SmtpConnectionReport probe = sync.probe().connection(); probe = sync.probe().withAuthentication().connection();"
+				+ "CompletableFuture<SmtpConnectionReport> pending = async.probe().connection(); pending = async.probe().withAuthentication().connection();");
 	}
 
 	@ParameterizedTest
@@ -129,6 +127,7 @@ class MailerExecutionApiTest {
 			"mailer.sendMailsInSimpleBatch(emails);", "mailer.sendMailsInSimpleBatch(emails, true);",
 			"mailer.testConnection();", "mailer.testConnection(true);",
 			"mailer.probeConnection();", "mailer.probeConnection(true);",
+			"mailer.sync().probeConnection();", "mailer.async().probeConnection(true);",
 			"mailer.probeConnectionAsync();", "mailer.probeConnectionAsync(true);",
 			"mailer.sync().sendMailAndGetReceipt(email);", "mailer.async().sendMailAndGetReceipt(email);",
 			"mailer.sync().sendMail(email, true);", "mailer.async().testConnection(true);",

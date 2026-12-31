@@ -76,8 +76,8 @@ class MailerExecutionViewsTest {
 		assertThatThrownBy(() -> sync.sendMailsInSimpleBatch(untouched)).isInstanceOf(MailSendRejectedException.class);
 		assertThatThrownBy(() -> async.sendMailsInSimpleBatch(untouched).getCompletion().get(5, SECONDS))
 				.isInstanceOf(ExecutionException.class).hasCauseInstanceOf(MailSendRejectedException.class);
-		assertThatThrownBy(sync::probeConnection).isInstanceOf(IllegalStateException.class);
-		assertThatThrownBy(() -> async.probeConnection().get(5, SECONDS)).isInstanceOf(ExecutionException.class);
+		assertThatThrownBy(sync.probe()::connection).isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> async.probe().connection().get(5, SECONDS)).isInstanceOf(ExecutionException.class);
 		assertThat(iteratorCalls).hasValue(0);
 		assertThat(transport.sessions).isEmpty();
 	}
@@ -110,10 +110,10 @@ class MailerExecutionViewsTest {
 			// Network work has its own lifecycle scope. The Mailer monitor stays available to closeAsync().
 			assertThat(transport.synchronousTestOwnerLock).hasValue(false);
 			async.testConnection().get(5, SECONDS);
-			assertThat(sync.probeConnection().isSupported()).isFalse();
-			assertThat(sync.probeConnection(true).isSupported()).isFalse();
-			assertThat(async.probeConnection().get(5, SECONDS).isSupported()).isFalse();
-			assertThat(async.probeConnection(true).get(5, SECONDS).isSupported()).isFalse();
+			assertThat(sync.probe().connection().isSupported()).isFalse();
+			assertThat(sync.probe().withAuthentication().connection().isSupported()).isFalse();
+			assertThat(async.probe().connection().get(5, SECONDS).isSupported()).isFalse();
+			assertThat(async.probe().withAuthentication().connection().get(5, SECONDS).isSupported()).isFalse();
 			assertThat(outcomes).hasSize(6); // tests/probes are not email attempts
 			assertThat(transport.sessions).hasSize(8).allSatisfy(session -> assertThat(session).isSameAs(mailer.getSession()));
 			assertThat(transport.configurations).allSatisfy(config -> assertThat(config).isSameAs(mailer.getOperationalConfig()));

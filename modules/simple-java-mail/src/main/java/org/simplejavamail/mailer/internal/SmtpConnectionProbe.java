@@ -5,20 +5,36 @@ import jakarta.mail.MessagingException;
 import jakarta.mail.PasswordAuthentication;
 import jakarta.mail.Provider;
 import jakarta.mail.Session;
+import jakarta.mail.Transport;
 import jakarta.mail.URLName;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.simplejavamail.api.email.Recipient;
+import org.simplejavamail.api.email.SmtpDeliveryEnvelope;
 import org.simplejavamail.api.mailer.SmtpConnectionPhase;
 import org.simplejavamail.api.mailer.SmtpConnectionReport;
+import org.simplejavamail.api.mailer.SmtpRecipientProbeReport;
+import org.simplejavamail.api.mailer.SmtpRecipientProbeReport.RecipientResult;
 import org.simplejavamail.api.mailer.config.OperationalConfig;
 import org.simplejavamail.api.mailer.spi.SmtpConnectionProbeAdapter;
 import org.simplejavamail.internal.util.MailProviderDiscovery;
 import org.simplejavamail.internal.util.SmtpProbeReports;
-import org.simplejavamail.mailer.internal.util.TransportConnectionHelper;
+import org.simplejavamail.mailer.internal.SmtpProbeRequest.Interruption;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Properties;
 import java.util.ServiceConfigurationError;
+import java.util.Set;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /** Selects inspection support and isolates credentials/configuration for a dedicated connection probe. */
 final class SmtpConnectionProbe {
@@ -26,45 +42,313 @@ final class SmtpConnectionProbe {
     }
 
     @NotNull
-    static SmtpConnectionReport probe(@NotNull final Session source, @NotNull final OperationalConfig config, final boolean authenticate) {
-        final Instant startedAt = Instant.now();
-        final SmtpConnectionReport.SmtpConnectionReportBuilder initial = SmtpProbeReports.begin(source, authenticate).startedAt(startedAt);
-        if (config.getCustomMailer() != null) {
-            return unavailable(initial, "CustomMailer owns its connection. Use its diagnostics or testConnection(); this probe cannot inspect that transport.");
+    static SmtpConnectionReport probe(@NotNull final Session source, @NotNull final OperationalConfig config,
+            final boolean authenticate, final Interruption interruption) {
+        return withProvider(source, config, authenticate, false, interruption, (adapter, provider, started) -> {
+            final Session session = createIsolatedSession(source, provider, authenticate, false, interruption);
+            final SmtpConnectionReport report;
+            try {
+                report = adapter.probe(session, authenticate, new ProbeConnector(session, authenticate, interruption));
+            } finally {
+                interruption.observe();
+            }
+            if (report.isInterrupted()) {
+                interruption.record();
+            }
+            return finishConnection(report, authenticate, started);
+        }, Function.identity());
+    }
+
+    static SmtpRecipientProbeReport recipients(final Session source, final OperationalConfig config, final boolean authenticate,
+            final SmtpDeliveryEnvelope envelope, @Nullable final String from, final Interruption interruption) {
+        // Draft validation and sender lookup may already have stopped the recipient check.
+        final boolean stoppedBeforeSetup = interruption.wasObserved();
+        return withProvider(source, config, authenticate, true, interruption, (adapter, provider, started) -> {
+            final Session session = createIsolatedSession(source, provider, authenticate, true, interruption);
+            final var connector = new ProbeConnector(session, authenticate, interruption);
+            try {
+                final var report = adapter.probeRecipients(session, authenticate, connector, envelope, from,
+                        config.isLegacySmtpContentSupportEnabled());
+                interruption.observe();
+                if (report.isInterrupted()) {
+                    interruption.record();
+                }
+                final var connection = connector.setupReport(finishConnection(report.getConnectionReport(), authenticate, started));
+                return verifyRecipients(report, connection, envelope);
+            } catch (RuntimeException | ServiceConfigurationError missingReport) {
+                interruption.observe();
+                // Once the adapter takes over, only its report can establish which commands reached the relay.
+                final var unknown = SmtpProbeReports.begin(source, authenticate, interruption::observe).startedAt(started).completedAt(Instant.now())
+                        .supported(true).failureDescription("The provider did not return a usable probe report. "
+                                + "Check the probe adapter before relying on any recipient results.").build();
+                return withoutReplies(connector.setupReport(unknown), envelope, true);
+            }
+        }, failure -> {
+            final boolean interruptedDuringSetup = !stoppedBeforeSetup && interruption.wasObserved();
+            return unattempted(interruptedDuringSetup ? interrupted(failure, false) : failure, envelope);
+        });
+    }
+
+    /** Keep earlier failures and all observed replies. A caller interruption does not identify a failed SMTP command. */
+    static SmtpConnectionReport interrupted(final SmtpConnectionReport report, final boolean firstSeenOnReturn) {
+        final var stopped = report.toBuilder().interrupted(true);
+        if (report.getFailurePhase() != null || firstSeenOnReturn && report.getFailureDescription() != null) {
+            final String note = "The connection check was also interrupted.";
+            if (!report.getWarnings().contains(note)) {
+                final List<String> warnings = new ArrayList<>(report.getWarnings());
+                warnings.add(note);
+                stopped.warnings(warnings);
+            }
+        } else if (report.getFailureDescription() == null) {
+            stopped.failureDescription("The connection check was interrupted.");
         }
-        final String protocol = source.getProperty("mail.transport.protocol");
+        return stopped.build();
+    }
+
+    static SmtpRecipientProbeReport interrupted(final SmtpRecipientProbeReport report, final boolean firstSeenOnReturn) {
+        final var stopped = report.toBuilder().interrupted(true);
+        final String problem = report.getFailureDescription();
+        if (problem == null) {
+            stopped.failureDescription("The recipient check was interrupted.");
+        } else if (firstSeenOnReturn) {
+            // The description may come from the connection subreport. Leave that earlier result intact.
+            stopped.failureDescription(problem + " The check was also interrupted.");
+        }
+        return stopped.build();
+    }
+
+    private static SmtpConnectionReport finishConnection(final SmtpConnectionReport report, final boolean authenticate, final Instant started) {
+        final var checked = report.toBuilder().startedAt(started).completedAt(Instant.now()).authenticationRequested(authenticate);
+        if (report.getFailurePhase() == null && report.isSupported() && report.isConnected()
+                && authenticate && !report.isAuthenticated()) {
+            checked.failurePhase(SmtpConnectionPhase.AUTHENTICATION)
+                    .failureDescription("The provider did not confirm the requested login. Check the credentials and the probe adapter.");
+        }
+        return checked.build();
+    }
+
+    /** A provider can return a shorter list even when every reply it did report was positive. */
+    private static SmtpRecipientProbeReport verifyRecipients(final SmtpRecipientProbeReport report,
+            final SmtpConnectionReport connection, final SmtpDeliveryEnvelope envelope) {
+        final var checked = report.toBuilder().connectionReport(connection);
+        if (report.getSenderResponse().isPresent() && !confirmsSender(report, envelope)) {
+            checked.failureDescription("The provider did not confirm the requested envelope sender. Check the probe adapter's sender settings.");
+        }
+        final var expected = envelope.getRecipients();
+        final var answers = report.getRecipientResults();
+        final int matched = matchingPrefix(expected, answers);
+        if (matched == expected.size() && matched == answers.size()) {
+            return checked.build();
+        }
+
+        return checked.recipientResults(reliableAnswers(expected, answers, matched))
+                .failureDescription("The provider returned a different recipient list. Check the probe adapter's handling of order and repeated addresses.")
+                .build();
+    }
+
+    private static int matchingPrefix(final List<Recipient> expected, final List<RecipientResult> answers) {
+        int matched = 0;
+        while (matched < expected.size() && matched < answers.size()
+                && expected.get(matched).getAddress().equals(answers.get(matched).getEnvelopeAddress())) {
+            matched++;
+        }
+        return matched;
+    }
+
+    private static List<RecipientResult> reliableAnswers(final List<Recipient> expected, final List<RecipientResult> answers,
+            final int matched) {
+        // A missing or extra occurrence can make even an apparently matching reply ambiguous.
+        final int reliableCount = Math.min(unambiguousPrefix(expected, matched, Recipient::getAddress),
+                unambiguousPrefix(answers, matched, RecipientResult::getEnvelopeAddress));
+        final List<RecipientResult> reliable = new ArrayList<>(answers.subList(0, reliableCount));
+        // UNKNOWN leaves issuance open. NOT_ATTEMPTED would claim knowledge the adapter did not give us.
+        for (int index = reliableCount; index < expected.size(); index++) {
+            reliable.add(new RecipientResult(expected.get(index).getAddress(), true, null));
+        }
+        return reliable;
+    }
+
+    /**
+     * Match the common prefix again from the end, preserving order. For A,B,B versus A,B the reply
+     * for B could be either occurrence. In A,B,A versus A,B the intervening B fixes the first A.
+     * Stop as soon as the remaining prefix has only its original positions available.
+     */
+    private static <T> int unambiguousPrefix(final List<T> entries, final int matched, final Function<T, String> mailbox) {
+        int reliable = matched;
+        for (int index = entries.size() - 1; reliable > 0 && index >= reliable; index--) {
+            if (mailbox.apply(entries.get(index)).equals(mailbox.apply(entries.get(reliable - 1)))) {
+                reliable--;
+            }
+        }
+        return reliable;
+    }
+
+    private static boolean confirmsSender(final SmtpRecipientProbeReport report, final SmtpDeliveryEnvelope envelope) {
+        final String actual = report.getEnvelopeSender();
+        return actual != null && !actual.isBlank() && (envelope.getSender() == null || envelope.getSender().equals(actual));
+    }
+
+    /** Resolve support once, even when the draft failed locally and no dedicated Session is needed. */
+    private static <T> T withProvider(final Session source, final OperationalConfig config, final boolean authenticate,
+            final boolean inspectRecipients, final Interruption interruption, final Inspection<T> inspection,
+            final Function<SmtpConnectionReport, T> incomplete) {
+        final boolean stoppedBeforeDiscovery = interruption.wasObserved();
+        final Instant started = Instant.now();
+        final var initial = SmtpProbeReports.begin(source, authenticate, interruption::observe).startedAt(started);
+        if (config.getCustomMailer() != null) {
+            return incomplete.apply(unavailable(initial, "CustomMailer owns its connection. Use its diagnostics or testConnection()."));
+        }
+        final String protocol = interruption.read(() -> source.getProperty("mail.transport.protocol"));
         if (protocol == null) {
-            return unavailable(initial, "Declare mail.transport.protocol on the supplied Session or through withProperty(...) before probing. "
-                    + "Simple Java Mail cannot inspect the Session's private address mapping to choose the correct protocol and endpoint.");
+            return incomplete.apply(unavailable(initial, "Declare mail.transport.protocol on the supplied Session or through withProperty(...) before probing. "
+                    + "Simple Java Mail cannot inspect the Session's private address mapping to choose the correct protocol and endpoint."));
         }
         try {
             final Provider provider = source.getProvider(protocol);
-            final SmtpConnectionProbeAdapter adapter = selectAdapter(provider);
+            interruption.observe();
+            final SmtpConnectionProbeAdapter adapter = selectAdapter(provider, interruption);
             if (adapter == null) {
-                return unavailable(initial, "No SMTP connection-probe adapter supports provider '" + provider.getClassName()
-                        + "'. Keep using testConnection() or supply an adapter for that provider.");
+                return incomplete.apply(unavailable(initial, "No SMTP connection-probe adapter supports provider '" + provider.getClassName()
+                        + "'. Keep using testConnection() or supply an adapter for that provider."));
+            }
+            if (inspectRecipients && !interruption.read(adapter::supportsRecipientProbe)) {
+                return incomplete.apply(unavailable(initial, "The selected provider can check a connection but cannot inspect SMTP recipients. "
+                        + "Use a provider with recipient probe support."));
             }
             initial.supported(true);
-            final Session dedicated = createIsolatedSession(source, provider, authenticate);
-            final SmtpConnectionReport report = adapter.probe(dedicated, authenticate, transport -> {
-                if (authenticate) {
-                    TransportConnectionHelper.connectTransport(transport, dedicated);
-                } else {
-                    transport.connect();
-                }
-            });
-            return report.toBuilder().startedAt(startedAt).completedAt(Instant.now()).build();
+            // Discovery is also needed to describe local failures. Only a live inspection can enter the adapter.
+            if (interruption.observe()) {
+                final String reason = stoppedBeforeDiscovery
+                        ? "The check was interrupted before connection setup."
+                        : "The connection check was interrupted.";
+                return incomplete.apply(initial.completedAt(Instant.now()).failureDescription(reason).build());
+            }
+            return inspection.run(adapter, provider, started);
         } catch (MessagingException | RuntimeException | ServiceConfigurationError failure) {
-            return initial.completedAt(Instant.now()).failurePhase(SmtpConnectionPhase.SETUP)
-                    .failureDescription(SmtpProbeReports.describeFailure(SmtpConnectionPhase.SETUP, failure)).build();
+            interruption.observe();
+            return incomplete.apply(initial.completedAt(Instant.now()).failurePhase(SmtpConnectionPhase.SETUP)
+                    .failureDescription(SmtpProbeReports.describeFailure(SmtpConnectionPhase.SETUP, failure)).build());
+        }
+    }
+
+    @FunctionalInterface
+    private interface Inspection<T> {
+        T run(SmtpConnectionProbeAdapter adapter, Provider provider, Instant started) throws MessagingException;
+    }
+
+    static SmtpRecipientProbeReport failed(final Session source, final OperationalConfig config, final boolean authenticate,
+            @Nullable final SmtpDeliveryEnvelope envelope, final String description, final Interruption interruption) {
+        final var connection = withProvider(source, config, authenticate, true, interruption, (adapter, provider, started) ->
+                SmtpProbeReports.begin(source, authenticate, interruption::observe).supported(true).startedAt(started).completedAt(Instant.now())
+                        .failurePhase(SmtpConnectionPhase.SETUP).failureDescription(description).build(), Function.identity());
+        // Keep the draft error visible even when the connection report also explains an unsupported provider.
+        return unattempted(connection, envelope).toBuilder().failureDescription(description).build();
+    }
+
+    private static SmtpRecipientProbeReport unattempted(final SmtpConnectionReport setup, @Nullable final SmtpDeliveryEnvelope envelope) {
+        return withoutReplies(setup, envelope, false);
+    }
+
+    private static SmtpRecipientProbeReport withoutReplies(final SmtpConnectionReport connection,
+            @Nullable final SmtpDeliveryEnvelope envelope, final boolean possiblyAttempted) {
+        return SmtpRecipientProbeReport.builder().connectionReport(connection)
+                .recipientResults(envelope == null ? List.of() : envelope.getRecipients().stream()
+                        .map(r -> new RecipientResult(r.getAddress(), possiblyAttempted, null))
+                        .collect(Collectors.toList())).build();
+    }
+
+    /** A recipient check can be interrupted after the connection already completed or failed. */
+    private static final class ProbeConnector implements SmtpConnectionProbeAdapter.Connector {
+        private final Session session;
+        private final boolean authenticate;
+        private final Interruption interruption;
+        private boolean setupFinished;
+        private boolean interruptedDuringSetup;
+
+        private ProbeConnector(final Session session, final boolean authenticate, final Interruption interruption) {
+            this.session = session;
+            this.authenticate = authenticate;
+            this.interruption = interruption;
+        }
+
+        @Override
+        public void connect(final Transport transport) throws MessagingException {
+            boolean connected = false;
+            try {
+                SmtpConnectionProbe.connect(transport, session, authenticate, interruption);
+                connected = true;
+            } finally {
+                // A successful final login reply still counts, even if the caller stops before MAIL FROM.
+                interruptedDuringSetup = interruption.observe() && !connected;
+                setupFinished = true;
+            }
+        }
+
+        @Override
+        public void reportInterruption() {
+            interruption.record();
+            if (!setupFinished) {
+                // The provider may be interrupted while constructing the transport, before connect().
+                interruptedDuringSetup = true;
+            }
+        }
+
+        private SmtpConnectionReport setupReport(final SmtpConnectionReport report) {
+            return interruptedDuringSetup ? interrupted(report, false) : report;
+        }
+    }
+
+    /** Provider lookup and the caller's credential supplier can each block after lifecycle admission. */
+    private static void connect(final Transport transport, final Session session, final boolean authenticate,
+            final Interruption interruption) throws MessagingException {
+        checkInterrupted(interruption);
+        final var token = authenticate
+                ? OAuth2AccessTokenResolver.captureAccessTokenProvider(session, () -> checkInterrupted(interruption)) : null;
+        checkInterrupted(interruption);
+        if (token == null) {
+            transport.connect();
+            return;
+        }
+        final String accessToken;
+        try {
+            accessToken = token.get();
+        } catch (RuntimeException failure) {
+            throw credentialFailure(failure, interruption);
+        }
+        checkInterrupted(interruption);
+        transport.connect(null, accessToken);
+    }
+
+    /** A blocking supplier can clear the flag when it throws. A failed worker's interruption belongs to that worker. */
+    private static RuntimeException credentialFailure(final RuntimeException failure, final Interruption interruption) {
+        interruption.observe();
+        final Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Throwable cause = failure; cause != null && visited.add(cause); cause = cause.getCause()) {
+            if (cause instanceof ExecutionException || cause instanceof CompletionException) {
+                return failure;
+            }
+            if (cause instanceof InterruptedException) {
+                interruption.record();
+                Thread.currentThread().interrupt();
+                final var stopped = new CancellationException("The credential request was interrupted.");
+                stopped.initCause(failure);
+                return stopped;
+            }
+        }
+        return failure;
+    }
+
+    private static void checkInterrupted(final Interruption interruption) {
+        if (interruption.observe()) {
+            throw new CancellationException("The connection check was interrupted.");
         }
     }
 
     @Nullable
-    private static SmtpConnectionProbeAdapter selectAdapter(final Provider provider) {
+    private static SmtpConnectionProbeAdapter selectAdapter(final Provider provider, final Interruption interruption) {
         SmtpConnectionProbeAdapter selected = null;
         for (final SmtpConnectionProbeAdapter candidate : MailProviderDiscovery.newProviders(SmtpConnectionProbeAdapter.class)) {
-            if (candidate.supportsProvider(provider)) {
+            if (interruption.read(() -> candidate.supportsProvider(provider))) {
                 if (selected != null) {
                     throw new IllegalStateException("More than one SMTP connection-probe adapter matches the selected provider.");
                 }
@@ -78,20 +362,32 @@ final class SmtpConnectionProbe {
         return initial.supported(false).completedAt(Instant.now()).failurePhase(SmtpConnectionPhase.SETUP).failureDescription(reason).build();
     }
 
-    private static Session createIsolatedSession(final Session source, final Provider provider, final boolean authenticate) throws MessagingException {
-        final Properties properties = (Properties) source.getProperties().clone();
+    private static Session createIsolatedSession(final Session source, final Provider provider, final boolean authenticate,
+            final boolean inspectRecipients, final Interruption interruption) throws MessagingException {
+        final Properties properties = interruption.read(() -> (Properties) source.getProperties().clone());
+        checkInterrupted(interruption);
+        // A clone retains the caller's Properties subclass. Each write can run application code.
+        final BiConsumer<String, String> configure = (key, value) -> {
+            properties.setProperty(key, value);
+            checkInterrupted(interruption);
+        };
         final String protocol = provider.getProtocol();
-        properties.setProperty("mail.transport.protocol", protocol);
-        properties.setProperty("mail." + protocol + ".auth", Boolean.toString(authenticate));
-        // A probe sends no MIME or envelope addresses. Avoid Angus's irrelevant UTF-8 output notice on legacy servers.
-        properties.setProperty("mail.mime.allowutf8", "false");
-        properties.setProperty("mail.debug", "false");
-        properties.setProperty("mail.debug.auth", "false");
-        properties.setProperty("mail.debug.auth.username", "false");
-        properties.setProperty("mail.debug.auth.password", "false");
-        final Session session = Session.getInstance(properties, authenticate ? new ProbeAuthenticator(source, properties, protocol) : null);
+        configure.accept("mail.transport.protocol", protocol);
+        configure.accept("mail." + protocol + ".auth", Boolean.toString(authenticate));
+        // Only a connection-only check can ignore the configured address encoding.
+        if (!inspectRecipients) {
+            configure.accept("mail.mime.allowutf8", "false");
+        }
+        configure.accept("mail.debug", "false");
+        configure.accept("mail.debug.auth", "false");
+        configure.accept("mail.debug.auth.username", "false");
+        configure.accept("mail.debug.auth.password", "false");
+        final Session session = Session.getInstance(properties, authenticate ? new ProbeAuthenticator(source, properties, protocol, interruption) : null);
+        checkInterrupted(interruption);
         session.addProvider(provider);
+        checkInterrupted(interruption);
         session.setProvider(provider);
+        checkInterrupted(interruption);
         return session;
     }
 
@@ -100,20 +396,35 @@ final class SmtpConnectionProbe {
         private final Session source;
         private final Properties properties;
         private final String protocol;
+        private final Interruption interruption;
 
-        private ProbeAuthenticator(final Session source, final Properties properties, final String protocol) {
+        private ProbeAuthenticator(final Session source, final Properties properties, final String protocol, final Interruption interruption) {
             this.source = source;
             this.properties = properties;
             this.protocol = protocol;
+            this.interruption = interruption;
         }
 
         @Override
         protected PasswordAuthentication getPasswordAuthentication() {
-            final String host = properties.getProperty("mail." + protocol + ".host", properties.getProperty("mail.host", "localhost"));
+            checkInterrupted(interruption);
+            final String fallback = interruption.read(() -> properties.getProperty("mail.host", "localhost"));
+            final String host = interruption.read(() -> properties.getProperty("mail." + protocol + ".host", fallback));
+            checkInterrupted(interruption);
             final URLName key = new URLName(protocol, host, getRequestingPort(), null, getDefaultUserName(), null);
             final PasswordAuthentication cached = source.getPasswordAuthentication(key);
-            return cached != null ? cached : source.requestPasswordAuthentication(getRequestingSite(), getRequestingPort(),
-                    getRequestingProtocol(), getRequestingPrompt(), getDefaultUserName());
+            checkInterrupted(interruption);
+            if (cached != null) {
+                return cached;
+            }
+            try {
+                final var password = source.requestPasswordAuthentication(getRequestingSite(), getRequestingPort(),
+                        getRequestingProtocol(), getRequestingPrompt(), getDefaultUserName());
+                checkInterrupted(interruption);
+                return password;
+            } catch (RuntimeException failure) {
+                throw credentialFailure(failure, interruption);
+            }
         }
     }
 

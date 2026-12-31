@@ -1140,8 +1140,9 @@ public interface EmailPopulatingBuilder {
 	/**
 	 * Supply a separate delivery list for {@link jakarta.mail.Transport#sendMessage(Message, Address[])}. The original To and Cc
 	 * headers stay in the message. Mandatory destinations still apply, including archive copies carried by the submitted Email
-	 * or selected from a completed template. Before redirecting test mail, inspect the effective destinations with
-	 * {@link Mailer#rehearse(Email) mailer.rehearse(email).getEnvelopeRecipients()}.
+	 * or selected from a completed template. Before redirecting test mail, check
+	 * {@link Mailer#previewDeliveryRoutes(Email) mailer.previewDeliveryRoutes(email)} for every possible destination.
+	 * Use {@link Mailer#rehearse(Email) mailer.rehearse(email)} when you also need the rendered message for this Mailer.
 	 * Appends to the existing delivery-recipient overrides, retaining order, duplicate occurrences and supplied recipient metadata without reparsing.
 	 * Repeated calls accumulate, including on a copied Email. Use {@link #clearOverrideReceivers()} before adding replacements;
 	 * an empty list is rejected rather than clearing existing entries. The provided list's structure is not retained.
@@ -1416,6 +1417,8 @@ public interface EmailPopulatingBuilder {
 	String getSubject();
 
 	/**
+	 * Inspect the To, Cc and Bcc entries on this builder. A Mailer can add or redirect deliveries.
+	 * See {@link Email#getRecipients()} for an invoice example.
 	 * @see #withRecipients(Recipient...)
 	 * @see #withRecipients(Collection)
 	 */
@@ -1481,6 +1484,7 @@ public interface EmailPopulatingBuilder {
 	List<Recipient> getReturnReceiptToRecipients();
 
 	/**
+	 * Inspect any separate delivery addresses you supplied. The Mailer can still add required copies.
 	 * @see #withOverrideReceivers(Recipient...)
 	 */
 	@NotNull

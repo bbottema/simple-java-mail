@@ -122,6 +122,12 @@ public final class CliSupport {
 			}
 			return CliExecutionResult.success(stdout.asString(), stderr.asString());
 		} catch (CommandLine.ParameterException e) {
+			// Picocli includes unmatched arguments verbatim. A missing flag can put a private mailbox in that text.
+			if (args.length > 0 && CliCommandLineProducer.PROBE_RECIPIENTS.equals(args[0])) {
+				stderr.appendLine("Check the probe-recipients arguments. Repeat --recipient for each mailbox, "
+						+ "use --sender once at most, or run probe-recipients --help.");
+				return new CliExecutionResult(CliExitCode.CLI_ERROR, stdout.asString(), stderr.asString());
+			}
 			return failure(CliExitCode.CLI_ERROR, e, stdout, stderr);
 		} catch (RuntimeException e) {
 			return failure(commandExecutionStarted ? CliExitCode.COMMAND_FAILED : CliExitCode.CLI_ERROR,
@@ -138,12 +144,19 @@ public final class CliSupport {
 
 	public static void listUsagesForAllOptions() {
 		for (CliDeclaredOptionSpec declaredOption : MetadataHolder.options()) {
-			if (runCLIWithExitCode(new String[] { "send", declaredOption.getName() + "--help" }) != 0) {
-                throw new IllegalStateException("Generated option help failed: " + declaredOption.getName());
-            }
-			System.out.print("\n\n\n");
+			printOptionHelp("send", declaredOption.getName());
 		}
-		runCLI(new String[] { "probe", CliCommandLineProducer.AUTHENTICATE_OPTION + CliCommandLineProducer.OPTION_HELP_POSTFIX });
+		printOptionHelp("probe", CliCommandLineProducer.AUTHENTICATE_OPTION);
+		printOptionHelp("probe", CliCommandLineProducer.ALL_ROUTES);
+		printOptionHelp(CliCommandLineProducer.PROBE_RECIPIENTS, CliCommandLineProducer.SENDER);
+		printOptionHelp(CliCommandLineProducer.PROBE_RECIPIENTS, CliCommandLineProducer.RECIPIENT);
+	}
+
+	private static void printOptionHelp(final String command, final String option) {
+		if (runCLIWithExitCode(new String[] {command, option + CliCommandLineProducer.OPTION_HELP_POSTFIX}) != 0) {
+			throw new IllegalStateException("Generated option help failed: " + option);
+		}
+		System.out.print("\n\n\n");
 	}
 
     static List<CliDeclaredOptionSpec> loadDeclaredOptions() {

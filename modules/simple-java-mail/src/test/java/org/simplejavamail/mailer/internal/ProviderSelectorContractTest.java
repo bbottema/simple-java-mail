@@ -124,7 +124,7 @@ class ProviderSelectorContractTest {
         session.setProtocolForAddress("rfc822", "smtps");
         CONSTRUCTIONS.set(0);
         try (Mailer mailer = factory(Map.of()).mailerBuilder(session).buildMailer()) {
-            assertThat(mailer.sync().probeConnection().getFailureDescription()).contains("mail.transport.protocol");
+            assertThat(mailer.sync().probe().connection().getFailureDescription()).contains("mail.transport.protocol");
             assertThat(CONSTRUCTIONS).hasValue(0);
             assertThat(session.getProperty("mail.transport.protocol")).isNull();
         }

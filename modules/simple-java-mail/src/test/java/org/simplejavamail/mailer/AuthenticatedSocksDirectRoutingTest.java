@@ -101,7 +101,7 @@ class AuthenticatedSocksDirectRoutingTest {
             proxy.assertHealthy();
             assertDirectRoute(mailer, proxy, protocol);
 
-            assertThat(mailer.sync().probeConnection().isSuccessful()).isTrue();
+            assertThat(mailer.sync().probe().connection().isSuccessful()).isTrue();
             assertThat(proxy.accepted()).as("the dedicated probe opens another physical proxy socket").isEqualTo(2);
             assertThat(proxy.authenticated()).isEqualTo(2);
             assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
@@ -185,7 +185,7 @@ class AuthenticatedSocksDirectRoutingTest {
             assertThat(tls.layeredOn).isEmpty();
             assertThat(proxy.accepted()).isZero();
             assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
-            assertThat(mailer.sync().probeConnection().isSuccessful()).isTrue();
+            assertThat(mailer.sync().probe().connection().isSuccessful()).isTrue();
             assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
             assertThat(proxy.accepted()).as("pooled sender survives its independent probe").isEqualTo(2);
             mailer.withOpenConnection(sender -> {
@@ -289,7 +289,7 @@ class AuthenticatedSocksDirectRoutingTest {
             assertThat(mailer.getSession().getProperty(key)).isEqualTo(className);
             assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
             assertThat(application.created).hasSize(1);
-            assertThat(mailer.sync().probeConnection().isSuccessful()).isTrue();
+            assertThat(mailer.sync().probe().connection().isSuccessful()).isTrue();
             assertThat(application.created).hasSize(2);
             assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
             final int before = proxy.accepted();
@@ -319,7 +319,7 @@ class AuthenticatedSocksDirectRoutingTest {
             assertThat(original.getProvider(transport(protocol))).isSameAs(selected);
             assertThat(original.getProperties()).doesNotContainKeys("mail.mime.allowutf8", prefix(protocol) + ".executor.writetimeout");
             assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
-            assertThat(mailer.sync().probeConnection().isSuccessful()).isTrue();
+            assertThat(mailer.sync().probe().connection().isSuccessful()).isTrue();
             assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
             assertThat(original.getProvider(transport(protocol))).isSameAs(selected);
             assertThat(proxy.messages()).isEqualTo(2);
@@ -343,7 +343,7 @@ class AuthenticatedSocksDirectRoutingTest {
                 assertThat(unavailable.messages()).isZero();
                 assertThat(healthy.accepted()).isEqualTo(1);
                 assertThat(healthy.messages()).isEqualTo(1);
-                assertThat(initiating.sync().probeConnection().isSuccessful()).as("a dedicated probe still examines its configured primary").isFalse();
+                assertThat(initiating.sync().probe().connection().isSuccessful()).as("a dedicated probe still examines its configured primary").isFalse();
                 assertThat(unavailable.accepted()).isZero();
                 assertThat(healthy.accepted()).as("primary probe closure cannot dispose the selected alternate's pooled socket").isEqualTo(1);
                 assertThat(initiating.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
@@ -401,7 +401,7 @@ class AuthenticatedSocksDirectRoutingTest {
             assertThat(AuthenticatedSocksFactories.GenericTlsClass.lookups).hasValue(0);
             assertThat(proxy.accepted()).isZero();
             assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
-            assertThat(mailer.sync().probeConnection().isSuccessful()).isTrue();
+            assertThat(mailer.sync().probe().connection().isSuccessful()).isTrue();
             assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
             assertThat(proxy.accepted()).isEqualTo(2);
             assertThat(proxy.messages()).isEqualTo(2);
@@ -429,7 +429,7 @@ class AuthenticatedSocksDirectRoutingTest {
                     .as("supplied absence keeps native fallback; explicit true remains explicit").isEqualTo(explicitFallback ? "true" : null);
             assertThat(proxy.accepted()).isZero();
             assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
-            assertThat(mailer.sync().probeConnection().isSuccessful()).isTrue();
+            assertThat(mailer.sync().probe().connection().isSuccessful()).isTrue();
             assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
             assertThat(proxy.accepted()).as("resolution fallback still uses one authenticated physical socket per connection").isEqualTo(2);
             assertThat(proxy.authenticated()).isEqualTo(2);
@@ -478,7 +478,7 @@ class AuthenticatedSocksDirectRoutingTest {
             assertThat(raw.created).isEmpty();
             assertThat(proxy.accepted()).isZero();
             assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
-            assertThat(mailer.sync().probeConnection().isSuccessful()).isTrue();
+            assertThat(mailer.sync().probe().connection().isSuccessful()).isTrue();
             assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
             assertThat(raw.created).as("a successful null SSL lookup falls through to the real regular raw delegate").hasSize(2)
                     .allSatisfy(socket -> assertThat(socket.getPort()).isEqualTo(proxy.port()));
@@ -508,7 +508,7 @@ class AuthenticatedSocksDirectRoutingTest {
             assertThat(AuthenticatedSocksFactories.NullClass.lookups).hasValue(0);
             assertThat(proxy.accepted()).isZero();
             assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
-            assertThat(mailer.sync().probeConnection().isSuccessful()).isTrue();
+            assertThat(mailer.sync().probe().connection().isSuccessful()).isTrue();
             assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
             assertThat(proxy.accepted()).isEqualTo(2);
             assertThat(proxy.authenticated()).isEqualTo(2);
@@ -540,7 +540,7 @@ class AuthenticatedSocksDirectRoutingTest {
             assertThat(application.calls).hasValue(0);
             assertThat(proxy.accepted()).isZero();
             assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
-            assertThat(mailer.sync().probeConnection().isSuccessful()).isTrue();
+            assertThat(mailer.sync().probe().connection().isSuccessful()).isTrue();
             assertThat(mailer.sync().sendMail(email()).getStatus()).isEqualTo(ACCEPTED);
             assertThat(application.calls).as("the legacy creator declines exactly once for each actual physical connection").hasValue(2);
             assertThat(proxy.accepted()).isEqualTo(2);

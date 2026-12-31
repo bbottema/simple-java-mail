@@ -859,7 +859,7 @@ class MailSendQueueTest {
                 assertThat(snapshot(mailer).getReservedCount()).isZero();
                 assertReason(failure(held.sendMail(email("revoked")).getCompletion()), AsyncQueueRejectionReason.EXECUTOR_SHUT_DOWN);
                 assertThatThrownBy(mailer.sync()::testConnection).isInstanceOf(IllegalStateException.class);
-                assertThatThrownBy(mailer.sync()::probeConnection).isInstanceOf(IllegalStateException.class);
+                assertThatThrownBy(mailer.sync().probe()::connection).isInstanceOf(IllegalStateException.class);
             } finally {
                 transport.release.countDown();
             }

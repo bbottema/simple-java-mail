@@ -31,6 +31,40 @@ import static org.simplejavamail.mailer.failover.FailoverContractSupport.policy;
 class PoolCallbackCloseTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
+    void diagnosticsCannotWaitOnPhysicalCallbacksBeforeOrAfterBorrowing(final boolean eager) throws Exception {
+        final var state = new FailoverTestProvider.State();
+        final var creation = new CompletableFuture<Throwable>();
+        final var setup = new CompletableFuture<Throwable>();
+        final var reuse = new CompletableFuture<Throwable>();
+        final var disposal = new CompletableFuture<Throwable>();
+        try (var target = independent()) {
+            state.onCreate = () -> creation.complete(catchThrowable(target.sync().probe()::connection));
+            state.beforeConnect = () -> setup.complete(catchThrowable(() -> target.sync().probe().allRoutes().connection()));
+            state.beforeClose = () -> disposal.complete(catchThrowable(() -> target.sync().probe().recipients(email())));
+            try (var sender = FailoverTestProvider.builder(state).withConnectionPoolConfig(pool(eager)).buildMailer()) {
+                if (eager) {
+                    // Finish the core allocation before sending so this case really exercises a pool worker.
+                    assertDiagnosticRefused(setup);
+                }
+                sender.sync().sendMail(email());
+                assertDiagnosticRefused(creation);
+                assertDiagnosticRefused(setup);
+                state.onValidation = () -> reuse.complete(catchThrowable(target.sync().probe()::connection));
+                sender.sync().sendMail(email());
+                assertDiagnosticRefused(reuse);
+                assertThat(state.connections).hasValue(1);
+                assertThat(state.invocations).hasValue(2);
+            }
+            assertDiagnosticRefused(disposal);
+        }
+    }
+
+    private static void assertDiagnosticRefused(final CompletableFuture<Throwable> check) throws Exception {
+        assertThat(check.get(5, SECONDS)).isInstanceOf(IllegalStateException.class).hasMessageContaining("pooled");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
     void physicalSetupProtectsOtherTargetsButSubmissionAndCallerCanStillClose(final boolean eager) throws Exception {
         final var state = new FailoverTestProvider.State();
         final var onCreate = new CompletableFuture<Throwable>();
@@ -110,6 +144,37 @@ class PoolCallbackCloseTest {
         // can legitimately observe a completed close and would no longer have to refuse.
         bothChecked.countDown();
         awaitOnWorker(bothChecked);
+    }
+
+    @Test
+    void disposalStillRefusesDiagnosticsAfterANestedSetupFailed() throws Exception {
+        final var outer = new FailoverTestProvider.State();
+        final var inner = new FailoverTestProvider.State();
+        final var health = new FailoverTestProvider.State();
+        inner.connectionFailure = new MessagingException("failed setup", new ConnectException());
+        final var refusal = new CompletableFuture<Throwable>();
+        try (var target = FailoverTestProvider.builder(health).buildMailer();
+             var nested = FailoverTestProvider.builder(inner).buildMailer()) {
+            outer.beforeClose = () -> {
+                final Thread worker = Thread.currentThread();
+                final var setup = new AtomicReference<Thread>();
+                inner.beforeConnect = () -> setup.set(Thread.currentThread());
+                try {
+                    assertThat(catchThrowable(() -> nested.sync().sendMail(email()))).isNotNull();
+                    assertThat(setup.get()).isSameAs(worker);
+                    refusal.complete(catchThrowable(target.sync()::testConnection));
+                } catch (Throwable failure) {
+                    refusal.completeExceptionally(failure);
+                }
+            };
+            try (var sender = FailoverTestProvider.builder(outer).buildMailer()) {
+                sender.sync().testConnection();
+            }
+            assertDiagnosticRefused(refusal);
+            assertThat(health.connections).hasValue(0);
+            target.sync().testConnection();
+            assertThat(health.connections).hasValue(1);
+        }
     }
 
     @Test

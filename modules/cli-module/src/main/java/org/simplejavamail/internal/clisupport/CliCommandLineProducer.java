@@ -31,6 +31,10 @@ class CliCommandLineProducer {
     static final String OPTION_HELP_POSTFIX = "--help";
     static final String EMPTY_PARAM_LABEL = "<empty>";
     static final String AUTHENTICATE_OPTION = "--authenticate";
+    static final String ALL_ROUTES = "--all-routes";
+    static final String SENDER = "--sender";
+    static final String RECIPIENT = "--recipient";
+    static final String PROBE_RECIPIENTS = "probe-recipients";
     
     @SuppressWarnings("SameParameterValue")
     static CommandLine configurePicoCli(List<CliDeclaredOptionSpec> declaredOptions, int maxTextWidth) {
@@ -54,7 +58,8 @@ class CliCommandLineProducer {
                 .customSynopsis("",
                         colorizeOptionsInText("\tsend     [--help -h, --version -V] --email:options --mailer:options", COMMAND_OPTION_STYLE),
                         colorizeOptionsInText("\tconnect  [--help -h, --version -V] --mailer:options", COMMAND_OPTION_STYLE),
-                        colorizeOptionsInText("\tprobe    [--help -h, --version -V] [--authenticate] --mailer:options", COMMAND_OPTION_STYLE),
+                        colorizeOptionsInText("\tprobe    [--help -h, --version -V] [--authenticate] [--all-routes] --mailer:options", COMMAND_OPTION_STYLE),
+                        colorizeOptionsInText("\tprobe-recipients --recipient mailbox [--sender mailbox] [--authenticate] [--all-routes] --mailer:options", COMMAND_OPTION_STYLE),
                         colorizeOptionsInText("\tvalidate [--help -h, --version -V] --email:options --mailer:options", COMMAND_OPTION_STYLE));
     
         createRootCommand(rootCommandsHolder, "send", "Send an email: starting blank, replying to or forwarding another email.",
@@ -77,21 +82,43 @@ class CliCommandLineProducer {
                 "Inspect SMTP capabilities and TLS without sending an email. The probe does not authenticate unless --authenticate is supplied. "
                         + "Connects even in logging-only mode. Prints the report to stdout, including failures: "
                         + "exit 0 for success, 3 for a failed or unsupported probe, 2 for invalid arguments.",
-                colorizeOptionsInText("\tprobe [--help -h, --version -V] [--authenticate] --mailer:options", COMMAND_OPTION_STYLE),
+                colorizeOptionsInText("\tprobe [--help -h, --version -V] [--authenticate] [--all-routes] --mailer:options", COMMAND_OPTION_STYLE),
                 declaredOptions, maxTextWidth, presentations);
+        final CommandSpec recipients = createRootCommand(rootCommandsHolder, PROBE_RECIPIENTS,
+                "Check the supplied SMTP addresses before uploading content. Repeat --recipient for additional mailboxes. "
+                        + "The relay sees these addresses, including in logging-only mode. Message templates and archive copies are skipped. "
+                        + "Exit 0 when all checks succeed, 3 for refusal or incomplete checks, 2 for invalid arguments.",
+                colorizeOptionsInText("\tprobe-recipients --recipient mailbox [--sender mailbox] [--authenticate] [--all-routes] --mailer:options",
+                        COMMAND_OPTION_STYLE), declaredOptions, maxTextWidth, presentations);
+        for (CommandSpec command : List.of(probe, recipients)) {
+            addProbeOptions(command);
+        }
+        addProbeOption(recipients, RECIPIENT, String[].class, "mailbox",
+                "Check this mailbox or address list. Repeat to keep each occurrence in the supplied order.");
+        addProbeOption(recipients, SENDER, String.class, "mailbox",
+                "Use this return address for the check. Otherwise try the configured SMTP sender.");
+    }
+
+    private static void addProbeOptions(final CommandSpec probe) {
         final String authenticationHelp = "Test the configured SMTP credentials as part of this probe. "
                 + "Without this flag, the probe does not use configured SMTP credentials. Proxy authentication still follows the proxy settings. "
                 + "A nonzero connection-pool core size can separately open and authenticate send connections when the Mailer is built; "
                 + "use core size 0 (the default), including any per-cluster override, to avoid warming a send pool. "
                 + "No email is sent in either mode.";
-        probe.addOption(OptionSpec.builder(AUTHENTICATE_OPTION)
-                .type(boolean.class).arity("0").paramLabel(EMPTY_PARAM_LABEL)
-                .description(authenticationHelp).build());
-        probe.addOption(OptionSpec.builder(AUTHENTICATE_OPTION + OPTION_HELP_POSTFIX)
-                .type(boolean.class).arity("0").paramLabel(EMPTY_PARAM_LABEL)
-                .hidden(true).help(true).description(authenticationHelp).build());
+        addProbeOption(probe, AUTHENTICATE_OPTION, boolean.class, EMPTY_PARAM_LABEL, authenticationHelp);
+        addProbeOption(probe, ALL_ROUTES, boolean.class, EMPTY_PARAM_LABEL,
+                "Check each configured cluster member and failover destination separately. "
+                        + "For recipient checks this discloses the sample to every inspected relay.");
     }
-    
+
+    private static void addProbeOption(final CommandSpec command, final String name, final Class<?> type,
+            final String label, final String description) {
+        command.addOption(OptionSpec.builder(name).type(type).arity(type == boolean.class ? "0" : "1")
+                .paramLabel(label).description(description).build());
+        command.addOption(OptionSpec.builder(name + OPTION_HELP_POSTFIX).type(boolean.class).arity("0")
+                .paramLabel(label).hidden(true).help(true).description(description).build());
+    }
+
     private static CommandSpec createRootCommand(CommandSpec rootCommandsHolder, String name, String description, String synopsis,
                                                  List<CliDeclaredOptionSpec> declaredOptions, int maxTextWidth,
                                                  Map<CliDeclaredOptionSpec, OptionPresentation> presentations) {

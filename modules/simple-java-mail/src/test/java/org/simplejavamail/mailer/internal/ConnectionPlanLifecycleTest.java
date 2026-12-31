@@ -218,7 +218,7 @@ class ConnectionPlanLifecycleTest {
         final java.io.PrintStream originalDebugOut = session.getDebugOut();
         final var config = ConfigLoader.builder().load();
         final AuthenticatedSocksModule module = mock(AuthenticatedSocksModule.class);
-        when(module.createSocketProvider(any())).thenReturn(raw -> {
+        when(module.createSocketProvider(any())).thenReturn((raw, probe) -> {
             throw new AssertionError("Offline construction must not create or wrap a physical socket");
         });
         properties.failOnDecoration = true;

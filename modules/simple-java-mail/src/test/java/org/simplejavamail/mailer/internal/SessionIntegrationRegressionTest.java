@@ -133,7 +133,7 @@ class SessionIntegrationRegressionTest {
         supplied.setProtocolForAddress("rfc822", "smtps");
         try (Mailer mailer = factory().mailerBuilder(supplied).buildMailer()) {
             assertThat(mailer.getOperationalConfig().getReadTimeout()).isNull();
-            final SmtpConnectionReport report = mailer.sync().probeConnection();
+            final SmtpConnectionReport report = mailer.sync().probe().connection();
             assertThat(report.isSupported()).isFalse();
             assertThat(report.getFailureDescription()).contains("mail.transport.protocol");
             assertThat(report.getProtocol()).isEqualTo("unknown");

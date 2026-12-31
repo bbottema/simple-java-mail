@@ -26,6 +26,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -303,6 +304,29 @@ class MailQueueFinalizationTest {
 		final Email redirected = mail.emailBuilder().copying(approved).withOverrideReceivers(mail.recipientBuilder().to(DELIVERY)).buildEmail();
 		try (Mailer worker = mail.mailerBuilder().withTransportModeLoggingOnly(true).buildMailer()) {
 			assertThat(worker.rehearse(redirected).getEnvelopeRecipients()).containsExactly(DELIVERY, ARCHIVE);
+		}
+	}
+
+	@Test
+	void probingAndSubmittingQueuedMailUseTheSameInternationalFromHeader() throws Exception {
+		final Email draft = mail.emailBuilder().startingBlank().from("josé@example.org").to(BUYER)
+				.withPlainText("Invoice").buildEmail();
+		try (RecordingSmtpServer relay = new RecordingSmtpServer((peer, connection) -> {
+			connection.greet(peer, "250-localhost\r\n250 SMTPUTF8");
+			connection.acceptMessages(peer);
+		}); Mailer worker = mail.mailerBuilder().withSMTPServer("localhost", relay.port())
+				.withTransportStrategy(TransportStrategy.SMTP)
+				.withConnectionConfig(ConnectionConfig.builder().withSmtpClientHostname("probe.example.test").build()).buildMailer()) {
+			final Email queued = mail.integration().finalizeForQueue(worker.rehearse(draft));
+			assertThat(queued.getDeliveryEnvelope().getSender()).isNull();
+			assertThat(worker.sync().probe().recipients(queued).isSuccessful()).isTrue();
+			assertThat(relay.messages()).isEmpty();
+			worker.sync().sendMail(queued);
+			// The recorder stores each wire octet as one character, including multi-byte SMTPUTF8 addresses.
+			final String command = new String("MAIL FROM:<josé@example.org> SMTPUTF8".getBytes(StandardCharsets.UTF_8),
+					StandardCharsets.ISO_8859_1);
+			assertThat(relay.commands()).filteredOn(line -> line.startsWith("MAIL FROM:")).containsExactly(command, command);
+			assertThat(relay.messages()).containsExactly(mail.converter().fromEmail(queued).toEmlBytes());
 		}
 	}
 

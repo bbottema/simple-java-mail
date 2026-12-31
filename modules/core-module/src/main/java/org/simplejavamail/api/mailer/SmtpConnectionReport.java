@@ -26,8 +26,8 @@ import static java.util.Objects.requireNonNull;
  *
  * <p>Provider adapters construct these facts with the generated {@code builder()}; applications inspect the returned report.</p>
  *
- * @see Mailer.Sync#probeConnection()
- * @see Mailer.Async#probeConnection()
+ * @see Mailer.Sync#probe()
+ * @see Mailer.Async#probe()
  */
 @Builder(toBuilder = true)
 public final class SmtpConnectionReport implements Serializable {
