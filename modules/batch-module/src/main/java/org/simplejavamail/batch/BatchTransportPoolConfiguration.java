@@ -26,7 +26,7 @@ public final class BatchTransportPoolConfiguration {
 	public static final int DEFAULT_MAX_POOL_SIZE = 4;
 	/** Default time to wait for a connection: approximately 24.9 days. */
 	public static final Duration DEFAULT_CLAIM_TIMEOUT = Duration.ofMillis(Integer.MAX_VALUE);
-	/** Default idle duration after which a non-core connection expires: five seconds. */
+	/** Default idle duration after which a pooled connection becomes eligible for retirement: five seconds. */
 	public static final Duration DEFAULT_EXPIRE_AFTER = Duration.ofSeconds(5);
 	/** Default cluster selection strategy. */
 	public static final BatchLoadBalancingStrategy DEFAULT_LOAD_BALANCING_STRATEGY = BatchLoadBalancingStrategy.ROUND_ROBIN;
@@ -88,7 +88,7 @@ public final class BatchTransportPoolConfiguration {
 		return claimTimeout;
 	}
 
-	/** @return the idle expiry time for non-core connections */
+	/** @return the idle retirement threshold for available pooled connections */
 	public Duration getExpireAfter() {
 		return expireAfter;
 	}
@@ -188,7 +188,14 @@ public final class BatchTransportPoolConfiguration {
 		}
 
 		/**
-		 * Sets when an idle non-core connection expires.
+		 * Sets when an available pooled connection becomes eligible for retirement.
+		 * <p>
+		 * Idle time starts when a connection becomes available and restarts after each healthy return to the pool.
+		 * Time spent borrowing the connection does not count. The pool checks expiration asynchronously and does not interrupt active use.
+		 * A separately configured creation-age limit is unaffected by borrowing or returning the connection.
+		 * <p>
+		 * A nonzero core size is an asynchronous replenishment target. Core connections can expire too; the pool opens
+		 * replacements to maintain that target.
 		 *
 		 * @param expireAfter a nonnegative duration exactly representable as integer milliseconds; zero disables idle expiry
 		 * @return this builder

@@ -198,6 +198,16 @@ The existing `BatchModule.registerToCluster` boundary validates effective settin
 is absent. Unselected cluster settings and values replaced by selected-cluster overrides are not effective pool configuration and are not validated.
 This preserves the optional-module ownership recorded in [ADR 0006](0006-optional-modules.md#feature-semantics-stay-with-the-feature-implementation).
 
+### Idle expiry counts available time
+
+The batch module uses `idleAgeMs()` to measure how long a connection has been available for reuse. Every healthy return
+starts a new interval. Measuring from the last claim could retire a connection as soon as a long send returned it.
+Zero disables idle expiry. Borrowing and returning a connection leave its creation age unchanged.
+
+The pool checks available connections asynchronously. Either threshold can make a connection eligible for retirement,
+even at core size. Neither interrupts an active lease. Core size is a target that the pool works toward in the background
+when the destination allows it.
+
 ## Recorded reasoning and evolution
 
 | Evidence | What it establishes |

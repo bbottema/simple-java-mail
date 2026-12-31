@@ -155,8 +155,9 @@ public interface CliMailerConfigurationBuilder {
     MailerGenericBuilder<?> resetConnectionPoolClaimTimeoutMillis();
 
     /**
-     * Sets idle expiration for available pooled SMTP connections.
-     * @param expireAfterMillis Non-negative milliseconds; zero disables idle expiration.
+     * Sets how long a pooled connection can sit unused before it becomes eligible for retirement.
+     * Each healthy return restarts the idle interval. The pool checks all available connections in the background.
+     * @param expireAfterMillis Non-negative milliseconds. Zero disables idle expiration.
      */
     MailerGenericBuilder<?> withConnectionPoolExpireAfterMillis(@NotNull Integer expireAfterMillis);
 
@@ -486,6 +487,9 @@ public interface CliMailerConfigurationBuilder {
 	 * This option lets Simple Java Mail try that address unchanged; it does not turn {@code josé@example.org} into {@code jose@example.org}, or make
 	 * an incompatible server support internationalized addresses. Server acceptance still does not prove onward preservation or final delivery.
 	 * <p>
+	 * The probe-recipients command uses the same permission for sender and recipient addresses. When you check all routes,
+	 * each Mailer supplies its own setting. A probe never uploads the message body or headers.
+	 * <p>
 	 * The same permission covers raw UTF-8 headers and raw 8-bit bodies, such as those already present in an exact EML file. Those are different from
 	 * the normally MIME-encoded subjects and bodies described above. Defaults to {@value MailerGenericBuilder#DEFAULT_LEGACY_SMTP_CONTENT_SUPPORT}. The bundled Angus adapter
 	 * still uses advertised SMTPUTF8/8BITMIME extensions when available; otherwise it attempts the unchanged submission without automatically adding
@@ -643,11 +647,11 @@ public interface CliMailerConfigurationBuilder {
 	MailerGenericBuilder<?> withClusterKey(@NotNull UUID clusterKey);
 
 	/**
-	 * Configures the connection pool's core size (default {@value MailerGenericBuilder#DEFAULT_CONNECTIONPOOL_CORE_SIZE}), which means the SMTP connection pool will keep X connections open at all times until shut down.
-	 * Use zero to disable core replenishment; negative sizes are invalid. The effective core size cannot exceed the maximum after cluster overrides.
+	 * Sets the number of connections the pool aims to keep open (default {@value MailerGenericBuilder#DEFAULT_CONNECTIONPOOL_CORE_SIZE}).
+	 * Any available connection can expire. The pool opens replacements in the background when allowed.
+	 * Use zero to disable replenishment. The effective core size must be between zero and the maximum after cluster overrides.
 	 * The batch module checks the effective pool settings when the Mailer registers with it, before creating pool resources.
 	 * Without that module, these settings are unused and do not prevent direct sending.
-	 * Note that this also means that if you configure an auto-expiry timeout, these connections die off and new ones are created immediately to maintain core size.
 	 * <p>
 	 * When using clustered batch sending, the first {@link Mailer} registered for a cluster determines this setting for that cluster.
 	 * <p>
@@ -690,11 +694,10 @@ public interface CliMailerConfigurationBuilder {
 	MailerGenericBuilder<?> withConnectionPoolClaimTimeout(@NotNull Duration connectionPoolClaimTimeout);
 
 	/**
-	 * If {@code >0}, configures the connection pool to automatically close connections after the configured idle duration (default {@link MailerGenericBuilder#DEFAULT_CONNECTIONPOOL_EXPIREAFTER}).
-	 * Use zero to disable idle expiration; negative durations are invalid.
-	 * <p>
-	 * Note that if you combine this with {@link org.simplejavamail.api.mailer.config.ConnectionPoolConfig.Builder#withCoreSize(Integer)} also {@code >0} (default is {@value MailerGenericBuilder#DEFAULT_CONNECTIONPOOL_CORE_SIZE}), connections will keep
-	 * closing and opening to keep core pool populated until shut down.
+	 * Sets how long an available connection can sit idle before the pool may retire it (default {@link MailerGenericBuilder#DEFAULT_CONNECTIONPOOL_EXPIREAFTER}).
+	 * Each healthy return starts a fresh idle interval. Only time available for reuse counts.
+	 * The pool checks all available connections in the background, even at core size.
+	 * Zero disables idle expiration. A separate creation-age limit still applies.
 	 * <p>
 	 * When using clustered batch sending, the first {@link Mailer} registered for a cluster determines this setting for that cluster.
 	 * <p>

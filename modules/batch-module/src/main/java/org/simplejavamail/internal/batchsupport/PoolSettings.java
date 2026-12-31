@@ -6,7 +6,6 @@ import org.bbottema.clusteredobjectpool.cyclingstrategies.RoundRobinLoadBalancin
 import org.bbottema.genericobjectpool.ExpirationPolicy;
 import org.bbottema.genericobjectpool.expirypolicies.CombinedExpirationPolicies;
 import org.bbottema.genericobjectpool.expirypolicies.TimeoutSinceCreationExpirationPolicy;
-import org.bbottema.genericobjectpool.expirypolicies.TimeoutSinceLastAllocationExpirationPolicy;
 import org.bbottema.genericobjectpool.util.Timeout;
 import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.api.internal.batchsupport.PoolCallbackScope;
@@ -157,11 +156,12 @@ final class PoolSettings {
 		if (expireAfterMillis == 0) {
 			return new TimeoutSinceCreationExpirationPolicy<>(expireAfterCreationMillis, MILLISECONDS);
 		}
+		final ExpirationPolicy<SessionTransport> idleExpiration = poolableObject -> poolableObject.idleAgeMs() >= expireAfterMillis;
 		if (expireAfterCreationMillis == null) {
-			return new TimeoutSinceLastAllocationExpirationPolicy<>(expireAfterMillis, MILLISECONDS);
+			return idleExpiration;
 		}
 		final Set<ExpirationPolicy<SessionTransport>> policies = new LinkedHashSet<>();
-		policies.add(new TimeoutSinceLastAllocationExpirationPolicy<>(expireAfterMillis, MILLISECONDS));
+		policies.add(idleExpiration);
 		policies.add(new TimeoutSinceCreationExpirationPolicy<>(expireAfterCreationMillis, MILLISECONDS));
 		return new CombinedExpirationPolicies<>(policies);
 	}

@@ -420,11 +420,11 @@ public interface InternalMailerBuilder<T extends MailerGenericBuilder<?>> extend
 	 */
 	T withClusterKey(@NotNull UUID clusterKey);
 	/**
-	 * Configures the connection pool's core size (default {@value DEFAULT_CONNECTIONPOOL_CORE_SIZE}), which means the SMTP connection pool will keep X connections open at all times until shut down.
-	 * Use zero to disable core replenishment; negative sizes are invalid. The effective core size cannot exceed the maximum after cluster overrides.
+	 * Sets the number of connections the pool aims to keep open (default {@value DEFAULT_CONNECTIONPOOL_CORE_SIZE}).
+	 * Any available connection can expire. The pool opens replacements in the background when allowed.
+	 * Use zero to disable replenishment. The effective core size must be between zero and the maximum after cluster overrides.
 	 * The batch module checks the effective pool settings when the Mailer registers with it, before creating pool resources.
 	 * Without that module, these settings are unused and do not prevent direct sending.
-	 * Note that this also means that if you configure an auto-expiry timeout, these connections die off and new ones are created immediately to maintain core size.
 	 * <p>
 	 * When using clustered batch sending, the first {@link Mailer} registered for a cluster determines this setting for that cluster.
 	 * <p>
@@ -464,11 +464,10 @@ public interface InternalMailerBuilder<T extends MailerGenericBuilder<?>> extend
 	@Cli.ExcludeApi(reason = "The CLI retains numeric millisecond arguments through its internal adapter")
 	T withConnectionPoolClaimTimeout(@NotNull Duration connectionPoolClaimTimeout);
 	/**
-	 * If {@code >0}, configures the connection pool to automatically close connections after the configured idle duration (default {@link #DEFAULT_CONNECTIONPOOL_EXPIREAFTER}).
-	 * Use zero to disable idle expiration; negative durations are invalid.
-	 * <p>
-	 * Note that if you combine this with {@link #withConnectionPoolCoreSize(Integer)} also {@code >0} (default is {@value DEFAULT_CONNECTIONPOOL_CORE_SIZE}), connections will keep
-	 * closing and opening to keep core pool populated until shut down.
+	 * Sets how long an available connection can sit idle before the pool may retire it (default {@link #DEFAULT_CONNECTIONPOOL_EXPIREAFTER}).
+	 * Each healthy return starts a fresh idle interval. Only time available for reuse counts.
+	 * The pool checks all available connections in the background, even at core size.
+	 * Zero disables idle expiration. A separate creation-age limit still applies.
 	 * <p>
 	 * When using clustered batch sending, the first {@link Mailer} registered for a cluster determines this setting for that cluster.
 	 * <p>

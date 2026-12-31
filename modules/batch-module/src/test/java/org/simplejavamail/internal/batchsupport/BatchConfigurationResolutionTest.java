@@ -179,11 +179,11 @@ class BatchConfigurationResolutionTest {
     }
 
     @SuppressWarnings("unchecked")
-    private static PoolableObject<SessionTransport> poolable(final long age, final long allocationAge) {
+    private static PoolableObject<SessionTransport> poolable(final long age, final long idleAge) {
         final PoolableObject<SessionTransport> pooled = mock(PoolableObject.class);
         when(pooled.getExpiriesMs()).thenReturn(new HashMap<>());
         when(pooled.ageMs()).thenReturn(age);
-        when(pooled.allocationAgeMs()).thenReturn(allocationAge);
+        when(pooled.idleAgeMs()).thenReturn(idleAge);
         return pooled;
     }
 

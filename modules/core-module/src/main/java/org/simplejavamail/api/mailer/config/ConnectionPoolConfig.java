@@ -86,11 +86,13 @@ public class ConnectionPoolConfig {
             loadBalancingStrategy = config.loadBalancingStrategy;
         }
         /**
-         * Configures the connection pool's core size (default {@value org.simplejavamail.api.mailer.MailerGenericBuilder#DEFAULT_CONNECTIONPOOL_CORE_SIZE}), which means the SMTP connection pool will keep X connections open at all times until shut down.
+         * Keep a target number of connections ready for reuse. The pool opens connections in the background to
+         * reach this size (default {@value org.simplejavamail.api.mailer.MailerGenericBuilder#DEFAULT_CONNECTIONPOOL_CORE_SIZE}).
          * Use zero to disable core replenishment; negative sizes are invalid. The effective core size cannot exceed the maximum after cluster overrides.
          * The batch module checks the effective pool settings when the Mailer registers with it, before creating pool resources.
          * Without that module, these settings are unused and do not prevent direct sending.
-         * Note that this also means that if you configure an auto-expiry timeout, these connections die off and new ones are created immediately to maintain core size.
+         * These connections can expire too. The pool then opens replacements in the background, so the target
+         * can take time to reach while a connection is being opened or the server is unavailable.
          * <p>
          * When using clustered batch sending, the first {@link Mailer} registered for a cluster determines this setting for that cluster.
          * <p>
@@ -174,6 +176,10 @@ public class ConnectionPoolConfig {
         /**
          * If {@code >0}, configures the connection pool to automatically close connections after the configured idle duration (default {@link org.simplejavamail.api.mailer.MailerGenericBuilder#DEFAULT_CONNECTIONPOOL_EXPIREAFTER}).
          * Use zero to disable idle expiration; negative durations are invalid.
+         * <p>
+         * Idle time starts when a connection becomes available and restarts after each healthy return to the pool.
+         * Time spent borrowing the connection does not count. The pool checks expiration asynchronously and does not interrupt active use.
+         * A separately configured creation-age limit is unaffected by borrowing or returning the connection.
          * <p>
          * Note that if you combine this with {@link #withCoreSize(Integer)} also {@code >0} (default is {@value org.simplejavamail.api.mailer.MailerGenericBuilder#DEFAULT_CONNECTIONPOOL_CORE_SIZE}), connections will keep
          * closing and opening to keep core pool populated until shut down.
