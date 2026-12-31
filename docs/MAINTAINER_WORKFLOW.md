@@ -232,6 +232,11 @@ For dependency PRs:
 
 ## 6. Verify
 
+For production Java edits, [review changed paths and declarations](DEVELOPMENT.md#reviewing-production-java-changes)
+against the last reviewed baseline before choosing the final checks. Include new helpers and entry points
+outside the wait inventory. Summarize any changed execution guarantees and the evidence for them in the
+existing review. Keep the generated report out of the commit.
+
 Choose focused checks during development using the matrix and commands in [TESTING.md](TESTING.md), on one local JDK. The pipeline owns complete verification and the JDK/platform matrix, including release checkpoints. Run a local full suite only when explicitly requested. Confirm selected tests actually ran and describe partial checks as partial.
 
 Useful focused commands:

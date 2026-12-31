@@ -10,6 +10,7 @@ When switching JDKs, rebuild the affected reactor dependencies with the selected
 | --- | --- |
 | Investigation or documentation | Relevant inspection or documentation checks. Run Java tests when tested or packaged content is affected. |
 | Localized behavior fix | Run a focused baseline, the regression and neighboring controls, and the nearest integration boundary. |
+| Production Java changes that affect execution | Use the [advisory review](DEVELOPMENT.md#reviewing-production-java-changes) to find affected owners, including unregistered ones. Exercise the competing orders at each changed decision. Use the [execution checks](#replay-capacity-scenarios) where the model or replay applies. |
 | Shared configuration, public API, provider boundary, or cross-module lifecycle | Expand to affected modules and applicable contract and consumer checks. |
 | Test consolidation or runtime improvement | Check the affected tests and nearest boundaries on the local JDK; leave complete verification to CI. |
 | Release | Confirm the pipeline's required full and compatibility checks passed for the release revision. |
@@ -55,19 +56,53 @@ Repeat a completed check if relevant sources, tests, build inputs, dependency ar
 
 Maven runs the Java replays as JUnit tests. The [model checks](../tools/mail-execution/README.md#run-the-checks) and [scenario comparison](../tools/mail-execution/README.md#verify-or-propose-scenarios) run separately. Ordinary pushes to `codex/10.0.0` do not run the [mail execution workflow](../.github/workflows/mail-execution.yml).
 
-Run the [trace-driven reference harness](../tools/mail-execution/README.md#replay-a-scenario-in-java) against the current reactor. It reads reviewed Java test resources. Use PowerShell 7 to list all registered suites and run the report check immediately after that selection. The run ID prevents a leftover XML report from masking a skipped suite. The check identifies each scenario even when Surefire reports only parameter indices.
+For the combined check, select the [reviewed replay suites](../tools/mail-execution/README.md#replay-a-scenario-in-java)
+and the ordinary tests that guard the decisions between them. The CLI has its own test classes, fixtures
+and Surefire reports. Use PowerShell 7 from the repository root. Both report checks need the same fresh
+run ID. The dependency check uses the classpath recorded by the main-module test.
 
 ```powershell
-$boundaries = 'BatchTransportExecutorShutdownTest,PoolCallbackCloseTest,SimpleBatchTransportSetupCleanupTest,MailSendProgressDispatcherTest,MailSendProgressSmtpTest,LifecycleDelegatingTransportImplTest,PinnedConnectionAbortTest,AcquiredConnectionObservationTest,OAuth2AccessTokenProviderTest,FailoverProviderContractTest,RetryProviderBoundaryContractTest,MailTransportAdapterResolverTest,PoolAllowanceProgressTest,RetainedPoolProgressTest,BatchTransportSelectionTest,MailSendRateLimiterTest,RetiredRouteMembershipTest,PoolCapacityWatchTest,RetainedRoutePolicyTest,PooledRateOrderTest,PoolWaitDeadlineTest,ZeroWaitPoolContractTest,ClaimObservationOwnershipTest,PoolRateTimingTest,MailSendTelemetryDiagnosticsTest,CapacityDispatchTest,DispatchProgressTest,CapacityListenerModelTest,ListenerProgressTest,MixedListenerProgressTest,PublishedPoolRoomTest'
-$tests = (./tools/mail-execution/check-replays.ps1 -ListTests) + ',' + $boundaries
+$replays = ./tools/mail-execution/check-replays.ps1 -ListTests -IncludeCli
+$boundaries = python -B tools/mail-execution/wait_contracts.py --list-tests --include-cli
+if ($LASTEXITCODE -ne 0 -or !$boundaries -or !$replays) { throw 'Incomplete test selection' }
+$tests = "$replays,$boundaries,ModuleLoaderTest"
 $run = [guid]::NewGuid().ToString()
-mvn -pl modules/simple-java-mail -am test "-Dtest=$tests" "-Dexecution.replayRun=$run" "-Dsurefire.failIfNoSpecifiedTests=false" "-Dlicense.skip=true"
-if ($LASTEXITCODE -eq 0) { ./tools/mail-execution/check-replays.ps1 -RunId $run }
+mvn -pl modules/cli-module -am -Pparallel-cli-tests verify "-Dtest=$tests" "-Dexecution.replayRun=$run" "-Dsurefire.failIfNoSpecifiedTests=false" "-Dconfiguration.contract.skip=true" "-Dlicense.skip=true"
+if ($LASTEXITCODE -ne 0) { throw 'Focused execution verification failed' }
+./tools/mail-execution/check-replays.ps1 -IncludeCli -RunId $run
+python -B tools/mail-execution/wait_contracts.py --include-cli --report modules/simple-java-mail/target/surefire-reports/TEST-org.simplejavamail.mailer.internal.ExecutionDependenciesTest.xml --run-id $run
 ```
+
+Check the ordinary and fresh-parent runs in the main module and both the ordinary and
+`cli-process-pressure` runs in the CLI. Keep the platform assumptions visible. The signal case
+requires a Unix host. Unix-domain socket cases can skip only when the runtime reports that transport
+unavailable. The forced TCP cases still have to run. This focused selection leaves the configuration
+contract and release checks to CI.
+
+For library work alone omit both CLI flags from selection and verification, target
+`-pl modules/simple-java-mail -am test` and omit `-Pparallel-cli-tests`. This route needs no CLI build
+or daemon test reports. A single-scenario run is useful for debugging but cannot supply complete evidence.
+If an incremental build still links tests to a previous version of a shared test helper, rebuild the affected
+test classes before interpreting the result.
 
 For one scenario use the `suite` and `id` from its JSON fixture, for example `-Dtest=WorkerReleaseTest` with `-Dexecution.scenario=worker-inline`. The report check requires the entire replay selection. For model or fixture changes, run `python tools/mail-execution/check.py --verify-scenarios` separately. See [the fixture review procedure](../tools/mail-execution/README.md#verify-or-propose-scenarios). A green replay alone cannot detect an omitted legal alternative.
 
-Choose neighboring Java tests from the [domain guide](../tools/mail-execution/README.md#which-caller-owns-the-next-decision). `BufferedWorkerStartupTest`, `DispatchProgressTest`, `RetryEntryScopeTest` and `ClusterProgressTest` exercise physical worker, subscription, nested shutdown and cluster behavior outside the named replays. Add them to the Maven selection when changing those boundaries.
+Choose neighboring Java tests from the [domain guide](../tools/mail-execution/README.md#which-caller-owns-the-next-decision).
+The selection includes handoff, retry, subscription, idle-expiry and nested shutdown cases outside the named replays.
+Add `BufferedWorkerStartupTest` and `ClusterProgressTest` when changing physical worker startup or cluster selection.
+
+When changing who can report a failed send or give back a worker place, run
+`python tools/mail-execution/check.py --model SendRetry --model RetryWorkerJoin --model RetryTurns --model RetryStopJoin`.
+Run the [harness checks](../tools/mail-execution/README.md#run-the-checks) too. Several deliberate faults
+violate the same invariant. Check the owner and release count in the resulting trace.
+On the Java side, `MailSendInitialHandoffTest`, `MailSendStartupHandoffTest`, `MailSendPeerStartupTest`
+and `MailSendReportFirstTest` distinguish physical pickup, logical ownership and reporting.
+`MailSendRetryHandoffTest` holds a worker before and after the task read on a disputed retry.
+For daemon changes run `python -B tools/mail-execution/check.py --model DaemonAdmission --model DaemonMailerRegistry --model DaemonShutdown`
+and check the [real processes and their owners](DEVELOPMENT.md#exercising-cli-process-modes).
+For changes to Email’s serialized identity, include `EmailSerializationIdentityTest`,
+`EmailSerializationSnapshotTest`, `EmailSerializationStreamTest`, `EmailSerializationFieldCoverageTest`
+and `EmailSerializationTest`. Run against matching core and main modules.
 
 For [failover and retained connections](../tools/mail-execution/README.md#failure-evidence-and-retained-ownership), the manifest includes `LeaseHealthTest`, `IncidentTest`, `RecheckVisitTest` and `BatchSwitchTest`. Pair them with `ConnectionFailoverTest`, `ConnectionRecoveryOwnershipTest` and `DestinationConnectionObserverTest` for public routing, overlapping observations and reporting. `FailoverDirectClasspathTest` repeats the socket contracts in child JVMs without pool artifacts.
 
@@ -83,11 +118,81 @@ and failure attribution for the logical span. The
 
 When changing how a reservation transfers to a send, include `MailSendQueueTest`. Its close-during-handler-setup case checks that a handle cannot return the place once the send owns it. A second reservation and a stale close make that transfer visible from the public API. If a callback is already running, wait for `closeAsync()` before checking that its unused place returned. Closing a listener starts retirement while the entered callback continues.
 
-When changing shutdown, worker sharing or the lifetime of a delegated retry, run `python tools/mail-execution/check.py --model ExecutionDependencies --model SharedClose` and include `ExecutionDependenciesTest`, `SharedCloseTest`, `BorrowedExecutorCloseTest`, `MailSendRetrySchedulingTest`, `RetryEntryScopeTest` and `MailSendQueueTest` in the Java selection. The [dependency guide](../tools/mail-execution/README.md#who-can-end-a-wait) explains the replays and deliberately blocking controls. Check the actual Java dependencies after the replay run above.
+When changing shutdown, worker sharing or the lifetime of a delegated retry, run `python tools/mail-execution/check.py --model ExecutionDependencies --model SharedClose` and include `ExecutionDependenciesTest`, `SharedCloseTest`, `BorrowedExecutorCloseTest`, `MailSendRetrySchedulingTest`, `RetryEntryScopeTest` and `MailSendQueueTest` in the Java selection. The [dependency guide](../tools/mail-execution/README.md#who-can-end-a-wait) explains the replays and deliberately blocking controls. Use the same report command as in the replay run above to check the actual dependencies.
 
-```powershell
-python tools/mail-execution/wait_contracts.py --report modules/simple-java-mail/target/surefire-reports/TEST-org.simplejavamail.mailer.internal.ExecutionDependenciesTest.xml --run-id $run
-```
+When changing shutdown entry or Session snapshots, run
+`python tools/mail-execution/check.py --model MailerShutdown --model BatchCleanupLaunch`.
+Include `MailerShutdownContractTest`, `BatchShutdownContractTest`, `MailerRehearsalConcurrencyTest`,
+`MailerRehearsalLifetimeTest` and `MailerSessionOwnershipTest`. Keep the monitor-cycle cases in their
+bounded JVMs. Check launch, live copies and Session retirement separately, including a failed worker
+start and calls made from inside property access.
+
+When changing [route inspection](../tools/mail-execution/README.md#connection-diagnostics), run
+`python tools/mail-execution/check.py --model ProbeCapture --model ProbeStartup --model ProbeSetup --model ProbeHandoff --model PoolRegistration --model PooledDiagnostic` and include
+`ProbeCaptureReplayTest`, `ProbeSessionTest`, `ProbeStartupTest`, `ProbeHandoffTest`, `DeliveryRouteInspectionTest`, `SmtpConnectionProbeTest`, `MailerConnectionTestLifecycleTest` and
+`RetryEntryScopeTest` in the Java selection. Hold the diagnostic lock and lifecycle monitor separately. Interrupt
+the caller or close a path owner during each wait. Also close an intermediate Mailer after the last relay
+admits the exchange and require a successful answer. Repeat interruption during the last recipient reply,
+reset, close and each scope return. Use different Mailers for the two returns. An interrupt at the last
+destination's return fails that check. At the initiating Mailer's return, every route can have succeeded
+while the aggregate reports interruption. For the complete wait check use
+the full replay selection above and `wait_contracts.py --report`. It also runs the JDK's `javap` on the
+[reviewed admission methods](../tools/mail-execution/README.md#reviewing-java-waits) after the build.
+
+For managed setup, include `ProbeInterruptionContractTest`, `ProbeFactoryInterruptionTest`,
+`SmtpSocketFactoryFallbackCharacterizationTest` and the Angus module's `ProbeSocketHandoffTest`,
+`AngusSslSocketFactoryTest` and `AngusProbeTlsObserverTest`. Count physical connections at A,
+the first command and any visit to B separately. Compare the interrupted case with an ordinary
+failure using identical fallback settings. Run `ExecutionScenarioTest` when changing the Java
+driver. It checks that swapping the wait still fails when the reports look alike.
+
+For a probe that uses a proxy, include `ProbeProxyInterruptionTest` and the authenticated SOCKS
+module's `SocksSocketProviderTest`. Interrupt during each pending reply. Count actual requests at
+the proxy before checking whether A or B saw any SMTP work. Retain the ordinary send, pending
+setup and established abort cases in the [SOCKS guide](concurrency/14-authenticated-socks-bridge.md).
+For a malformed reply, login or TLS stop, run `ProbeReplyBoundaryTest`. Pair a local stop with a real
+refusal and a close that consumes the signal. Exercise the second destination's own return separately
+from the initiating return. Check peer closure and actual socket state before fixture disposal.
+
+The harness tests use the pinned TLC parser to check effective profiles. They need a JDK on
+the path. Listing Java suites and running ordinary JUnit replays do not invoke that parser.
+
+For checks inside a pooled operation, run `PooledDiagnosticTest`, `PooledDiagnosticReplayTest` and
+`AcquiredConnectionObservationTest`. With one connection, reproduce a health check waiting for its
+own connection and a probe queued behind a health check that needs it. In both cases require refusal
+before waiting, a successful send on the original connection and a later check on the same thread.
+Check both orders of returning overlapping leases, including a failed return. Keep the spare-capacity,
+dedicated-connection and independent-worker cases as controls.
+Repeat the competing check before handoff with one place and with two. The second case
+must exercise allocator contention while a spare place exists. Run `PoolCallbackCloseTest`
+for foreground and background callbacks, including disposal.
+
+Exercise both orders of executor rejection and pickup. Interrupt the probe before a token request,
+while the supplier waits, and as it returns a token. Check both the next connection and the next route.
+Use `DeliveryRouteInspectionTest` for an invalid draft followed by a provider lookup that clears the flag.
+Exercise successful callbacks too. Let the following call consume the flag, then check
+both relays for actual connection attempts. The uninterrupted controls must reach both.
+Use `ProbeSessionTest` for direct, locked and inherited settings, setup on the provider's
+private Session and delivery options read after connection. `ProbeSettingsTest` checks
+the settings copy, scheduler and socket factory callbacks, including a failed nested copy.
+Check actual credential requests, MAIL and RCPT commands and preserve the earlier relay's
+answer. Hold an earlier stage when closing a cluster member before its turn.
+`ProbeCaptureReplayTest` and the offline cases in `ProbeSessionTest` check both monitor
+owners in child JVMs. See [how to challenge a promise](../tools/mail-execution/README.md#challenge-a-promise)
+for the ordinary profile and the separate wrong-decision checks.
+For authenticated probes, check the two credential lookups separately. The second can clear
+an interruption from the first. Count calls to both suppliers independently of socket activity.
+Use `ProbeInterruptionContractTest` for actual peer activity and interruption consumed during setup or cleanup.
+Compare the first relay's commands with a healthy conversation. Check the AUTH command and the response
+to a challenge separately. Check a broken exact From header with and without an explicit return address.
+Use `MailerPickupContractTest`, `BatchPickupContractTest` and `PickupControlContractTest` for the
+[shared Java handoff checks](../tools/mail-execution/README.md#checking-the-same-promise-across-java-operations).
+For CLI changes include `DaemonShutdownRelayTest` with two probes sharing a cached Mailer.
+
+For group resolution, use `GroupDeliveryContractTest`, `MailDeliveryRoutePreviewTest`,
+`MailerRehearsalTest`, `OverrideRecipientValidationTest`, `MailQueueFinalizationTest`,
+`RecipientDsnSubmissionTest`, `MailerSendingLimitsTest` and the affected recipient builder tests.
+Compare intended mailboxes and notification choices with the commands a loopback relay actually received.
 
 For standalone batch lifecycle changes, include `BatchTransportExecutorShutdownTest` and `BatchTransportExecutorAdmissionErrorTest`.
 Run `python tools/mail-execution/check.py --model BatchCleanupLaunch` to check launch-time self-waits, a failed start and a successful retry.
@@ -100,6 +205,9 @@ and `ResourcePoolsShutdownTest` in Clustered Object Pool. Check `TransportCallba
 `PoolAuthenticationRegistrationTest` in SMTP Connection Pool. The loopback test in `PinnedConnectionAbortTest` follows the next two
 sends after an accepted email loses its connection. The command above runs the boundary suites
 alongside the replay manifest. `wait_contracts.py --report` checks the fresh Surefire report for each boundary suite.
+It requires the [named witnesses](../tools/mail-execution/boundary_evidence.py) and the current dependency
+suite, including its replay markers and resolved classpath. Use the same nonblank run ID for both checks.
+Passing unrelated tests from a required class cannot stand in for the missing cases.
 
 For listener scheduling, check recurring service and alarm ownership with
 `python tools/mail-execution/check.py --model ListenerRotation --model ListenerAlarm --model DispatchAdmissionJoin --model MixedListeners`.

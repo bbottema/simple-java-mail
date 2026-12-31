@@ -30,6 +30,12 @@ Recipient DSN policies and automatic ORCPT use the same layers and ownership. Th
 | Can another listener keep working during a slow pool check? | [15 — Shared pool checks](15-capacity-listeners.md#sharing-a-pool-check) |
 | Did the handler find an empty queue, or did the pool check fail before it could ask? | [15 — What can wake a handler](15-capacity-listeners.md#what-can-wake-a-handler) |
 | Who finishes a queued send if no worker starts? | [03 — Failed worker startup](03-executor-admission.md#when-a-worker-cannot-start) |
+| Can a saved probe run after an executor throws? | [03 — Connection check pickup](03-executor-admission.md#who-can-start-a-connection-check) |
+| Can a probe contact the next relay after interruption? | [10 — Inspecting routes](10-connection-failover.md#inspecting-routes) |
+| How many places does a recipient group cost? | [09 — Counting SMTP recipients](09-sending-limits.md#counting-smtp-recipients) |
+| Can the factory fail after a worker has read the task? | [03 — Physical ownership](03-executor-admission.md#who-returns-one-physical-place) and [11 — A disputed retry](11-mail-send-retries.md#when-a-worker-has-read-the-retry) |
+| Can another daemon client observe the same command after the first client disconnects? | [16 — Command admission and replies](16-cli-daemon.md#who-can-submit-a-command) |
+| Why is the daemon still holding the instance lock when its Mailer cache is empty? | [16 — Shutdown](16-cli-daemon.md#when-the-daemon-releases-the-instance-lock) |
 | Can a participant close while a batch rechecks its primary? | [10 — Retained scopes](10-connection-failover.md#retained-scopes-and-shutdown) |
 | Can I connect the outbox before the first claim? | [15 — Capacity listeners](15-capacity-listeners.md) covers paused registration. [08 — From a queue signal to one send](08-cross-machine-contracts.md#from-a-queue-signal-to-one-send) follows the handoff. |
 | Whose permission applies when two failover stages share a cluster? | [10 — A repeated cluster](10-connection-failover.md#when-two-stages-share-a-cluster) |
@@ -41,6 +47,7 @@ Recipient DSN policies and automatic ORCPT use the same layers and ownership. Th
 | Can a queued send start after cancellation? Who completes its result? | [01 — Send operation](01-send-operation.md) |
 | Can an observer close another Mailer on the same executor? | [02 — Shared workers and blocking close](02-mailer-lifecycle.md#closing-another-mailer-from-an-observer) |
 | Why can’t a pool callback wait for another Mailer to close? | [02 — Shutdown and pool callbacks](02-mailer-lifecycle.md#closing-from-a-pool-callback) |
+| Can a Session callback join shutdown? | [02 — Shutdown ownership](02-mailer-lifecycle.md#who-starts-shutdown) and [copying Session settings](02-mailer-lifecycle.md#copying-session-settings-during-shutdown) |
 | What does shutdown wait for? Why is `withinOperation` needed? | [02 — Mailer lifecycle](02-mailer-lifecycle.md) |
 | How do standalone batch shutdown futures and callback self-close behave? | [02 — Standalone batch lifecycle](02-mailer-lifecycle.md#standalone-batch-executor-lifecycle) |
 | Who waits when the executor is full? What if the last worker expires? | [03 — Executor admission](03-executor-admission.md) |
@@ -68,9 +75,22 @@ to execution turns, not suspended retries; SDK/exporter ownership remains with t
 
 Async destination selection and Email preparation also run during executor execution. Connection failover adds finite route traversal and short factory-local recovery bookkeeping, not another admission queue. Selected members own ordinary templates; the initiating operation owns cancellation and observation. See [connection failover](10-connection-failover.md) for recheck fencing, participant lifecycle scopes and the upstream background-allocation gate.
 
-Connection tests and capability probes have separate helper paths. A probe opens a dedicated connection without an Email, send-pool lease, observer outcome, or total send deadline. It receives fresh authenticated socket state. The per-Mailer `connectionCheckLock` serializes executing checks through cleanup. The async wrapper uses the Mailer’s executor. See [check lifetime and shutdown](02-mailer-lifecycle.md). Admission/shutdown failures produce exceptional futures, while connection/cleanup failures are diagnostic reports. See [ADR 0020](../adr/0020-dedicated-smtp-connection-diagnostics.md) for authentication, provider limitations, and future-cancellation semantics.
+Connection tests and probes have separate helper paths. Each probe opens a dedicated connection with its own
+socket state. A recipient probe can take delivery addresses from an Email without uploading the message. Neither
+probe consumes a pool lease or creates a send outcome or total send deadline. The initiating Mailer runs async
+checks on its executor. Each destination [serializes physical checks through cleanup](02-mailer-lifecycle.md#closing-while-a-connection-check-is-running).
+Scheduling rejections produce exceptional futures. An executor `Error` reaches the caller even if the check started.
+An all-route inspection can finish interrupted even when every
+relay succeeded. Check the [two releases](02-mailer-lifecycle.md#closing-while-a-connection-check-is-running)
+separately when changing the overall result.
+See [ADR 0020](../adr/0020-dedicated-smtp-connection-diagnostics.md) for authentication, provider limitations and future cancellation.
 
-Authenticated SOCKS uses the physical connection's captured upstream socket, described in [ADR 0043](../adr/0043-direct-authenticated-socks-sockets.md) and the [socket ownership guide](14-authenticated-socks-bridge.md). There is no local listener, setup executor, forwarding thread or proxy request counter. Setup and established I/O retain the transport's ordinary release/disposal boundary. The CLI daemon's retained Mailers and request ledger have their own ownership rules in [ADR 0019](../adr/0019-local-cli-daemon.md).
+Authenticated SOCKS uses the physical connection's captured upstream socket, described in [ADR 0043](../adr/0043-direct-authenticated-socks-sockets.md) and the [socket ownership guide](14-authenticated-socks-bridge.md). There is no local listener, setup executor, forwarding thread or proxy request counter. Setup and established I/O retain the transport's ordinary release/disposal boundary.
+
+The [CLI daemon](16-cli-daemon.md) owns command admission, reply channels and cached Mailer leases under
+[ADR 0019](../adr/0019-local-cli-daemon.md). Follow [one command into a synchronous send](08-cross-machine-contracts.md#from-a-daemon-command-to-a-mailer)
+to distinguish a duplicate client from another SMTP attempt. The overview's asynchronous worker handoff takes
+place within the existing execution and control layer. Daemon command handling sits outside that picture.
 
 ## The cooperating machines
 
@@ -166,6 +186,7 @@ Do not collapse the following events into one “done” state:
 | --- | --- | --- |
 | Capacity reported | A check found room. | A place is still free or an SMTP connection is ready. |
 | Place granted | One admission is protected until use or retirement. | An email has started or sending allowance has been charged. |
+| Worker starts a wrapper | The worker owns physical exit. | It has claimed the logical turn or may enter the provider. |
 | Outcome has an admission rejection reason | The Mailer refused this send before it started. | The job still belongs to this application worker. |
 | Submission timing started | Work to submit the message has begun. | A provider has taken responsibility for a new receipt. |
 | Registration closed | No more callbacks may enter. | Handlers already inside have returned. |
@@ -178,6 +199,7 @@ Do not collapse the following events into one “done” state:
 | SMTP acceptance observed | The server accepted responsibility for the message. | Delivery to a recipient's inbox. |
 | Mail-send completion published | The result can be observed through a completion view. | All dependent application continuations have returned. |
 | Mailer operations drained | Tracked operations and open scopes have retired. | Application-owned observer work or every executor thread has terminated. |
+| Daemon entry removed from lookup | A new lease cannot acquire that entry. | Its Mailer has finished closing or the daemon can release its instance lock. |
 
 ## Scope and evidence
 
@@ -191,7 +213,9 @@ The [admission ledger](03-executor-admission.md#tests-and-the-interleavings-they
 
 The coverage notes are not a newly approved implementation backlog. “Not deterministically forced by a dedicated test” does not mean “known broken,” and a state diagram does not prove freedom from deadlocks. Application callbacks, custom executors, and upstream providers can introduce dependencies outside the library's own locks.
 
-This is deliberately not yet a map of every synchronized mechanism in the repository. The CLI daemon, module-loading caches, and the complete internals of each upstream pool remain candidates for separate pages. The present pages document their boundaries only where they participate in sending. Nothing here should be read as permission to change those mechanisms while updating a diagram.
+Module-loading caches and upstream pool internals appear here only where they participate in sending. The
+[daemon page](16-cli-daemon.md) covers command admission, Mailer ownership and shutdown. Its
+[operations guide](../../modules/cli-module/DAEMON.md) covers running an instance.
 
 ## Maintaining the collection
 
@@ -201,6 +225,9 @@ keep their existing resource ownership. The shared infographic's layers and canc
 not need another measurement or policy layer. See `LockedConfigurationSendingTest` for concurrent archive-envelope and batch/open-scope regressions.
 
 Keep Mermaid source in these Markdown files so code review shows the diagram changes next to the implementation changes. GitHub can [render fenced Mermaid diagrams](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams). Use the [state-diagram](https://mermaid.js.org/syntax/stateDiagram.html) and [sequence-diagram](https://mermaid.js.org/syntax/sequenceDiagram.html) documentation for syntax; the [Mermaid editor](https://mermaid.live/) is useful for a quick layout check. Prefer the established syntax used here over renderer-specific extensions.
+
+Start with the [changed production Java paths and declarations](../DEVELOPMENT.md#reviewing-production-java-changes).
+Follow new callers and helpers into this catalogue. A missing entry can mean the ownership map needs extending.
 
 When changing one of these mechanisms:
 

@@ -44,6 +44,13 @@ No bookkeeping monitor covers executor admission, MIME reads, SMTP work, cleanup
 The single dispatcher may block in executor admission or execute inline for caller-runs executors; it never occupies the deadline worker.
 There is no per-email timer executor, unbounded deferred task queue, ThreadLocal diagnostic recorder or ambient relay-wide cooldown.
 
+A retry can fail before the provider starts. For example, an adapter may decline a
+content requirement while preparing a second submission. Keep the earlier refusal.
+Return the retry ticket and replay bytes even if discovery or close exits unexpectedly.
+A later email on the same Mailer must be able to use that memory. An exception in
+the logging backend cannot turn a refusal into acceptance, cancel a permitted retry
+or erase the final receipt.
+
 ## One async retry turn
 
 The [operation](01-send-operation.md#states-and-transitions) decides whether to park or finish. The initiating Mailer's retry coordinator decides whether a waiting permit is available. The [executor gate](03-executor-admission.md#requests-and-reserved-places) decides when the next turn gets a place. A permit can stay charged while another send uses the only worker.
@@ -101,14 +108,20 @@ stateDiagram-v2
     RESERVED --> WITHDRAWN: stop or timer refusal
     READY --> WITHDRAWN: remove from queue
     DISPATCHED --> WITHDRAWN: stop or failed handoff
-    DISPATCHED --> RELEASED: worker starts
+    DISPATCHED --> RELEASED: worker claims the logical turn and returns its ticket
     WITHDRAWN --> RELEASED: reporter takes responsibility
     RELEASED --> [*]
 ```
 
 An alarm can fire before its installation returns. Only a still-reserved ticket can accept the timer reference. A late installation cancels its own alarm outside the monitor. Withdrawal prevents any further signal. Closing twice cannot free a successor’s permit.
 
-The waiting permit remains held while the dispatcher admits work and while resumed work is queued. Release it when the resumed turn begins or when the completion worker takes its terminal result. Withdrawing a timer removes its ready ticket immediately. A stopped retry waiting only on its retry permit adds nothing to the executor snapshot. A retry already in the executor also follows [ordinary place accounting](03-executor-admission.md#race-reporting-and-removal-finish-in-either-order). A late timer or wrapper cannot start another provider invocation.
+The waiting permit remains held through admission, queueing and [physical wrapper startup](03-executor-admission.md#who-returns-one-physical-place). The worker returns it after claiming the logical turn. If that claim never happens, the completion worker returns it during reporting. Withdrawing a timer removes its ready ticket immediately. A stopped retry waiting only on its retry permit adds nothing to the executor snapshot. A retry already in the executor also follows [ordinary place accounting](03-executor-admission.md#race-reporting-and-removal-finish-in-either-order). A late timer or wrapper cannot start another provider invocation.
+
+A worker returns the retry permit before attaching telemetry and checking for a stop. If cancellation
+arrives in that interval, another retry can already take the permit. The original worker still owns its
+executor place. It reports the stop with the earlier refusal and skips the next submission.
+[MailSendStartupHandoffTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendStartupHandoffTest.java)
+checks both resources while the callback is running.
 
 Withdrawal makes the timer harmless before asking it to cancel. If cancellation throws, preserve the original stop result and attach the timer error as a suppressed exception. The reporter still owns the next step. [RetryStopJoin](../../tools/mail-execution/RetryStopJoin.tla) and `RetryStopJoinTest` hold that reporter busy, fire a late alarm, then let reporting and shutdown finish. The permit must return once.
 
@@ -121,6 +134,29 @@ Timer rejection must match the waiting ticket. Executor rejection must match the
 The first pending ticket starts a private dispatcher outside the coordinator monitor. Concurrent callers share the startup result. Activating a retry keeps the operation's participant guard in place while the scheduler installs its alarm. Cancellation can withdraw the ticket before the scheduler answers. In that case the returned alarm is cancelled immediately. `anOldTimerCannotRejectOrStartItsSuccessor` exercises an alarm that fires, lets its turn park a successor and then reports a late failure.
 
 [MailSendRetrySchedulingTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendRetrySchedulingTest.java) holds the reporter busy through a rejection and a later cancellation. It checks the permit, timer withdrawal, receipt identity and original refusal.
+
+## When a worker has read the retry
+
+Suppose the first two attempts each received a different 451. A worker starts the third wrapper and reads
+the operation, then pauses before taking the control monitor. The original factory call is still outstanding.
+
+1. Cancellation, the deadline or failed resumption can retire this turn. Whichever wins, the last actual
+   submission was attempt two. A stop carries its refusal and receipt. A failed resumption keeps that refusal
+   as the primary failure and attaches the resumption error.
+2. The completion worker picks up the report and returns the retry permit. The initiating Mailer can drain
+   while the supplying executor still counts the started wrapper.
+3. The worker resumes, finds that `current` no longer identifies its turn and skips attempt three.
+   Its exit returns the executor place. If it exited before report pickup, the gate would instead count a
+   [pending completion](08-cross-machine-contracts.md#one-turn-two-acknowledgements) until pickup.
+
+[MailSendRetryHandoffTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendRetryHandoffTest.java)
+uses distinct refusal objects and a controlled submission body to check second and third turns. It also lets
+cancellation remove a queued retry while the factory is still blocked, or finish reporting before the wrapper
+even reaches the queue. The original factory can throw after both resources have returned. The test probes
+each resource separately and requires one terminal notification.
+[SendRetry](../../tools/mail-execution/SendRetry.tla) checks these ownership decisions with
+[WorkerHandoff](../../tools/mail-execution/WorkerHandoff.tla). The Java test controls the volatile read and
+checks object identity. The [loopback checks](#verification-anchors) count actual submissions.
 
 ## Intermediate versus terminal failure
 

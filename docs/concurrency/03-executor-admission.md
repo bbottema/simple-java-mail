@@ -123,9 +123,32 @@ An observer handed to another executor can run much later. Once the handoff retu
 
 A is sending and B is queued. B expires. The executor removes B and the reporter starts B's observer. Its old place can now go to C. If C expires while that observer blocks, C leaves the queue and `getPendingCompletionCount()` becomes one. All callers still see the same full gate. When the reporter takes C, its place returns before C's observer runs.
 
-Each `MailSendOperation.Turn` uses a private `ReportHandoff` for one atomic exchange between the executor and the reporter. When a stop or worker failure wins before execution, the operation marks that turn as awaiting reporting. The executor calls `Turn.holdPlaceUntilReporting` under its own gate. If the marker is still present, the executor installs that gate’s release action and counts one pending completion. This also covers a borrowed facade hiding the real executor.
+Each `MailSendOperation.Turn` uses a private `ReportHandoff` for one atomic exchange between the executor and the reporter. When `claimReport` retires a turn for the completion worker, it marks that turn as awaiting reporting. The executor calls `Turn.holdPlaceUntilReporting` under its own gate. If the marker is still present, the executor installs that gate’s release action and counts one pending completion. This also covers a borrowed facade hiding the real executor.
 
 If the reporter takes the action, it calls `reportingStarted` after leaving the operation monitor. If it arrives first, it clears the marker and the executor releases the place when the turn leaves. The gate never takes the operation monitor. The [send and retry specification](../../tools/mail-execution/README.md) explores both orders.
+
+### When the first completion worker cannot start
+
+Imagine cancelling a queued invoice. Its old executor task is now harmless, but the application
+still needs the cancellation result. Starting a thread can call back into the application and throw.
+If startup fails before the worker takes responsibility, losing that result would also leave the
+Mailer waiting for the invoice at shutdown.
+
+`completeUnstarted` puts the report in the completion worker's queue once. If starting the worker
+throws, it tries to start the same worker pool once more. Even when a second cancellation arrives
+during construction, only the reporting worker takes results. The cancellation caller and deadline
+worker never run the application observer.
+
+If both attempts fail, the queue keeps the report. A later caller posting another report can start
+the worker. A shutdown worker already waiting for the drain, or one that starts later, can help too.
+`awaitShutdown` listens for another failure before asking for a worker, since a competing launch may
+still fail. An idle Mailer has no periodic restart. Progress depends on another opportunity to start
+a worker and on the observer returning. [ADR 0016](../adr/0016-bounded-async-admission-and-shutdown.md#starting-the-completion-worker-after-cancellation)
+explains why the deadline worker stays out of this recovery path.
+
+[ReporterHandoff](../../tools/mail-execution/ReporterHandoff.tla) checks the two orders around shutdown.
+[ReporterStartupTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ReporterStartupTest.java)
+holds the observer open and checks the result, reporter thread, admission count and eventual drain.
 
 ## Race: a retry is cancelled before insertion
 
@@ -168,9 +191,41 @@ stateDiagram-v2
     FINISHED --> [*]: finishTurn releases or transfers the place
 ```
 
-`claimExit` can withdraw a pending turn when a worker has taken the wrapper but has yet to call `run`. That worker skips the task and `afterExecute` leaves the place alone. If `start` won, even an exception escaping the submitting thread’s handoff cannot return the place a second time. No turn monitor spans executor work, queue operations or entry into admission. [MailSendExecutorTest.aLateHandoffFailureCannotReturnTheRunningWorkersPlace](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendExecutorTest.java) holds the worker inside the task and throws on the submitting thread.
+The wrapper monitor covers only `start` and `claimExit`. Queue operations, the send itself and entry into admission
+all run outside it. A thread factory can still throw while a different worker picks up the buffered wrapper.
+
+| Where the worker paused | Who can retire the wrapper? | Who can decide the send? |
+| --- | --- | --- |
+| The JDK took it, before `Admitted.start` | The failed starter can win `claimExit(STARTUP_FAILED)` even if queue removal failed. A later `run` and `afterExecute` do nothing. | The initial caller can report failure. A retry already owes an asynchronous result. |
+| After `start`, before `Turn.readOperation` | Only the worker, in `afterExecute`. | A winning retirement detaches the operation. The worker then reads `null`. |
+| After reading a live operation, before `runTurn` checks `current` | Still the worker. | A winning retirement clears `current`. The worker skips the action even with its saved reference. |
+| After claiming `current` under the control monitor | Still the worker. | Running work checks for a stop. A late handoff failure cannot replace its decision or retire a successor. |
+
+[MailSendPeerStartupTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendPeerStartupTest.java)
+holds the first turn between wrapper start and logical claim.
+[MailSendExecutorTest.aLateHandoffFailureCannotReturnTheRunningWorkersPlace](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendExecutorTest.java)
+holds the worker inside the task. [MailSendRetryHandoffTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendRetryHandoffTest.java)
+also pauses a retry on each side of the volatile read.
+
+[WorkerHandoff](../../tools/mail-execution/WorkerHandoff.tla) supplies these physical steps to
+[SendRetry](../../tools/mail-execution/SendRetry.tla) on the first turn and each retry. Once the worker claims the
+send, the running turn records its exit obligation. Checking the change of owner matters even if the free count stays zero.
+The `handoff` entry in the [wait inventory](../../tools/mail-execution/wait-contracts.json) identifies the submitting thread
+and the workers it needs. Progress also assumes a started worker eventually runs again to return its place.
+[NoWorkerFairness](../../tools/mail-execution/SendRetry-NoWorkerFairness.cfg) drops that assumption so a stopped turn can keep its place indefinitely.
 
 ## When a worker cannot start
+
+On the initial submission, when startup failure wins the physical exit, `finishTurn(STARTUP_FAILED)` gives back the place before
+`finishRejectedAdmission` freezes the result on the caller. A stop in that gap can take priority over a
+library capacity failure. A thread factory’s own `RejectedExecutionException` after handoff survives as the
+original exception.
+
+A buffered task can instead lose its worker when the factory keeps returning `null`. The thread removing
+the task can arrange reporting before it reaches `leftExecutor`. A peer can even remove the task while
+the original caller is still inside `execute`. That call can return or throw while the peer still owes the
+place. A Mailer borrowing the executor can finish closing once its own work is complete. The executor
+remains responsible for the physical exit.
 
 A worker can also exit after an uncaught error while a second task is queued. The JDK normally replaces that worker. `MailSendExecutor.WorkerLoop` checks for stranded tasks after that attempt. On failure it uses the same restart and retirement rules as the original handoff. The current worker marker covers replacement, including a factory that calls back into the Mailer.
 
@@ -199,15 +254,48 @@ sequenceDiagram
     E-->>A: Original startup failure
 ```
 
-Only the thread that removes B's wrapper can retire it. A worker or cancellation may already own it. `MailSendOperation.Turn.workerUnavailable` uses the existing completion path, including the previous refusal on a retry. Checks and probes have their own futures. Neither the second caller nor the recovery thread runs the queued SMTP work. Application executors own their own guarantees about accepted tasks.
+The recovery thread can call `finishTurn(STRANDED)` only after it removes B's wrapper. It must still win
+`claimExit`. In a different ordering B's submission can still be inside `execute`. Its startup failure can win that
+decision between removal and the peer's exit claim. Conversely, a peer that already claimed exit still owes
+`leftExecutor` even if the original caller reports failure first.
+`MailSendOperation.Turn.workerUnavailable` uses the existing completion path, including the previous refusal on a retry.
+Checks and probes have their own futures. Neither the second caller nor the recovery thread runs the queued SMTP work.
+Application executors own their own guarantees about accepted tasks.
 
 [MailSubmissionOutcomeTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/MailSubmissionOutcomeTest.java) holds worker creation open in `aFailedWorkerStartCannotStrandAnAlreadyAcceptedSend`. It checks both successful replacement and an unavailable replacement, including queued connection checks and shutdown. `ownedWorkerStartsWithoutInheritingTheSubmittingApplicationsState` installs a throwing inheritance hook.
+
+## Who can start a connection check
+
+A borrowed executor can queue a probe, fail to create a worker and run the saved task on a later
+submission. For async `testConnection()` and both kinds of probe, `ConnectionCheck.claim()` takes
+the pending action and future out of the task in one step. Only the first caller gets them.
+
+Pickup also determines which thread must be free to run a diagnostic. For example, an
+executor can run a test immediately inside a settings getter. The future then carries
+the [same-thread refusal](../adr/0016-bounded-async-admission-and-shutdown.md#checks-during-route-capture).
+If a separate worker picks up the test, it checks its own circumstances. The getter
+must let go of the settings before waiting for that worker.
+
+| Who takes the action | What the caller can observe |
+| --- | --- |
+| Worker | The worker checks for cancellation and [Mailer shutdown](02-mailer-lifecycle.md#closing-while-a-connection-check-is-running). If admitted, it owns the exchange and cleanup. An executor exception after pickup cannot replace its result. |
+| Submitting thread after scheduling fails | Rejection yields a failed future with `MailSendRejectedException`. Other runtime failures keep their cause. Running the saved task later cannot request credentials or open a socket. |
+| Failed worker replacement | `workerUnavailable` fails the future. A later worker finds an empty task. |
+
+An `Error` from `execute` propagates on the submitting thread in either order. The task may already
+have run when the caller sees the error. [MailerPickupContractTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailerPickupContractTest.java)
+checks both orders, including what happens when unrelated work later starts a worker.
 
 ## Race: shutdown happens while a capacity waiter succeeds
 
 The Mailer counts work being scheduled so completion and observers remain safe during close. If closure wins, the initial wait fails with `EXECUTOR_SHUT_DOWN`. If a transfer wins, the Mailer drains that operation even if the JDK task has yet to start. A parked retry still belongs to the [Mailer lifetime](02-mailer-lifecycle.md#what-counts-as-active). It can compete for a new executor place during drain, even though it gave up its previous one.
 
 For example, one caller holds the only place and a second waits for a reservation. When shutdown revokes the first place, the second caller becomes ineligible immediately. A retry that returns before the waiting thread wakes can use the free worker. A live retry already in the FIFO keeps its turn.
+
+For example, hold the last reservation while an admitted retry waits. Start shutdown and
+let a newer retry ask for the place before the older one wakes up. The older retry still
+enters first. Checking only that the queue eventually empties would also pass if shutdown
+had dropped that retry altogether.
 
 A timed reservation can also win a place just before shutdown revokes it. If the scheduler then refuses its alarm, the caller gets `EXECUTOR_SHUT_DOWN` with the scheduler error attached as a suppressed exception. If the gate is still open, the caller sees the scheduler error directly and another caller can use the returned place. `MailSendAdmissionTest` checks both orders.
 

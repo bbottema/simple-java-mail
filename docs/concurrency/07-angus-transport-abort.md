@@ -42,6 +42,37 @@ Keep that recognized subtype: a generic SSL decorator can otherwise bypass Angus
 perform an early handshake or replace the returned socket. The socket-to-factory association is removed at the trust check and uses weak keys
 for failed handshakes. Run the original trust callback outside the bookkeeping monitor; a missing association must never authorize a socket.
 
+## Dedicated connection checks
+
+A check borrows the application's factory choice. It creates private SJM decorators for its own
+Session, keeping the original instance or lazy class lookup and a separate trust association for
+each socket. An ordinary send and another probe can use the same application factory concurrently.
+Only the inspection thread can report its own interruption. Detach its connector and thread on exit,
+including a failure during construction.
+
+Keep a stop visible between selection, creation, physical socket checks, wrapping and cleanup.
+If wrapping fails, the TLS decorator closes the underlying socket only when `autoClose` gives it
+ownership. If wrapping succeeds just as the check stops, dispose through the wrapper. Preserve
+the original exception and suppress any cleanup failure. Let required trust and hostname checks
+return their real decisions. Stop optional metadata collection between reads.
+
+The application factory's trusted-host callback is the last ownership handoff. If it returns
+false, Angus rejects the connection and closes it. If it throws before returning a verdict,
+the decorator disposes through the TLS wrapper outside the association lock. This includes
+implicit TLS, where the transport may have no socket reference yet. Observe before cleanup,
+preserve the original failure and suppress a distinct close error.
+
+With explicit socket-factory fallback, Angus can try a replacement socket on the same relay inside
+the current call. A [probe](02-mailer-lifecycle.md) stops at SJM's next handoff. A pending reply
+and required cleanup can still finish. This leaves the cancellation rules for sends unchanged.
+
+A malformed reply to MAIL FROM, RCPT TO or RSET can cause Angus to close the
+connection before the original read returns. Associate the cleanup reply with QUIT
+even in this nested call. Keep the earlier replies and leave an unanswered recipient
+unknown. Report a failed close on the connection report, or as an additional warning
+if setup already failed. When the selected protocol disables waiting for QUIT, the
+absence of that reply is expected.
+
 ## Physical connection state
 
 These states are **derived from `rawSocket` and `aborted`**, not an enum. A healthy, connected transport can carry many consecutive send attempts; abort is latched for the lifetime of this transport instance.

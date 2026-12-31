@@ -91,6 +91,23 @@ Disposal may run while the allocator finishes. The dependency is on both having 
 completion, regardless of which finishes first. [PoolCallbackJoin and PoolRetirement](../../tools/mail-execution/README.md#who-can-finish-a-pool-callback)
 exercise the two waits with separate controls.
 
+**What a successful drain means.** The pool has finished its disposal attempts. A provider can fail to close one
+connection, completing that connection's disposal future exceptionally, while the pool continues draining and eventually
+reports success. The Mailer and standalone batch executor both propagate a failure of the aggregate shutdown future.
+A Mailer returning an invalidated lease also waits for that connection's own result and preserves its failure.
+After a healthy return, the pool owns any later disposal.
+
+### When an available connection can expire
+
+[PoolSettings][settings] uses `idleAgeMs()` for idle expiry. The interval starts when a connection becomes available.
+On a healthy return, the generic pool resets the availability timestamp under the claim lock before another borrower
+can claim the connection. A long lease therefore gets the full idle interval on return. A separate creation-age limit
+can already have elapsed by then. Zero disables only the idle check.
+
+Maintenance checks the available list under the same lock. Either threshold can retire an available connection, even
+at core size. Neither interrupts a borrower or guarantees a particular close time. The allocator tries to replenish
+the core size in the background subject to the destination checks below.
+
 ### Background setup has its own prerequisites
 
 `DestinationConnectionObserver.isBackgroundConnectionAllowed()` combines recovery eligibility with the destination's ability to set up a connection independently. Refusal defers allocation before capacity reservation; it is not a failed SMTP attempt. A foreground claim remains available and starts its required resources normally.
@@ -104,6 +121,18 @@ The [authenticated SOCKS transport](../adr/0043-direct-authenticated-socks-socke
 Pool selection returns the selected Session, and `selectedOwner()` reads the Mailer owner from its Properties. If construction could replace that owner, a pooled send through the first Mailer could use the second Mailer's templates and validator. Each live Mailer therefore needs exclusive ownership of the Properties, even when two distinct Sessions share them.
 
 `MailerImpl.claimSessionOwnership()` runs before changing properties, installing the MIME converter, configuring a proxy or registering a pool. The check-and-claim is atomic under the actual Properties monitor. That monitor protects only token claim/removal and converter retirement; configuration, pool callbacks, waits and network work run outside it.
+
+A custom Properties implementation can call the builder again from `put` or `remove`.
+A Java monitor allows the same thread to re-enter. During the marker change, an identity
+set also protects the exact Properties object across Sessions. Only adding and removing
+the identity require the set lock. Application code runs outside that lock. An equal but
+independent set of Properties remains available.
+
+When a custom removal deletes the marker and then throws, try to restore it. If the
+restoration also throws, the owning class loader keeps a weak reference to the affected
+Properties. This also covers a different Session over the same object. Subsequent
+claims discard cleared references without invoking the application's equality or hash
+methods. No failed Mailer or Session has to stay reachable for this check.
 
 Normal shutdown removes only its own exact ownership token and converter. Failed construction restores any earlier converter entry before
 retiring only its token, so context restoration cannot be undone by a second unprime. Rejected construction cannot retire another owner's
@@ -128,6 +157,26 @@ restoring Sessions and aborting provisional registrations. Existing rules and co
 unresolved retirement keeps dependent reservations and ownership guards. Borrowed Mailers remain outside the construction attempt.
 
 Reuse one Mailer for concurrent sends, or create independent Sessions with independent Properties copied from the original SMTP settings. Successful completed shutdown permits reuse. [MailerSessionOwnershipTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailerSessionOwnershipTest.java) covers public sync/async sends, shared Properties, construction interleaving, rollback and draining shutdown. Website migration notes document the changed Session-sharing behavior.
+
+## Publishing a cluster member
+
+A standalone cluster key can run application code when a map compares it. If that
+code registers another Session on the same registry, it can change the physical pool
+while the outer call still has a private copy of the old membership. A sticky lookup
+and the load balancer would then disagree about which Sessions are available.
+
+Refuse a nested change or a new claim through that registry on the comparing thread.
+A separate registry remains usable. Compare the caller's key in the facade or engine,
+then use the cluster's private token in the standalone physical pool. The Mailer bridge
+still uses its configured UUID. Publish the bridge's first registration before emitting
+its startup warning, since a logging callback can register a Mailer too.
+
+A registering caller waits for the registry without holding the facade monitor. Once
+inside, check admission again. A key callback can therefore request shutdown without
+waiting for a registrar that needs the same registry. The normal
+[pool callback rules](02-mailer-lifecycle.md#closing-from-a-pool-callback) cover comparisons
+under the registry lock. They end before disconnected provider inspection or the
+application's operation on a healthy lease.
 
 ## Before a claim
 
@@ -187,6 +236,12 @@ observed before notifying the callback, even when notification throws. The pool 
 at handoff. The allocator closes a newly created transport, and the generic pool disposes a failed reuse.
 [ClaimSetup](../../tools/mail-execution/ClaimSetup.tla) covers these boundaries. The legacy claim methods retain
 their contracts. The release links below describe the published baseline.
+
+The controlled caller waits for disposal to settle. Another caller can sometimes borrow a different connection
+while the first one closes. For example, after an interrupted setup returns a transport to Generic Object Pool
+2.9.0, the pool can queue it for disposal and publish room before the close finishes. If cancellation makes
+the SMTP allocator close a new transport itself, the reservation can remain occupied through the close.
+Neither path permits reuse of the abandoned transport.
 
 After a miss, the sender [yields its preparation turn](09-sending-limits.md#when-the-last-connection-is-taken) and
 `ResourcePoolSelection.awaitCapacity` watches the original registration. It reads a change revision, inspects room and
@@ -340,6 +395,32 @@ stateDiagram-v2
 
 `PoolCallbackScope` marks only the dynamic extent of physical pool work on this thread. Ownership stays with the registration and lease. The socket-factory binding is [transport-specific](07-angus-transport-abort.md).
 
+### Checking while borrowing
+
+The [diagnostic guard](02-mailer-lifecycle.md#closing-while-a-connection-check-is-running)
+needs to know when this thread can return a pooled connection. A standalone batch operation,
+an attachment read during an ordinary pooled send and the gap between two emails in a retained
+batch can all run application code while a connection is on loan.
+
+[PoolLeaseScope](../../modules/core-module/src/main/java/org/simplejavamail/api/internal/batchsupport/PoolLeaseScope.java)
+keeps a count on the borrowing thread. `AcquiredMailTransport` increments it after a successful
+claim, before inspecting the lease. If the handoff fails, the count falls again after cleanup.
+Otherwise the first close decrements it after release or invalidation. `BatchTransportEngine` covers the
+same interval for a standalone operation. Each exit runs in a `finally` block, including failed
+cleanup. Requesting cancellation elsewhere does not return the connection on the borrower's behalf.
+
+During a batch switch the replacement and the previous connection can coexist. Returning either
+one still leaves the other on loan. Returning the last one removes the count. No Mailer or transport
+is stored on the thread. Dedicated connections leave it unchanged. Keep this count separate from
+`PoolCallbackScope` so borrowing a connection does not impose a physical pool worker's shutdown rules.
+
+The guard also checks `PoolCallbackScope` independently. Suppose the pool calls a socket
+factory to open the first connection. A health check takes the diagnostic lock and waits
+for the pool. With one place it needs the reserved place. With two it can reserve the
+second but still needs the allocator to finish opening the first. Calling a probe inside
+the factory would wait for that health check in both cases. Reject the nested request
+before taking a diagnostic lock, including during validation or disposal.
+
 ### Blocking points and lock order worth preserving
 
 The main lock sequence is **reserve under bookkeeping → unlock → prepare under allocator serialization → unlock → fence cancellation handlers → hand off under bookkeeping**. The handoff may briefly nest `claimLock → ClaimControl`; invalidation nests `claimLock → deallocateLock`. No provider send or close belongs inside those nested regions.
@@ -397,7 +478,7 @@ The deallocator may run concurrently with the original send unwinding; it can ne
 Removing an entry from engine tracking can precede physical disposal. A caller returning an invalidated lease
 still waits for acknowledgement. The worker settles independently requested completion views separately so
 a broken observer cannot strand other borrowers. Each observer must return without waiting on sibling views.
-A failure during final disposal of a retained connection belongs to the scope. It has no single email receipt.
+If the scope must close a dedicated connection or await an invalidated lease's disposal, a failure belongs to the scope. It has no single email receipt.
 An existing send or callback failure remains primary and carries the cleanup failure as suppressed.
 
 - Acquisition cancellation cannot revoke an already handed-off resource; lease cancellation is a separate generation-bound capability.
@@ -422,6 +503,7 @@ These links identify actual assertions, not a claim that every possible interlea
 | Same class — `aPoolSizeOneObserverCanSendAgainAfterTheCancelledLeaseIsDisposed()` | A failure observer synchronously sends another email with pool size one and obtains `ACCEPTED` before the original result completes. It exercises the completion/reuse ordering; it is not a standalone direct assertion on every disposal-stage transition. |
 | Same class — `cancellationAbortsThePooledAttemptAndTheNextLeaseHasFreshFacts()` | Blocks greeting, EHLO, AUTH, MAIL, RCPT, DATA and final response; checks exact observer failure/receipt identity, fresh subsequent recipient facts and harmless repeated/late cancellation. |
 | [BatchTransportExecutorTest][batch-tests] — `failedAsyncOperationsWakeAlreadyWaitingAttempts()` | Confirms the second caller has reached the upstream wait before the first fails; the waiter obtains a replacement transport for core sizes zero/one, sticky/non-sticky selection and connection/recipient failures. |
+| [PoolIdleExpiryTest](../../modules/batch-module/src/test/java/org/simplejavamail/internal/batchsupport/PoolIdleExpiryTest.java) | Holds a lease past the idle threshold, reuses the same connection, and checks that each healthy return restarts idle time. Separate cases cover creation-age retirement and asynchronous replacement at core size. |
 | [LifecycleDelegatingTransportImplTest][cleanup-tests] — `failedReleaseWaitsForInvalidatedDisposal()` / `failedInvalidationStillWaitsForDisposal()` | Latches the disposal wait after release or invalidation throws; the cleanup call remains pending until disposal settles. Healthy release does not wait for eventual disposal. |
 | Same class — `disposalFailureDoesNotReplaceReleaseFailure()` / `disposalFailureDoesNotReplaceInvalidationFailure()` / `abortFailureRetainsBothInvalidationAndDisposalFailures()` | Runtime exceptions and errors retain the first cleanup failure and suppress later failures. A separate regression guards against self-suppression. |
 | [SMTP 5.2.0 SmtpLeaseCancellationTest][lease-tests] — `aDelayedHandleFromAnOldLeaseCannotAbortTheNextBorrower()` / `releaseAndAbortRaceHasExactlyOneWinner()` | A latched stale handle cannot affect the next borrower; sixty release-versus-abort races have one terminal winner and the corresponding abort count. |

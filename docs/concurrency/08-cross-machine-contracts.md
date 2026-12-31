@@ -32,11 +32,33 @@ sequenceDiagram
     Gate-->>Peer: Granted if still free and first in line
 ```
 
-The [operation](01-send-operation.md) decides the terminal result once. Its `Turn` identifies this particular trip through the executor. The [admission gate](03-executor-admission.md#race-reporting-and-removal-finish-in-either-order) changes the count once both obligations have cleared. A callback can still be writing the result to storage. A turn that actually ran follows the worker-exit rule instead.
+The [operation](01-send-operation.md) decides the terminal result once. Its `Turn` identifies this particular trip through the executor. The [admission gate](03-executor-admission.md#race-reporting-and-removal-finish-in-either-order) changes the count once both obligations have cleared. A callback can still be writing the result to storage.
+
+The diagram applies when the completion worker owes a report for an admitted turn. To decide which rule applies,
+check who claimed the send and who claimed [physical exit](03-executor-admission.md#who-returns-one-physical-place).
+
+| Who finishes the send? | When can another caller take the place? |
+| --- | --- |
+| Initial caller after a failed handoff | At physical exit. The failed starter may return the place before reporting. A worker that already started or a peer that claimed exit may still hold it after reporting. |
+| Completion worker after a queued stop, a stranded task or a rejected retry | After both report pickup and physical exit. A worker that read the task but lost the logical claim can still owe that exit. |
+| Worker that claimed the logical turn | On worker exit, even if a future already carries the result. A parked retry competes again for a new place. |
+
+For example, pause a borrowed executor's worker before the logical claim. The borrowing Mailer can report
+cancellation, recover its [retry permit](11-mail-send-retries.md#when-a-worker-has-read-the-retry) and even
+finish its own shutdown. The supplier's last executor place stays occupied until the worker skips the action and exits.
 
 The distinction matters during backoff for an ordinary async send too. Once the previous worker has exited, the logical send still exists and its place is available again. A separate [retry ticket](11-mail-send-retries.md) limits parked work. A timer from an earlier wait cannot start a later turn.
 
 Compare [reporter first](../../modules/simple-java-mail/src/test/resources/mail-execution/execution-finished-before-pickup.json) and [executor first](../../modules/simple-java-mail/src/test/resources/mail-execution/execution-removal.json). [RetryWorkerJoin](../../tools/mail-execution/RetryWorkerJoin.tla) checks the send and admission counts together. The [startup replay](../../modules/simple-java-mail/src/test/resources/mail-execution/join-retry-startup.json) holds reporting open and actually tries to reserve both places. Checking only the final SMTP receipt or the final free count would miss an early release.
+
+## From a daemon command to a Mailer
+
+The [CLI daemon](16-cli-daemon.md) admits a command before it borrows a Mailer. A duplicate request can occupy
+another reply slot without running another command. The command uses the synchronous Mailer view, so a temporary
+SMTP refusal can lead to another [submission attempt](11-mail-send-retries.md) on the same command thread.
+Disconnecting a client leaves the command and its lease alone.
+[DaemonShutdownRelayTest](../../modules/cli-module/src/test/java/org/simplejavamail/internal/clisupport/daemon/DaemonShutdownRelayTest.java)
+counts observers, commands and SMTP submissions separately.
 
 ## From a queue signal to one send
 
@@ -55,6 +77,8 @@ Use the decision owner to follow an interrupted handoff. Each row has its own wi
 | A retained batch reconsiders a cluster | Keep the original members, choose again with current room and permissions, and stop on a newly prohibited failure. | `ConnectionFailoverTest.retainedBatchRechecksBothRoomAndPermissionAcrossTheOriginalCluster` |
 | Pool lookup failed before the handler entered | The [handler’s demand](15-capacity-listeners.md#what-can-wake-a-handler) waits for a new pool observation, a resume after pause or an application wake. | `CapacityListenerModelTest.poolRecoveryRestartsAnUnreadOutboxAfterTheFinalCheckFails` |
 | Thread creation fails after retry admission | The retry retains its place until both worker withdrawal and reporting pickup. While the completion worker is blocked, another caller can reserve only the remaining place. | `RetryWorkerJoinTest` · `join-retry-startup` |
+| The reporter finishes first | A completed result can coexist with a charged worker place and no pending reports. The other caller gets that place when the executor acknowledges exit. | `MailSendReportFirstTest` · `completionPrecedesExecutorRetirement` |
+| A peer starts the physical task while the original factory throws | The caller can still report failure before the worker claims the logical send. The worker skips the body and returns the place once. | `MailSendPeerStartupTest` · `wrapperStartedBeforeThrowButCallerClaimsFailure` |
 | Handoff threw after the worker started | The [physical turn](03-executor-admission.md#who-returns-one-physical-place) stays with the worker until it exits. | `MailSendExecutorTest.aLateHandoffFailureCannotReturnTheRunningWorkersPlace` |
 | No worker could start after admission | The [executor](03-executor-admission.md#when-a-worker-cannot-start) must win removal before retiring a queued turn. The operation chooses one terminal report. | `MailSubmissionOutcomeTest.aFailedWorkerStartCannotStrandAnAlreadyAcceptedSend` |
 | A participant closes during recovery | The [retained route](10-connection-failover.md#retained-scopes-and-shutdown) keeps every admitted owner through recheck and disposal. | `ConnectionFailoverTest.eachAdmittedParticipantDrainsTheRestOfTheRetainedBatch` |
@@ -182,7 +206,8 @@ These are roles, not a promise of a particular thread name. A custom executor ma
 | Inline terminal observation | The terminal-path thread above | Slow callbacks delay their result and can delay subsequent callbacks on the single queued-completion worker. |
 | Offloaded observation | Application executor | Mailer waits for handoff, not separately scheduled application processing. |
 | Non-async future continuations | A thread completing the future, or the attaching caller if already complete | Offloading observers does not also offload these continuations. |
-| Graceful resource shutdown | Dedicated shutdown thread | Waits for owned executor/operation drain, then closes pools. |
+| Shutdown launch | First caller of `closeAsync()` for this attempt | Seals admission, publishes the attempt and releases the monitor before copying Session settings and starting cleanup. |
+| Graceful resource shutdown | Dedicated shutdown thread | Waits for active work and owned executor termination, closes pools and owned failover Mailers, then waits for live settings copies before releasing the Session. |
 
 The deadline scheduler therefore does not have to run a slow terminal observer to signal a different operation's timeout. This is not an absolute real-time guarantee: stop actions themselves execute synchronously and may take time. Nor does it make all queued cancellations complete concurrently: their terminal paths share one completion worker per Mailer.
 
@@ -220,12 +245,17 @@ One short decision assigns each send turn or retry ticket. Registration fences p
 | SMTP result → observer | Capture provider facts, leave provider work, finish resource disposition, then construct/dispatch ordinary-send outcome. | Prevent stale facts and reentrant pool-size-one sends from sharing the old lease. |
 | Terminal notification → owner decrement | Control cleanup and notification happen before `finished()` acquires the owner monitor. | Inline observer and synchronous completion continuations remain part of tracked work. |
 | Owner drain → internal drain future | Claim cleanup once under the owner monitor. Release it before shutting down internal workers and completing `drained`. | A continuation can inspect the Mailer without holding the decision lock. |
+| Shutdown → Session retirement | [Register a live reader](02-mailer-lifecycle.md#copying-session-settings-during-shutdown) before copying properties. Freeze settings outside the admission and preparation monitors. | A property callback can join shutdown and return. A new Session owner cannot change the old Mailer's rehearsal settings. |
+| Executor → connection check | [Claim the pending check](03-executor-admission.md#who-can-start-a-connection-check) once, then check admission at execution. | Even a task retained by the executor loses access to the Mailer when scheduling failure wins. |
+| Settings access → diagnostic check | [Refuse nested checks](02-mailer-lifecycle.md#closing-while-a-connection-check-is-running) on the same thread during route capture and live preparation copies, including previews and shutdown. | An inner failure preserves the outer restriction. Once the outer reader returns, a validator can start its own check. |
+| Probe → next relay | [Remember interruption](10-connection-failover.md#inspecting-routes) across settings reads, [proxy requests](14-authenticated-socks-bridge.md#setup-and-closure) and nested provider cleanup. Recheck the next path and keep every captured finding. | A skipped relay prevents overall success. An unrelated member closing leaves the next check eligible. |
 
 The following arrows **do** mean acquiring the destination while still holding the source lock. They show selected nested paths observed in the SJM/control and upstream-pool code, not every lock in the process. Upstream names and versions are detailed on [page 06](06-pool-claims-and-leases.md).
 
 ```mermaid
 flowchart TD
-    Mailer["Mailer monitor"] --> Owner["Operations monitor"]
+    Check["Destination check lock"] --> Owner["Operations monitor"]
+    Owner --> Waits["Shared worker close waits"]
     Claim["Generic claimLock"] --> ClaimControl["Upstream ClaimControl monitor"]
     Claim --> Dispose["Generic deallocateLock"]
     Selection["Cluster selectionLock"] --> Registry["Pool registryLock"]
@@ -265,7 +295,7 @@ The public [MailSend](../../modules/core-module/src/main/java/org/simplejavamail
 - A running non-cooperative data source may not return immediately after cancellation. Socket abort prevents further useful SMTP progress but cannot forcibly make arbitrary application code return. Completion waits for real execution/cleanup, not an invented early result.
 - An inline observer can block its own send's result indefinitely. A completion continuation can do the same to owner retirement, even with observer offloading enabled.
 - An inline observer after an ordinary single send can perform a **synchronous** reentrant send using the returned pool-size-one lease. An observer inside a failover-enabled simple batch runs while its scope still retains the lease; a nested send needing that same exhausted pool cannot proceed. A pinned callback has the same capacity constraint. Separately, an observer that queues more work to a saturated executor and waits for it can create an application-level dependency cycle.
-- `Mailer.close()` checks the current operation, privately owned Mailers and workers, and competing close calls on the same built-in executor. The [shared-worker model](../../tools/mail-execution/SharedClose.tla) exercises repeated calls, simultaneous waits and interruption. Joining `closeAsync()` inside a callback bypasses the guard. Use an independent thread for waits involving custom executors, indirect retries or application locks.
+- `Mailer.close()` checks the current operation, privately owned Mailers and workers, and competing close calls on the same built-in executor. The [shared-worker model](../../tools/mail-execution/SharedClose.tla) exercises repeated calls, simultaneous waits and interruption. The [worker wait graph](../../tools/mail-execution/WorkerWaitGraph.tla) tracks nested synchronous callers, live participants and parked turns that depend on the same executor. Joining `closeAsync()` inside a callback bypasses the guard. Use an independent thread for waits involving opaque executors, retries across separate executors or application locks.
 - Provider-neutral receipts and cooperative stop checks do not imply provider-neutral physical abort. For actual sending, total deadlines require a supported lifecycle adapter; an unsupported caller-owned Session or `CustomMailer` is rejected for a configured total timeout before sending. Logging-only mode is exempt. See page 07 for supported Angus wiring and limitations.
 
 For [closure from an inline observer](02-mailer-lifecycle.md#closing-another-mailer-from-an-observer), follow the wait through the earlier operation as well as the current one. The [shared model](../../tools/mail-execution/ExecutionDependencies.tla) checks the observer's return even when unrelated activity can continue indefinitely. Its [wait inventory](../../tools/mail-execution/wait-contracts.json) records the release paths and assumptions for that example.
@@ -305,8 +335,14 @@ acquired connection, and the provider can accept an email before its deadline ab
 The [lease pickup check](../../tools/mail-execution/LeasePickup.tla) keeps the send result, outstanding
 tracking and the next borrow separate. See [the pinned example](06-pool-claims-and-leases.md#a-late-deadline-on-a-pinned-email).
 
-An adapter or Jakarta transport can exit with a checked exception outside its declared contract.
-At provider entry, the previous refusal has already lost its authority. Both public result views settle
+Suppose a relay temporarily refuses an email. On the next attempt the adapter throws a checked exception
+while SJM is asking which features it supports. The caller still needs the original refusal. A support check
+cannot replace the last answer from the relay. The same applies if preparing cancellation for the new
+connection fails. Dispose of the transport and release the unused allowance before settling the send.
+See [adapter discovery](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/CheckedProviderExitTest.java)
+and [cancellation setup](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/CheckedLifecycleAdapterTest.java).
+
+Once the provider starts a new submission, the previous refusal has lost its authority. Both public result views settle
 with the same submission failure, subject to normal stop precedence. A missing receipt gives no permission
 to replay. Retire the unsafe connection even if the application catches the error in a pinned callback.
 Check the [provider boundary tests](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/failover/FailoverProviderContractTest.java)

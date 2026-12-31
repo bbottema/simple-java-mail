@@ -29,13 +29,21 @@ A simple batch uses one operation, opens its iterable during execution and repor
 
 A composed Email can be shared by several sends. `InternalEmail.messageIdentity()` captures the ID and its inspection under the same short lock that publishes a generated ID. Copying projects headers with that captured ID. Governance resolves it once and restores only the matching inspection. No lock covers template resolution, copying content or updating a different Email. An application needing an individual result should read that attempt's outcome. The original draft can receive a later ID.
 
-A [held place](03-executor-admission.md) has no email, send control, observer attempt or SMTP identity. `AdmissionGrant.sendMail` rejoins `MailerImpl.sendMailAsynchronously` with that place. `begin` keeps the lifecycle alive while `schedule` attempts the transfer. Rejection before execution follows the same once-only observer and completion path. Once transferred, the place is charged to that turn. If cancellation or worker loss retires it before execution, [executor exit and report pickup](03-executor-admission.md#race-reporting-and-removal-finish-in-either-order) can arrive in either order. The second acknowledgement frees the place. A follow-up retry requests a fresh place for the same operation.
+Serialization takes the same snapshot. `Email.writeMessageState` takes just the two references under
+the identity lock. It releases the lock before writing the object graph, which can read borrowed
+attachments or invoke application code. If you add a persistent field to `Email`, include it in
+`writeMessageState` and check [field coverage](../../modules/simple-java-mail/src/test/java/org/simplejavamail/email/internal/EmailSerializationFieldCoverageTest.java).
+The lock protects one Email, so a stream containing several Emails has no common snapshot time.
+
+A [held place](03-executor-admission.md) has no email, send control, observer attempt or SMTP identity. `AdmissionGrant.sendMail` rejoins `MailerImpl.sendMailAsynchronously` with that place. `begin` keeps the lifecycle alive while `schedule` attempts the transfer. Rejection before execution follows the same once-only observer and completion path. Once transferred, the place is charged to that turn. If the operation retires it for the completion worker, [executor exit and report pickup](03-executor-admission.md#race-reporting-and-removal-finish-in-either-order) can arrive in either order. The second acknowledgement frees the place. A follow-up retry requests a fresh place for the same operation.
 
 ## States and transitions
 
 The seven states belong to one logical operation. The operation and its stop control share a decision monitor. A `Turn` identifies one handoff, and a `Ticket` identifies one retry wait. Returning to the same state does not reinstate an old task. [ADR 0047](../adr/0047-predictable-mail-execution.md) describes the ownership rules.
 
-An admitted initial turn and a retry being handed to the executor both use `PENDING_TURN`. The turn records whether it is resuming so the executor and the rejection handler can apply the retry rules. `COMPLETING` starts as soon as one path claims the terminal result. The executor and the completion worker still acknowledge their parts separately.
+Suppose cancellation arrives while a thread factory is still creating the first worker. The operation stays in `ADMITTING`. Cancellation records the request, but cannot yet tell who will finish the send. If the executor returns with the turn still current, the caller publishes `PENDING_TURN` and rechecks the stop. A worker can already have taken the wrapper at that point. Only a logical claim under the control monitor lets it enter `RUNNING`.
+
+A retry already owns a logical operation. It enters `PENDING_TURN` **before** calling the executor. The turn records whether it is resuming so a failure can preserve the earlier refusal. Once a path claims the result, `COMPLETING` covers reporting and completion. The [physical executor place](03-executor-admission.md#who-returns-one-physical-place) can still have a different owner.
 
 ```mermaid
 stateDiagram-v2
@@ -43,9 +51,9 @@ stateDiagram-v2
     CREATED --> ADMITTING: schedule publishes work
     CREATED --> RUNNING: executeSync
     ADMITTING --> PENDING_TURN: execute returns with the turn still current
-    ADMITTING --> RUNNING: worker takes the turn before execute returns
-    ADMITTING --> COMPLETING: initial refusal or failed worker startup
-    PENDING_TURN --> RUNNING: worker takes the matching turn
+    ADMITTING --> RUNNING: worker claims the turn before pending publication
+    ADMITTING --> COMPLETING: caller rejects or a stranded turn is retired
+    PENDING_TURN --> RUNNING: worker claims the matching turn
     PENDING_TURN --> COMPLETING: stop or handoff failure wins
     RUNNING --> WAITING_FOR_RETRY: safely refused, resources released, ticket reserved
     WAITING_FOR_RETRY --> PENDING_TURN: place returned, delay elapsed, matching ticket claimed
@@ -63,8 +71,9 @@ stateDiagram-v2
 | --- | --- | --- |
 | `schedule(action, place, attempt)` | Writes `work`, sets `ADMITTING`, checks stop and calls the executor through ordinary admission or a reserved transfer. Only a winning refusal can set the initial admission reason on the attempt. | Submitting caller, possibly waiting for admission |
 | Executor enters `runTurn()` | Only the current `Turn` can move from `ADMITTING` or `PENDING_TURN` to `RUNNING` and execute work. | Executor thread; a caller-owned direct executor may use the submitting thread. |
-| Executor returns without starting | Move the current turn from `ADMITTING` to `PENDING_TURN` and recheck cancellation. | Submitting caller. |
+| Executor returns with the turn still current | Move the current turn from `ADMITTING` to `PENDING_TURN` and recheck cancellation. | Submitting caller. |
 | Admission throws | Check turn identity and freeze the failure under the control monitor. Only the current `ADMITTING` turn can take responsibility for reporting. | Submitting caller. |
+| An accepted task loses its worker | `workerUnavailable` can claim a matching turn even before `execute` returns. A late return or throw must leave the result intact. | The thread retiring the task claims the result. The completion worker reports it. |
 | `executeSync(action)` | Directly sets `RUNNING`; these internal entry points are not a reusable concurrent API. | Calling thread. |
 | Preparation fails | Running work takes the ordinary exceptional completion path; no message submission has begun. | Executing thread. |
 | Cancellation/deadline signal | `retireQueuedOperation` claims a pending turn or a waiting retry; running work unwinds on its owning execution. | Cancellation caller, deadline watcher, or caller observing expiry. |
@@ -72,6 +81,10 @@ stateDiagram-v2
 | Running work finishes or throws | `finishRunningTurn` moves the operation to `COMPLETING` so that execution owns terminal reporting. | Executing thread. |
 | Retire unstarted work | Claim `COMPLETING`, drop the action, withdraw the retry timer and attempt queue removal. Freeze any resumption failure here. | Stop caller, retry dispatcher or thread that removed a [stranded turn](03-executor-admission.md#when-a-worker-cannot-start) |
 | Report unstarted work | Acknowledge reporting on the retired turn, then release the retry permit before notifying the caller. | Private completion worker |
+
+The report belongs to the operation even if the first reporting thread fails to start.
+[Follow the pending result](03-executor-admission.md#when-the-first-completion-worker-cannot-start)
+through a second launch attempt, another cancellation and shutdown.
 
 A stop during `CREATED` or `ADMITTING` is retained by the [control](04-stop-and-deadline-control.md). It does not race the scheduler into two completions. A worker checks the control before entering the supplied action; the submitting caller checks it again after publishing `PENDING_TURN`.
 
@@ -116,7 +129,15 @@ sequenceDiagram
     W->>W: finish result or failure
 ```
 
-This is why `ADMITTING` cannot be collapsed into “not yet running.” An executor can consume work before `execute()` returns, including before the caller obtains its public handle.
+The same worker can finish, or even park a retry, before the first `execute()` returns. A late exception from that call cannot claim a different turn.
+[MailSendInitialHandoffTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendInitialHandoffTest.java)
+checks both a stop during the first handoff and a completed retry followed by an exception from the initial executor call.
+
+Now pause the worker one step earlier. `Turn.readOperation` has read a live reference. The original factory throws and
+`finishRejectedAdmission` wins the control monitor. It clears `current` and reports the failure on the caller.
+When the worker enters `runTurn`, the identity check fails even though the reference it read was valid.
+The [started wrapper](03-executor-admission.md#who-returns-one-physical-place) still has to leave the executor.
+On a [resumed turn](11-mail-send-retries.md#when-a-worker-has-read-the-retry), cancellation or a deadline can win that same interval.
 
 ## Race: cancelling work that has not started
 

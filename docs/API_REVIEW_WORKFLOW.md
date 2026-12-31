@@ -118,6 +118,10 @@ Keep migration notes limited to changes affecting released supported callers. In
 
 The subagent reports its changed files, implemented contract, actual checks and results, documentation/migration updates, limitations and unresolved questions. The lead agent then reviews the actual combined diff and evidence against the issue, approved design and ADRs. A subagent's completion message alone is not acceptance.
 
+For production Java changes, compare the [advisory report](DEVELOPMENT.md#reviewing-production-java-changes)
+with the combined diff. Account for new or removed paths that the original review missed, especially
+when the caller and the code that releases a resource changed in separate batches.
+
 Check that the repair closes the reported gap without changing an unapproved contract, and that meaningful boundary cases have coverage. Review the relevant configuration/lock, copying/serialization, ownership, lazy-content, execution and failure paths. Apply the checks that fit the change and complete required verification; avoid repeatedly rerunning already sufficient checks without new evidence.
 
 Review the documentation matrix as well as production code. Confirm that issue examples, website docs, Journal and case-study snippets use the final API, and that the OpenRewrite plan agrees with the implementation and released compatibility boundary. Use an independent reviewer when helpful, while retaining lead-agent accountability.

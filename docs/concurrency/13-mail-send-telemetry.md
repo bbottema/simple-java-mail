@@ -69,7 +69,9 @@ Async retry waiting closes the work scope between turns; it is not a new logical
 succeeds. An accepted child remains accepted if later ordinary cleanup fails; the logical parent reports failure without changing the receipt.
 Loss of the final SMTP reply remains unknown acceptance and does not authorize replay.
 
-When a provider throws, use the receipt it supplied for that invocation on the child span. End the invocation’s timing at the failure, before deciding whether to retry. An adapter lookup creates no child. A `CustomMailer` callback has its own child but cannot supply another email’s status through a nested exception.
+Suppose the first attempt gets a temporary refusal and the next call throws a Jakarta Mail
+exception with partial acceptance. Give the second child span the same recipient evidence
+as the result observer. When a provider throws, use the receipt it supplied for that invocation on the child span. End the invocation’s timing at the failure, before deciding whether to retry. An adapter lookup creates no child. A `CustomMailer` callback has its own child but cannot supply another email’s status through a nested exception.
 
 Batch API entry captures its application context before executor handoff. Each reached email starts from that context, not the preceding email's
 span. Shared connection setup and final teardown remain outside per-email spans/measurements. Open-connection callbacks keep their existing

@@ -76,6 +76,70 @@ The Java 11 lane also excludes the coverage aggregator because it depends on the
 
 When changing builder signatures or CLI help, also follow [Generated CLI Metadata](#generated-cli-metadata).
 
+### Reviewing production Java changes
+
+Before handing over a Java change, compare the combined implementation with its last reviewed
+baseline. A new helper can affect mail execution even when the Mailer itself has no diff.
+[ADR 0047](adr/0047-predictable-mail-execution.md#discover-changes-outside-the-wait-inventory)
+calls for a short advisory report. Use it to choose what to examine and test.
+
+Start with all production Java paths, including alternate source roots such as `java9`.
+Use `HEAD` only if it is the reviewed starting point. For a branch with unreviewed commits,
+set `$baseline` to the last reviewed commit. If the starting tree was already dirty, compare
+with its saved starting state as well and separate concurrent edits from your work.
+
+Run the [review tool](../tools/mail-execution/review_java.py) from the repository root with
+Python 3.10 or later and JDK 17 on the path. For example, with a reviewed `HEAD` and a saved
+copy of the dirty tree containing `modules/`, run both comparisons.
+
+```powershell
+$baseline = 'HEAD'
+python -B tools/mail-execution/review_java.py --revision $baseline
+python -B tools/mail-execution/review_java.py --baseline-tree '../saved starting tree'
+```
+
+Each command prints a temporary `REVIEW.md` path. A complete comparison exits zero even with
+findings. Exit 1 means incomplete. Check the errors, inspect affected paths manually and repeat
+after the inputs stabilize. The tool compares exact bytes under `modules/*/src/main/` except
+`core-test-module`, parses changed Java files without compiling the project and checks the
+inputs again. Use the optional diff that ignores CRLF to read edits mixed with line-ending changes.
+
+Start with registered and unmatched paths. The current wait inventory suggests tests for known
+owners. Give new helpers the same review. Inspect raw-only changes too, since the JDK's
+declaration rendering can omit comments or normalize syntax. Unchanged sources can still contain
+gaps. The report neither updates the inventory nor proves a change safe.
+
+For a manual Git comparison against the same reviewed revision, run
+
+```powershell
+$production = @(':(glob)modules/*/src/main/**/*.java', ':(exclude,glob)modules/core-test-module/**')
+git diff --name-status --no-renames $baseline -- $production
+git ls-files --others -- $production
+git diff --function-context --no-renames $baseline -- $production
+```
+
+The first command lists tracked changes, including staged edits. The second catches new files
+that the diff omits. Inspect those files in full. A move appears as a removal and an addition.
+
+1. **Identify changed declarations.** Compare both versions with the same JDK's Java parser
+   when available. Keep the raw diff alongside the parsed changes. Include method bodies,
+   fields, initializer order, lambdas and nested types. Git's function context is approximate.
+   If a parser is unavailable or misses a file, inspect the source directly and say which paths
+   needed manual review. Keep documentation changes visible, especially where Javadoc feeds CLI help.
+2. **Trace the effect.** For each relevant change, name the caller and the owner of the decision.
+   Check whether a wait, callback or transfer can now intervene before work starts or a resource
+   returns. Include unregistered paths and follow unchanged code on either side. Check generated
+   code, service registrations and changed dependency artifacts separately when they affect that path.
+3. **Record the conclusion in the existing review.** Group related edits. Briefly explain why an
+   existing guarantee still holds, or name the changed assumption and the model, Java regression
+   or provider check that demonstrates the outcome. Use the [wait review](../tools/mail-execution/README.md#reviewing-java-waits)
+   before refreshing any affected digest. Recheck the report if the combined sources change.
+
+For example, moving a permission check above an existing wait changes no lock declarations.
+A reviewer should arrange for permission to expire during the wait and check that work stays
+stopped. Extracting a helper that preserves the same order may need only a short explanation.
+Keep generated reports temporary. An advisory finding alone adds no build or approval gate.
+
 ### Authenticated SOCKS checks
 
 Use the normal 10.0.0 dependency configuration. The authenticated SOCKS integration checks exercise the actual Angus transport hook, physical cancellation, foreground-only setup and credential failure handling.
@@ -207,7 +271,20 @@ Ordinary commands and help run locally. `-d`, bare `--daemon`, and `--daemon=acq
 
 Check changed commands through both one-shot and daemon routes. Each request owns its working directory and output streams; relative-file conversion must use that context rather than process-wide `user.dir`. A daemon request leases its retained Mailer through command execution and reporting; finishing a request does not close that Mailer.
 
-For connection diagnostics, `probe` calls the synchronous view and prints its report to request-owned stdout. `--authenticate` is an invocation choice, not a generated builder setting or part of a retained Mailer profile. Exit codes are 0 for success, 3 for a failed/unsupported report, and 2 for invalid arguments. The dedicated probe connection closes before the report returns. The [probe integration tests](../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/SmtpConnectionProbeTest.java), [loopback demo](../modules/simple-java-mail/src/test/java/demo/SmtpConnectionProbeDemoApp.java), and [ADR 0020](adr/0020-dedicated-smtp-connection-diagnostics.md) describe that separate path.
+For diagnostics, `probe` and `probe-recipients` use `mailer.sync().probe()` and print their reports to request-owned stdout.
+Keep `--authenticate`, `--all-routes` and the sample’s `--sender` and repeated `--recipient` arguments on the request. They never enter a retained Mailer profile. Exit codes are 0 for success, 3 for a failed/unsupported report, and 2 for invalid arguments. The probe attempts to close its dedicated connection before returning. If closing fails, the report records the problem even when it cannot confirm the socket was released. The [probe integration tests](../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/SmtpConnectionProbeTest.java), [loopback demo](../modules/simple-java-mail/src/test/java/demo/SmtpConnectionProbeDemoApp.java), and [ADR 0020](adr/0020-dedicated-smtp-connection-diagnostics.md) describe that separate path.
+
+For changes to admission, duplicate requests, cached Mailers or shutdown, run the
+[combined replay and boundary checks](TESTING.md#replay-capacity-scenarios). Start with a client
+that loses its reply. The [daemon guide](concurrency/16-cli-daemon.md) follows the command from its
+first registration to the last owner of the instance lock. The loopback relay counts SMTP submissions
+separately from command executions.
+
+Use the `parallel-cli-tests` profile so `DaemonControlSaturationProcessTest` and
+`DaemonBoundedShutdownProcessTest` run in the separate `cli-process-pressure` execution. They use
+isolated instances and actual child processes. Allow for the real 30-second application grace period
+within a 60-second total budget. Check exit status, channel closure and whether the same instance
+can start again. Record any platform-specific skips alongside the forced TCP results.
 
 ## TLS interception during local tests
 

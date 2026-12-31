@@ -94,7 +94,14 @@ only setup categories; submission scopes accept envelope/content observations. N
 
 Cancellation revokes reporting via the existing control registration without acquiring the transport monitor. The execution's finally block closes
 the optional provider registration. Managed Angus detachment uses compare-and-set on the registered sink identity: an old cleanup cannot detach a newer
-binding. No provider hook is called while holding the recorder monitor. SPI registration/cleanup RuntimeExceptions do not become connection failures.
+binding. No provider hook is called while holding the recorder monitor.
+
+If an adapter cannot attach a progress listener, the connection can still succeed. Keep the
+connection result even if the adapter fails while removing the listener, or throws an exception
+outside its declared contract. Cancellation has a different role. A failure to install a required
+abort action stops setup before submission. Neither failure is evidence that the relay is down.
+[These checks](../../modules/core-module/src/test/java/org/simplejavamail/internal/util/MailTransportLifecycleResolverTest.java)
+also cover a second adapter failing after the first has registered.
 
 ```mermaid
 sequenceDiagram
@@ -117,6 +124,11 @@ sequenceDiagram
 `MailSendAttempt.complete` attempts to publish `FINISHED` once, then follows the established result notification/completion contract. Result delivery and progress
 delivery use different mechanisms. A callback already in flight can report PREPARING after the application has received the final result. Consumers
 must keep terminal state by observation ID and ignore subsequent progress; FINISHED itself says nothing about success or acceptance.
+
+A callback failure can itself trigger a second failure in the logging backend.
+The dispatcher must acknowledge the current callback and remain available for the
+next notification. The same rule protects the other result handlers and completion
+when a result observer throws.
 
 If taking a progress snapshot fails, the recorder drops its targets and stops publishing for that email. Send execution continues. The attempt reports the missing detail after leaving the progress monitor, once per kind per Mailer. `MailSendAttemptDiagnosticsTest` injects a failing progress clock and verifies that the accepted receipt still reaches the job owner.
 

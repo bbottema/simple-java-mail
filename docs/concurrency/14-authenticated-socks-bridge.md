@@ -9,29 +9,73 @@ Authenticated SOCKS uses the optional client module through Angus's independent 
 | Angus transport factory decorator | Retain the selected application factory, create an unconnected plain socket and capture its physical handle before proxy setup. |
 | `SocksSocket` | Wrap that physical socket, retain per-connection proxy credentials, authenticate and issue CONNECT using one cumulative connection budget. |
 | Angus transport | Apply native read/write timeout handling, TLS and SMTP to the resulting destination socket. |
-| Managed connection or probe tracker | Close its exact physical handle for supported abort and failed setup; a dedicated probe has fresh state. |
+| Managed send | Retain the physical socket before wrapping so a supported abort can reach it during setup. |
+| Dedicated probe | Give the fresh facade access to the inspection's stop record and track it only after successful wrapping. |
 | Pool lease or retained scope | Keep the physical transport alive until release or disposal, using the existing registration and lease fences. |
 
 Authenticated destinations keep foreground-only acquisition. Building a Mailer, inspecting choices or constructing a socket provider does not resolve names, connect, invoke application socket factories or start networking workers. Healthy pooled transports remain reusable. Removing the bridge does not enable background authenticated connection creation.
 
 ## Setup and closure
 
+A [probe](02-mailer-lifecycle.md#closing-while-a-connection-check-is-running) borrows the same
+interruption record through `AuthenticatedSocksSocketProvider.ProbeControl`. Check before the
+physical connection and each new request. An application socket can clear the thread flag on the
+very next call, even between two reads of a single reply. Observe on both sides of those calls
+and before failure cleanup. A request already written can finish flushing and receiving its reply.
+A stop during login still prevents CONNECT. A stop during CONNECT can arrive after the remote
+socket opened. Keep genuine refusals and close through the facade. No probe callback runs inside
+the state monitor.
+
 ```mermaid
 sequenceDiagram
     participant Angus as Angus connect worker
     participant Factory as Transport factory
-    participant Owner as Physical owner
+    participant Owner as Send or probe
+    participant Socket as SOCKS socket
     participant Proxy as Remote SOCKS proxy
-    Angus->>Factory: Create plain unconnected socket
-    Factory->>Owner: Publish exact physical handle
-    Factory-->>Angus: Return SOCKS socket facade
-    Angus->>Proxy: TCP connect, select method, authenticate, CONNECT
-    Note over Angus,Proxy: One remaining connect budget across setup
-    Angus->>Angus: Restore ordinary read timeout, apply TLS and SMTP
-    Owner->>Proxy: Close captured physical socket on supported stop
+    Angus->>Factory: Create a plain unconnected socket
+    opt Ordinary send
+        Factory->>Owner: Track the physical socket for cancellation
+    end
+    Factory->>Socket: Wrap the physical socket
+    opt Dedicated probe
+        Factory->>Owner: Track the facade with this probe's stop record
+    end
+    Factory-->>Angus: Return the facade
+    Angus->>Socket: Connect
+    Socket->>Proxy: Open TCP and select a method
+    opt Proxy requires login
+        Socket->>Proxy: Authenticate
+        Proxy-->>Socket: Login reply
+    end
+    alt Probe stopped before CONNECT
+        Socket->>Socket: Close the owned socket
+        Socket-->>Angus: Stop setup
+    else Still eligible
+        Socket->>Proxy: CONNECT
+        Proxy-->>Socket: Tunnel reply
+        Socket-->>Angus: Restore read timeout and return
+        Angus->>Angus: Continue with TLS and SMTP as configured
+    end
+    Note over Socket,Proxy: One remaining setup budget across all requests
 ```
 
-The socket facade's state monitor protects connection admission, destination publication and the closed flag. It never spans blocking network I/O or physical close. A racing close marks the facade closed before disposing its physical socket; a late successful handshake cannot publish a usable destination after closure. An original setup failure remains primary and cleanup failures are suppressed onto it.
+The socket facade's state monitor protects connection admission, destination publication and
+the closed flag. One caller marks the facade closed before releasing the monitor. A late
+handshake can no longer publish a usable destination. Status checks and physical close run
+outside the monitor, so a blocked socket callback cannot keep another caller from observing closure.
+
+An ordinary send can already have closed the underlying socket during cancellation. Skip
+physical close only when the socket confirms this. If the status check throws, make one
+close attempt anyway. Keep the setup failure first, if present, with the status failure and
+any subsequent close failure available through the suppressed exceptions. The facade stays
+closed even if the physical socket failed to close.
+
+For diagnostics the facade reports a failed status check and a failed close separately,
+before a surrounding setup exception can hide either one. A socket can throw before or
+after releasing its resources. Report that uncertainty, preserve a genuine refusal and
+keep the observation with this inspection only. A successful retry still identifies an
+earlier cleanup problem in its warnings.
 
 The destination remains the original SMTP endpoint, including its address family or unresolved name. The physical connection goes to the configured proxy. Socket binding, options and passive endpoint inspection preserve that distinction. TLS stays with Angus, retaining the original SMTP hostname, SNI, client certificates and trust policy.
 

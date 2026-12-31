@@ -45,6 +45,36 @@ Apply the [coding style guide](CODING_STYLE_GUIDE.md) while shaping the implemen
 
 Before presenting the implementation as complete, account for every mapped surface and selected scenario, including generated artifacts from the final sources. If review discovers an omitted path, update the impact map and verification plan, and report the additional repair work. Repeat checks affected by new changes or unresolved failures; retain sufficient earlier results for unchanged areas. Return material contract changes to the maintainer under the existing design gate.
 
+### Which promises does this feature inherit?
+
+Before implementation, walk a caller through the existing operations the feature uses. Include helpers such as
+diagnostics that can wait, enter application code or reuse message preparation without sending. Use the existing
+impact map for the following checks. A small change can fit on one line per affected promise.
+
+1. **Start from the caller's expectation.** Name the existing rule and ADR, the owner that decides it and the
+   point where it takes effect. For example, preparing a completed draft again must preserve the ordered recipients,
+   including deliberate duplicates. Check the same rule across copying, preview, rehearsal and sending.
+2. **Follow each wait in both directions.** What does this caller retain? Who can release it? Could a supported
+   callback, close or cancellation make them wait for each other? What could invalidate permission before work
+   starts? Include an ordinary successful case, loss of eligibility during the wait and closure after admission.
+   Compare the actual paths with the [wait inventory](../tools/mail-execution/README.md#keeping-the-wait-inventory-current)
+   before updating source digests.
+3. **Choose evidence that can distinguish the mistake.** Reuse an existing check when its participants and
+   assumptions still fit. For competing execution owners, follow [ADR 0047](adr/0047-predictable-mail-execution.md#carry-guarantees-across-operations).
+   Extend the relevant bounded model and replay when it cannot express the new interaction. Show that a deliberately
+   broken variant fails for the intended reason. Where several APIs owe callers the same guarantee,
+   [exercise them through a shared Java contract](adr/0047-predictable-mail-execution.md#exercise-the-same-promise-through-different-java-operations).
+   Vary circumstances independently of the model's examples and pair forbidden effects with permitted ones.
+   Use repeated-input tests for stable transformations, provider
+   contracts for reported facts and loopback tests for wire behavior. Explain any limits of the evidence.
+4. **Check the final implementation against the impact map.** Review the [changed Java paths and declarations](DEVELOPMENT.md#reviewing-production-java-changes)
+   across modules. Follow new helpers, callbacks and entry points even when the registered methods are unchanged.
+   Add any newly discovered owner or wait to the map and revisit the affected evidence.
+5. **Decide when the work is done.** Review the assumptions once against the supported usage and account for each
+   promise with a passing check or an explicit application responsibility. A defect needs a supported sequence that
+   breaks a promise. Separate misuse and optional safeguards from required repairs. Bring changes to the contract
+   to the maintainer. Reopen this assessment for changed inputs, a missing dependency or new contradictory evidence.
+
 ### Public API versus internal cross-module types
 
 Follow [ADR 0031](adr/0031-public-api-and-internal-construction.md). Classify the consumer first: application configuration, inspection of a

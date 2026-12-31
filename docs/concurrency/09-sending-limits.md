@@ -13,8 +13,6 @@ For an ordinary send, `MailerImpl` selects a pool registration without borrowing
 selected destination's allowance, which is the invoking Mailer's unless routing selected another destination. Candidate templates and mandatory
 message locks are resolved before costing that candidate's envelope. A failed acquisition releases its unused reservation before the next
 destination is considered; changing destinations never resets either allowance. See [connection failover](10-connection-failover.md).
-`EmailSendingAllowance` projects recipient headers through the same MIME recipient/header setters, or uses the
-explicit envelope override. No body, attachment, protection or message serialization is needed to count the intended recipients.
 
 `ReadyMailSend.prepare` reserves allowance before `RoutedConnectionScope.acquireConnection` opens a connection or
 `AcquiredMailTransport` claims a lease from the selected pool. SOCKS negotiation takes place when the physical connection opens.
@@ -25,6 +23,23 @@ No-limit sends skip envelope projection and diagnostic rate-clock reads.
 `TransportRunner` prepares the message on the selected Session. `MailTransportAdapterResolver` charges immediately before invoking the
 selected adapter or generic transport, after SJM's own adapter compatibility checks. CustomMailer is charged immediately before its
 callback. An unused reservation closes on any earlier failure; a charged reservation never refunds the attempt.
+
+### Counting SMTP recipients
+
+`EmailSendingAllowance` uses the recipient headers or the explicit delivery override. With limits enabled,
+it counts the mailbox occurrences returned by [SmtpMailboxes](../../modules/core-module/src/main/java/org/simplejavamail/internal/util/SmtpMailboxes.java).
+Suppose a delivery override names the buyer and archive in a group, then names the buyer again.
+That costs three places, even with a comment after the group. The first two entries inherit the group's
+notification choice. The last keeps its own. An empty group costs zero.
+
+For the same resolved inputs, the [delivery preview](../adr/0014-send-time-rehearsal.md#resolving-a-group-for-delivery)
+and both rehearsals give the same order. Preview and costing skip attachment reads, protection and
+serialization. Only a send requests a reservation. Previews and probes never enter this queue.
+For example, one buyer and one mandatory private archive copy cost two places. Resolve
+the visible headers first, then restore the archive occurrence with its notification
+choice, just as a send does. The archive never needs a temporary Bcc header.
+[GroupDeliveryContractTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/GroupDeliveryContractTest.java)
+checks the cost before content reads and compares the intended mailboxes with actual RCPT commands.
 
 ## Reservation transitions
 
@@ -74,6 +89,13 @@ does not spend a submission attempt or charge the account. Cancellation retires 
 The [pool clock](06-pool-claims-and-leases.md#borrowing-with-a-sending-limit) pauses only after successful re-entry.
 The limiter resumes it when it grants the turn. If that worker stalls while leaving the limiter, the delay consumes
 borrowing time. A spent positive budget cannot start another provider check. The overall deadline continues throughout.
+
+Consider an invoice waiting for its turn again. The deadline passes while the worker is checking
+older requests. Even if the alarm has yet to run, the worker must leave the wait as a timeout.
+Granting a turn here would attribute the delay to acquiring a connection. Check the deadline
+before committing the grant and notify stop handlers after leaving the limiter's monitor.
+[PoolWaitDeadlineTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/PoolWaitDeadlineTest.java)
+compares expiry at the boundary with a grant on the last available tick.
 
 Suppose the invoice spends one second waiting for room, another second waiting for allowance, then a second
 getting back to the pool after the grant. The [elapsed report](../adr/0026-actual-send-diagnostics.md#decision)
@@ -179,7 +201,14 @@ not sleep and its next `checkStopped` throws instead. Spurious wake-ups simply r
 
 Taking `preparing` is not charging it. `reserve` checks the control again after leaving its admission loop; an observed stop closes the
 unused reservation. If `reserve` has already returned, its caller owns that cleanup and the existing acquisition/preparation paths keep
-checking the same control. `commit` performs another stop check before recording a charge.
+checking the same control.
+
+For example, the worker can reach `commit` just before its deadline and wait for
+another caller to release the limiter monitor. By the time it gets in, the deadline may
+have passed even though the timer has yet to run. Check the remaining budget and the
+recorded stop under the monitor before charging. Release the monitor before signalling
+a timeout, since a stop action can call the provider. A rejected commit leaves the
+allowance available for the next email.
 
 These checks are not an atomic transaction with cancellation or provider invocation. A stop arriving after `commit`'s final stop check
 can race with charging, and a recorded charge is never refunded. It is conservative local attempt accounting, not evidence that a

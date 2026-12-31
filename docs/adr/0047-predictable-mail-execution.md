@@ -5,6 +5,12 @@
 - Amendment accepted 2026-12-20: [How execution is partitioned](#why-these-boundaries) and [how owners cooperate](#handoffs-between-owners).
 - Amendment accepted 2026-12-22: [Checking dependencies across execution owners](#checking-dependencies-across-execution-owners).
 - Amendment accepted 2026-12-23: [Progress when borrowing a connection](#progress-when-borrowing-a-connection). The handoff, grant-time eligibility and [borrowing time](0015-execution-views-and-transport-pooling.md#how-pool-time-counts) rules apply to each borrowing attempt.
+- Amendment accepted 2026-12-27: [Carry guarantees across operations](#carry-guarantees-across-operations).
+- Amendment accepted 2026-12-29: [Discover changes outside the wait inventory](#discover-changes-outside-the-wait-inventory).
+- Amendment accepted 2026-12-29: [Check worker startup together with sends and retries](#check-worker-startup-together-with-sends-and-retries). [WorkerHandoff](../../tools/mail-execution/WorkerHandoff.tla) is composed into the send model.
+- Amendment accepted 2026-12-29: [Where the CLI daemon meets the Mailer](#where-the-cli-daemon-meets-the-mailer). [ADR 0019](0019-local-cli-daemon.md#verify-daemon-coordination-separately-from-mail-execution) owns the [daemon checks](../../tools/mail-execution/README.md#cli-daemon-coordination).
+- [Reusable Java contracts](#exercise-the-same-promise-through-different-java-operations) accepted 2026-12-29 for [#1001](https://github.com/bbottema/simple-java-mail/issues/1001) and [#1002](https://github.com/bbottema/simple-java-mail/issues/1002). Implemented for 10.0.0.
+- Amendment accepted 2026-12-30. [Check promises independently](#check-promises-independently) and challenge the checks with deliberate mistakes.
 - Target: 10.0.0
 - Implementation: The execution changes, [executable specifications and Java regressions](../../tools/mail-execution/README.md) are implemented for 10.0.0. The [reference harness](../../tools/mail-execution/README.md#reference-coverage) covers selected admission, dispatch, cancellation, retry and routing handoffs. The [domain replays](../../tools/mail-execution/README.md#which-caller-owns-the-next-decision) cover delayed effects and retained owners. The [joined schedules](../../tools/mail-execution/README.md#when-owners-share-a-decision) cover worker loss, recovery wake-ups and retained retries. The state reductions described in [the operation](../concurrency/01-send-operation.md#states-and-transitions), [admission](../concurrency/03-executor-admission.md#requests-and-reserved-places), [dispatch](../concurrency/15-capacity-listeners.md) and [routing guides](../concurrency/10-connection-failover.md) are implemented for 10.0.0.
 - Tracking: [#989](https://github.com/bbottema/simple-java-mail/issues/989)
@@ -171,6 +177,12 @@ The borrower records its need for a worker when it accepts an asynchronous send 
 
 When a worker calls blocking close on a borrower, decide whether to admit the wait and stop accepting new operations together. Coordinate competing waits on the actual built-in executor. Even two different borrowers can need the same last worker. Permit a safe first wait, refuse a wait that would leave no worker to run the outstanding work and reject a cycle between already running callers even if a spare worker exists. Apply these rules to every caller joining a shutdown. Release the wait on every exit, including interruption and failure.
 
+An inline callback can also run a synchronous send through a second Mailer. That
+Mailer may have no asynchronous sends of its own and still hold the first worker.
+Include active participants and retained retries using that executor when following
+the wait. Count a nested close on the same physical worker only once. An independent
+reporter or an operation already handed off can remove a dependency.
+
 Refusal leaves an open target open. A shutdown already in progress continues. Keep the checks local to the executor and the current operation scopes. The application remains responsible for dependencies hidden behind executor wrappers, callbacks, external resources and waits across independent executors.
 
 ### 9. Make completed retirement meaningful
@@ -238,6 +250,33 @@ Choose the scope of each model by the promise under test. Java keeps the current
 
 A counterexample should yield a reproducible sequence of events. Replay meaningful sequences against the Java implementation and keep the regression. A bounded check covers the stated model, bounds and assumptions. Real executors, synchronization, memory visibility, provider calls and resource disposal still require implementation tests. A general mathematical proof is outside the release criteria.
 
+#### Check worker startup together with sends and retries
+
+Suppose one caller is still trying to create a thread when another worker starts the queued task.
+That worker now owes the executor its place back. It still has to claim the right to send the email.
+If thread creation fails in between, the caller can report failure first. The worker must then skip
+the send and return its place on exit. A reference it read before the failure gives it no authority
+to act afterwards.
+
+Keep the rules for [physical pickup and return](../concurrency/03-executor-admission.md#who-returns-one-physical-place)
+in a [supporting TLA+ module](../../tools/mail-execution/WorkerHandoff.tla). Compose them into [SendRetry](../../tools/mail-execution/SendRetry.tla)
+for the initial handoff and every retry. Explore the two decisions in the same state space so that
+startup failure, cancellation, deadline expiry and shutdown can intervene between them. The executor
+still decides who returns the place. The [send operation](../concurrency/01-send-operation.md#states-and-transitions)
+still decides which turn may run and which result to publish.
+
+For example, after a temporary SMTP refusal, a cancelled retry can release its waiting permit
+while the worker still owes the executor place. Preserve the earlier receipt and report the outcome
+once. Check who may transfer or release each resource at the moment it changes hands. A correct
+final count can hide an early release. Check that the losing path eventually discharges its own
+obligations under the stated progress assumptions. Keep Java regressions for the actual interleavings.
+
+A withdrawn turn can no longer submit its email. It still owes its original result, even if
+the first worker launch fails. Check [reporter startup](../../tools/mail-execution/ReporterHandoff.tla)
+separately from withdrawal and actual pickup. Model a peer arriving during construction and
+shutdown arriving on either side of the failed launch. The [recovery rule](0016-bounded-async-admission-and-shutdown.md#starting-the-completion-worker-after-cancellation)
+does not assume that a completely idle caller will receive another request.
+
 #### Checking dependencies across execution owners
 
 Who can end this wait, and what does that participant need in order to do so? For each wait, record the resources the caller keeps, the event that lets it continue, who produces that event and who releases the resources on every exit. Follow each internal dependency to its producer. If two progress arguments rely on each other, check those participants together. State external assumptions explicitly.
@@ -246,9 +285,106 @@ Use one shared TLA+ specification to describe how those dependencies fit togethe
 
 When TLC finds a sequence that Java appears to exclude, identify the first impossible step. Document the guard, identity rule or ordering guarantee that excludes it. Refine the model and keep a nearby case in which the problem must still be detectable. A failed attempt to reproduce the sequence leaves the question open. A Java sequence the model cannot express also calls for review.
 
+#### When a check needs the caller's connection
+
+**Accepted 29 December 2026.** Include both the pooled connection and the diagnostic turn
+in the [dependency analysis](#checking-dependencies-across-execution-owners). A borrower can
+wait directly for its own connection, or wait for a diagnostic turn held by another caller
+that needs the same connection. A long claim timeout can eventually end either wait.
+Require progress without that timeout.
+
+Use the [same decision](0016-bounded-async-admission-and-shutdown.md#connection-checks-while-holding-a-pooled-connection)
+for every check while the current thread holds a pooled connection. Separate that fact from
+ownership of the Mailer, executor or physical pool work. It starts with a successful borrow
+and lasts through handback, including exceptional exits. Overlapping leases during a batch
+switch can return in either order. The restriction ends when the last one returns.
+
+Physical callbacks have their own restriction for their entire duration. Before handoff,
+the pool can hold its last place or the turn needed to prepare another connection. Either
+can block the competing check. A lease count of zero tells us nothing about these waits.
+Exercise both with the lease guard intact and only the physical callback guard removed.
+
+The [pooled diagnostic model](../../tools/mail-execution/PooledDiagnostic.tla) exercises both
+blocked orders with the guard removed. With the guard enabled, require the borrower to return
+and the waiting check to finish. Check a dedicated connection and a separate worker too.
+Observe actual relay activity and handback independently of the exception.
+
+#### Carry guarantees across operations
+
+An operation inherits the guarantees of the resources it uses. For example, a diagnostic that keeps one Mailer
+active while waiting for another must respect both Mailers' shutdown rules even though it never sends an email.
+Identify those guarantees before choosing what to model. A passing check for the original caller transfers only
+when the new caller has the same decision owner, ordering, dependencies and assumptions relevant to that guarantee.
+
+Check the rule at the point where it matters. If permission to start can expire during a wait, account for every
+supported way it can expire. Check both losing permission before entry and letting admitted work finish afterwards.
+An interruption and an owner retiring can invalidate the same decision while requiring different reports.
+Extend the existing model where it can express the distinction. Join owners when neither can establish the guarantee
+alone. Keep equivalent Java paths under one rule and exercise their observable differences at the real boundary.
+
+Work backwards from the first effect that needs permission. Walk through the Java helpers, including implicit
+resource cleanup, and ask where a caller can still block. If an event during that wait changes the permitted
+outcome, give it a place in the model and a Java regression. When several waits have the same meaning, they
+can share a modeled state provided the Java checks exercise each wait independently.
+
+For example, a [connection check](0020-dedicated-smtp-connection-diagnostics.md#one-diagnostic-connection-per-inspected-route)
+can acquire a diagnostic lock and then wait to enter the destination's lifecycle. During either wait a Mailer
+on the route can close. After the exchange, returning the same lifecycle scope can delay the result. At that
+point a close must let admitted work finish, while an interruption must leave the relay's answers intact.
+Test with successful earlier routes so an unrelated failure cannot satisfy the expected unsuccessful outcome.
+
+Apply the same pickup rule to asynchronous connection checks. An executor failure after pickup cannot
+replace a result with a rejection. The [probe startup model](../../tools/mail-execution/ProbeStartup.tla)
+also distinguishes the interrupt event from the thread flag observed after a credential wait.
+Losing that distinction can authorize a second relay after the caller stopped the inspection.
+Represent successful local work as a repeatable step too. One callback can return normally
+with the flag set and the next can clear it. Check the first connection as well as later
+routes. An uninterrupted run must still reach both relays.
+
+Two calls to the same cleanup method can settle different questions. In an all-route probe, returning C's
+scope settles C's result. The caller still owes A a separate release for the inspection as a whole. If the
+caller is interrupted during that wait, C's result stands and the overall inspection fails. A can finish
+draining once its scope returns, before the caller reads the final result. This distinction was accepted
+on 29 December 2026. Keep both decisions observable in the [model](../../tools/mail-execution/ProbeHandoff.tla)
+and replay them against different Mailers so one wait cannot stand in for the other.
+
+The wait inventory records reviewed dependencies. It cannot discover an omitted participant. Challenge each assumption
+by asking whether a supported call back into SJM can prevent the assumed return. If it can, follow that dependency.
+If progress requires the application to return without waiting, state that obligation and demonstrate the supported
+way to do it. Rejecting additional application behavior is a separate contract decision.
+
+#### Discover changes outside the wait inventory
+
+A helper can start waiting after its caller has checked permission to proceed. The caller, its
+compiled call sequence and the model can all stay the same. A reviewer who starts with the
+registered methods alone may never see the new wait.
+
+Start each review of production Java changes with a [report of changed paths and declarations](../DEVELOPMENT.md#reviewing-production-java-changes)
+across all modules. Include new and removed code, even when no existing contract names it.
+Use the report to find changes to who decides, what can happen before the decision takes effect
+and who must finish the work. Follow those responsibilities into unchanged callers and helpers.
+
+Require the review and keep the report advisory. Its findings introduce no new build gate.
+The existing targeted source, compiled, model and Java checks still apply. When an ordering can
+change an observable outcome, apply the [same evidence rules](#carry-guarantees-across-operations)
+as for a known handoff. Comparing revisions cannot discover every gap already present in the baseline.
+
 ### 12. Keep the scope at mail execution
 
 Apply these rules to admission, listener dispatch, execution, retry and routing. Preserve the existing contracts for [cancellation](0017-deadlines-and-physical-cancellation.md), [terminal evidence](0012-terminal-send-observation.md) and [sending limits](0027-factory-scoped-sending-limits.md). Preserve an SMTP acceptance receipt even if cleanup fails. An ordinary send waiting for allowance holds no connection. Keep message composition, receipt interpretation and application workflow separate. The [Integration Toolbox](0044-durable-mail-queue-handoff.md) lets applications choose when to prepare mail. Job storage, transactional claims, acknowledgement and crash recovery stay with the application.
+
+#### Where the CLI daemon meets the Mailer
+
+The daemon decides whether to execute a command and which cached Mailer it may use.
+The Mailer decides whether to admit the send, how to handle a refusal and when its own
+work has drained. Losing the CLI reply cannot authorize another submission. Closing a Mailer
+does not establish that the daemon has finished replying or can release its instance lock.
+
+Check these handoffs from both sides. Give the [daemon contracts in ADR 0019](0019-local-cli-daemon.md#verify-daemon-coordination-separately-from-mail-execution)
+their own bounded models and use the same verification tools, deliberate faults and Java replay approach.
+Keep the Mailer rules in force wherever the daemon enters mail execution or depends on its cleanup.
+Assess the daemon's private coordination under ADR 0019 without relaxing the
+[decision and effect boundary](#3-finish-the-decision-before-acting-on-it) for Mailer code.
 
 ### 13. Check observable Java behavior against the accepted specification
 
@@ -259,6 +395,104 @@ Use **observable trace refinement**. At agreed checkpoints, the observations fro
 Separate what the test controls from what SJM decides. A test may hold a scheduler reply, start shutdown and then reject the timer request. It must observe which failure the caller receives and whether the place was returned. A counterexample supplies the circumstances of a defect. Derive the permitted results from the accepted specification and review them against the public contract. If the contract and model disagree, resolve that difference before using the example as a regression.
 
 Exercise real decision owners, integrated Mailers and public sends against a local SMTP server where the respective guarantees can be observed. Control external effects with clocks, executors, barriers and provider fixtures. Keep any necessary internal seams narrow. Never set private state to force a result. The harness lives entirely in development and test tooling. Applications acquire no dependency, callback or recording overhead.
+
+#### Exercise the same promise through different Java operations
+
+An application executor can keep a task and then fail to start a worker. If the caller wins the
+decision to retire that task, running it later must have no effect. A send, a connection test and a
+recipient probe owe callers different results. They can still share a test that lets the executor
+run the saved task and observes whether any work started.
+
+Express a shared guarantee once as a reusable Java test contract. Each participating operation supplies
+its public entry point, a way to reach the decision and the observations that have meaning for that
+operation. Vary the Java circumstances independently of the schedules chosen for TLC. For example,
+vary when the executor fails separately from how it fails. Pair each forbidden effect with a nearby
+case where the effect must occur. A probe that never visits a second relay would pass a test that
+only checked for the absence of a connection after interruption.
+
+Keep the decision with the component that owns it. Share production code where ownership and lifetime
+agree. Sharing a test does not require the Mailer and the standalone batch executor to share a runtime
+coordinator. The initial applications are [shutdown](0016-bounded-async-admission-and-shutdown.md#one-owner-for-mailer-shutdown),
+[task pickup](0016-bounded-async-admission-and-shutdown.md#who-may-start-a-connection-check),
+[interruption across probe routes](0020-dedicated-smtp-connection-diagnostics.md#remembering-an-interruption-across-routes)
+and [mailbox resolution](0014-send-time-rehearsal.md#resolving-a-group-for-delivery).
+
+Use the existing model when it already rules out the wrong outcome. If another participant can change
+the decision, represent that interaction in the relevant bounded specification. Check Java exceptions,
+provider callbacks and actual relay activity where they occur. For a deterministic transformation such
+as group expansion, compare each path with an independently specified ordered list. No scheduler model
+is needed for that rule.
+
+#### Measuring what the checks detect
+
+Ask two questions. Can the suite produce the failure on its own? If someone supplies the execution,
+can the matcher recognize the violation? The two answers can differ even when the specification
+expresses the right rule.
+
+For the first comparison under #1001 and #1002, have an independent reviewer select additional
+cases and their valid counterparts. Derive the expected behavior from the caller's contract.
+Keep those cases separate from the test authors until both sets of checks are frozen. Compare
+the existing and proposed checks on identical inputs before repairing the implementation.
+
+Credit a detection only when the check identifies the broken guarantee. Record a structural warning,
+an unrelated failure, an unconfirmed execution and an incorrect rejection of valid behavior separately.
+Two drivers that delegate to the same assertion supply one piece of evidence. A selected sample can
+expose a blind spot. It cannot establish a detection rate for the whole library.
+
+#### Check promises independently
+
+Start with what a caller can observe. Name the event that authorizes work, what can withdraw
+that permission and what each participant still owes in either order. Include a case in
+which the work must proceed. For progress, identify the particular caller waiting for
+service and state which opportunities and returns the environment must supply.
+
+For example, a Mailer closing during an inspection must let an admitted check finish.
+It can prevent the next check from starting. The caller still needs a finding for every
+captured destination. These are three separate obligations. Counting only the visits
+that ran would let a missing destination disappear from both the implementation and the test.
+
+Keep a [small independent mapping](../../tools/mail-execution/obligations.py) from the
+reviewed promises to the assertions enabled in ordinary configurations and to Java evidence.
+A deliberately broken variant can still fail its own test after the ordinary configuration
+has lost the rule. Where two observations usually agree, include an execution where they differ.
+
+Check that an ordinary configuration still explores the intended participants and orders.
+A constraint that demonstrates one overlap can hide other orders if copied into that configuration.
+When the argument depends on a thread owning a particular monitor, establish that ownership
+at the contested operation. Seeing a method enter the monitor earlier cannot establish that
+the thread still holds it. Check the first permitted operation after release as well.
+
+Read the effective inputs with the checker that executes them. Verify the specification, bindings
+and limits on exploration along with each assertion. Keep an example that can run only under a
+particular ordering separate from the check of all legal orders.
+
+Two waits may give the same final answer. Check where the event actually happened in Java
+against the promised order. Observe ownership when it changes and sample the result again
+after publication. A later correction can hide an earlier unauthorized effect. A single
+schedule can cover several waits only when it actually exercises each of them.
+
+For instance, a pending close future alone cannot show that a Mailer still owns an
+active operation. Its cleanup worker might simply have more to do. Hold the command
+open and check whether the actual owner's operations have drained. For a resource,
+check who attempted disposal and what evidence exists of release. Either fact can
+be lost while the other one still looks right.
+
+Check the evidence that distinguishes two controls. For example, two traces can both end with
+an unauthorized command. In one the reader missed the interruption. In the other the reader
+remembered it and the writer ignored it. Inspect the observation before the write. Different
+inputs or control names alone cannot establish that the two mistakes were tested. Derive Java
+observations from the actual resource, pending command or owner at the intervention.
+
+Challenge one decision at a time in a disposable copy. Keep the expected result fixed.
+Try omitting an obligation before the first step that consumes it, and try refusing legitimate
+work. Record the first wrong effect and repeat the legal control after restoring the decision.
+Use a bounded joint model when two owners can invalidate each other's assumptions.
+For independent discovery, freeze the challenger's additional cases before revealing them.
+Keep the original comparison separate from regressions added after disclosure.
+
+Preserve effective properties and small distinguishing regressions in the ordinary harness.
+Keep trial variants and logs outside the source tree. No library-wide mutation score or
+additional CI gate follows from this work. See the [review procedure](../../tools/mail-execution/README.md#challenge-a-promise).
 
 ### 14. Preserve reproducible regression evidence
 
@@ -299,6 +533,10 @@ Prefer one authoritative representation for each fact. Derive redundant values, 
 | Share one listener budget across different handlers | One handle to pause and close several sources | Requires another scheduler and rules for independent empty queues, wakes and retirement within each registration. |
 | Replay raw TLC states as Java implementation steps | Direct comparison of intermediate values | Couples tests to checker output, private state and the very representation a refactor should be free to remove. |
 | Record current Java results as the expected outcomes | Easy to capture a large baseline | Preserves existing mistakes and loses the independent check against the agreed contract. |
+| Depend exclusively on counterexamples from the model | Reproduces the modeled event orders precisely | A single modeled event can have several Java implementations. A worker startup error and an ordinary rejection can reach different exception handlers. |
+| Restrict review to registered files and methods | Keeps the list short | A new caller or a change inside an unlisted helper can introduce a wait without changing any registered code. |
+| Block changes to synchronization or cleanup syntax | Draws attention to visible lock and resource changes | Moving a permission check across an existing wait can leave those constructs unchanged. A harmless method extraction can change them. |
+| Check worker startup only in a standalone model | Makes the initial ownership race easy to inspect | The separate checks can both pass while missing a stale worker acting on a cancelled retry with an earlier SMTP receipt. |
 
 ## Consequences
 
