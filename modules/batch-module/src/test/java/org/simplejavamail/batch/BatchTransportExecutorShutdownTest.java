@@ -5,6 +5,7 @@ import jakarta.mail.Transport;
 import jakarta.mail.URLName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedConstruction;
@@ -12,6 +13,7 @@ import org.simplejavamail.api.internal.batchsupport.PoolCallbackScope;
 import org.simplejavamail.api.mailer.MailFailureKind;
 import org.simplejavamail.internal.batchsupport.BatchTransportEngine;
 import org.simplejavamail.internal.batchsupport.concurrent.NonJvmBlockingThreadPoolExecutor;
+import org.simplejavamail.smtpconnectionpool.SmtpTransportLease;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -19,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -32,8 +35,10 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
+import static java.util.concurrent.TimeUnit.NANOSECONDS;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -216,17 +221,20 @@ class BatchTransportExecutorShutdownTest {
 
 	@Test
 	void executorCanCloseAfterItsInlineOperationHasLeft() throws Exception {
+		final CompletableFuture<Throwable> closeResult = new CompletableFuture<>();
 		final TestSession session = new TestSession();
 		final ExecutorService supplied = mock(ExecutorService.class);
 		try (var pool = builder().withExecutorService(supplied).build().registerSession("cluster", session.session)) {
 			doAnswer(invocation -> {
 				invocation.<Runnable>getArgument(0).run();
-				pool.close();
-				assertThat(pool.isShutdown()).isTrue();
+				// Throwing from execute() here would look like a scheduling failure after pickup.
+				closeResult.complete(catchThrowable(pool::close));
 				return null;
 			}).when(supplied).execute(any(Runnable.class));
 			assertThat(onBoundedCaller(() -> pool.submit("cluster", (selected, transport) -> "finished").get(2, SECONDS)))
 					.isEqualTo("finished");
+			assertThat(closeResult).isCompletedWithValue(null);
+			assertThat(pool.isShutdown()).isTrue();
 		}
 	}
 
@@ -450,6 +458,75 @@ class BatchTransportExecutorShutdownTest {
 	}
 
 	@Test
+	void forceDuringFinalDisposalJoinsCleanupWithoutStoppingWorkersAgain() throws Exception {
+		final TestSession session = new TestSession();
+		final CountDownLatch disposing = new CountDownLatch(1);
+		final CountDownLatch finishDisposal = new CountDownLatch(1);
+		try (var owned = mockConstruction(NonJvmBlockingThreadPoolExecutor.class, (executor, ignored) ->
+				when(executor.awaitTermination(Long.MAX_VALUE, NANOSECONDS)).thenReturn(true));
+		     var pool = builder().build().registerSession("cluster", session.session)) {
+			pool.execute("cluster", (selected, transport) -> null);
+			doAnswer(call -> {
+				disposing.countDown();
+				assertThat(finishDisposal.await(5, SECONDS)).isTrue();
+				return null;
+			}).when(session.transport).close();
+
+			final var graceful = pool.shutdown();
+			final CompletableFuture<Void> forced;
+			try {
+				assertThat(disposing.await(5, SECONDS)).isTrue();
+				forced = pool.shutdownNow();
+				assertThat(forced).isNotSameAs(graceful).isNotDone();
+				assertThat(graceful).isNotDone();
+			} finally {
+				finishDisposal.countDown();
+			}
+			graceful.get(5, SECONDS);
+			forced.get(5, SECONDS);
+			verify(owned.constructed().get(0)).shutdown();
+			verify(owned.constructed().get(0), never()).shutdownNow();
+		}
+	}
+
+	@Test
+	void forceStillInterruptsAnInlineContinuationAfterTheOperationResultIsAvailable() throws Exception {
+		final TestSession session = new TestSession();
+		final CountDownLatch returnResult = new CountDownLatch(1);
+		final CountDownLatch continuing = new CountDownLatch(1);
+		final CountDownLatch finishContinuation = new CountDownLatch(1);
+		try (var pool = builder().build().registerSession("cluster", session.session)) {
+			final var operation = pool.submit("cluster", (selected, transport) -> {
+				assertThat(returnResult.await(5, SECONDS)).isTrue();
+				return "sent";
+			});
+			final var interrupted = operation.thenApply(result -> {
+				continuing.countDown();
+				try {
+					assertThat(finishContinuation.await(5, SECONDS)).isTrue();
+					return Thread.currentThread().isInterrupted();
+				} catch (InterruptedException stopped) {
+					return true;
+				}
+			});
+			returnResult.countDown();
+			final var graceful = pool.shutdown();
+			final CompletableFuture<Void> forced;
+			try {
+				assertThat(continuing.await(5, SECONDS)).isTrue();
+				assertThat(operation).isCompletedWithValue("sent");
+				assertThat(graceful).isNotDone();
+				forced = pool.shutdownNow();
+			} finally {
+				finishContinuation.countDown();
+			}
+			assertThat(interrupted.get(5, SECONDS)).isTrue();
+			graceful.get(5, SECONDS);
+			forced.get(5, SECONDS);
+		}
+	}
+
+	@Test
 	void aShutdownEffectErrorSettlesTheFutureAndStillClosesThePool() throws Exception {
 		final AssertionError failure = new AssertionError("owned executor failed during shutdown");
 		final TestSession session = new TestSession();
@@ -550,6 +627,179 @@ class BatchTransportExecutorShutdownTest {
 				assertThat(cleanup instanceof TimeoutException).isFalse();
 			}
 		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void escalationDiscardsEveryLeaseBeforeTheCallbacksReturn(final boolean force) throws Exception {
+		final var first = new TestSession();
+		final var second = new TestSession();
+		final var workers = Executors.newFixedThreadPool(2);
+		final var pool = builder().withExecutorService(workers).build();
+		final var entered = new CountDownLatch(2);
+		final var release = new CountDownLatch(1);
+		final var queuedRan = new AtomicBoolean();
+		try {
+			// Different clusters with colliding application keys.
+			pool.registerSession("Aa", first.session).registerSession("BB", second.session);
+			final BatchTransportOperation<Integer, Exception> hold = (session, transport) -> {
+				entered.countDown();
+				assertThat(release.await(8, SECONDS)).isTrue();
+				return 42;
+			};
+			final var one = pool.submit("Aa", first.session, hold);
+			final var two = pool.submit("BB", second.session, hold);
+			assertThat(entered.await(5, SECONDS)).isTrue();
+			final var queued = pool.submit("Aa", (session, transport) -> {
+				queuedRan.set(true);
+				return 17;
+			});
+			final var tracked = activeLeases(pool);
+			final var leases = List.copyOf(tracked);
+			assertThat(leases).extracting(SmtpTransportLease::getTransport)
+					.containsExactlyInAnyOrder(first.transport, second.transport);
+			final var graceful = pool.shutdown();
+			assertThat(pool.shutdown().cancel(false)).isTrue();
+			final var joined = force ? pool.shutdownNow() : pool.shutdown();
+			assertThat(graceful).isNotDone();
+			assertThat(joined).isNotDone();
+			assertThat(leases).extracting(SmtpTransportLease::getState)
+					.containsOnly(force ? SmtpTransportLease.State.INVALIDATED : SmtpTransportLease.State.ACTIVE);
+			assertThat(tracked).hasSize(force ? 0 : 2);
+			for (var result : List.of(one, two, queued)) {
+				if (force) {
+					assertThat(result).hasFailedWithThrowableThat().isInstanceOf(BatchTransportException.class);
+				} else {
+					assertThat(result).isNotDone();
+				}
+			}
+			release.countDown();
+			CompletableFuture.allOf(graceful, joined).get(5, SECONDS);
+			if (!force) {
+				assertThat(one).isCompletedWithValue(42);
+				assertThat(two).isCompletedWithValue(42);
+				assertThat(queued).isCompletedWithValue(17);
+			}
+			assertThat(queuedRan.get()).isEqualTo(!force);
+			assertThat(tracked).isEmpty();
+			assertThat(leases).extracting(SmtpTransportLease::getState)
+					.containsOnly(force ? SmtpTransportLease.State.INVALIDATED : SmtpTransportLease.State.RELEASED);
+			verify(first.transport).close();
+			verify(second.transport).close();
+			assertThat(workers.submit(() -> "still available").get(5, SECONDS)).isEqualTo("still available");
+		} finally {
+			release.countDown();
+			workers.shutdownNow();
+			assertThat(workers.awaitTermination(5, SECONDS)).isTrue();
+			pool.shutdownNow().get(5, SECONDS);
+		}
+	}
+
+	private enum Escalation { GRACEFUL, BEFORE_FIRST_RETURN, AFTER_FIRST_RETURN }
+
+	@ParameterizedTest
+	@CsvSource({"0, GRACEFUL", "1, GRACEFUL", "0, BEFORE_FIRST_RETURN", "1, BEFORE_FIRST_RETURN",
+			"0, AFTER_FIRST_RETURN", "1, AFTER_FIRST_RETURN"})
+	void returningOneCallbackKeepsItsSiblingAccepted(final int first, final Escalation escalation) throws Exception {
+		final var sessions = List.of(new TestSession(), new TestSession());
+		final var entered = new CountDownLatch(2);
+		final var release = List.of(new CountDownLatch(1), new CountDownLatch(1));
+		final var workers = Executors.newFixedThreadPool(2);
+		final var pool = builder().withExecutorService(workers).build();
+		final var results = new ArrayList<CompletableFuture<Integer>>();
+		final int other = 1 - first;
+		final boolean forceBoth = escalation == Escalation.BEFORE_FIRST_RETURN;
+		try {
+			for (int i = 0; i < sessions.size(); i++) {
+				final var session = sessions.get(i).session;
+				final var gate = release.get(i);
+				final String key = "cluster-" + i;
+				pool.registerSession(key, session);
+				results.add(pool.submit(key, session, (selected, transport) -> {
+					entered.countDown();
+					gate.await();
+					return 42;
+				}));
+			}
+			assertThat(entered.await(5, SECONDS)).isTrue();
+			final var tracked = activeLeases(pool);
+			final var leases = sessions.stream().map(fixture -> tracked.stream()
+					.filter(lease -> lease.getTransport() == fixture.transport).findFirst().orElseThrow()).collect(Collectors.toList());
+			final var graceful = pool.shutdown();
+			final var joined = forceBoth ? pool.shutdownNow() : pool.shutdown();
+			assertThat(acceptedOperations(pool)).isEqualTo(2);
+			assertThat(leases).extracting(SmtpTransportLease::getState)
+					.containsOnly(forceBoth ? SmtpTransportLease.State.INVALIDATED : SmtpTransportLease.State.ACTIVE);
+
+			release.get(first).countDown();
+			// The other worker is still inside its callback. Only the returning worker can run this task.
+			workers.submit(() -> { }).get(5, SECONDS);
+			assertThat(acceptedOperations(pool)).as("one callback is still running").isOne();
+			assertThat(graceful).isNotDone();
+			assertThat(joined).isNotDone();
+			assertThat(leases.get(first).getState()).isEqualTo(forceBoth
+					? SmtpTransportLease.State.INVALIDATED : SmtpTransportLease.State.RELEASED);
+			assertThat(leases.get(other).getState()).isEqualTo(forceBoth
+					? SmtpTransportLease.State.INVALIDATED : SmtpTransportLease.State.ACTIVE);
+
+			final var last = escalation == Escalation.AFTER_FIRST_RETURN ? pool.shutdownNow() : pool.shutdown();
+			final boolean forced = escalation != Escalation.GRACEFUL;
+			assertThat(acceptedOperations(pool)).as("invalidation cannot retire the callback").isOne();
+			assertThat(last).isNotDone();
+			assertThat(graceful).isNotDone();
+			assertThat(joined).isNotDone();
+			assertThat(leases.get(first).getState()).isEqualTo(forceBoth
+					? SmtpTransportLease.State.INVALIDATED : SmtpTransportLease.State.RELEASED);
+			assertThat(leases.get(other).getState()).isEqualTo(forced
+					? SmtpTransportLease.State.INVALIDATED : SmtpTransportLease.State.ACTIVE);
+			assertThat(tracked).hasSize(forced ? 0 : 1);
+			if (forced) {
+				assertThat(results.get(other)).hasFailedWithThrowableThat().isInstanceOf(BatchTransportException.class);
+			} else {
+				assertThat(results.get(other)).isNotDone();
+			}
+
+			release.get(other).countDown();
+			CompletableFuture.allOf(graceful, joined, last).get(5, SECONDS);
+			assertThat(acceptedOperations(pool)).isZero();
+			assertThat(tracked).isEmpty();
+			for (int i = 0; i < sessions.size(); i++) {
+				if (forceBoth || (forced && i == other)) {
+					assertThat(results.get(i)).hasFailedWithThrowableThat().isInstanceOf(BatchTransportException.class);
+					assertThat(leases.get(i).getState()).isEqualTo(SmtpTransportLease.State.INVALIDATED);
+				} else {
+					assertThat(results.get(i)).isCompletedWithValue(42);
+					assertThat(leases.get(i).getState()).isEqualTo(SmtpTransportLease.State.RELEASED);
+				}
+				verify(sessions.get(i).transport).close();
+			}
+		} finally {
+			release.forEach(CountDownLatch::countDown);
+			workers.shutdownNow();
+			assertThat(workers.awaitTermination(5, SECONDS)).isTrue();
+			pool.shutdownNow().get(5, SECONDS);
+		}
+	}
+
+	// Cancellation can settle both futures before either callback leaves the executor.
+	private static int acceptedOperations(final BatchTransportExecutor<?> pool) throws ReflectiveOperationException {
+		final var monitor = BatchTransportExecutor.class.getDeclaredField("lifecycleMonitor");
+		final var accepted = BatchTransportExecutor.class.getDeclaredField("acceptedOperations");
+		monitor.setAccessible(true);
+		accepted.setAccessible(true);
+		synchronized (monitor.get(pool)) {
+			return accepted.getInt(pool);
+		}
+	}
+
+	// Eventual provider close alone cannot distinguish immediate invalidation from a normal handback.
+	@SuppressWarnings("unchecked")
+	private static Set<SmtpTransportLease> activeLeases(final BatchTransportExecutor<?> pool) throws ReflectiveOperationException {
+		final var engine = BatchTransportExecutor.class.getDeclaredField("engine");
+		engine.setAccessible(true);
+		final var active = BatchTransportEngine.class.getDeclaredField("activeLeases");
+		active.setAccessible(true);
+		return (Set<SmtpTransportLease>) active.get(engine.get(pool));
 	}
 
 	@Test
@@ -795,6 +1045,44 @@ class BatchTransportExecutorShutdownTest {
 		} finally {
 			pool.shutdownNow().get(5, SECONDS);
 		}
+	}
+
+	@Test
+	void interruptedCloseLeavesTheGracefulShutdownForAnotherCaller() throws Exception {
+		final var pool = builder().withExecutorService(mock(ExecutorService.class)).build();
+		final var pending = pool.submit("cluster", (selected, transport) -> null);
+		final var graceful = pool.shutdown();
+		try {
+			Thread.currentThread().interrupt();
+			final Throwable failure = catchThrowable(pool::close);
+			assertThat(Thread.interrupted()).isTrue();
+			assertThat(failure).isInstanceOf(BatchTransportException.class).hasCauseInstanceOf(InterruptedException.class);
+			assertThat(pending).isNotDone();
+			assertThat(graceful).isNotDone();
+		} finally {
+			Thread.interrupted();
+			pool.shutdownNow().get(5, SECONDS);
+		}
+		graceful.get(5, SECONDS);
+	}
+
+	@Test
+	void forcedShutdownDuringConnectionSetupRejectsTheLateLease() throws Exception {
+		final TestSession session = new TestSession();
+		final AtomicBoolean entered = new AtomicBoolean();
+		try (var pool = builder().build().registerSession("cluster", session.session)) {
+			doAnswer(call -> {
+				pool.shutdownNow();
+				return null;
+			}).when(session.transport).connect();
+
+			assertThatThrownBy(() -> pool.execute("cluster", (selected, transport) -> {
+				entered.set(true);
+				return null;
+			})).isInstanceOf(BatchTransportException.class).hasMessageContaining("shutting down");
+			assertThat(entered).isFalse();
+		}
+		verify(session.transport).close();
 	}
 
 	@Test

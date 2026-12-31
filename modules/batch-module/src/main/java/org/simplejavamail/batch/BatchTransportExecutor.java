@@ -55,6 +55,7 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 
 	private final Object lifecycleMonitor = new Object();
 	private final BatchTransportEngine<K> engine;
+	private final ThreadLocal<Boolean> comparingConfiguration = new ThreadLocal<>();
 	private final BatchTransportPoolConfiguration defaultPoolConfiguration;
 	private final Map<K, BatchTransportPoolConfiguration> clusterConfigurations;
 	private final ExecutorService executorService;
@@ -63,7 +64,7 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 	private final Set<AsyncSubmission<?>> asyncSubmissions = new HashSet<>();
 	private volatile State state = State.OPEN;
 	private int acceptedOperations;
-	private boolean forceRequested;
+	private boolean canEscalate = true;
 	@Nullable private CompletableFuture<Void> shutdownCompletion;
 
 	BatchTransportExecutor(final BatchTransportPoolConfiguration defaultPoolConfiguration,
@@ -126,22 +127,34 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 	 * @param session your Jakarta Mail Session
 	 * @return this executor
 	 * @throws BatchTransportException if the Session selects {@code smtppool} or shutdown starts
-	 *         before registration finishes
+	 *         before the executor admits the inspected Session for registration
 	 */
 	public BatchTransportExecutor<K> registerSession(final K clusterKey, final Session session) {
 		Objects.requireNonNull(clusterKey, "clusterKey");
 		Objects.requireNonNull(session, "session");
+		requireIndependentClusterAccess();
 		synchronized (lifecycleMonitor) {
 			ensureOpen("register a Session");
 		}
 		// Looking up and closing the disconnected provider can call application code.
 		// Only the checked registration is published, and shutdown may win in between.
-		final var registration = engine.prepareRegistration(clusterKey, session, resolveClusterConfiguration(clusterKey));
-		synchronized (lifecycleMonitor) {
-			ensureOpen("register a Session");
-			engine.registerPrepared(registration);
-		}
+		final var registration = engine.prepareRegistration(clusterKey, session, configurationFor(clusterKey));
+		engine.registerPrepared(registration, () -> ensureOpen("register a Session"));
 		return this;
+	}
+
+	private void requireIndependentClusterAccess() {
+		if (!clusterConfigurations.isEmpty() && comparingConfiguration.get() != null) {
+			throw new IllegalStateException("A cluster key cannot change membership or claim a connection while this executor is comparing it.");
+		}
+		engine.requireIndependentChange();
+	}
+
+	private BatchTransportPoolConfiguration configurationFor(final K clusterKey) {
+		if (clusterConfigurations.isEmpty()) { return resolveClusterConfiguration(clusterKey); }
+		comparingConfiguration.set(Boolean.TRUE);
+		try { return resolveClusterConfiguration(clusterKey); }
+		finally { comparingConfiguration.remove(); }
 	}
 
 	/** Standalone cluster choices replace the complete pool value, including an absent creation-age threshold. */
@@ -227,6 +240,9 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 	 * New work and registrations stop immediately. Accepted operations finish before the pools
 	 * and built-in executor close. Keep any executor you supplied running until then.
 	 * <p>
+	 * The future waits for all connection close attempts to finish and reports pool shutdown
+	 * failures. Shutdown can still succeed if an individual connection failed to close.
+	 * <p>
 	 * Repeated calls follow the same cleanup. Completing, cancelling or timing out one future
 	 * affects only your copy. If the cleanup thread could not start, call this method again
 	 * to retry cleanup. The executor stays closed to new work.
@@ -247,7 +263,7 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 	 * If you call this from a callback, return before waiting elsewhere. As with {@link #shutdown()},
 	 * you can call again if the cleanup thread failed to start.
 	 *
-	 * @return a fresh future for the current cleanup attempt, including any failure
+	 * @return a fresh future reporting the same cleanup result as {@link #shutdown()}
 	 */
 	public CompletableFuture<Void> shutdownNow() {
 		return detachedView(beginShutdown(true));
@@ -273,7 +289,8 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 	 * callback, such as a token supplier, even when closing a different executor.
 	 * <p>
 	 * Changing a future returned by {@link #shutdown()} or {@link #shutdownNow()} cannot change what
-	 * this method waits for.
+	 * this method waits for. As with {@link #shutdown()}, a normal return does not guarantee
+	 * that every returned connection closed successfully.
 	 *
 	 * @throws IllegalStateException if the call would wait for its own work or a pool callback tries
 	 *         to wait for unfinished shutdown
@@ -321,6 +338,7 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 			final BatchTransportOperation<T, E> operation) throws E {
 		Objects.requireNonNull(clusterKey, "clusterKey");
 		Objects.requireNonNull(operation, "operation");
+		requireIndependentClusterAccess();
 		beginOperation();
 		final ExecutionContext previous = enterExecution();
 		try {
@@ -416,9 +434,9 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 				shutdownCompletion = new CompletableFuture<>();
 			}
 			completion = shutdownCompletion;
-			if (force && !forceRequested && state != State.CLOSED) {
+			if (force && canEscalate && state != State.CLOSED) {
 				submissionsToCancel = new ArrayList<>(asyncSubmissions);
-				forceRequested = true;
+				canEscalate = false;
 				// Cleanup cannot retire pools while the force path still owes cancellation.
 				acceptedOperations++;
 			} else {
@@ -522,6 +540,9 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 			while (acceptedOperations != 0) {
 				lifecycleMonitor.wait();
 			}
+			// Every callback, inline continuation and earlier cancellation has returned.
+			// Later shutdownNow calls can only join cleanup once we stop counting work.
+			canEscalate = false;
 		}
 	}
 
@@ -594,6 +615,8 @@ public final class BatchTransportExecutor<K> implements AutoCloseable {
 			}
 			final ExecutionContext previous = enterExecution();
 			try {
+				// A borrowed executor may run this task inline from a cluster key comparison.
+				requireIndependentClusterAccess();
 				future.complete(engine.execute(clusterKey, stickySession, operation));
 			} catch (Throwable failure) {
 				future.completeExceptionally(failure);

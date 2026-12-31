@@ -18,6 +18,7 @@ import org.simplejavamail.batch.BatchTransportOperation;
 import org.simplejavamail.batch.BatchTransportPoolConfiguration;
 import org.simplejavamail.api.internal.batchsupport.PoolConnectionObserver;
 import org.simplejavamail.api.internal.batchsupport.PoolCallbackScope;
+import org.simplejavamail.api.internal.batchsupport.PoolLeaseScope;
 import org.simplejavamail.api.internal.batchsupport.SelectedPoolTransport.BorrowingBudget;
 import org.simplejavamail.api.internal.batchsupport.PoolConnectionSetupException;
 import org.simplejavamail.internal.util.MailTransportLifecycleResolver;
@@ -30,7 +31,6 @@ import org.simplejavamail.smtpconnectionpool.TransportConnectionObserver;
 
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,24 +54,42 @@ public final class BatchTransportEngine<K> {
 	private final Map<Session, PoolConnectionObserver> connectionObserverBySession = new ConcurrentHashMap<>();
 	/** In-flight claims only; background and unrelated claims keep their independent Session observer. */
 	private final Map<Object, PoolConnectionObserver> connectionObserverByClaim = new ConcurrentHashMap<>();
-	private final SmtpConnectionPoolClustered<K> smtpConnectionPool;
-	private final Map<K, PoolSettings> clusterSettings = new HashMap<>();
-	// Replace a cluster's membership on every change. Even a re-registration of the same Session
-	// must be distinguishable from the snapshot a timed claim started checking.
-	private final Map<K, Map<Session, PoolConnectionObserver>> registeredSessions = new HashMap<>();
-	private final Set<K> deadlineClusters = new HashSet<>();
+	private final SmtpConnectionPoolClustered<Object> smtpConnectionPool;
+	private final Map<K, Cluster> clusterSettings = new HashMap<>();
+	private final boolean standalone;
+
+	// Resolve an application key once under our own monitor. The standalone pool receives an
+	// identity token, so it never calls the key while holding a second registry lock. The
+	// shared Mailer bridge already has UUIDs that its capacity subscriptions address directly.
+	private static final class Cluster {
+		private final Object poolKey;
+		private final PoolSettings settings;
+		private Map<Session, PoolConnectionObserver> members = Collections.emptyMap();
+		private boolean requiresDeadlineSupport;
+
+		private Cluster(final Object poolKey, final PoolSettings settings) {
+			this.poolKey = poolKey;
+			this.settings = settings;
+		}
+	}
+
 	private final Set<SmtpTransportLease> activeLeases = Collections.newSetFromMap(new ConcurrentHashMap<SmtpTransportLease, Boolean>());
 	private boolean claimsOpen = true;
 	private boolean shutdownStarted;
 
 	BatchTransportEngine(final PoolSettings defaultSettings) {
+		this(defaultSettings, false);
+	}
+
+	private BatchTransportEngine(final PoolSettings defaultSettings, final boolean standalone) {
+		this.standalone = standalone;
 		// Allocator ownership is engine-wide upstream; dispatch observations by the selected registration's Session.
-		smtpConnectionPool = new SmtpConnectionPoolClustered<>(requireNonNull(defaultSettings, "defaultSettings").<K>toSmtpClusterConfig()
+		smtpConnectionPool = new SmtpConnectionPoolClustered<>(requireNonNull(defaultSettings, "defaultSettings").<Object>toSmtpClusterConfig()
 				.withTransportConnectionObserver(createTransportConnectionObserver()));
 	}
 
 	public BatchTransportEngine(final BatchTransportPoolConfiguration defaultConfiguration) {
-		this(PoolSettings.from(requireNonNull(defaultConfiguration, "defaultConfiguration")));
+		this(PoolSettings.from(requireNonNull(defaultConfiguration, "defaultConfiguration")), true);
 	}
 
 	public boolean register(final K clusterKey, final Session session,
@@ -85,6 +103,7 @@ public final class BatchTransportEngine<K> {
 	@ApiStatus.Internal
 	public PreparedRegistration<K> prepareRegistration(final K clusterKey, final Session session,
 			final BatchTransportPoolConfiguration configuration) {
+		requireIndependentChange();
 		rejectProviderOwnedPool(requireNonNull(session, "session"));
 		return new PreparedRegistration<>(requireNonNull(clusterKey, "clusterKey"), session,
 				PoolSettings.from(requireNonNull(configuration, "configuration")), StandaloneOAuth2TokenSource.capture(session));
@@ -96,8 +115,18 @@ public final class BatchTransportEngine<K> {
 	 */
 	@ApiStatus.Internal
 	public void registerPrepared(final PreparedRegistration<K> registration) {
+		registerPrepared(registration, () -> { });
+	}
+
+	/**
+	 * Recheck admission after acquiring the registry monitor. A claim holding that monitor
+	 * can call shutdown, so the facade must not hold its own monitor while waiting for it.
+	 * @hidden
+	 */
+	@ApiStatus.Internal
+	public void registerPrepared(final PreparedRegistration<K> registration, final Runnable checkAdmission) {
 		final var result = tryRegister(registration.clusterKey, registration.session, registration.settings,
-				PoolConnectionObserver.NONE, registration.tokenSource, false);
+				PoolConnectionObserver.NONE, registration.tokenSource, false, checkAdmission);
 		if (result == Registration.CHECK_DEADLINE_SUPPORT) {
 			throw new IllegalStateException("Prepared standalone registration requires an engine without deadline-controlled claims");
 		}
@@ -145,55 +174,108 @@ public final class BatchTransportEngine<K> {
 	/** Check the provider outside both registry locks. Only a fully validated member may become selectable. */
 	Registration tryRegister(final K clusterKey, final Session session, final PoolSettings settings, final PoolConnectionObserver observer,
 			@Nullable final Supplier<String> oauth2AccessTokenProvider, final boolean verifiedDeadlineSupport) {
+		return tryRegister(clusterKey, session, settings, observer, oauth2AccessTokenProvider, verifiedDeadlineSupport, () -> { });
+	}
+
+	private Registration tryRegister(final K clusterKey, final Session session, final PoolSettings settings, final PoolConnectionObserver observer,
+			@Nullable final Supplier<String> oauth2AccessTokenProvider, final boolean verifiedDeadlineSupport, final Runnable checkAdmission) {
 		requireNonNull(clusterKey, "clusterKey");
 		requireNonNull(settings, "settings");
 		requireNonNull(observer, "observer");
+		requireIndependentChange();
 		// Publication may invoke a cluster key or the registering thread's class loader. Both can call
 		// close while holding locks needed by shutdown. Disconnected provider inspection stays outside.
 		try (PoolCallbackScope ignored = PoolCallbackScope.enter()) {
 			synchronized (lifecycleMonitor) {
+				checkAdmission.run();
 				ensureClaimsOpen("register a Session");
-				if (!verifiedDeadlineSupport && deadlineClusters.contains(clusterKey)) {
+				final Cluster current = clusterSettings.get(clusterKey);
+				if (!verifiedDeadlineSupport && current != null && current.requiresDeadlineSupport) {
 					return Registration.CHECK_DEADLINE_SUPPORT;
 				}
-				return publishMember(clusterKey, session, settings, observer, oauth2AccessTokenProvider);
+				return publishMember(clusterKey, session, settings, observer, oauth2AccessTokenProvider, current);
 			}
+		}
+	}
+
+	/**
+	 * Reject a nested registration or claim before it can inspect a provider or change a selection.
+	 * @hidden
+	 */
+	@ApiStatus.Internal
+	public void requireIndependentChange() {
+		if (Thread.holdsLock(lifecycleMonitor)) {
+			throw new IllegalStateException("A cluster key cannot change membership or claim a connection while the pool is comparing it.");
 		}
 	}
 
 	private Registration publishMember(final K clusterKey, final Session session, final PoolSettings settings,
-			final PoolConnectionObserver observer, @Nullable final Supplier<String> oauth2AccessTokenProvider) {
-		final PoolSettings existingSettings = clusterSettings.get(clusterKey);
-		if (existingSettings == null) {
-			smtpConnectionPool.registerResourceCluster(clusterKey, settings.<K>toSmtpClusterConfig().getConfigBuilder().build());
-			clusterSettings.put(clusterKey, settings);
-		}
-		addMember(clusterKey, session, observer, oauth2AccessTokenProvider);
-		return existingSettings != null && !existingSettings.equals(settings) ? Registration.DIFFERENT_SETTINGS : Registration.REGISTERED;
+			final PoolConnectionObserver observer, @Nullable final Supplier<String> oauth2AccessTokenProvider,
+			@Nullable final Cluster current) {
+		final Cluster cluster = current == null ? new Cluster(standalone ? new Object() : clusterKey, settings) : current;
+		addMember(clusterKey, cluster, current == null, session, observer, oauth2AccessTokenProvider);
+		return cluster.settings.equals(settings) ? Registration.REGISTERED : Registration.DIFFERENT_SETTINGS;
 	}
 
-	private void addMember(final K clusterKey, final Session session, final PoolConnectionObserver observer,
+	private void addMember(final K clusterKey, final Cluster cluster, final boolean first, final Session session,
+			final PoolConnectionObserver observer, @Nullable final Supplier<String> oauth2AccessTokenProvider) {
+		// A throwing comparison after physical registration would leave an unaddressable pool.
+		if (first) { clusterSettings.put(clusterKey, cluster); }
+		try {
+			if (first) {
+				smtpConnectionPool.registerResourceCluster(cluster.poolKey, cluster.settings.<Object>toSmtpClusterConfig().getConfigBuilder().build());
+			}
+			registerPool(cluster, session, observer, oauth2AccessTokenProvider);
+		} catch (RuntimeException | Error failure) {
+			if (first) { rollbackEmptyCluster(cluster, failure); }
+			throw failure;
+		}
+	}
+
+	private void rollbackEmptyCluster(final Cluster cluster, final Throwable failure) {
+		try {
+			if (!smtpConnectionPool.isClusterRegistered(cluster.poolKey) || smtpConnectionPool.removeEmptyCluster(cluster.poolKey)) {
+				// Remove by identity. The key itself may have caused the failure.
+				clusterSettings.values().remove(cluster);
+			}
+		} catch (RuntimeException | Error cleanup) {
+			if (failure != cleanup) { failure.addSuppressed(cleanup); }
+		}
+	}
+
+	private void registerPool(final Cluster cluster, final Session session, final PoolConnectionObserver observer,
 			@Nullable final Supplier<String> oauth2AccessTokenProvider) {
-		final ResourceClusterAndPoolKey<K, Session> key = new ResourceClusterAndPoolKey<>(clusterKey, session);
+		final ResourceClusterAndPoolKey<Object, Session> key = new ResourceClusterAndPoolKey<>(cluster.poolKey, session);
 		final PoolConnectionObserver existing = connectionObserverBySession.putIfAbsent(session, observer);
 		try {
+			// A timed claim validates the exact snapshot it started with. Even re-registering
+			// the same Session must replace that snapshot.
+			final var members = new IdentityHashMap<>(cluster.members);
+			members.put(session, existing == null ? observer : existing);
 			if (!smtpConnectionPool.isPoolRegistered(key)) {
 				smtpConnectionPool.registerResourcePool(key, oauth2AccessTokenProvider);
 			}
+			cluster.members = members;
 		} catch (RuntimeException | Error failure) {
-			if (existing == null) {
-				connectionObserverBySession.remove(session, observer);
-			}
+			if (existing == null) { connectionObserverBySession.remove(session, observer); }
 			throw failure;
 		}
-		final var members = new IdentityHashMap<>(registeredSessions.getOrDefault(clusterKey, Collections.emptyMap()));
-		members.put(session, existing == null ? observer : existing);
-		registeredSessions.put(clusterKey, members);
 	}
 
 	public <T, E extends Exception> T execute(final K clusterKey, final Session stickySession,
 			final BatchTransportOperation<T, E> operation) throws E {
 		final SmtpTransportLease lease = claim(clusterKey, stickySession);
+		// Standalone operations own handback here. Mailer sends have their own execution scope.
+		PoolLeaseScope.acquired();
+		try {
+			return executeOnLease(lease, operation);
+		} finally {
+			PoolLeaseScope.returned();
+		}
+	}
+
+	private <T, E extends Exception> T executeOnLease(final SmtpTransportLease lease,
+			final BatchTransportOperation<T, E> operation) throws E {
 		Throwable operationFailure = null;
 		boolean completedNormally = false;
 		try {
@@ -247,12 +329,12 @@ public final class BatchTransportEngine<K> {
 
 	SmtpTransportSelection select(final K clusterKey, @Nullable final Session stickySession, @Nullable final MailSendControl control,
 			final Predicate<PoolConnectionObserver> eligible, @Nullable final Runnable onCapacityWait) {
-		final int claimTimeoutMillis = validateClaim(clusterKey, stickySession, control, null);
+		final Cluster cluster = validateClaim(clusterKey, stickySession, control, null);
 		final ClaimControl claimControl = new ClaimControl();
 		try (MailSendControl.Registration ignored = control == null ? null : control.onStop(claimControl::requestCancellation)) {
-			final ClaimOptions options = selectionOptions(claimTimeoutMillis, control, claimControl, onCapacityWait, 0);
-			return stickySession == null ? smtpConnectionPool.selectTransportFromCluster(clusterKey, options, eligibilityOf(eligible))
-					: smtpConnectionPool.selectTransport(new ResourceClusterAndPoolKey<>(clusterKey, stickySession), options);
+			final ClaimOptions options = selectionOptions(cluster.settings.getClaimTimeoutMillis(), control, claimControl, onCapacityWait, 0);
+			return stickySession == null ? smtpConnectionPool.selectTransportFromCluster(cluster.poolKey, options, eligibilityOf(eligible))
+					: smtpConnectionPool.selectTransport(new ResourceClusterAndPoolKey<>(cluster.poolKey, stickySession), options);
 		} catch (InterruptedException interrupted) {
 			Thread.currentThread().interrupt();
 			throw new BatchTransportException(MailFailureKind.CAPACITY, "Interrupted while selecting an SMTP destination; no connection was borrowed", interrupted);
@@ -266,11 +348,11 @@ public final class BatchTransportEngine<K> {
 	@Nullable
 	SmtpTransportSelection trySelect(final K clusterKey, final MailSendControl control,
 			final Predicate<PoolConnectionObserver> eligible, final long spentSelectingNanos) {
-		final int limit = validateClaim(clusterKey, null, control, null);
+		final Cluster cluster = validateClaim(clusterKey, null, control, null);
 		final ClaimControl cancellation = new ClaimControl();
 		try (var ignored = control.onStop(cancellation::requestCancellation)) {
-			final ClaimOptions options = claimOptions(limit, control, cancellation, spentSelectingNanos);
-			return smtpConnectionPool.trySelectTransportFromCluster(clusterKey, options, eligibilityOf(eligible)).orElse(null);
+			final ClaimOptions options = claimOptions(cluster.settings.getClaimTimeoutMillis(), control, cancellation, spentSelectingNanos);
+			return smtpConnectionPool.trySelectTransportFromCluster(cluster.poolKey, options, eligibilityOf(eligible)).orElse(null);
 		} catch (InterruptedException interrupted) {
 			Thread.currentThread().interrupt();
 			throw new BatchTransportException(MailFailureKind.CAPACITY, "Interrupted while checking for another SMTP destination", interrupted);
@@ -283,11 +365,11 @@ public final class BatchTransportEngine<K> {
 
 	List<SmtpTransportSelection> selectCandidates(final K clusterKey, final MailSendControl control,
 			final Predicate<Session> eligible, @Nullable final Runnable onCapacityWait, final long spentSelectingNanos) {
-		final int claimTimeoutMillis = validateClaim(clusterKey, null, control, null);
+		final Cluster cluster = validateClaim(clusterKey, null, control, null);
 		final ClaimControl claimControl = new ClaimControl();
 		try (MailSendControl.Registration ignored = control.onStop(claimControl::requestCancellation)) {
-			final ClaimOptions options = selectionOptions(claimTimeoutMillis, control, claimControl, onCapacityWait, spentSelectingNanos);
-			return smtpConnectionPool.selectTransportCandidates(clusterKey, options, eligible);
+			final ClaimOptions options = selectionOptions(cluster.settings.getClaimTimeoutMillis(), control, claimControl, onCapacityWait, spentSelectingNanos);
+			return smtpConnectionPool.selectTransportCandidates(cluster.poolKey, options, eligible);
 		} catch (InterruptedException interrupted) {
 			Thread.currentThread().interrupt();
 			throw new BatchTransportException(MailFailureKind.CAPACITY, "Interrupted while selecting SMTP destinations; no connection was borrowed", interrupted);
@@ -303,12 +385,16 @@ public final class BatchTransportEngine<K> {
 	/** Membership changes replace this map, so callers can inspect a stable snapshot outside the monitor. */
 	Map<Session, PoolConnectionObserver> poolMembers(final K clusterKey) {
 		synchronized (lifecycleMonitor) {
-			return Collections.unmodifiableMap(registeredSessions.getOrDefault(clusterKey, Collections.emptyMap()));
+			final Cluster current = clusterSettings.get(clusterKey);
+			return current == null ? Collections.emptyMap() : Collections.unmodifiableMap(current.members);
 		}
 	}
 
 	boolean hasCapacity(final K clusterKey, final Predicate<PoolConnectionObserver> eligible) {
-		return smtpConnectionPool.hasCapacity(clusterKey, eligibilityOf(eligible));
+		if (!standalone) { return smtpConnectionPool.hasCapacity(clusterKey, eligibilityOf(eligible)); }
+		final Cluster cluster;
+		synchronized (lifecycleMonitor) { cluster = clusterSettings.get(clusterKey); }
+		return cluster != null && smtpConnectionPool.hasCapacity(cluster.poolKey, eligibilityOf(eligible));
 	}
 
 	/** Re-read the live registration on every turn, including members that joined while selection waited. */
@@ -355,22 +441,23 @@ public final class BatchTransportEngine<K> {
 		};
 	}
 
-	private int validateClaim(final K clusterKey, final Session stickySession, @Nullable final MailSendControl control,
+	private Cluster validateClaim(final K clusterKey, final Session stickySession, @Nullable final MailSendControl control,
 			@Nullable final BorrowingBudget budget) {
 		requireNonNull(clusterKey, "clusterKey");
+		requireIndependentChange();
 		Map<Session, PoolConnectionObserver> checked = null;
 		while (true) {
 			checkBorrowingTime(control, budget);
-			synchronized (lifecycleMonitor) {
-				final var current = requireMembers(clusterKey, stickySession);
-				if (control == null || !control.isDeadlineEnabled()) {
-					return clusterSettings.get(clusterKey).getClaimTimeoutMillis();
+			try (PoolCallbackScope ignored = PoolCallbackScope.enter()) {
+				synchronized (lifecycleMonitor) {
+					final Cluster current = requireMembers(clusterKey, stickySession);
+					if (control == null || !control.isDeadlineEnabled()) { return current; }
+					if (current.members == checked) {
+						current.requiresDeadlineSupport = true;
+						return current;
+					}
+					checked = current.members;
 				}
-				if (current == checked) {
-					deadlineClusters.add(clusterKey);
-					return clusterSettings.get(clusterKey).getClaimTimeoutMillis();
-				}
-				checked = current;
 			}
 			// A provider may block or even register another member during discovery.
 			for (final var member : checked.entrySet()) {
@@ -389,23 +476,22 @@ public final class BatchTransportEngine<K> {
 		}
 	}
 
-	private Map<Session, PoolConnectionObserver> requireMembers(final K clusterKey, @Nullable final Session stickySession) {
+	private Cluster requireMembers(final K clusterKey, @Nullable final Session stickySession) {
 		ensureClaimsOpen("claim a transport");
-		final var members = registeredSessions.get(clusterKey);
-		if (members == null) {
+		final var cluster = clusterSettings.get(clusterKey);
+		if (cluster == null || cluster.members.isEmpty()) {
 			throw new BatchTransportException(MailFailureKind.CONFIGURATION, "No Sessions are registered for the requested cluster", null);
 		}
-		if (stickySession != null && !members.containsKey(stickySession)) {
+		if (stickySession != null && !cluster.members.containsKey(stickySession)) {
 			throw new BatchTransportException(MailFailureKind.CONFIGURATION, "The requested Session is not registered for the requested cluster", null);
 		}
-		return members;
+		return cluster;
 	}
 
 	/** All members use the settings fixed when this cluster was registered. No provider lookup is needed. */
 	long borrowingLimitNanos(final K clusterKey) {
 		synchronized (lifecycleMonitor) {
-			requireMembers(clusterKey, null);
-			return TimeUnit.MILLISECONDS.toNanos(clusterSettings.get(clusterKey).getClaimTimeoutMillis());
+			return TimeUnit.MILLISECONDS.toNanos(requireMembers(clusterKey, null).settings.getClaimTimeoutMillis());
 		}
 	}
 
@@ -457,14 +543,14 @@ public final class BatchTransportEngine<K> {
 	private SmtpTransportLease claimRegistered(final K clusterKey, final Session stickySession, @Nullable final MailSendControl control,
 			@Nullable final SmtpTransportSelection selected, @Nullable final PoolConnectionObserver observer,
 			@Nullable final BorrowingBudget budget) {
-		validateClaim(clusterKey, stickySession, control, budget);
+		final Cluster cluster = validateClaim(clusterKey, stickySession, control, budget);
 		final SmtpTransportLease lease;
 		final ClaimControl claimControl = new ClaimControl();
 		try (MailSendControl.Registration ignored = control == null ? null : control.onStop(claimControl::requestCancellation)) {
 			final ClaimOptions options = budget == null ? null : claimOptions(budget.claimNanos(), control, claimControl);
 			// Foreground preparation holds the same allocator lock used to return a healthy lease.
 			try (PoolCallbackScope physical = PoolCallbackScope.enter()) {
-				lease = observer == null ? acquireLease(clusterKey, stickySession, selected, options)
+				lease = observer == null ? acquireLease(cluster.poolKey, stickySession, selected, options)
 						: requireNonNull(claimWithObserver(selected, options.start(), observer, true));
 			}
 		} catch (InterruptedException interrupted) {
@@ -527,13 +613,13 @@ public final class BatchTransportEngine<K> {
 		}
 	}
 
-	private SmtpTransportLease acquireLease(final K clusterKey, @Nullable final Session stickySession,
+	private SmtpTransportLease acquireLease(final Object clusterKey, @Nullable final Session stickySession,
 			@Nullable final SmtpTransportSelection selected, @Nullable final ClaimOptions options) throws InterruptedException {
 		if (selected != null) {
 			return options == null ? selected.claimTransport() : selected.claimTransport(options);
 		}
 		if (stickySession != null) {
-			final ResourceClusterAndPoolKey<K, Session> key = new ResourceClusterAndPoolKey<>(clusterKey, stickySession);
+			final ResourceClusterAndPoolKey<Object, Session> key = new ResourceClusterAndPoolKey<>(clusterKey, stickySession);
 			return options == null ? smtpConnectionPool.claimTransport(key) : smtpConnectionPool.claimTransport(key, options);
 		}
 		return options == null ? smtpConnectionPool.claimTransportFromCluster(clusterKey) : smtpConnectionPool.claimTransportFromCluster(clusterKey, options);
@@ -597,6 +683,7 @@ public final class BatchTransportEngine<K> {
 	}
 
 	public Future<?> shutdown() {
+		requireIndependentChange();
 		synchronized (lifecycleMonitor) {
 			claimsOpen = false;
 			if (shutdownStarted) {
@@ -608,22 +695,16 @@ public final class BatchTransportEngine<K> {
 	}
 
 	Future<Void> shutdownPool(final Session session) {
+		requireIndependentChange();
 		synchronized (lifecycleMonitor) {
 			final Future<Void> shutdown = smtpConnectionPool.shutdownPool(session);
 			connectionObserverBySession.remove(session);
-			final var clusters = registeredSessions.entrySet().iterator();
-			while (clusters.hasNext()) {
-				final var cluster = clusters.next();
-				if (!cluster.getValue().containsKey(session)) {
-					continue;
-				}
-				if (cluster.getValue().size() == 1) {
-					deadlineClusters.remove(cluster.getKey());
-					clusters.remove();
-				} else {
-					final var remaining = new IdentityHashMap<>(cluster.getValue());
+			for (final Cluster cluster : clusterSettings.values()) {
+				if (cluster.members.containsKey(session)) {
+					final var remaining = new IdentityHashMap<>(cluster.members);
 					remaining.remove(session);
-					cluster.setValue(remaining);
+					cluster.members = remaining;
+					if (remaining.isEmpty()) { cluster.requiresDeadlineSupport = false; }
 				}
 			}
 			// Disposal can outlive registration removal. Forget settings only after upstream retirement has actually finished.
@@ -633,12 +714,11 @@ public final class BatchTransportEngine<K> {
 
 	private void forgetRetiredClusters() {
 		synchronized (lifecycleMonitor) {
-			clusterSettings.keySet().removeIf(clusterKey -> !registeredSessions.containsKey(clusterKey)
-					&& smtpConnectionPool.removeEmptyCluster(clusterKey));
+			clusterSettings.values().removeIf(cluster -> cluster.members.isEmpty() && smtpConnectionPool.removeEmptyCluster(cluster.poolKey));
 		}
 	}
 
-	SmtpConnectionPoolClustered<K> getSmtpConnectionPool() {
+	SmtpConnectionPoolClustered<Object> getSmtpConnectionPool() {
 		return smtpConnectionPool;
 	}
 

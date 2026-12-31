@@ -8,6 +8,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.simplejavamail.api.mailer.MailSendCancelledException;
 import org.simplejavamail.batch.BatchTransportException;
 import org.simplejavamail.batch.BatchTransportPoolConfiguration;
 import org.simplejavamail.internal.util.concurrent.MailSendControl;
@@ -95,6 +96,19 @@ class LifecycleDelegatingTransportImplTest {
 			assertThat(handedOff.getTransport()).isSameAs(physical);
 			handedOff.signalTransportUsed();
 			verify(abortable).getDisposalCompletion();
+		}
+	}
+
+	@Test
+	void aStopBetweenClaimAndPickupReturnsTheHealthyLeaseInsteadOfHandingItOut() {
+		try (var control = new MailSendControl(null, mock(ScheduledExecutorService.class))) {
+			control.requestCancellation();
+			final Throwable failure = catchThrowable(() -> LifecycleDelegatingTransportImpl.pickup(engine, lease, control, null));
+
+			assertThat(failure).isInstanceOf(MailSendCancelledException.class);
+			assertThat(lease.getState()).isEqualTo(SmtpTransportLease.State.RELEASED);
+			verify(pooledTransport).release();
+			verify(pooledTransport, never()).invalidate();
 		}
 	}
 

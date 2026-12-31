@@ -90,6 +90,11 @@ Pool carries worker creation settings into each pool and includes retiring regis
 Connection Pool owns provider setup, reuse checks, physical abort capability and transport closure. A failure before
 handoff leaves cleanup with the layer that still owns the resource. Throwing from a callback cannot discharge that duty.
 
+Pool shutdown waits for disposal attempts to finish. Each connection has its own disposal result. If the provider
+fails to close one connection, that result records the failure and the pool continues draining. The aggregate shutdown
+can still succeed. Both the Mailer and the standalone executor propagate a failure of the aggregate itself.
+The Mailer also waits for individual disposal when returning an invalidated lease and preserves any failure on that path.
+
 A registration has one initializer, even if a factory calls back on its own thread. When a later claimant finishes an
 interrupted registration, it owes the same capacity signal or removal of the failed entry. Replacing a registration
 under the same key gives the new registration a separate lifetime.
@@ -100,6 +105,11 @@ on a cancellation thread. Use the registration's provider class
 loader for maintenance and skip inheritance of application thread-local state. Keep send admission, credentials, progress
 and callback execution separate. In particular, a maintenance callback grants no right to enter a draining Mailer.
 The [blocking-close rule](0047-predictable-mail-execution.md#shutdown-inside-physical-pool-work) belongs to the SJM lifecycle owners.
+
+The [connection-check rule](0016-bounded-async-admission-and-shutdown.md#connection-checks-while-holding-a-pooled-connection)
+applies while a Mailer or standalone batch operation holds a pooled connection on its executing
+thread. Keep it separate from the physical callback rule above. Ordinary use of a healthy lease
+does not acquire the physical pool worker's shutdown restrictions.
 
 ### Explicit executor tuning (accepted 19 October 2026)
 

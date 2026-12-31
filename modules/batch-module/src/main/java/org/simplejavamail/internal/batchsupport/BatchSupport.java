@@ -47,7 +47,7 @@ public class BatchSupport implements BatchModule {
 	// ModuleLoader retains one reflected module instance, so each loader has one shared transport engine.
 	@Nullable private BatchTransportEngine<UUID> batchTransportEngine;
 	// Retained as a direct field for diagnostics and compatibility with existing internal tests.
-	@Nullable private SmtpConnectionPoolClustered<UUID> smtpConnectionPool;
+	@Nullable private SmtpConnectionPoolClustered<Object> smtpConnectionPool;
 	// Guarded by this instance. A selection carries only the addressed allowance, never the map.
 	private final Map<UUID, Map<Session, SendingAllowance>> sendingAllowances = new HashMap<>();
 
@@ -95,15 +95,29 @@ public class BatchSupport implements BatchModule {
 		}
 	}
 
-	private synchronized BatchTransportEngine.Registration registerMember(final UUID clusterKey, final Session session,
+	private BatchTransportEngine.Registration registerMember(final UUID clusterKey, final Session session,
 			final SendingAllowance allowance, final PoolSettings settings, final PoolConnectionObserver observer,
 			@Nullable final Supplier<String> oauth2AccessTokenProvider, final boolean verifiedDeadlineSupport) {
-		requireCompatibleAllowance(clusterKey, session, allowance);
-		ensureEngineInitialized(settings);
-		final var result = requireNonNull(batchTransportEngine).tryRegister(clusterKey, session, settings, observer,
-				oauth2AccessTokenProvider, verifiedDeadlineSupport);
-		if (result != BatchTransportEngine.Registration.CHECK_DEADLINE_SUPPORT) {
-			retainSendingAllowance(clusterKey, session, allowance);
+		final boolean starting;
+		final BatchTransportEngine.Registration result;
+		synchronized (this) {
+			requireCompatibleAllowance(clusterKey, session, allowance);
+			starting = batchTransportEngine == null;
+			if (starting) {
+				// Every cluster supplies explicit settings. Do not validate unused global size pairs.
+				batchTransportEngine = new BatchTransportEngine<>(settings);
+				smtpConnectionPool = batchTransportEngine.getSmtpConnectionPool();
+			}
+			result = requireNonNull(batchTransportEngine).tryRegister(clusterKey, session, settings, observer,
+					oauth2AccessTokenProvider, verifiedDeadlineSupport);
+			if (result != BatchTransportEngine.Registration.CHECK_DEADLINE_SUPPORT) {
+				retainSendingAllowance(clusterKey, session, allowance);
+			}
+		}
+		// Logging may itself register a Session. Publish the engine and its first member before calling out.
+		if (starting) {
+			LOGGER.warn("Starting SMTP connection pool cluster: JVM won't shutdown until the pool is manually closed with mailer.closeAsync() "
+					+ "(for each mailer in the cluster)");
 		}
 		return result;
 	}
@@ -119,16 +133,6 @@ public class BatchSupport implements BatchModule {
 
 	private void retainSendingAllowance(final UUID clusterKey, final Session session, final SendingAllowance allowance) {
 		sendingAllowances.computeIfAbsent(clusterKey, key -> new IdentityHashMap<>()).putIfAbsent(session, allowance);
-	}
-
-	private void ensureEngineInitialized(@NotNull final PoolSettings initialSettings) {
-		if (batchTransportEngine == null) {
-			LOGGER.warn("Starting SMTP connection pool cluster: JVM won't shutdown until the pool is manually closed with mailer.closeAsync() "
-					+ "(for each mailer in the cluster)");
-			// Every cluster is registered with explicit resolved settings; initialization must not validate unused global size pairs.
-			batchTransportEngine = new BatchTransportEngine<>(initialSettings);
-			smtpConnectionPool = batchTransportEngine.getSmtpConnectionPool();
-		}
 	}
 
 	/**

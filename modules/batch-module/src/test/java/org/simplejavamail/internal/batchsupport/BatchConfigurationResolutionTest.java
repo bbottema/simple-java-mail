@@ -104,7 +104,7 @@ class BatchConfigurationResolutionTest {
         try {
             batch.registerToCluster(operational, selected, session, mock(SendingAllowance.class));
             assertThat(batch).extracting("batchTransportEngine").extracting("clusterSettings")
-                    .asInstanceOf(InstanceOfAssertFactories.MAP).extractingByKey(selected)
+                    .asInstanceOf(InstanceOfAssertFactories.MAP).extractingByKey(selected).extracting("settings")
                     .extracting("corePoolSize", "maxPoolSize", "claimTimeoutMillis", "expireAfterMillis",
                             "expireAfterCreationMillis", "loadBalancingStrategy")
                     .containsExactly(0, 3, 303, 0, 1000, org.simplejavamail.batch.BatchLoadBalancingStrategy.ROUND_ROBIN);

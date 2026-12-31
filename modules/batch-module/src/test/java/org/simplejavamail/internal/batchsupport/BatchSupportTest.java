@@ -5,6 +5,11 @@ import jakarta.mail.Session;
 import jakarta.mail.Transport;
 import org.bbottema.clusteredobjectpool.core.ClusterConfig;
 import org.junit.jupiter.api.Test;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
+import org.apache.logging.log4j.core.LogEvent;
 import org.simplejavamail.api.internal.batchsupport.LifecycleDelegatingTransport;
 import org.simplejavamail.api.internal.batchsupport.SendingAllowance;
 import org.simplejavamail.api.internal.batchsupport.PoolConnectionObserver;
@@ -57,6 +62,42 @@ class BatchSupportTest {
 					assertThat(failure.getKind()).isEqualTo(org.simplejavamail.api.mailer.MailFailureKind.CAPACITY);
 					assertThat(failure.getSubmissionReceipt()).isEmpty();
 				});
+	}
+
+	@Test
+	void startupLoggingCannotReplaceAnEngineThatHasAlreadyAcceptedAnotherMember() throws Exception {
+		final BatchSupport batch = new BatchSupport();
+		final Session owner = session();
+		final Session nested = session();
+		final UUID cluster = UUID.randomUUID();
+		final var configuration = operationalConfig(0, 1, 100, 5000, LoadBalancingStrategy.ROUND_ROBIN);
+		final var nestedPool = new java.util.concurrent.atomic.AtomicReference<SmtpConnectionPoolClustered<UUID>>();
+		final Logger logger = (Logger) LogManager.getLogger(BatchSupport.class);
+		final var observer = new AbstractAppender("nested-registration", null, null, false, Property.EMPTY_ARRAY) {
+			private boolean called;
+			@Override public void append(final LogEvent event) {
+				if (called) { return; }
+				called = true;
+				batch.registerToCluster(configuration, cluster, nested, mock(SendingAllowance.class));
+				try { nestedPool.set(smtpConnectionPool(batch)); }
+				catch (Exception failure) { throw new AssertionError(failure); }
+			}
+		};
+		observer.start();
+		logger.addAppender(observer);
+		try {
+			batch.registerToCluster(configuration, cluster, owner, mock(SendingAllowance.class));
+			assertThat(nestedPool.get()).isSameAs(smtpConnectionPool(batch));
+			assertThat(batch.poolMembers(cluster)).containsOnlyKeys(owner, nested);
+		} finally {
+			logger.removeAppender(observer);
+			observer.stop();
+			batch.shutdownConnectionPools(owner).get(5, SECONDS);
+			batch.shutdownConnectionPools(nested).get(5, SECONDS);
+			if (nestedPool.get() != null && nestedPool.get() != smtpConnectionPool(batch)) {
+				nestedPool.get().shutDown().get(5, SECONDS);
+			}
+		}
 	}
 
 	@Test
@@ -128,12 +169,12 @@ class BatchSupportTest {
 	}
 
 	@SuppressWarnings("unchecked")
-	private static Map<UUID, PoolSettings> clusterSettings(final BatchSupport batch) throws Exception {
+	private static Map<UUID, ?> clusterSettings(final BatchSupport batch) throws Exception {
 		final Field engineField = BatchSupport.class.getDeclaredField("batchTransportEngine");
 		engineField.setAccessible(true);
 		final Field settingsField = BatchTransportEngine.class.getDeclaredField("clusterSettings");
 		settingsField.setAccessible(true);
-		return (Map<UUID, PoolSettings>) settingsField.get(engineField.get(batch));
+		return (Map<UUID, ?>) settingsField.get(engineField.get(batch));
 	}
 
 	@Test

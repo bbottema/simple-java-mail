@@ -132,7 +132,7 @@ class StandaloneBatchConfigurationContractTest {
             final int core, final int maximum, final int claim, final int idle, final Integer age, final BatchLoadBalancingStrategy strategy)
             throws ReflectiveOperationException {
         final Map<?, ?> settings = (Map<?, ?>) field(field(facade, "engine"), "clusterSettings");
-        assertThat(settings.get(cluster)).extracting("corePoolSize", "maxPoolSize", "claimTimeoutMillis", "expireAfterMillis",
+        assertThat(field(settings.get(cluster), "settings")).extracting("corePoolSize", "maxPoolSize", "claimTimeoutMillis", "expireAfterMillis",
                 "expireAfterCreationMillis", "loadBalancingStrategy").containsExactly(core, maximum, claim, idle, age, strategy);
     }
 

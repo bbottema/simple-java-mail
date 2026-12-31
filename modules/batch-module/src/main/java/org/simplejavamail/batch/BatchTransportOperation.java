@@ -9,6 +9,9 @@ import jakarta.mail.Transport;
  * The Session is the one actually selected by the cluster, which may differ between invocations. The Session and
  * Transport are valid only for the duration of {@link #execute(Session, Transport)}. Callers must not connect or close
  * the Transport: returning normally releases it for reuse, while an escaping exception or error invalidates it.
+ * <p>
+ * If you need a Mailer connection test or probe, run it before or after this operation. A check on this
+ * thread would risk waiting for the connection you hold, so the Mailer rejects it with {@link IllegalStateException}.
  *
  * @param <T> result type
  * @param <E> checked failure type produced by the operation
