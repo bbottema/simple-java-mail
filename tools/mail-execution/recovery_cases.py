@@ -4,7 +4,7 @@ from scenarios import Case, Profile, Specification
 
 
 RECOVERY = Specification("Recovery", ("Recovery",), "Init", "vars", "[Next]_vars",
-                         "ExclusiveRecheck WaitForDisposal", "OlderCannotOverrule")
+                         "ExclusiveRecheck WaitForDisposal", "OlderCannotOverrule RightToRecheck CurrentSuccess Settlement")
 ACTIONS = {
     "outage": ("incident", [("Outage", "relay.status")]),
     "due": ("eligible", [("Due", "relay.status")]),

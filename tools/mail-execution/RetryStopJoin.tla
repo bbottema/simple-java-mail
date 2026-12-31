@@ -34,4 +34,9 @@ StoppedOnce == send.stopped =>
 Drained == <>(send.phase = "Done" /\ shutdown # "Draining")
 Permit == IF send.ticket THEN "held" ELSE "free"
 Delivery == IF send.phase = "Done" /\ send.receipt = "Temporary" THEN "cancelled-451" ELSE "missing"
+
+\* The reporter may take a stopped ticket only after withdrawal. The alarm
+\* itself may still arrive, including after the reporter has finished.
+WithdrawalFirst == send.stopped /\ alarm = "waiting" => send.phase = "Reporting"
+LateAlarmHarmless == [][alarm = "retired" /\ alarm' = "late" => UNCHANGED vars]_allVars
 =============================================================================

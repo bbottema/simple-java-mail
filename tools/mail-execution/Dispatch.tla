@@ -107,7 +107,7 @@ FailCheck(s) ==
     /\ KeepTurn /\ UNCHANGED <<paused,stopping>>
 End(s,empty) ==
     /\ offers[B][s] \in {"current","stale"}
-    /\ LET park == empty /\ (offers[B][s] = "current" \/ Variant = "lost")
+    /\ LET park == empty /\ Variant # "ignoreEmpty" /\ (offers[B][s] = "current" \/ Variant = "lost")
            released == [offers[B] EXCEPT ![s] = "idle"]
        IN /\ demand' = IF park THEN "empty" ELSE OnOpening
           /\ offers' = [offers EXCEPT ![B] = IF park THEN Withdraw(released) ELSE Renew(released)]
@@ -155,5 +155,16 @@ FailureNeedsPool == [][(\A s \in Slots : FailCheck(s) => demand' = "pool") /\
                         (demand = "pool" /\ Opening => demand' = "pool")]_v
 ResumeRechecks == [][(Resume /\ demand \in {"signal", "pool"}) => demand' = "ready"]_v
 EmptyNeedsWake == [][(demand = "empty" /\ ~Wake) => demand' = "empty"]_v
+\* A current empty result must create the wait. Earlier application wakes
+\* also protect a queued handoff from a late rejection.
+CurrentEmptyParks == [][(\A s \in Slots :
+    (offers[B][s] = "current" /\ End(s,TRUE)) => demand' = "empty")]_v
+\* Check the wake itself, even when ignoring it would leave all variables unchanged.
+WakeRestoresDemand == ~stopping => ENABLED (Wake /\ demand' = "ready"
+    /\ \A s \in Slots :
+        /\ (Queued(s) => offers'[B][s] = "renewed")
+        /\ (offers[B][s] = "current" => offers'[B][s] = "stale"))
+WithdrawnStaysOut == [][(\A s \in Slots :
+    offers[B][s] = "withdrawn" => offers'[B][s] \in {"withdrawn","idle"})]_v
 NoOverlapWitness == ~(\E s,t \in Slots : offers[B][s] = "stale" /\ offers[B][t] = "current")
 =============================================================================

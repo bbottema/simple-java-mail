@@ -78,7 +78,7 @@ PeerFinishes ==
     /\ started /\ UNCHANGED started
     /\ peer = "holding" /\ (Fault # "wait" \/ phase = "done")
     /\ peer' = "finished" /\ UNCHANGED <<vars, selected, competitor, facts, decision>>
-BorrowPreferred == started /\ UNCHANGED started /\ phase = "gap" /\ selected /\ Free /\ Acquire /\ UNCHANGED route
+BorrowPreferred == started /\ UNCHANGED started /\ phase = "gap" /\ selected /\ (Free \/ Fault = "taken") /\ Acquire /\ UNCHANGED route
 \* Only a proposed B still bypasses A. Capture the verdict before the
 \* transfer. A later observation cannot change the approved handoff.
 CheckRoute ==
@@ -154,4 +154,13 @@ NoDiscard == ~(phase = "done" /\ verdict = "denied" /\ returned = <<"B","C">>)
 Destination == IF phase = "done" THEN published \o (IF reads = 2 THEN "/two" ELSE "/one") ELSE published
 NoLostPlace == ~(phase = "done" /\ competitor /\ reads = 2)
 NoReturnToPrimary == ~(phase = "done" /\ published = "A" /\ reads = 2)
+\* Winning selection cannot override a competing borrow. A stop before
+\* the next read cannot produce a second acceptance.
+ClaimAvailable == phase = "acquired" => selected /\ peer = "finished" /\ ~competitor
+\* Keeping C leaves the verdict open. A stop after both owners permit
+\* that route cannot become a refusal, even if a later incident arrives.
+RetainedCancellation ==
+    phase \in {"ending","done"} /\ verdict = "open" /\ stop = "cancelled" /\ ~Forbidden
+    => reads = 1 /\ result = "cancelled"
+NoLateAcceptance == phase = "done" /\ stop # "none" => result # "accepted"
 =============================================================================

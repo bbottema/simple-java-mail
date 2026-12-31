@@ -64,7 +64,7 @@ Window ==
     /\ ~fits /\ fits' = TRUE
     /\ UNCHANGED <<sender, holder, turn, peer, spare, connected, bumped, second, parked>>
 Resume ==
-    /\ sender = "eligible" /\ fits /\ (turn = "free" \/ Fault = "steal")
+    /\ sender = "eligible" /\ (fits \/ Fault = "window") /\ (turn = "free" \/ Fault = "steal")
     /\ sender' = "try" /\ turn' = "sender"
     /\ UNCHANGED <<holder, peer, spare, connected, bumped, second, parked, fits>>
 Compete ==
@@ -96,9 +96,20 @@ Next == Work \/ StopWaiting \/ Compete \/ Stale
 Run == Init /\ [][Next]_vars /\ WF_vars(Work)
 TurnKept == ~bumped /\ (peer = "preparing" => turn = "peer")
 Settled == sender \in {"done","cancelled","expired","retired"}
+\* Room can reopen for the other callers after this waiter leaves.
+StoppedStaysOut ==
+    [][/\ (sender \in {"cancelled","expired","retired"} => sender' = sender)
+       /\ (sender' \in {"cancelled","expired","retired"} => turn' # "sender" /\ ~connected')]_vars
 BorrowersDone == holder = "gone" /\ spare # "inside"
 PeersDone == peer = "done" /\ second = "done"
 Drains == <>(Settled /\ BorrowersDone /\ PeersDone)
 NoRepeatedMiss == ~(spare = "inside" /\ holder = "gone" /\ sender = "miss" /\ peer = "done")
 NoDelayedTurn == ~(parked /\ sender = "awake" /\ ~fits)
+\* The invoice needs both places in the current window. The first
+\* newsletter consumes one. A retained holder still needs a free turn.
+RateGrants == [][
+    /\ (sender = "eligible" /\ sender' = "try" => fits /\ turn = "free")
+    /\ (holder = "needs" /\ holder' = "returning" => turn = "free")
+    /\ (peer = "preparing" /\ peer' = "done" => ~fits')
+]_vars
 =============================================================================

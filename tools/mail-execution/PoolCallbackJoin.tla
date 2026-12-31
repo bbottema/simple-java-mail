@@ -116,4 +116,13 @@ ReverseContract == (CloseMode = "wait" /\ observer # "returned") => reverse # "w
 NoLateRoute == [][~(decision = "rejected" /\ route = "unknown" /\ route' = "pool")]_all
 NoAsyncDrain == [][~(decision = "async" /\ route = "unknown" /\ route' = "pool")]_all
 ReverseWait == [][(reverse = "absent" /\ reverse' # "absent" /\ CloseMode = "wait" /\ observer # "returned") => reverse' = "rejected"]_all
+\* Independent routes can report early. A route using A needs its
+\* provider back. Reciprocal cleanup also needs the reverse callback.
+CallerHasReturned ==
+    /\ (Reciprocal /\ shutdown = "closed" => reverse = "returned")
+    /\ (route = "pool" /\ phase[job] \in {"reporting","done"} => observer = "returned")
+    /\ (shutdown \in {"terminating","closed"} => phase[job] = "done")
+WorkBeforeShutdown == [][
+    /\ (phase[job] # "done" /\ phase'[job] = "done" => phase[job] = "reporting" /\ route \in {"local","pool"})
+    /\ (phase[job] = "new" /\ phase'[job] # "new" => phase'[job] = "admitted")]_all
 =============================================================================

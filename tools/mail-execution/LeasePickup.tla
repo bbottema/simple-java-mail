@@ -70,4 +70,9 @@ EarlyStop == stopAt \in {"claimed","copied"} =>
     /\ calls = 0
     /\ (step \in {"unwind","released","finished"} => outcome = "cancelled" /\ receipt = "none")
 DisposalSettled == step \in {"released","finished"} => physical \in {"idle","gone"}
+\* This checkout can reach the provider once. A stop before submission
+\* leaves it untouched. The handback itself cannot certify disposal.
+SubmissionCount == calls = IF step \in {"claimed","copied"} \/ stopAt \in {"claimed","copied"} THEN 0 ELSE 1
+DispositionObserved == [][(step = "unwind" /\ step' = "released") =>
+       physical = IF stopAt = "none" THEN "held" ELSE "gone"]_all
 =============================================================================

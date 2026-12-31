@@ -68,4 +68,11 @@ AllPermitted == \A n \in 1..Len(seen) : Permitted(seen[n])
 NoBypass == answer = "skip" => AllPermitted
 PermitAuthorized == answer = "blocked" => ~AllPermitted
 CleanRecovery == phase = "recovered" => held = {}
+
+\* A destination can permit bypass without becoming ready. Losing an outage
+\* alone need not change today's bypass decision, but it does lose the incident.
+KindsRetained ==
+    phase \notin {"done", "recovered"} => held = {seen[i] : i \in 1..Len(seen)}
+ReadyAfterRecovery ==
+    phase = "done" => (answer = "ready" <=> held = {})
 =============================================================================

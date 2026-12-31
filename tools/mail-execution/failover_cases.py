@@ -3,8 +3,8 @@ from execution_trace import require
 from scenarios import Case, Profile, Specification
 
 
-def profile(model, driver, suite, actors, bounds, invariants, actions):
-    spec = Specification(model, (model,), "Init", "vars", "[Next]_vars", invariants)
+def profile(model, driver, suite, actors, bounds, invariants, actions, properties=""):
+    spec = Specification(model, (model,), "Init", "vars", "[Next]_vars", invariants, properties)
     return Profile(spec, "correct", bounds, {"Variant": "correct"}, driver, suite, actors, actions)
 
 
@@ -17,7 +17,7 @@ LEASE = profile("LeaseHealth", "lease-health", "LeaseHealthTest", ("callback", "
                 })
 
 INCIDENT = profile("Incident", "incident", "IncidentTest", ("first", "second", "caller"), {"observations": 2},
-                   "NoBypass PermitAuthorized CleanRecovery", {
+                   "NoBypass PermitAuthorized CleanRecovery KindsRetained ReadyAfterRecovery", {
                        **{kind: ("", [(f'Fail("{kind}")', None)])
                           for kind in ("auth", "cert", "cleanup", "unknown", "outage")},
                        **{f"ask-{policy}": ("decision", [(f'Inspect("{policy}")', "answer")])
@@ -38,10 +38,10 @@ VISIT = profile("RecheckVisit", "visit", "RecheckVisitTest", ("owner", "independ
                     "replace": ("replacement", [("Replace", "State")]),
                     "late": ("late", [("LateSuccess", "State")]),
                     "independent": ("independent", [("IndependentSuccess", "State")]),
-                })
+                }, properties="VisitAndGeneration")
 
 SWITCH = profile("BatchSwitch", "switch", "BatchSwitchTest", ("A", "B", "C", "borrower"),
-                 {"emails": 2, "leases": 2}, "NoReadAfterStop ReleaseBoth KeepMiddle FenceBorrower", {
+                 {"emails": 2, "leases": 2}, "NoReadAfterStop ReleaseBoth KeepMiddle FenceBorrower AfterRetirement CleanupReply", {
                      "acquire": ("", [("Acquire", None)]),
                      "publish": ("room", [("Publish", "Room")]),
                      "drain": ("middle", [("Drain", "drained")]),
@@ -53,7 +53,7 @@ SWITCH = profile("BatchSwitch", "switch", "BatchSwitchTest", ("A", "B", "C", "bo
                      "settle": ("", [("Settle(FALSE)", None), ("CheckNext", None)]),
                      "fail": ("", [("Settle(TRUE)", None)]),
                      "finish": ("result", [("Finish", "Terminal")]),
-                 })
+                 }, properties="StopBeforeRead")
 
 
 def cases():

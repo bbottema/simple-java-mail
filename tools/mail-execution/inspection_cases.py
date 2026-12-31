@@ -3,7 +3,7 @@ from execution_trace import require
 from scenarios import Case, Profile, Specification
 
 SCAN = Specification("Inspection", ("Inspection",), "Init", "vars", "[Next]_vars",
-                     "OneInspector WakeStillOwned")
+                     "OneInspector WakeStillOwned", "WakeQueuesSource OfferOnVisit")
 EMPTY = [("Begin", None), ("Visit", None), ("Visit", None)]
 
 
@@ -26,7 +26,7 @@ PROFILE = Profile(SCAN, "correct", {"listeners": 2}, {"Variant": "correct"}, "in
 
 
 ROTATION = Specification("DispatchAdmissionJoin", ("Dispatch", "DispatchAdmissionJoin"),
-                         "BeginJoin", "allVars", "[Advance]_allVars", "NoOverlap")
+                         "BeginJoin", "allVars", "[Advance]_allVars", "NoOverlap", "OfferNamesListener")
 GRANTS = Profile(ROTATION, "correct", {"listeners": 2, "places": 1},
                  {"Limit": 1, "Variant": "fifo", "Fault": "none"},
                  "dispatch-admission", "DispatchAdmissionJoinTest", ("Billing", "Orders"), {
@@ -39,7 +39,7 @@ GRANTS = Profile(ROTATION, "correct", {"listeners": 2, "places": 1},
 
 
 ALARM = Specification("ListenerAlarm", ("ListenerAlarm",), "Init", "vars", "[Step]_vars",
-                      "EmptyStaysAsleep PreserveDeadline")
+                      "EmptyStaysAsleep PreserveDeadline WaitingListenerNotified")
 DUE = Profile(ALARM, "correct", {"listeners": 2}, {"Fault": "none", "Later": False, "Empty": False},
               "listener-alarm", "ListenerContinuityTest", ("first", "second"), {
                   "due": ("before", [('Tick', 'IF published THEN "early" ELSE "quiet"')]),
@@ -48,7 +48,7 @@ DUE = Profile(ALARM, "correct", {"listeners": 2}, {"Fault": "none", "Later": Fal
                   "drain": ("after", [('Inspect', 'IF published THEN "both" ELSE "missed"')]),
               })
 
-MEMBERSHIP = Specification("ListenerRotation", ("ListenerRotation",), "Init", "vars", "[Step]_vars", "SameSources")
+MEMBERSHIP = Specification("ListenerRotation", ("ListenerRotation",), "Init", "vars", "[Step]_vars", "SameSources SkipPaused")
 
 
 def replacing(paused):

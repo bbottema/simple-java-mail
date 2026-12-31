@@ -66,6 +66,11 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Worker) /\ (\A i \in Sources : WF_vars(
 
 OneInspector == queued + (IF reading = "none" THEN 0 ELSE 1) <= 1
 WakeStillOwned == ~closed /\ queued = 0 /\ reading = "none" => ready \subseteq raising
+\* Removing a ready listener is progress only if the inspector offered it work.
+WakeQueuesSource == [][(\A i \in Sources : Wake(i) => i \in ready')]_vars
+OfferOnVisit ==
+    [][ /\ (Visit /\ reading \in ready => offered' = reading)
+        /\ \A i \in ready \ ready' : Visit /\ offered' = i ]_vars
 EventuallyOffered == \A i \in Sources : (~closed /\ i \in ready) ~> (closed \/ i \notin ready)
 
 \* Compare the number of submitted tasks and the actual callback handoff.

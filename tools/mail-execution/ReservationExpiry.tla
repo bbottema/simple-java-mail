@@ -105,9 +105,22 @@ Detached == ExpiryInit /\ [][RequestTimed \/ HoldTimed \/ RetireListener \/ Inst
 CloseFirst == timer # "installed" \/ registration = "closing"
 TimeLimitsEntry == [][(elapsed /\ BeginCallback) => entered' # "entered"]_expiryVars
 TimeLimitsConsumption == [][(elapsed /\ TryConsume) => transfer' # "sent"]_expiryVars
-ExpiryWins == [][(draining /\ ~revoked /\ elapsed /\ TryConsume) => transfer' = "RESERVATION_EXPIRED"]_expiryVars
+ExpiryWins == [][(~revoked /\ elapsed /\ TryConsume) => transfer' = "RESERVATION_EXPIRED"]_expiryVars
 SuccessorOwnsPlace == successor => Other \in held
 NoLateEntry == [][(registration # "open" /\ BeginCallback) => entered' # "entered"]_expiryVars
+
+\* Refusing every request would also prevent late entry and spending.
+\* The old alarm must release its own unused grant, even without a poll.
+LiveGrantUsable ==
+    timer = "installed" /\ Owner \in held /\ ~elapsed /\ (~Callback \/ callback = "inside")
+    => ENABLED (ExpiryNext /\ TryConsume /\ transfer' = "sent")
+ReservationDecision == [][
+    /\ (DeliverAlarm => Owner \notin held')
+    /\ (TryConsume /\ revoked => transfer' = "EXECUTOR_SHUT_DOWN")
+    /\ (~elapsed /\ Owner \in held =>
+        /\ (BeginCallback => entered' = "entered")
+        /\ (TryConsume => transfer' = "sent" /\ Owner \in admitted'))
+]_expiryVars
 
 Room == IF draining THEN "EXECUTOR_SHUT_DOWN" ELSE IF Free = 0 THEN "busy" ELSE "free"
 Installation == IF Callback THEN entered ELSE "returned"

@@ -3,7 +3,7 @@
 \* finishing. Who owns the retry's place after the executor removes its task?
 EXTENDS SendRetry, Sequences
 CONSTANT Fault
-ASSUME Fault \in {"none", "early", "startup"}
+ASSUME Fault \in {"none", "early", "startup", "report", "lost"}
 
 VARIABLES queue, held, admitted, reporting, registration, callback, draining,
           requested, spent, jumped, phase, receipt, entries, workerHeld,
@@ -61,7 +61,7 @@ CancelRetry ==
     /\ phase \in {"waiting", "replacing"} /\ StopOrDeadline /\ Worker!Retire
     /\ Gate!Cancel("retry") /\ UNCHANGED local
 Crash ==
-    /\ ("send" \in admitted) /\ (Worker!Crash \/ (phase = "withdrawn" /\ UNCHANGED workerVars))
+    /\ ("send" \in admitted) /\ (Worker!Crash \/ (phase \in {"withdrawn", "done"} /\ UNCHANGED workerVars))
     /\ Gate!Finish("send") /\ UNCHANGED <<vars, local>>
 Lose(step) ==
     /\ step /\ send' = [Decide("ResumeFailed") EXCEPT !.reportOwed = TRUE]
@@ -69,9 +69,9 @@ Lose(step) ==
 Decline == phase = "replacing" /\ Lose(Worker!Decline)
 Throw == phase = "replacing" /\ Lose(Worker!Throw)
 Detach ==
-    /\ phase = "withdrawn" /\ WithdrawTurn
-    /\ IF send.result = "ResumeFailed" /\
-           ((Fault = "early" /\ replacement = "exit") \/ (Fault = "startup" /\ replacement = "none"))
+    /\ phase \in {"withdrawn", "done"} /\ WithdrawTurn
+    /\ IF (~send.reportOwed /\ Fault # "lost") \/ (send.result = "ResumeFailed" /\
+           ((Fault = "early" /\ replacement = "exit") \/ (Fault = "startup" /\ replacement = "none")))
        THEN Gate!Finish("retry") /\ releases' = releases + 1
        ELSE UNCHANGED <<gateVars, releases>>
     /\ UNCHANGED <<workerVars, reporter, competing>>
@@ -79,11 +79,19 @@ Start ==
     /\ Worker!Start /\ EnterProvider /\ UNCHANGED <<gateVars, local>>
 Accept == phase = "running" /\ ReplyWith("Accepted") /\ UNCHANGED <<gateVars, workerVars, local>>
 Clean == phase = "running" /\ ReleaseWith(TRUE, FALSE) /\ UNCHANGED <<gateVars, workerVars, local>>
+\* The completion worker can return independently of the competing sender.
+Ready ==
+    /\ reporter = "blocked" /\ phase = "withdrawn" /\ send.phase = "Reporting"
+    /\ reporter' = "free" /\ UNCHANGED <<vars, gateVars, workerVars, competing, releases>>
 Report ==
     /\ phase \in {"running", "withdrawn"} /\ TakeReport
     /\ IF phase = "withdrawn"
-       THEN /\ reporter = "free" /\ ~send.workerOwed
-            /\ Gate!Finish("retry") /\ releases' = releases + 1
+       THEN /\ reporter = "free"
+            /\ IF send.workerOwed /\ Fault # "report"
+               THEN /\ reporting' = reporting \ {"retry"}
+                    /\ UNCHANGED <<queue, held, admitted, registration, callback, draining,
+                                   requested, spent, jumped, releases>>
+               ELSE Gate!Finish("retry") /\ releases' = releases + 1
        ELSE UNCHANGED <<gateVars, releases>>
     /\ UNCHANGED <<workerVars, reporter, competing>>
 Notify == ReportResult /\ UNCHANGED <<gateVars, workerVars, local>>
@@ -110,19 +118,19 @@ Respond ==
     /\ Gate!Finish("direct") /\ reporter' = "free"
     /\ UNCHANGED <<vars, workerVars, competing, releases>>
 
-Settled == phase = "done" /\ reporter = "free" /\ Finished /\ Gate!Free = 2
+Settled == phase = "done" /\ reporter = "free" /\ Finished /\ Gate!Free = 2 /\ competing = 1
 Advance ==
     \/ Submit \/ Upload \/ Refuse \/ Park \/ Fire \/ Busy \/ Block \/ Return \/ QueueRetry
     \/ ExpireWorker \/ ChargeRetry \/ FailHandoff
     \/ CancelRetry \/ Crash \/ Decline \/ Throw \/ Detach \/ Start \/ Accept \/ Clean
-    \/ LateCancel \/ Report \/ Notify \/ Complete \/ Leave \/ Ask \/ Reserve \/ Compete \/ Respond
+    \/ LateCancel \/ Ready \/ Report \/ Notify \/ Complete \/ Leave \/ Ask \/ Reserve \/ Compete \/ Respond
     \/ Settled /\ UNCHANGED allVars
 Run == Begin /\ [][Advance]_allVars /\ WF_allVars(Advance)
 ReturnsBoth == <>Settled
 RetryPlace ==
     /\ (send.turn = 2 /\ ~handoff.active => ("retry" \in admitted <=> send.place = 2))
-    /\ ("retry" \in reporting => send.reportOwed)
-    /\ (send.phase = "Done" /\ phase = "done" => releases = 1)
+    /\ ("retry" \in reporting <=> send.reportOwed)
+    /\ (send.phase = "Done" /\ phase = "done" => releases = IF send.workerOwed THEN 0 ELSE 1)
     /\ releases <= 1 /\ competing <= 1
 Safe ==
     /\ Gate!Conservation /\ Worker!SoleOwner /\ TurnOwnership /\ StopAndReceipt
@@ -140,4 +148,15 @@ Outcome ==
     (CASE send.stopped -> "cancelled-451" [] send.receipt = "Temporary" -> "451" [] OTHER -> "accepted")
     \o (IF competing + Cardinality(send.entries) = 2 THEN "/2" ELSE "/3")
 Restored == IF Settled THEN "two" ELSE "held"
+
+\* Reachability checks keep the newly represented acknowledgement orders.
+NoReportFirstWitness ==
+    ~(send.result = "ResumeFailed" /\ send.phase = "Notifying" /\ send.workerOwed
+      /\ "retry" \in admitted /\ "retry" \notin reporting /\ releases = 0)
+NoCompletedReportFirstWitness ==
+    ~(send.result = "ResumeFailed" /\ send.phase = "Done" /\ phase = "done"
+      /\ send.workerOwed /\ "retry" \in admitted /\ releases = 0)
+NoReportFirstReleaseWitness ==
+    [][~(send.result = "ResumeFailed" /\ send.phase = "Notifying" /\ send.workerOwed
+         /\ ~send'.workerOwed /\ send'.place = 0 /\ releases' = 1)]_allVars
 =============================================================================

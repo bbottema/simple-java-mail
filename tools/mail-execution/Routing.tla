@@ -241,6 +241,45 @@ PinnedVisit ==
            /\ ~route'.stopped /\ route'.phase # route.phase =>
                route'.outcome = "Capacity")]_vars
 
+\* A refusal is justified at retirement or once the wait is spent.
+\* A live chosen registration and an authorized next stage must still work.
+SelectionDecisions ==
+    [][/\ (BindMember /\ route.chosen \in pool.members => route'.phase = "Chosen")
+       /\ (WaitForRoom /\ route.budget > 0 => route'.phase # "Done")
+       /\ (CheckStrictStage /\ ~route.auth /\ Cached = {} => route'.phase = "Outside")]_vars
+
+\* Use the relay's reply, independently of how the visit recorded it.
+SetupEvidence ==
+    [][\A response \in {"Outage", "Auth"} :
+        (Setup(response) /\ ~route.stopped /\ route.chosen \in pool.members) =>
+            /\ route'.phase = "Disposing"
+            /\ route.chosen \in route'.failures
+            /\ route'.auth = (route.auth \/ response = "Auth")]_vars
+
+\* A stop retires permission to submit. Setup must still hand the
+\* outstanding visit to disposal, even if a connection arrived late.
+SetupAfterStop ==
+    [][route.phase = "Connecting" /\ route.stopped /\ route'.phase # route.phase
+       => route'.phase = "Disposing"]_vars
+
+\* An earlier failure cannot make a live peer's successful setup look full.
+LiveConnection ==
+    [][Setup("Connected") /\ ~route.stopped /\ route.chosen \in pool.members
+       => route'.phase = "Connected" /\ route'.connection = route.chosen]_vars
+
+\* Even after an earlier authentication failure, this stage allows a
+\* live peer to connect. The successful reply must remain available.
+CanConnect ==
+    route.phase = "Connecting" /\ ~route.stopped /\ route.chosen \in pool.members
+    => ENABLED (Next /\ route'.phase = "Connected" /\ route'.connection = route.chosen)
+
+\* Releasing a stopped visit preserves the caller's cancellation.
+StoppedOutcome == Finished /\ route.stopped => route.outcome = "Cancelled"
+
+ReplyPreserved ==
+    [][\A reply \in {"Accepted", "Partial", "Unknown", "Refused"} :
+        Reply(reply) => route'.outcome = reply]_vars
+
 \* The two replay controls start with three registrations and a first
 \* server that refuses connection setup with 421. Constrain these controls
 \* only. The safety and progress checks keep all replies and both sizes.

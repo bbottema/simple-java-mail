@@ -100,7 +100,9 @@ Handoff == HandoffInit /\ [][HandoffNext]_handoffVars
 NoHiddenOpening == (phase = "orders" /\ registration = "closing" /\ "direct" \notin requested)
                       => immediate = "granted"
 RespectWaiters == phase = "claim" /\ Places = 1 => immediate = "blocked"
-SparePublished == Places = 2 /\ phase = "granted" => announced
+SparePublished == Places = 2 =>
+    /\ (phase = "claim" => ~announced)
+    /\ (phase = "granted" => announced)
 OneOfferPerPlace == phase \in {"offered", "another"} => offers = Free
 LeaveIfHeld == IF phase = "holding" THEN ReturnNext ELSE UNCHANGED handoffVars
 Winner == IF "listener" \in held THEN "billing" ELSE IF "direct" \in held THEN "direct" ELSE "none"

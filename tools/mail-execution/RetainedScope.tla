@@ -1,7 +1,7 @@
 ----------------------------- MODULE RetainedScope -----------------------------
 EXTENDS Naturals, Sequences
 CONSTANT Variant
-ASSUME Variant \in {"correct", "move", "leak", "replace", "unguarded", "readmit"}
+ASSUME Variant \in {"correct", "move", "leak", "replace", "unguarded", "readmit", "allow"}
 
 \* The initial selection is covered by Routing. Start with the one good
 \* connection C after A and B have failed. In a chain, B owns a retained
@@ -43,7 +43,7 @@ FailRelease ==
 \* The opening callback stays on C. Only a new traversal could visit B2.
 Choose ==
     CASE scope.kind = "callback" /\ Variant # "move" -> scope.route
-      [] scope.kind = "cluster" /\ scope.gap = "denied" -> "denied"
+      [] scope.kind = "cluster" /\ scope.gap = "denied" /\ Variant # "allow" -> "denied"
       [] scope.kind = "cluster" /\ scope.gap = "busy" -> "B"
       [] scope.kind = "cluster" /\ scope.gap = "replaced" /\ Variant = "replace" -> "B2"
       [] scope.gap = "recover" /\ (scope.kind # "callback" \/ Variant = "move") -> "A"
@@ -104,9 +104,16 @@ DrainingKeepsAdmission ==
     (scope.draining /\ scope.gap = "unavailable") => scope.next \in {"none","C"}
 OnlyUntouched ==
     /\ Len(scope.sent) <= 2
+    /\ (scope.phase \in {"ready","second","sent"} => scope.route \in scope.open)
     /\ (scope.phase \in {"gap","selected","stopped"} => scope.sent = <<"C">>)
     /\ (scope.phase = "sent" => scope.sent = <<"C",scope.route>>)
     /\ ((scope.next = "denied" \/ scope.closeFails) => Len(scope.sent) <= 1)
+
+\* Closing an intermediate Mailer leaves the admitted batch intact.
+\* A refusal or a failed release still prevents the second read.
+RetainedContinuation ==
+    [][scope.phase = "selected" /\ scope'.phase # "selected" =>
+           scope'.phase = IF scope.next = "denied" \/ scope.closeFails THEN "stopped" ELSE "ready"]_scopeVars
 
 FirstRelay == Head(scope.sent)
 DrainStatus == IF scope.draining /\ "C" \in scope.open THEN "waiting" ELSE "closed"
@@ -116,4 +123,10 @@ SubmitIfRead == IF scope.phase = "second" THEN AcceptNext ELSE UNCHANGED scopeVa
 NextResult == IF scope.phase = "stopped" THEN IF scope.closeFails THEN "cleanup" ELSE scope.next
               ELSE scope.sent[2]
 ReleaseStatus == IF scope.open = {} THEN "released" ELSE "leaked"
+\* In these two cluster cases A is full with B available, or B's
+\* refusal forbids carrying on. A replacement registration is never B.
+ClusterChoice ==
+    /\ (scope.gap = "denied" => scope.next \in {"none","denied"})
+    /\ (scope.gap = "busy" => scope.next \in {"none","B"})
+    /\ (scope.gap = "replaced" => scope.next \in {"none","C"})
 =============================================================================

@@ -5,7 +5,8 @@ from scenarios import Case, Profile, Specification
 
 
 SPEC = Specification("ExecutionDependencies", ("ExecutionDependencies",), "Init", "vars", "[Advance]_vars",
-                     "Safe CorrectLifetime CloseMeansDrained WorkerTerminated ProperRefusal")
+                     "Safe CorrectLifetime CloseMeansDrained WorkerTerminated ProperRefusal DrainedBeforeTermination",
+                     "CloseDecision")
 PEER = 'Admit("otherSend") Enqueue("otherSend")'
 RUN_PEER = PEER + ' Start("otherSend")'
 FINISH_PEER = 'Accept("otherSend") Finish("otherSend")'
@@ -67,7 +68,7 @@ def cases():
 
 def shared_close_cases():
     shared = Specification("SharedClose", ("SharedClose",), "Init", "vars", "[Move]_vars",
-                           "NoLostPermit", "NoUnnecessaryRefusal")
+                           "NoLostPermit", "NoUnnecessaryRefusal WorkerOutcome AdmissionOrder")
     actions = {
         "same": steps('Queue("B")'),
         "siblings": steps('Queue("B") Queue("C")'),

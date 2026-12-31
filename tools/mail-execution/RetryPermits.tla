@@ -1,7 +1,7 @@
 ---------------------------- MODULE RetryPermits ----------------------------
 EXTENDS Integers, FiniteSets, Sequences
 CONSTANT Variant, Capacity
-ASSUME Variant \in {"correct", "early", "double"} /\ Capacity = 2
+ASSUME Variant \in {"correct", "early", "double", "stalled"} /\ Capacity = 2
 Ids == {1, 2, 3}
 VARIABLES ticket, ready, permits
 vars == <<ticket, ready, permits>>
@@ -17,6 +17,7 @@ Signal(i) ==
     /\ ready' = Append(ready, i) /\ UNCHANGED permits
 Dispatch ==
     /\ ready # <<>>
+    /\ Variant # "stalled" \/ Len(ready) > 1
     /\ ticket' = [ticket EXCEPT ![Head(ready)] = "dispatched"]
     /\ ready' = Tail(ready) /\ UNCHANGED permits
 
@@ -41,4 +42,18 @@ SameReady ==
     LET queued == {ready[n] : n \in 1..Len(ready)}
     IN queued = {i \in Ids : ticket[i] = "ready"} /\ Cardinality(queued) = Len(ready)
 Room == CASE permits = 0 -> "two" [] permits = 1 -> "one" [] OTHER -> "full"
+
+\* The single dispatcher eventually runs and each handoff returns. No caller
+\* needs to cancel a waiting email or supply another email to wake it.
+FairDispatch == Spec /\ WF_vars(Dispatch)
+ReadyProgress == \A i \in Ids : (ticket[i] = "ready" ~> ticket[i] \in {"dispatched", "reporting"})
+\* Each dispatch must hand off exactly one ready ticket. Either owner may go first.
+TicketTransfer ==
+    [][ /\ (Dispatch => \E i \in Ids :
+                ticket[i] = "ready" /\ ticket' = [ticket EXCEPT ![i] = "dispatched"])
+        /\ \A i \in Ids :
+            /\ (Signal(i) => ticket'[i] = "ready")
+            /\ (Withdraw(i) => ticket'[i] = "reporting")
+            /\ (Release(i) => ticket'[i] = "released")
+            /\ (ticket[i] = "reporting" => ticket'[i] \in {"reporting", "released"}) ]_vars
 =============================================================================

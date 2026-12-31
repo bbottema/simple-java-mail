@@ -112,4 +112,8 @@ Exclusive ==
        /\ (IF second = "checked" THEN relay.b = "skipped" ELSE relay.b = "claimed")
     THEN "one" ELSE "wrong"
 Opening == IF Done /\ watch.retired /\ route.submissions = 0 THEN "ready" ELSE "wrong"
+
+\* The wait that selected A has ended. Its watch cannot outlive binding,
+\* even though a later attempt can subscribe to this same destination.
+BothRetired == route.phase = "Chosen" => selector.retired /\ watch.retired
 =============================================================================

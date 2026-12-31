@@ -51,7 +51,7 @@ Answer(result) ==
     /\ LET state == AfterAnswer(result)
            place == CASE state = "rechecking" -> "grant"
                       [] lookup.holder = "grant" -> "free"
-                      [] OTHER -> lookup.holder
+                      [] OTHER -> IF Variant = "releaseOther" THEN "free" ELSE lookup.holder
        IN lookup' = [lookup EXCEPT !.phase = state, !.woken = FALSE, !.changed = FALSE, !.expired = FALSE,
                       !.holder = place, !.answer = result, !.notified = state = "done"]
 
@@ -77,5 +77,17 @@ FailedCheckNeedsSignal == [][(lookup.phase = "rechecking" /\ ~lookup.woken /\ ~l
     => lookup'.phase = "wait"]_poolVars
 FullRetainsDemand == [][(lookup.phase = "rechecking" /\ Answer("full"))
     => lookup'.phase = "reading"]_poolVars
+\* Losing the wake or refusing every check would leave the conditional
+\* entry rules true without the caller ever seeing a valid grant.
+InspectionInputs == Inspect =>
+    /\ ENABLED (Wake /\ lookup'.woken)
+    /\ ENABLED (Signal /\ lookup'.changed)
+    /\ (lookup.phase = "rechecking" \/ lookup.holder = "free") =>
+        \A result \in {"room", "full", "failed"} : ENABLED Answer(result)
+ValidEntry == [][Answer("room") =>
+    /\ (lookup.phase = "reading" => lookup'.phase = "rechecking")
+    /\ (lookup.phase = "rechecking" /\ ~lookup.expired => lookup'.notified)]_poolVars
+SuccessorKeepsPlace == [][(lookup.holder = "successor" /\ ~Release)
+    => lookup'.holder = "successor"]_poolVars
 NoPoolWitness == ~(lookup.phase = "rechecking" /\ lookup.changed /\ lookup.expired)
 =============================================================================

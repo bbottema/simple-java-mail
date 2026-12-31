@@ -181,7 +181,7 @@ Safe == ExecutionSafe /\ (observer = "waiting" => OnWorker("observed"))
 ObserverReturns == <>(observer = "returned")
 EachSendFinishes == \A s \in Sends : <>(phase[s] = "done")
 CloseSettles == (shutdown = "draining") ~> (shutdown = "closed")
-NoRejectionWitness == ~(observer = "rejected" /\ shutdown = "open")
+NoSelfCloseRefusal == ~(observer = "rejected" /\ shutdown = "open")
 NoDrainWitness == ~(observer = "waiting" /\ shutdown = "draining" /\ OnWorker("otherSend"))
 NoTerminationWitness == ~(observer = "async" /\ shutdown = "terminating" /\ OnWorker("observed"))
 NoHandoffWitness == ~(phase["otherSend"] = "handoff" /\ Queued("observed"))
@@ -192,4 +192,15 @@ CloseResult == CASE observer = "rejected" -> "rejected"
                  [] shutdown \in {"draining", "terminating"} -> "pending"
                  [] OTHER -> shutdown
 FinalState == IF Complete THEN shutdown ELSE "incomplete"
+\* Starting termination is already too early if the worker-exit check
+\* merely postpones a visible completion. Use the send phases at drain.
+DrainedBeforeTermination == shutdown \in {"terminating","closed"} =>
+    \A s \in Sends :
+        /\ Owner(s) = Target => phase[s] \in {"new","done"}
+        /\ Target = "B" => ~NeedsB(s)
+CloseDecision == [][(observer = "inside" /\ observer' # "inside") =>
+    /\ (observer' = "rejected" <=> (ExpectedGuard /\ CloseMode = "wait"))
+    /\ (observer' = "async" <=> CloseMode = "async")
+    /\ (observer' = "waiting" <=> (~ExpectedGuard /\ CloseMode = "wait"))
+    /\ (shutdown' = IF ExpectedGuard /\ CloseMode = "wait" THEN "open" ELSE "draining")]_vars
 =============================================================================

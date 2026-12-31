@@ -34,7 +34,10 @@ Grant ==
     /\ Live /\ phase = "rate" /\ phase' = "granted"
     /\ remaining' = IF Fault = "reset" THEN 3 ELSE remaining
     /\ UNCHANGED <<poolTicks,rateTicks,total,immediate>>
-Resume == Live /\ Advance("granted","pool")
+\* Resume passes the send deadline check after a grant. The worker can
+\* reach the pool with no borrowing time left. Validate authorizes the
+\* first provider check and needs both clocks.
+Resume == total > 0 /\ Advance("granted","pool")
 \* Expose the two counters independently of the remaining budget. A delayed
 \* worker spends a pool tick after Grant, even before it reports Resume.
 Ticks(n) == <<"0","1","2","3","4","5">>[n+1]
@@ -45,18 +48,36 @@ Setup == Live /\ Advance("setup","pickup")
 Accept == (Live \/ Fault = "accept") /\ Advance("pickup","done")
 \* Until the final handoff, the current owner returns a late lease.
 Expire == ~Live /\ phase \notin {"done","busy","expired","returned"}
-          /\ Advance(phase, IF phase \in {"setup","pickup"} THEN "returned" ELSE "expired")
+          /\ Advance(phase, IF phase = "pickup" \/ (phase = "setup" /\ Fault # "drop") THEN "returned" ELSE "expired")
 Next == Pool \/ Validate \/ Miss \/ Wake \/ Reenter \/ Rate \/ Grant \/ Resume \/ Borrow \/ Setup \/ Accept \/ Expire
 Run == Init /\ [][Next]_vars /\ WF_vars(Expire)
 TimeKept == (IF immediate THEN remaining = 0 ELSE remaining + poolTicks = 3)
             /\ total + poolTicks + rateTicks = 5
-LiveBorrow == phase = "done" => (immediate \/ poolTicks < 3) /\ poolTicks + rateTicks < 5
-StartWithTime == [][(phase = "validation" /\ phase' = "setup") => Live]_vars
+\* Judge each new authorization by elapsed ticks. Running out of time
+\* during work already underway is legal.
+BeforeDeadline == poolTicks + rateTicks < 5
+WithinBudget == BeforeDeadline /\ (immediate \/ poolTicks < 3)
+LiveBorrow == phase = "done" => WithinBudget
+StartWithTime == [][(phase # phase' /\ phase' \in {"validation","setup"}) => WithinBudget]_vars
 LiveReentry == phase = "rate" => poolTicks < 3
-RejoinWithTime == [][(phase = "awake" /\ phase' = "rate") => Live]_vars
+RejoinWithTime == [][(phase = "awake" /\ phase' = "rate") => WithinBudget]_vars
 Immediate == immediate => phase \notin {"waiting","awake","rate","granted"} /\ rateTicks = 0
-ReturnLate == (phase = "pickup" /\ ~Live) ~> (phase = "returned")
+ReturnLate == (phase \in {"setup","pickup"} /\ ~WithinBudget) ~> (phase = "returned")
 NoDeadlineFirst == ~(total = 0 /\ remaining > 0)
 NoImmediateSetup == ~(immediate /\ phase = "done" /\ poolTicks = 4)
 NoImmediateReturn == ~(immediate /\ phase = "returned" /\ poolTicks = 5)
+\* Only a zero-wait miss ends as busy. Otherwise expiry needs an
+\* exhausted budget. Immediate pickup is a legal option while live.
+ExpiryReason ==
+    /\ (phase = "busy" => immediate)
+    /\ (phase \in {"expired","returned"} => ~WithinBudget)
+\* A rate grant is still possible on the last tick of either budget.
+CanGrant == phase = "rate" /\ WithinBudget
+            => ENABLED (Next /\ phase' = "granted")
+\* While the caller waits for a new turn, the overall clock keeps
+\* running. Only a live grant can resume the borrowing clock.
+GrantWithTime ==
+    [][/\ (phase = "rate" /\ phase' = "granted" => WithinBudget)
+       /\ (phase = "granted" /\ phase' = "pool" => BeforeDeadline)]_vars
+CanAccept == phase = "pickup" /\ WithinBudget => ENABLED (Next /\ phase' = "done")
 =============================================================================

@@ -7,7 +7,28 @@ from typing import Callable
 from execution_trace import Trace, parse_json, require, trigger
 from scenario_model import histories
 
-FIXTURES = Path(__file__).resolve().parents[2] / "modules/simple-java-mail/src/test/resources/mail-execution"
+MODULES = Path(__file__).resolve().parents[2] / "modules"
+FIXTURES = MODULES / "simple-java-mail/src/test/resources/mail-execution"
+CLI_FIXTURES = MODULES / "cli-module/src/test/resources/daemon-execution"
+RESOURCES = {"simple-java-mail": FIXTURES, "cli-module": CLI_FIXTURES}
+SUITES = parse_json(Path(__file__).with_name("replay-suites.json").read_text(encoding="utf-8"))
+OWNERS = {driver: module for module, drivers in SUITES.items() for driver in drivers}
+
+
+def catalogs(inventory):
+    require(SUITES.keys() == RESOURCES.keys() and len(OWNERS) == sum(map(len, SUITES.values())),
+            "each replay driver needs a single owning module")
+    result = {module: {} for module in RESOURCES}
+    for key, case in inventory.items():
+        driver = case.profile.driver
+        require(driver in OWNERS, f"{key}: unregistered replay driver {driver}")
+        module = OWNERS[driver]
+        require(SUITES[module][driver] == dict(model=case.model, suite=case.profile.suite),
+                f"{key}: wrong model or suite for {driver}")
+        result[module][key] = case
+    missing = OWNERS.keys() - {case.profile.driver for case in inventory.values()}
+    require(not missing, f"missing drivers: {sorted(missing)}")
+    return result
 
 
 @dataclass(frozen=True)
@@ -112,8 +133,10 @@ COMPLETION = {
 # Only accepted specifications can predict histories. In particular, never
 # import a constant from the configuration used to find the triggering trace.
 ADMISSION = Specification("Admission", ("Admission", "AlarmInstallation", "Replay"), "TimerInit", "timerVars",
-                          r"[Next]_vars /\ UNCHANGED alarm", "Conservation RetirementReturnsGrants Fifo")
-ALARM = replace(ADMISSION, model="AlarmInstallation", relation="[TimerNext]_timerVars", properties="AlarmRejection")
+                          r"[Next]_vars /\ UNCHANGED alarm", "Conservation RetirementReturnsGrants Fifo RetryEligible ReportAvailable",
+                          "AdmissionEffects")
+ALARM = replace(ADMISSION, model="AlarmInstallation", relation="[TimerNext]_timerVars",
+                properties="AlarmRejection AlarmOwnership")
 WORKER = Specification("SendRetry", ("SendRetry", "WorkerReplay"), "Init", "vars", "[Next]_vars",
                        "CannotWaitOnSelf OneCleanupPerEntry WorkerHeldThroughCompletion StopAndReceipt "
                        "AcceptedOutcome TurnOwnership SingleDecision", "StaleReplyIsHarmless SubmissionSafety")
@@ -185,6 +208,9 @@ def domains():
     # fail the checks even if its entire family of fixtures also disappears.
     import admission_cases
     import completion_cases
+    import daemon_admission_cases
+    import daemon_registry_cases
+    import daemon_shutdown_cases
     import dependency_cases
     import dispatch_cases
     import evidence_cases
@@ -193,6 +219,7 @@ def domains():
     import failover_cases
     import inspection_cases
     import joint_cases
+    import probe_cases
     import publication_cases
     import recovery_cases
     import replacement_cases
@@ -201,7 +228,8 @@ def domains():
     import routing_cases
     return (admission_cases, expiry_cases, replacement_cases, dispatch_cases, inspection_cases, publication_cases,
             execution_cases, evidence_cases, retry_cases, routing_cases, recovery_cases, retained_cases, joint_cases,
-            failover_cases, completion_cases, dependency_cases)
+            failover_cases, completion_cases, dependency_cases, probe_cases, daemon_admission_cases,
+            daemon_registry_cases, daemon_shutdown_cases)
 
 
 def cases():
@@ -261,18 +289,27 @@ def from_trace(case, trace):
 
 
 def scenarios(jar, reports, check, propose_to=None):
-    from check import EXPECTED
-    catalog = cases()
+    inventory = catalogs(cases())
     if propose_to:
         directory = propose_to.resolve()
-        require(not directory.is_relative_to(FIXTURES.resolve()), "propose outside the reviewed fixtures")
+        require(all(not directory.is_relative_to(path.resolve()) for path in RESOURCES.values()),
+                "propose outside the reviewed fixtures")
         directory.mkdir(parents=True, exist_ok=True)
         require(not any(directory.iterdir()), f"choose an empty proposal directory: {directory}")
-        (directory / "manifest.json").write_text(render(sorted(catalog)), encoding="utf-8")
-    else:
-        directory = FIXTURES
-        validate_inventory(directory, parse_json((directory / "manifest.json").read_text(encoding="utf-8")), set(catalog))
+    for owner, catalog in inventory.items():
+        directory = RESOURCES[owner]
+        if propose_to:
+            directory = propose_to.resolve() / directory.name
+            directory.mkdir()
+            (directory / "manifest.json").write_text(render(sorted(catalog)), encoding="utf-8")
+        else:
+            ids = parse_json((directory / "manifest.json").read_text(encoding="utf-8"))
+            validate_inventory(directory, ids, set(catalog))
+        verify_catalog(jar, reports, check, catalog, directory, bool(propose_to))
 
+
+def verify_catalog(jar, reports, check, catalog, directory, proposing):
+    from check import EXPECTED
     traces = {}
     total = 0
     for case in catalog.values():
@@ -285,10 +322,10 @@ def scenarios(jar, reports, check, propose_to=None):
         permitted = histories(jar, case, reports)
         fixture = propose(case, permitted)
         target = directory / (case.id + ".json")
-        if propose_to:
+        if proposing:
             target.write_text(render(fixture), encoding="utf-8")
         else:
             compare(fixture, parse_json(target.read_text(encoding="utf-8")))
         total += len(permitted)
         print(f"{case.id}: {len(permitted)} complete histories", flush=True)
-    print(f"{len(catalog)} scenarios, {total} histories {'proposed' if propose_to else 'verified'}", flush=True)
+    print(f"{len(catalog)} scenarios, {total} histories {'proposed' if proposing else 'verified'}", flush=True)

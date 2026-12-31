@@ -38,4 +38,8 @@ Advance ==
 Turns == TurnInit /\ [][Advance]_turnVars
 ObsoleteAlarm == event = "timer" => send.phase = "Parked" /\ send.ticket
 ObsoleteTask == event = "task" => 3 \notin send.entries /\ send.ticket
+
+\* A late reply cannot erase the earlier refusal or release a retained
+\* Mailer even when it leaves the next provider entry and ticket alone.
+ObsoleteReply == [][event' \in {"timer", "task"} => UNCHANGED vars]_turnVars
 =============================================================================

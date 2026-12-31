@@ -22,7 +22,7 @@ Lifecycle ==
         \/ (Settled /\ Accept("otherSend")))
     /\ UNCHANGED rateVars
 Pool ==
-    /\ (Retrying \/ (Settled /\ Rule # "freeze"))
+    /\ (Retrying \/ (Settled /\ Rule # "freeze") \/ (retried /\ Rule = "early"))
     /\ Rate!Work /\ UNCHANGED vars
 External ==
     /\ Retrying /\ ~Settled
@@ -37,4 +37,9 @@ Drained == shutdown \in {"terminating","closed"} => Rate!BorrowersDone
 RetryFinishes == <>(Complete /\ shutdown = "closed" /\ Settled /\ Rate!BorrowersDone /\ Rate!PeersDone)
 NoLaterGrant == ~(shutdown = "closed" /\ sender = "done" /\ second = "waiting")
 NoWaitingDuringDrain == ~(Retrying /\ sender = "sleep" /\ shutdown = "draining")
+\* A due alarm and a queued handoff still have no worker to borrow on.
+\* Other borrowers and newsletters may finish after the sender leaves.
+WorkerBeforeBorrow == [][sender' # sender =>
+    retried /\ phase["otherSend"] = "usingB"]_allVars
+RetryRateGrants == Rate!RateGrants
 =============================================================================

@@ -40,5 +40,7 @@ Visit ==
 Advance == Visit \/ Publish \/ (\E i \in Clients : StartTask(i) \/ ReturnPlace(i))
 RunJoin == BeginJoin /\ [][Advance]_allVars /\ WF_allVars(Visit) /\ WF_allVars(Publish)
            /\ \A i \in Clients : WF_allVars(StartTask(i)) /\ WF_allVars(ReturnPlace(i))
+OfferNamesListener == [][(\A i \in Clients :
+    (offers[i][1] = "idle" /\ offers'[i][1] = "queued") => last' = i)]_allVars
 BothOffered == \A i \in Clients : []<>(last = i)
 =============================================================================

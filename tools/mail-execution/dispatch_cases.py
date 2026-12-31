@@ -3,8 +3,8 @@ from execution_trace import require, trigger
 from scenarios import Case, Profile, Specification
 
 POOL = Specification("PoolCheck", ("PoolCheck", "PoolReplay"), "PoolInit", "poolVars", "[PoolNext]_poolVars",
-                     "GrantOwnership", "RefreshAfterChange EnterWithValidPlace WakeSurvivesExpiry "
-                     "ExpiryParksWithoutWake FailedCheckNeedsSignal FullRetainsDemand")
+                     "GrantOwnership InspectionInputs", "RefreshAfterChange EnterWithValidPlace WakeSurvivesExpiry "
+                     "ExpiryParksWithoutWake FailedCheckNeedsSignal FullRetainsDemand ValidEntry SuccessorKeepsPlace")
 
 
 def read_after(*actions):
@@ -19,7 +19,7 @@ POOL_INPUTS = {
     "expire": ("successor", [("Expire", None), ("Claim", "Claimed")]),
     "signal": ("", [("Signal", None)]),
     "wake": ("", [("Wake", None)]),
-    "room": ("reply", [('Answer("room")', "AtReply")]),
+    "room": ("reply", [('Answer("room")', "AtReply"), ("FinishRead", None)]),
     "full": ("reply", [('Answer("full")', "AtReply")]),
     "failure": ("reply", [('Answer("failed")', "AtReply")]),
     "shared-full": ("reply", [('Answer("full")', "AtReply")]),
@@ -42,6 +42,12 @@ def rechecks():
         yield Case("pool-expiry-" + order, source, rule, RECHECK, "expiry final " + order,
                    f"inspect {events} room release restart")
 
+    # The handler returns WAIT_FOR_WORK when it enters. A failed check
+    # never reached the outbox, so the same wake must prompt another turn.
+    for answer, rule in (("room", "ValidEntry"), ("failure", "RefreshAfterChange")):
+        yield Case("pool-wake-" + answer, "PoolCheck-Safety", rule, RECHECK, "wake final " + answer,
+                   f"inspect wake {answer} opening recover restart")
+
     for kind, rule in (("full", "FullRetainsDemand"), ("failure", "FailedCheckNeedsSignal")):
         yield Case("pool-final-" + kind, "PoolCheck-Safety", rule, RECHECK, "final " + kind,
                    f"inspect {kind} opening recover restart")
@@ -54,7 +60,8 @@ def rechecks():
 
 
 OVERLAP = Specification("Dispatch", ("Dispatch", "CallbackReplay"), "Init", "v", "[Act]_v",
-                        "Bounded NoLateEntry", "NoLostWake RejectionWaitsForSignal FailureNeedsPool EmptyNeedsWake ResumeRechecks")
+                        "Bounded NoLateEntry WakeRestoresDemand", "NoLostWake RejectionWaitsForSignal FailureNeedsPool "
+                        "EmptyNeedsWake ResumeRechecks CurrentEmptyParks WithdrawnStaysOut")
 
 
 def probe_after(*events):
@@ -89,6 +96,13 @@ CALLBACKS = Profile(OVERLAP, "current", {"places": 2, "parallelism": 2}, {"Limit
 
 
 def callbacks():
+    # A wake after both reads began supersedes both empty answers.
+    for name, events, rule in (
+            ("quiet", "start overlap", "CurrentEmptyParks"),
+            ("wake", "start overlap wake", "WakeRestoresDemand")):
+        yield Case("callbacks-two-reads-" + name, "Dispatch-Parallel", rule, CALLBACKS,
+                   "two-reads " + name, events + " old-empty fresh-empty probe opening recover restart")
+
     for name, inputs in (
             ("reject", "offer reject pause resume"),
             ("fail-check", "offer fail-check pause resume"),

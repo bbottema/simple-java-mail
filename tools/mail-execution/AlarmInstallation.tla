@@ -21,6 +21,14 @@ TimerNext ==
     \/ draining /\ alarm # "installing" /\ UNCHANGED timerVars
 TimerInit == Init /\ alarm = "idle"
 TimedReservation == TimerInit /\ [][TimerNext]_timerVars
-AlarmRejection == [][(alarm = "installing" /\ alarm' \in {"closed","rejected"}) =>
-    ("direct" \notin held' /\ (alarm' = "closed" <=> draining))]_timerVars
+\* Check the scheduler response even if the wrong decision would
+\* otherwise hide it behind an unrelated status.
+AlarmRejection == [][RejectAlarm =>
+    ("direct" \notin held' /\ alarm' = (IF draining THEN "closed" ELSE "rejected"))]_timerVars
+AlarmOwnership == [][
+    /\ (InstallAlarm => (alarm' = "armed" <=> "direct" \in held))
+    /\ (InstallAlarm /\ draining => alarm' = "detached")
+    /\ (CloseGate /\ alarm = "armed" => alarm' = "detached")
+    /\ (ExpireTimed => "direct" \notin held' /\ alarm' = "detached")
+]_timerVars
 =============================================================================

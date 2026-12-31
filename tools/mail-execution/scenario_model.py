@@ -1,6 +1,5 @@
 """Ask TLC for all distinct complete projections of a small, controlled schedule."""
 import json
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -61,13 +60,12 @@ def run_tlc(jar, folder, module_name, config, log, dump):
 
 
 def histories(jar, case, reports, steps=None):
-    from check import check_result
+    from check import check_result, stage_modules
     steps = case.steps if steps is None else steps
     known = []
     with tempfile.TemporaryDirectory() as working:
         folder = Path(working)
-        for name in case.profile.spec.modules:
-            shutil.copyfile(ROOT / f"{name}.tla", folder / f"{name}.tla")
+        stage_modules(ROOT, folder, case.profile.spec.modules)
         config = configuration(case.profile)
         (folder / "Scenario.cfg").write_text(config, encoding="utf-8")
         (reports / f"scenario-{case.id}.cfg").write_text(config, encoding="utf-8")

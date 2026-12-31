@@ -3,7 +3,7 @@ from execution_trace import require
 from scenarios import Case, Profile, Specification
 
 LIFETIME = Specification("WatchLifetime", ("WatchLifetime",), "Init", "watchVars", "[Next]_watchVars",
-                         "SubscriptionsLive", "NoRetiredReply")
+                         "SubscriptionsLive AnswerEnabled", "NoRetiredReply WatchDelivery")
 WATCH = Profile(LIFETIME, "correct", {"watches": 2}, {"Variant": "correct"}, "watch", "WatchLifetimeTest",
                 ("owner", "peer", "replacement"), {
                     "inspect": ("", [("Begin", None)]),
@@ -18,7 +18,8 @@ WATCH = Profile(LIFETIME, "correct", {"watches": 2}, {"Variant": "correct"}, "wa
                 })
 
 PUBLISH = Specification("Dispatch", ("Dispatch", "PublicationReplay"), "Init", "v", "[Act]_v",
-                        "Bounded NoLateEntry", "NoLostWake RejectionWaitsForSignal FailureNeedsPool EmptyNeedsWake ResumeRechecks")
+                        "Bounded NoLateEntry WakeRestoresDemand", "NoLostWake RejectionWaitsForSignal FailureNeedsPool "
+                        "EmptyNeedsWake ResumeRechecks CurrentEmptyParks WithdrawnStaysOut")
 
 
 def run(slot, label):

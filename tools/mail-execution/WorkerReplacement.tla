@@ -99,11 +99,22 @@ Replacement == Init /\ [][Next]_vars
 FairReplacement == Replacement /\ WF_vars(Next)
 EventuallySettled == <>(phase = "done")
 
-NoStrandedTurn == queued => phase \in {"waiting", "replacing"}
+NoStrandedTurn == queued <=> phase \in {"waiting", "replacing"}
 SoleOwner == held <=> phase \in {"waiting", "replacing", "picked", "running", "orphan", "reserved", "discarded"}
 PreserveSubmission == /\ entries <= 2
                       /\ (phase = "done" /\ receipt = "451" => entries = 1)
                       /\ (phase = "done" /\ receipt = "none" => entries = 0)
+
+\* A balanced place count alone says nothing about whether SMTP ran.
+\* Only a real pickup can add an upload. Withdrawal preserves the previous result.
+ReplacementAvailable == phase = "replacing" => ENABLED (Next /\ phase' = "running")
+WorkerEffects == [][
+    /\ (phase = "waiting" => UNCHANGED <<entries, receipt>>)
+    /\ (phase' \in {"picked", "running"} /\ phase \in {"idle", "replacing"} => entries' = entries + 1)
+    /\ (Decline \/ Throw \/ FailDirect \/ DeclineDirect => phase' = "withdrawn" /\ UNCHANGED <<entries, receipt>>)
+    /\ (LateThrow \/ ReplayLate => UNCHANGED <<entries, receipt>>)
+    /\ (Finish => receipt' = (IF phase = "running" THEN "accepted" ELSE receipt))
+]_vars
 
 \* Observe the actual queue, caller's capacity probe, terminal receipt and
 \* count of completed SMTP DATA uploads (including the original refusal).

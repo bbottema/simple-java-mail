@@ -47,5 +47,10 @@ Step == Visit \/ Return \/ Add \/ Retire
 Run == Init /\ [][Step]_vars /\ WF_vars(Visit) /\ WF_vars(Return) /\ WF_vars(Retire)
 SameSources == /\ RangeOf(line) = RangeOf(turns) /\ Len(line) = Len(turns)
                /\ Len(turns) = Cardinality(RangeOf(turns))
-EachOffered == \A stable \in Stable : []<>(offered = stable)
+SkipPaused == Paused => offered \notin Temporary
+\* A replacement can stay for the rest of the run. Only continuous
+\* membership while active earns recurring offers, even if churn stops.
+EachOffered ==
+    /\ \A stable \in Stable : []<>(offered = stable)
+    /\ \A i \in Temporary : (~Paused /\ <>[](i \in RangeOf(line))) => []<>(offered = i)
 =============================================================================

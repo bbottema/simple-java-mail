@@ -45,6 +45,15 @@ Spec == Init /\ [][Next]_vars
 SingleBackoff == stage = "waiting" => lastFailure + interval = (IF failures = 2 THEN 35 ELSE 30)
 LocalCancellation == stage = "waiting" /\ late => independent = "open"
 ReplacementOwns == stage = "replacement" => current = "second"
+
+\* Cancellation retires this owner. Only a later recheck can supersede
+\* an independent observation that was still current when the owner left.
+VisitAndGeneration ==
+    [][/\ (EndVisit \/ Cancel => current' = "none")
+       /\ (Replace => independent' = "old")
+       /\ (IndependentSuccess /\ independent = "open" => stage' = "healthy" /\ current' = "none")
+       /\ (IndependentSuccess /\ independent = "old" => UNCHANGED <<stage, current>>)]_vars
+
 Eligibility(t) == IF t < lastFailure + interval THEN "waiting" ELSE "due"
 State == CASE stage = "healthy" -> "ready"
            [] current # "none" -> "owned"

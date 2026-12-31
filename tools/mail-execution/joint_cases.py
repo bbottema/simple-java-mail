@@ -50,7 +50,7 @@ def retry_cases():
 
 
 SELECTOR = Specification("SelectorRecoveryJoin", ("WatchLifetime", "Recovery", "Routing", "SelectorRecoveryJoin"),
-                         "Begin", "allVars", "[Advance]_allVars", "Safe WakeSurvives WithdrawalWakes")
+                         "Begin", "allVars", "[Advance]_allVars", "Safe WakeSurvives WithdrawalWakes BothRetired")
 SELECTOR_ACTIONS = {
     "wait": steps("Lease Outage Listen Wait", "waiting", "WaitingRoom"),
     "retire": steps("Retire", "subscriptions", "Detached"),
@@ -83,7 +83,7 @@ def selector_cases():
 
 
 BATCH = Specification("BatchRetryJoin", ("RetainedScope", "ProviderEvidence", "BatchRetryJoin"),
-                      "BeginJoin", "allVars", "[Advance]_allVars", "Safe MiddleGuard")
+                      "BeginJoin", "allVars", "[Advance]_allVars", "Safe MiddleGuard RetainedOwners")
 BATCH_ACTIONS = {
     "first": steps("Batch First", "gap", "AtGap"),
     "drain": steps("CloseBetween"),
@@ -113,7 +113,7 @@ def batch_cases():
 
 def rate_cases():
     rate = Specification("RatePoolJoin", ("RatePoolJoin",), r'Init /\ holder = "returning"', "vars",
-                         "[Next]_vars", "TurnKept")
+                         "[Next]_vars", "TurnKept NoStrandedPeer", "RateGrants StoppedStaysOut")
     actions = {
         "miss": steps("Miss Yield Register"),
         "peer": steps("BeginPeer", "preparing", "turn"),
@@ -136,7 +136,9 @@ def rate_cases():
 
 def pool_cases():
     # Project actual pool time at each re-entry. A rate tick affects only the total deadline.
-    timing = Specification("PoolTime", ("PoolTime",), "Init /\\ ~immediate", "vars", "[Next]_vars", "TimeKept")
+    timing = Specification("PoolTime", ("PoolTime",), "Init /\\ ~immediate", "vars", "[Next]_vars",
+                           "TimeKept LiveBorrow LiveReentry Immediate ExpiryReason CanGrant CanAccept",
+                           "StartWithTime RejoinWithTime GrantWithTime")
     actions = {
         "miss": steps("Validate", "missed", "Remaining"),
         "wait": steps("Miss Pool Wake Reenter Rate Grant Resume", "resumed", "Remaining"),
@@ -147,7 +149,9 @@ def pool_cases():
     clock = Profile(timing, "correct", {"pool": 3, "deadline": 5}, {"Fault": "none"},
                     "pool-time", "PoolTimeTest", ("sender", "holder"), actions)
     retained = Specification("RetainedPoolJoin", ("BatchSwitch", "Incident", "RetainedPoolJoin"),
-                             "Initial", "allVars", "[Step]_allVars", "NoReadAfterStop ReleasedOnce PrefixChecked RemainderSent")
+                             "Initial", "allVars", "[Step]_allVars",
+                             "NoReadAfterStop ReleasedOnce PrefixChecked RemainderSent ClaimAvailable NoLateAcceptance RetainedCancellation",
+                             "StopBeforeRead")
     refuse_a = ("", [(r"""Observe /\ incident' = "A" """, None)])
     refuse_b = ("", [(r"""Observe /\ incident' = "B" """, None)])
     recover = {

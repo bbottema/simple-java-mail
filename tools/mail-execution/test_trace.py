@@ -2,7 +2,7 @@
 import copy
 import unittest
 
-from execution_trace import decode, parse_json, trigger
+from execution_trace import action, decode, parse_json, trigger
 
 
 def trace(*actions):
@@ -18,6 +18,16 @@ def trace(*actions):
 
 
 class TraceReaderTest(unittest.TestCase):
+    def test_participant_ids_require_the_integer_in_the_model(self):
+        def check_only(participant):
+            return action({"name": "CheckOnly", "location": {"module": "SharedClose"},
+                           "parameters": ["i"], "context": {"i": participant}}, "SharedClose")
+
+        self.assertEqual("CheckOnly 1", check_only(1))
+        for value in (True, 1.0, 2.0):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "invalid i"):
+                check_only(value)
+
     def test_graph_order_and_identity(self):
         raw = trace("Join listener", "Allocate listener", "Close", "Drain")
         raw["counterexample"]["action"].reverse()

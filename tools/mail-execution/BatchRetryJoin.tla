@@ -3,7 +3,7 @@
 \* connection and B's participation. No retry is queued on another executor.
 EXTENDS RetainedScope, FiniteSets
 CONSTANT Fault
-ASSUME Fault \in {"none", "ends"}
+ASSUME Fault \in {"none", "ends", "report"}
 VARIABLES phase, calls, receipt, outcome, limited, guards, reports
 Provider == INSTANCE ProviderEvidence WITH Variant <- "correct", Attempts <- 2
 evidence == <<phase, calls, receipt, outcome, limited>>
@@ -57,7 +57,8 @@ Report ==
     /\ phase = "done" /\ scope.phase = "second"
     /\ IF outcome = "success" THEN AcceptNext ELSE scope' = [scope EXCEPT !.phase = "stopped"]
     /\ reports' = reports + 1
-    /\ UNCHANGED <<evidence, guards>>
+    /\ guards' = IF Fault = "report" THEN {} ELSE guards
+    /\ UNCHANGED evidence
 Leave ==
     /\ scope.draining /\ Finish /\ guards' = {}
     /\ UNCHANGED <<evidence, reports>>
@@ -84,4 +85,8 @@ Closing == IF scope.draining /\ ~Closed /\ scope.open = {"C"} THEN "waiting" ELS
 Terminal ==
     (IF Closed /\ reports = 2 THEN outcome \o "/" \o receipt ELSE "lost")
     \o (IF calls = 1 THEN "/2" ELSE "/3")
+\* The second email keeps the entire route on its worker through the
+\* inline report, including cancellation and a permanent second refusal.
+RetainedOwners ==
+    scope.phase \in {"second","sent","stopped"} => guards = {"A","B","C"}
 =============================================================================

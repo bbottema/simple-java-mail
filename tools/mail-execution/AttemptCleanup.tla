@@ -5,7 +5,7 @@ EXTENDS ProviderEvidence
 VARIABLES stage, recordingFailed, releaseFailed, released
 allVars == <<evidenceVars, stage, recordingFailed, releaseFailed, released>>
 Begin ==
-    /\ EvidenceInit /\ stage = "entry" /\ recordingFailed = FALSE /\ releaseFailed = FALSE /\ released = 0
+    /\ EvidenceInit /\ stage = "entry" /\ recordingFailed = FALSE /\ releaseFailed = FALSE /\ released = <<>>
 
 Submit ==
     /\ stage = "entry" /\ Enter /\ stage' = "reply"
@@ -18,8 +18,8 @@ Record(failed) ==
     /\ stage' = IF failed /\ Variant = "skip" THEN "settle" ELSE "transport"
     /\ UNCHANGED <<evidenceVars, releaseFailed, released>>
 Retire(resource, next, failed) ==
-    /\ stage = resource /\ stage' = next /\ releaseFailed' = (releaseFailed \/ failed)
-    /\ released' = released + 1
+    /\ stage = resource /\ stage' = next /\ releaseFailed' = (failed \/ (releaseFailed /\ Variant # "overwrite"))
+    /\ released' = Append(released, resource)
     /\ UNCHANGED <<evidenceVars, recordingFailed>>
 Settle ==
     /\ stage = "settle" /\ stage' = "finished"
@@ -35,8 +35,8 @@ Next ==
         \/ Retire("transport", "allowance", failed)
         \/ Retire("allowance", "settle", failed)
     \/ stage = "finished" /\ UNCHANGED allVars
-Run == Begin /\ [][Next]_allVars
-BothReleases == stage \in {"settle", "finished"} => released = 2
+Run == Begin /\ [][Next]_allVars /\ WF_allVars(Next)
+BothReleases == stage \in {"settle", "finished"} => released = <<"transport", "allowance">>
 ReplayAuthorized == stage = "finished" /\ phase = "lookup"
                     => receipt = "451" /\ ~releaseFailed
 RefusalPrimary == stage = "finished" /\ receipt = "451" /\ releaseFailed
@@ -45,4 +45,13 @@ HistoryIndependent == stage = "finished" =>
     IF receipt = "451" THEN (phase = "lookup" <=> ~releaseFailed)
     ELSE outcome = (IF releaseFailed THEN "cleanup" ELSE "success")
 Decision == IF phase = "lookup" THEN "retry" ELSE outcome
-=========================================================================
+
+\* A second successful release cannot repair an earlier failure. Check both
+\* replies against the resource that returned them, before deciding on replay.
+ResourceFailuresKept == [][\A failed \in BOOLEAN :
+    (Retire("transport", "allowance", failed) \/ Retire("allowance", "settle", failed))
+        => (releaseFailed' <=> releaseFailed \/ failed)]_allVars
+PreserveReply == [][(stage \in {"record", "transport", "allowance", "settle"}
+                    => receipt' = receipt)]_allVars
+CleanupSettles == <>(stage = "finished")
+==============================================================================

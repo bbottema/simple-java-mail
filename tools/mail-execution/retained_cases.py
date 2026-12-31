@@ -4,7 +4,7 @@ from scenarios import Case, Profile, Specification
 
 RETAINED = Specification("RetainedScope", ("RetainedScope",), "ScopeInit", "scopeVars", "[ScopeNext]_scopeVars",
                          "CallbackStaysPinned ReplacementReleased OriginalMembership OnlyUntouched "
-                         "RecheckGuarded DrainingKeepsAdmission")
+                         "RecheckGuarded DrainingKeepsAdmission ClusterChoice", "RetainedContinuation")
 HANDOFF = {
     "first": ("first", [("AcceptFirst", "FirstRelay")]),
     "recover": ("", [("Recover", None)]),

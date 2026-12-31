@@ -72,4 +72,6 @@ NoSelectedOpening == ~(creator = "selection" /\ signalled)
 NoLateReplacement == ~(member = "replacement" /\ state = "removed" /\ nested)
 CurrentSubscription == subscribed => member = "first"
 OnlyCurrentReady == state \in {"ready","full","returned"} => member = "first"
+\* Only a replaced initializer can retire a successful publication.
+CurrentPublication == state \in {"retiring","removed"} => member = "replacement"
 =============================================================================

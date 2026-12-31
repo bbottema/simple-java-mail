@@ -79,7 +79,7 @@ Drain ==
     /\ UNCHANGED <<queue,held,admitted,reporting,callback,draining,requested,spent,jumped>>
 Shutdown ==
     /\ ~draining /\ draining' = TRUE /\ held' = {}
-    /\ queue' = SelectSeq(queue, LAMBDA x : x = "retry")
+    /\ queue' = IF Variant = "dropRetry" THEN <<>> ELSE SelectSeq(queue, LAMBDA x : x = "retry")
     /\ callback' = IF callback = "inside" THEN callback ELSE "done"
     /\ registration' = IF registration = "open" THEN "closing" ELSE registration
     /\ UNCHANGED <<admitted,reporting,requested,spent,jumped>>
@@ -101,6 +101,29 @@ Conservation == /\ Cardinality(held) + Cardinality(admitted) <= Places
 RetirementReturnsGrants == registration = "retired" =>
     ("listener" \notin (held \cup Queued) /\ callback = "done")
 Fifo == ~jumped
+
+\* A missing request also satisfies WaitingEnds. Check who keeps a turn
+\* during drain, including a retry that has yet to ask for its next place.
+RetryEligible == draining /\ "retry" \notin requested => ENABLED (Join("retry") /\ "retry" \in Queued')
+ReportAvailable == \A c \in admitted \ reporting : ENABLED (Cancel(c) /\ c \in reporting')
+\* A first request joins at the tail. Only the head can win. On all other
+\* steps, retain the original order of every request that still has a turn.
+QueueOrder ==
+    LET leaves(c) == Withdraw(c) \/ (c = "listener" /\ Close) \/ (c # "retry" /\ Shutdown)
+    IN /\ \A c \in Clients :
+            /\ (Join(c) => c \notin requested /\ queue' = queue \o <<c>>)
+            /\ (Allocate(c) => queue = <<c>> \o queue')
+       /\ (~(\E c \in Clients : Join(c) \/ Allocate(c)) =>
+            queue' = SelectSeq(queue, LAMBDA prior : ~leaves(prior)))
+AdmissionEffects == [][
+    /\ QueueOrder
+    /\ \A c \in Clients :
+        /\ (Allocate(c) => IF c \in {"send", "retry"} THEN c \in admitted' ELSE c \in held')
+        /\ (Consume(c) => c \in admitted' /\ c \in spent')
+        /\ (Cancel(c) => reporting \subseteq reporting')
+    /\ (Close /\ callback = "inside" => held' = held)
+    /\ (Shutdown => UNCHANGED <<admitted, reporting>>)
+]_vars
 EventuallyRetired == (registration = "closing") ~> (registration = "retired")
 WaitingEnds == \A c \in Clients : (c \in Queued) ~> (c \notin Queued)
 NoTransferWitness == ~(registration = "retired" /\ "listener" \in admitted)

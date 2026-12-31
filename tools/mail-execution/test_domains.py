@@ -55,6 +55,8 @@ class DomainTest(unittest.TestCase):
             for name, variant, last in (
                     ("lease-provider-local", "last", "fresh"),
                     ("incident-auth-cert", "last", "blocked"),
+                    ("incident-checking", "forget", "blocked"),
+                    ("incident-failed", "recheck", "blocked"),
                     ("incident-late", "late", "blocked"),
                     ("incident-new", "carry", "skip"),
                     ("visit-two-failures", "perAttempt", "due"),
@@ -66,8 +68,18 @@ class DomainTest(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         from_trace(case, Trace([], trace.actions[:-1], None))
                     self.assertEqual([last], [row[-1] for row in histories(jar, case, Path(tmp))])
+                    self.assertEqual(check.EXPECTED[case.source], case.guarantee)
+                    self.assertIn(case.guarantee, case.profile.spec.invariants.split())
                     bad = replace(case.profile, constants={**case.profile.constants, "Variant": variant})
-                    with self.assertRaisesRegex(ValueError, case.guarantee):
+                    if name in ("incident-auth-cert", "incident-checking", "incident-failed"):
+                        # Losing a restriction fails before the caller asks to skip.
+                        # Replay the same fault past that check to exercise the decision too.
+                        with self.assertRaisesRegex(ValueError, r"Invariant KindsRetained is violated\."):
+                            histories(jar, replace(case, profile=bad), Path(tmp))
+                        rules = bad.spec.invariants.split()
+                        rules.remove("KindsRetained")
+                        bad = replace(bad, spec=replace(bad.spec, invariants=" ".join(rules)))
+                    with self.assertRaisesRegex(ValueError, rf"Invariant {case.guarantee} is violated\."):
                         histories(jar, replace(case, profile=bad), Path(tmp))
 
     def test_a_wake_between_the_last_read_and_idle_requires_another_pass(self):

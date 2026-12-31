@@ -31,6 +31,8 @@ class Trace:
 # TLC exports sets and sequences as arrays. Only normalize fields that the
 # specification declares as sets. In particular the admission queue is ordered.
 SET_FIELDS = {
+    "DaemonMailerRegistry": {"": {"lookup", "owned", "frozen", "completed", "active", "made", "started"}},
+    "DaemonShutdown": {"": {"frozen", "completed", "replies"}},
     "Incident": {"": {"held"}},
     "Admission": {"": {"held", "admitted", "reporting", "spent", "requested"}},
     "SendRetry": {"send": {"owners", "entries", "entriesAtStop"}, "handoff": {"guards"}},
@@ -41,6 +43,10 @@ SET_FIELDS["ExecutionDependencies"] = {"": {"retained"}}
 SET_FIELDS["RetainedPoolJoin"] = {"": {"held"}}
 SET_FIELDS["RetryPoolJoin"] = SET_FIELDS["ExecutionDependencies"]
 SET_FIELDS["PoolCallbackJoin"] = SET_FIELDS["ExecutionDependencies"]
+SET_FIELDS["PooledDiagnostic"] = {"": {"retained", "leases"}}
+SET_FIELDS["SessionClaim"] = {"": {"active"}}
+SET_FIELDS["RegistryJoin"] = {"": {"pool", "sticky", "captured"}}
+SET_FIELDS["WorkerWaitGraph"] = {"": {"entries"}}
 SET_FIELDS["SharedClose"] = {"": {"closing", "permits"}}
 SET_FIELDS["RetryStopJoin"] = SET_FIELDS["SendRetry"]
 SET_FIELDS["AlarmInstallation"] = SET_FIELDS["Admission"]
@@ -86,6 +92,30 @@ def commands(names, **arguments):
 # Compare each action with its defining module, including the closing edge.
 # Order parameters by the specification, independently of JSON field order.
 SIGNATURES = {
+    "WorkerWaitGraph": {
+        **commands("Ask Leave", i=(1, 2, 3, 4)),
+        **commands("Interrupt", i=(1, 2)),
+        **commands("Finish", j=(1, 2)),
+        **commands("Transfer Other"),
+    },
+    "ReporterHandoff": {
+        **commands("Place Reject Launch Join Late", i=(1, 2)),
+        **commands("Start Fail Take Notify Complete Retire Shutdown Wake Assist Reset Drain"),
+    },
+    "OperationEntry": commands("Seal Retire Reuse Claim Enter Peek Get CloseSelf Proceed Release Publish"),
+    "SessionClaim": commands("Reserve Reenter Write Configure Remove Restore CheckOwner Close Again"),
+    "RegistryJoin": commands("Inspect Shutdown ReturnKey Register Reenter Publish Independent"),
+    "DaemonAdmission": {
+        **commands("Reserve Register Enqueue Reject Admit Reply Release", o=(1, 2, 3)),
+        **commands("Begin Finish", i=(1, 2)),
+        **commands("Stop Drain Disconnect Lose Change Evict Revisit Expire Control"),
+    },
+    "DaemonMailerRegistry": {
+        **commands("Register Construct Acquire Release Force Start Finish Interrupt", e=("A", "B", "R", "C")),
+        **commands("Compete Fail Sweep Snapshot Search CheckNext Reserve Publish Freeze FailClose"),
+    },
+    "DaemonShutdown": commands("Disconnect Observe QueueOriginal AuthStop JvmShutdown Seal Tick Finish Drain Freeze "
+                               "ReplyRefused ReplyOriginal ReplyObserver Network Close Release Halt ControlReply"),
     "MixedListeners": commands("VisitOrders VisitBulk VisitAgain Sample Publish StartOrders StartBulk Check ReturnOrders ReturnBulk ReturnLease NotifyPeer Compete ChangeRoute"),
     "ListenerAlarm": commands("Tick Fire Replace Inspect Done"),
     "ListenerRotation": commands("Visit Add Retire Return"),
@@ -101,7 +131,25 @@ SIGNATURES = {
                                  "RetireOld Borrow Wait Release"),
     "PoolRetirement": commands("StartOne Reject Publish Permission Stop Claim Invalidate Dispose Acknowledge FailDisposal "
                                "Retire CancelView Handoff CompletePool Forget"),
-    "BatchCleanupLaunch": commands("Claim CallClose Reject Launch Drain"),
+    "BatchCleanupLaunch": {
+        **commands("Claim CallClose Reject Launch Escalate ReturnForce BeginRetirement Drain"),
+        **commands("ReturnOperation Discard", i=(1, 2)),
+    },
+    "MailerShutdown": {
+        **commands("Read Copy ReturnCallback Freeze ReaderClose Reject ReportFailure Retry Launch Drain Finish"),
+        **commands("Claim", who=("callback", "external")),
+        **commands("Reenter", kind=("join", "self", "independent")),
+    },
+    "PooledDiagnostic": commands("Open Reserve BeginSetup EndSetup Replace Retire Compete HealthDone Request TakeTurn Claim HandBack CheckAgain"),
+    "ProbeSetup": commands("Interrupt Replace Reenter Return Authorize Dispose Decide"),
+    "ProbeCapture": commands("Capture Acquire Verify Reenter Borrow Done Return EnterInner LeaveInner CheckAgain"),
+    "ProbeStartup": {
+        **commands("Reject Pickup Interrupt ReadSource RequestToken TokenFailure Translate TokenReady Connect Decide Exit "
+                   "InspectDraft Invalid Discover BeginLocal VerifySession OpenRelay SetupReply SetupWrite Cleanup"),
+        **commands("Callback", at=("capture", "settings", "address", "metadata", "support"),
+                   next=("capture", "settings", "address", "metadata", "support", "localReady")),
+    },
+    "ProbeHandoff": commands("Interrupt Retire CloseMember RequestClose Drain Release Enter Receive Reset Close Consume Return CheckPeer Finish Publish"),
     "SharedClose": {
         **commands("Reject CheckOnly Wait Leave", i=(1, 2)),
         **commands("Admit Queue Start Finish", b=("B", "C")),
@@ -132,7 +180,7 @@ SIGNATURES = {
     "RetryPermits": {**commands("Reserve Signal Withdraw Release", i=int), **commands("Dispatch")},
     "RetryWorkerJoin": commands("Submit Upload Refuse Park Fire Busy Block Return QueueRetry CancelRetry "
                                 "ExpireWorker ChargeRetry FailHandoff Crash Decline Throw Detach "
-                                "Start Accept Clean LateCancel Report Notify "
+                                "Start Accept Clean LateCancel Ready Report Notify "
                                 "Complete Leave Ask Reserve Compete Respond"),
     "ReservationExpiry": commands("RequestTimed HoldTimed Install Elapse DeliverAlarm ClaimSuccessor ReturnSuccessor "
                                   "TryConsume ReturnGrant FinishSend RetireListener CloseGate BeginCallback EndCallback"),
@@ -184,11 +232,17 @@ SIGNATURES = {
         **commands("ChangeRoom", member=("A", "B", "C", "B2")),
     },
     "SendRetry": {
-        **commands("BeginShutdown FinishShutdown StopOrDeadline EnterProvider TimerReply CallRetryExecutor "
-                   "ExecutorReply WithdrawTurn TakeReport ReportResult FinishCompletion WorkerExit StopQueued PrematureWithdrawal"),
+        **commands("TakeWrapper StartWrapper CacheTurn RemoveByPeer PeerWinsExit StarterWinsExit StarterLosesExit "
+                   "StartupReturn CallerWinsAfterLoss RetirementCallback SkipStale SkipExit PhysicalReturn "
+                   "StealExitOwnership ReuseStoppedRetry LoseSecondReturn StrandStoppedRetry DropPendingReport OmitRetryReport LoseDueStop"),
+        **commands("BeginShutdown FinishShutdown StopOrDeadline PickUpInitial PickUpRetry ReleaseRetryTicket CheckStopped "
+                   "StrandInitial StrandByPeer DeferRejection TranslateRejection EarlyStrandedReply KeepRetryTicket "
+                   "EnterProvider TimerReply CallRetryExecutor "
+                   "ExecutorReply WithdrawTurn TakeReport ReportResult FinishCompletion WorkerExit StopQueued PrematureWithdrawal PrematureInitialStop"),
         **commands("TimerResponds", fired=bool),
         **commands("ExecutorResponds", accepted=bool),
         **commands("Publish", started=bool),
+        **commands("RejectInitial", cause=("Factory", "Capacity")),
         **commands("ReplyWith", reply=("Accepted", "Partial", "Uncertain", "Temporary")),
         **commands("ReleaseWith", cleanupOK=bool, permit=bool),
         **commands("ReenterClose", who=("A", "B", "C", "D")),
@@ -201,7 +255,8 @@ def valid_argument(value, allowed):
         return type(value) is bool
     if allowed is int:
         return type(value) is int and value > 0
-    return value in allowed
+    # Python treats True and 1.0 as 1. A TLC participant identifier must keep its declared type.
+    return any(type(value) is type(candidate) and value == candidate for candidate in allowed)
 
 
 def action(info, module):

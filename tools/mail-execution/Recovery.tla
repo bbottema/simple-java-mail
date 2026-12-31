@@ -89,4 +89,29 @@ WaitForDisposal == relay.disposal = "pending" => relay.status = "ready"
 OlderCannotOverrule ==
     [][((relay.background = "old" /\ (BackgroundFailed \/ BackgroundConnected))
         \/ (relay.a = "cancelled" /\ ConnectedA)) => relay'.status = relay.status]_vars
+
+\* Exclusivity alone would also allow denying both callers. The first due
+\* caller must win, fence older work and keep the incident until success.
+RightToRecheck ==
+    [][/\ (\A who \in {"a", "b"} :
+               (relay[who] = "idle" /\ relay'[who] # "idle") =>
+                   IF relay.status = "due"
+                   THEN /\ relay'[who] = "claimed" /\ relay'.status = "checking"
+                        /\ relay'.winner = who /\ relay'.background # "current"
+                   ELSE /\ relay.status \in {"checking", "backoff"}
+                        /\ relay'[who] = "skipped"
+                        /\ UNCHANGED <<relay.status, relay.winner>>)
+       /\ (CancelA => relay'.status = "due")
+       /\ (RecheckFailed => relay'.status = "backoff")]_vars
+
+\* Failure leaves the current generation open to an overlapping success.
+CurrentSuccess ==
+    [][(Independent \/ (BackgroundConnected /\ relay.background = "current")
+       \/ (ConnectedA /\ relay.a = "claimed") \/ (ConnectedB /\ relay.b = "claimed"))
+       => relay'.status = "ready"]_vars
+
+Settlement ==
+    [][/\ (CancelSetup => relay'.status = "ready")
+       /\ (CleanupFailed => relay'.status = "blocked")
+       /\ (Settle => relay'.status = "cooling")]_vars
 =============================================================================

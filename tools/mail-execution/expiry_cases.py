@@ -3,8 +3,8 @@ from execution_trace import require
 from scenarios import Case, Profile, Specification
 
 SPEC = Specification("ReservationExpiry", ("Admission", "ReservationExpiry"), "ExpiryInit", "expiryVars",
-                     "[ExpiryNext]_expiryVars", "Conservation SuccessorOwnsPlace",
-                     "TimeLimitsConsumption TimeLimitsEntry NoLateEntry ExpiryWins")
+                     "[ExpiryNext]_expiryVars", "Conservation SuccessorOwnsPlace LiveGrantUsable",
+                     "TimeLimitsConsumption TimeLimitsEntry NoLateEntry ExpiryWins ReservationDecision")
 COMMON = {
     "request": ("installing", [("RequestTimed", None), ("HoldTimed", "Room")]),
     "elapse": ("", [("Elapse", None)]),

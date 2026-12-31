@@ -17,7 +17,7 @@ Reserve ==
     /\ LET stopped == cause # "none" /\ Fault # phase
        IN /\ phase' = IF stopped \/ full THEN "finished" ELSE "observer"
           /\ decided' = (~stopped /\ cause # "none")
-          /\ full' = (full \/ ~stopped)
+          /\ full' = ((full /\ Fault # "releaseOther") \/ ~stopped)
           /\ outcome' = IF stopped THEN cause ELSE IF full THEN "busy" ELSE outcome
     /\ UNCHANGED <<cause, attempt, disposal, next, cleared>>
 Match ==
@@ -38,13 +38,16 @@ Notify ==
     /\ attempt' = IF cause # "none" THEN "abandoned" ELSE "connected"
     /\ cleared' \in (IF cause = "interrupt" THEN BOOLEAN ELSE {FALSE})
     /\ UNCHANGED <<cause,full,outcome,disposal,next,decided>>
+\* A failed claim can publish room before disposal settles. The later
+\* claim in this model is a sequential call after this one returns.
 Pickup ==
     /\ phase = "pickup"
     /\ LET lost == Fault = "clear" /\ cleared
            give == attempt = "connected" \/ lost
        IN /\ phase' = IF give THEN "finished" ELSE "disposing"
           /\ outcome' = IF give THEN "lease" ELSE cause
-    /\ UNCHANGED <<cause,full,attempt,disposal,next,decided,cleared>>
+          /\ full' \in IF give THEN {full} ELSE BOOLEAN
+    /\ UNCHANGED <<cause,attempt,disposal,next,decided,cleared>>
 Dispose ==
     /\ phase = "disposing" /\ phase' = "finished"
     /\ disposal' = 1 /\ full' = FALSE
@@ -67,4 +70,15 @@ RoomBeforePickup == [][(~next /\ next') => ~full /\ (attempt = "abandoned" => di
 AvailableAgain == <>(next /\ phase = "borrowed" /\ full)
 NoStoppedSetup == ~(next /\ attempt = "abandoned" /\ cause = "timeout")
 NoClearedStop == ~(next /\ cleared /\ outcome = "interrupt" /\ disposal = 1)
+\* A blocked claimant does not own the other borrower's place. A healthy
+\* setup and an abandoned reservation each have their own handback.
+ClaimOwnership == [][
+    /\ (phase \in {"lock","predicate"} /\ phase' = "finished" =>
+        /\ full' = full
+        /\ outcome' = IF cause # "none" THEN cause ELSE "busy")
+    /\ (phase # phase' /\ phase' = "observer" => ~full)
+    /\ (phase # phase' /\ phase' \in {"observer","provider"} => cause = "none" /\ full')
+    /\ (full /\ ~full' => phase = "finished" \/ attempt' = "abandoned")
+    /\ (phase = "disposing" /\ phase' = "finished" => ~full')
+    /\ (phase = "notify" /\ phase' = "pickup" => (attempt' = "connected" <=> cause = "none"))]_vars
 =============================================================================

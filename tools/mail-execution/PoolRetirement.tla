@@ -1,7 +1,7 @@
 ----------------------------- MODULE PoolRetirement -----------------------------
 EXTENDS Naturals
 CONSTANT Defect
-ASSUME Defect \in {"none", "firstOnly", "ignoreCheck", "launch", "cancel", "forget", "callback"}
+ASSUME Defect \in {"none", "firstOnly", "ignoreCheck", "launch", "cancel", "forget", "callback", "skipDisposal"}
 
 \* A registration can retire while its first pool is starting. One worker
 \* may already be running when the second start fails. After publication
@@ -36,7 +36,7 @@ Claim ==
     /\ registration = "live" /\ startup = "ready" /\ lease = "none" /\ lease' = "held"
     /\ UNCHANGED <<startup, allocator, cleanup, registration, view>>
 Invalidate ==
-    /\ lease = "held" /\ lease' = "queued"
+    /\ lease = "held" /\ lease' = IF Defect = "skipDisposal" /\ registration = "retiring" THEN "none" ELSE "queued"
     /\ UNCHANGED <<startup, allocator, cleanup, registration, view>>
 Dispose ==
     /\ lease = "queued" /\ lease' = "callback"
@@ -85,4 +85,12 @@ NoDisposedLease == [][~(view = "cancelled" /\ lease = "callback" /\ lease' = "re
 NoFailedDisposal == ~(lease = "failed" /\ registration = "gone" /\ view = "done")
 CancelledStable == [][view = "cancelled" => view' = "cancelled"]_v
 DisposalAck == [][lease' \in {"released","failed"} /\ lease # lease' => lease = "callback"]_v
+\* Keep the disposal obligation even after registration removal has
+\* started. Distinguish issuing a shutdown view from cancelling it.
+RetiringOwner == [][
+    /\ (registration = "live" /\ registration' = "retiring" => view' = "waiting")
+    /\ (lease = "none" /\ lease' = "held" => startup = "ready" /\ registration = "live")
+    /\ (lease = "held" /\ lease' # "held" => lease' = "queued")
+    /\ (lease = "queued" /\ lease' # "queued" => lease' = "callback")
+    /\ (lease = "callback" /\ lease' # "callback" => lease' \in {"released","failed"})]_v
 =============================================================================

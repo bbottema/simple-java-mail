@@ -53,6 +53,15 @@ Next == Begin \/ Recheck \/ JoinPeer \/ Retire \/ Replace \/ Answer
 Watch == Init /\ [][Next]_watchVars
 SubscriptionsLive == (watch.phase # "new" /\ ~watch.retired) <=> (watch.subscription = "owner")
 NoRetiredReply == [][(watch.retired /\ Answer) => watch'.answer = "discarded"]_watchVars
+\* A connected subscription must still deliver its signals. Check the
+\* owner at the time of the event, even if a replacement follows.
+AnswerEnabled == watch.phase \in {"reading","refreshing"} => ENABLED Answer
+WatchDelivery == [][
+    /\ (Answer /\ ~watch.retired => watch'.answer = "available")
+    /\ (JoinPeer => watch'.peer = watch.subscription)
+    /\ (Recover => watch'.recovery = "owner")
+    /\ (Replace => watch'.subscription = "replacement")
+]_watchVars
 Detached == IF watch.subscription = "owner" THEN "signalled" ELSE "quiet"
 Available == IF watch.subscription = "replacement" THEN "available" ELSE "blocked"
 ==================================================================================

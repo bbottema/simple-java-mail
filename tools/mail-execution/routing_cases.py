@@ -3,8 +3,8 @@ from execution_trace import require
 from scenarios import Case, Profile, Specification
 
 ROUTING = Specification("Routing", ("Routing", "RoutingReplay"), "ClusterStart", "vars", "[Next]_vars",
-                        "ChoosesAvailablePeer FiniteMembership OnlyOutagesAdvance RefusalPreserved PinnedSubmission",
-                        "MembershipStaysFrozen PinnedVisit")
+                        "ChoosesAvailablePeer FiniteMembership OnlyOutagesAdvance RefusalPreserved PinnedSubmission CanConnect StoppedOutcome",
+                        "MembershipStaysFrozen PinnedVisit SelectionDecisions SetupEvidence SetupAfterStop LiveConnection ReplyPreserved")
 
 # At most two remaining visits (inspect, choose, bind, prepare, setup, release),
 # one budget tick, a final stage check and a healthy outside relay.

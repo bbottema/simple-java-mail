@@ -3,7 +3,7 @@ from execution_trace import require
 from scenarios import Case, Profile, Specification
 
 WORKERS = Specification("WorkerReplacement", ("WorkerReplacement",), "Init", "vars", "[Next]_vars",
-                        "SoleOwner NoStrandedTurn PreserveSubmission")
+                        "SoleOwner NoStrandedTurn PreserveSubmission ReplacementAvailable", "WorkerEffects")
 ACTIONS = {
     "occupy": ("", [("Occupy", None)]),
     "queue": ("queued", [("Queue", "Queued")]),
