@@ -98,15 +98,21 @@ public final class MailSendRateLimiter implements SendingAllowance {
 			control.checkStopped();
 			synchronized (monitor) {
 				final long rateWait = remainingWaitNanos(reservation, clock.getAsLong());
-				if (!control.isStopRequested() && rateWait == 0) {
+				// Time can run out while entering the monitor or checking older requests.
+				// Signal expiry on the next loop outside the monitor, before granting a turn.
+				final long remaining = control.remainingNanos();
+				if (remaining == 0 || control.isStopRequested()) {
+					continue;
+				}
+				if (rateWait == 0) {
 					// Keep the entry until commit or release. A missed claim can make it eligible again.
 					if (resumed != null) {
 						resumed.rateGranted();
 					}
 					preparing = reservation;
 					reserved = true;
-				} else if (!control.isStopRequested()) {
-					waitForChange(Math.min(rateWait, control.remainingNanos()));
+				} else {
+					waitForChange(Math.min(rateWait, remaining));
 				}
 			}
 		}
@@ -199,24 +205,32 @@ public final class MailSendRateLimiter implements SendingAllowance {
 	private void commit(final Reservation reservation, final MailSendControl control) {
 		control.checkStopped();
 		synchronized (monitor) {
-			if (control.isStopRequested()) {
-				throw control.stoppedFailure(null);
+			// A competing reservation may have held the monitor past the deadline, before the alarm ran.
+			if (control.remainingNanos() > 0 && !control.isStopRequested()) {
+				chargeAndRelease(reservation);
+				return;
 			}
-			if (reservation.finished || preparing != reservation) {
-				throw new IllegalStateException("This sending allowance is no longer reserved; it cannot be submitted again.");
-			}
-			final long now = clock.getAsLong();
-			if (messages != null) {
-				messages.charge(1, now);
-			}
-			if (recipients != null) {
-				recipients.charge(reservation.recipientCount, now);
-			}
-			waiters.remove(reservation);
-			reservation.finished = true;
-			preparing = null;
-			monitor.notifyAll();
 		}
+		// Signalling expiry can run stop actions, including a transport abort.
+		control.checkStopped();
+		throw new IllegalStateException("The send lost its stop reason before charging its allowance.");
+	}
+
+	private void chargeAndRelease(final Reservation reservation) {
+		if (reservation.finished || preparing != reservation) {
+			throw new IllegalStateException("This sending allowance is no longer reserved; it cannot be submitted again.");
+		}
+		final long now = clock.getAsLong();
+		if (messages != null) {
+			messages.charge(1, now);
+		}
+		if (recipients != null) {
+			recipients.charge(reservation.recipientCount, now);
+		}
+		waiters.remove(reservation);
+		reservation.finished = true;
+		preparing = null;
+		monitor.notifyAll();
 	}
 
 	private void release(final Reservation reservation) {
