@@ -3,10 +3,10 @@ package org.simplejavamail.mailer.internal;
 import jakarta.mail.Address;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
-import jakarta.mail.internet.InternetAddress;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.internal.batchsupport.SendingAllowance;
 import org.simplejavamail.converter.internal.mimemessage.MimeMessageHelper;
+import org.simplejavamail.internal.util.SmtpMailboxes;
 import org.simplejavamail.internal.util.concurrent.MailSendControl;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -36,9 +36,9 @@ final class EmailSendingAllowance {
 		return reserve(allowance, countRecipientOccurrences(recipients), control, diagnostics);
 	}
 
-	private static Address[] resolveIntendedRecipients(final Email email, final Session session) throws MessagingException {
+	static Address[] resolveIntendedRecipients(final Email email, final Session session) throws MessagingException {
 		return email.getOverrideReceivers().isEmpty()
-				? MimeMessageHelper.resolveRecipientHeaders(email, session)
+				? SessionBasedEmailToMimeMessageConverter.resolveHeaderRecipients(email, MimeMessageHelper.recipientHeaders(email, session))
 				: asInternetAddresses(email.getOverrideReceivers(), UTF_8).toArray(new Address[0]);
 	}
 
@@ -56,14 +56,7 @@ final class EmailSendingAllowance {
 		return reservation;
 	}
 
-	/** Jakarta address groups can occur in custom headers; their members, not the group label, are envelope recipients. */
 	private static int countRecipientOccurrences(final Address[] recipients) throws MessagingException {
-		int count = 0;
-		for (final Address recipient : recipients) {
-			final int cost = recipient instanceof InternetAddress && ((InternetAddress) recipient).isGroup()
-					? countRecipientOccurrences(((InternetAddress) recipient).getGroup(true)) : 1;
-			count = Math.addExact(count, cost);
-		}
-		return count;
+		return SmtpMailboxes.expand(recipients).length;
 	}
 }

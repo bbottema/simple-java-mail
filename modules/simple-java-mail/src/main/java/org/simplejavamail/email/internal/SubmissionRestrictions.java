@@ -1,12 +1,17 @@
 package org.simplejavamail.email.internal;
 
 import jakarta.mail.Message.RecipientType;
+import jakarta.mail.internet.AddressException;
+import jakarta.mail.internet.InternetAddress;
 import org.jetbrains.annotations.ApiStatus;
 import org.simplejavamail.api.email.Recipient;
+import org.simplejavamail.internal.util.SmtpMailboxes;
 
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.Predicate;
 
@@ -27,7 +32,7 @@ public final class SubmissionRestrictions implements Serializable {
     private SubmissionRestrictions(final boolean notificationRequired, final List<Recipient> archives) {
         this.notificationRequired = notificationRequired;
         this.archives = List.copyOf(archives);
-        this.envelopeOnlyBcc = archives.stream().map(Recipient::getAddress).collect(toUnmodifiableSet());
+        this.envelopeOnlyBcc = archives.stream().map(SubmissionRestrictions::mailboxKey).collect(toUnmodifiableSet());
     }
 
     public static SubmissionRestrictions none() {
@@ -113,7 +118,11 @@ public final class SubmissionRestrictions implements Serializable {
         if (required.isEmpty()) {
             return;
         }
-        final List<Recipient> unmatched = new ArrayList<>(target);
+        // Inspect group members without changing a visible To/Cc header or the supplied delivery list.
+        final List<Recipient> unmatched = new ArrayList<>(target.size());
+        for (Recipient recipient : target) {
+            unmatched.addAll(mailboxes(recipient));
+        }
         final List<Recipient> remaining = new ArrayList<>();
         for (final Recipient recipient : required) {
             final Recipient matchingCopy = takeMatchingMailbox(unmatched, recipient, candidate ->
@@ -125,8 +134,44 @@ public final class SubmissionRestrictions implements Serializable {
         // A visible recipient or an explicit delivery override can satisfy one remaining address requirement.
         for (final Recipient recipient : remaining) {
             if (takeMatchingMailbox(unmatched, recipient) == null) {
-                target.add(recipient);
+                // A missing archive can be added directly to a redirect without passing through a MIME header.
+                target.add(RecipientType.BCC.equals(recipient.getType())
+                        ? withAddress(recipient, recipient.getAddress().strip()) : recipient);
             }
+        }
+    }
+
+    /** A Bcc group containing a private copy must be separable before the header is written.
+     * The other members stay visible in Bcc and each member keeps its original place in delivery order. */
+    public static List<Recipient> separatePrivateCopies(final List<Recipient> recipients, final List<Recipient> archives) {
+        if (archives.isEmpty()) {
+            return recipients;
+        }
+        final List<Recipient> separated = new ArrayList<>(recipients.size());
+        for (Recipient recipient : recipients) {
+            if (RecipientType.BCC.equals(recipient.getType())) {
+                final List<Recipient> members = mailboxes(recipient);
+                if (members.stream().anyMatch(member -> isArchive(member, archives))) {
+                    separated.addAll(members);
+                    continue;
+                }
+            }
+            separated.add(recipient);
+        }
+        return separated;
+    }
+
+    private static List<Recipient> mailboxes(final Recipient recipient) {
+        try {
+            final InternetAddress[] members = SmtpMailboxes.groupMembers(recipient.getAddress());
+            if (members == null) {
+                return List.of(recipient);
+            }
+            return Arrays.stream(members).map(member -> new Recipient(member.getPersonal(), member.getAddress(),
+                    recipient.getType(), recipient.getSmimeCertificate(), recipient.getDeliveryStatusNotificationNotifyOptions()))
+                    .collect(toList());
+        } catch (AddressException invalidGroup) {
+            throw new IllegalArgumentException("Cannot check a required recipient in this group. Supply the individual mailboxes.", invalidGroup);
         }
     }
 
@@ -138,11 +183,41 @@ public final class SubmissionRestrictions implements Serializable {
             final Predicate<Recipient> matchesPreference) {
         for (int index = 0; index < unmatched.size(); index++) {
             final Recipient candidate = unmatched.get(index);
-            if (required.getAddress().equals(candidate.getAddress()) && matchesPreference.test(candidate)) {
+            if (matchesRequirement(required, candidate) && matchesPreference.test(candidate)) {
                 return unmatched.remove(index);
             }
         }
         return null;
+    }
+
+    private static boolean matchesRequirement(final Recipient required, final Recipient candidate) {
+        return RecipientType.BCC.equals(required.getType())
+                ? mailboxKey(required).equals(mailboxKey(candidate))
+                : required.getAddress().equals(candidate.getAddress());
+    }
+
+    /** A domain can be written in either case. Preserve the local part and the original spelling on the wire. */
+    public static String mailboxKey(final Recipient recipient) {
+        final String address = recipient.getAddress().strip();
+        final int domain = address.lastIndexOf('@');
+        return domain < 0 || address.endsWith(";") ? address
+                : address.substring(0, domain) + address.substring(domain).toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean isArchive(final Recipient recipient, final List<Recipient> archives) {
+        return archives.stream().anyMatch(archive -> mailboxKey(archive).equals(mailboxKey(recipient)));
+    }
+
+    /** Compare archive addresses without merging different names, certificates or delivery options. */
+    public static Recipient forArchiveComparison(final Recipient recipient, final List<Recipient> archives) {
+        return !archives.isEmpty() && isArchive(recipient, archives)
+                ? withAddress(recipient, mailboxKey(recipient)) : recipient;
+    }
+
+    private static Recipient withAddress(final Recipient recipient, final String address) {
+        return address.equals(recipient.getAddress()) ? recipient
+                : new Recipient(recipient.getName(), address, recipient.getType(),
+                        recipient.getSmimeCertificate(), recipient.getDeliveryStatusNotificationNotifyOptions());
     }
 
     SubmissionRestrictions withoutNotification() {
@@ -166,6 +241,7 @@ public final class SubmissionRestrictions implements Serializable {
     }
 
     private Object readResolve() {
-        return archives == null ? fromLegacyFields(notificationRequired, envelopeOnlyBcc) : this;
+        return archives == null ? fromLegacyFields(notificationRequired, envelopeOnlyBcc)
+                : new SubmissionRestrictions(notificationRequired, archives);
     }
 }

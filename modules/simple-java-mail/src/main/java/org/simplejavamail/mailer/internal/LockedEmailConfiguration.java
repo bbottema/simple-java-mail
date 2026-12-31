@@ -125,6 +125,16 @@ final class LockedEmailConfiguration {
 		this.protection = new LockedMessageProtection(config, configuredDefaults);
 	}
 
+	boolean requiresEncodingOrProtection() {
+		return locks.contains(DEFAULT_CONTENT_TRANSFER_ENCODING) || locks.contains(DEFAULT_PLAIN_TEXT_CONTENT_TRANSFER_ENCODING)
+				|| locks.contains(DEFAULT_HTML_TEXT_CONTENT_TRANSFER_ENCODING) || locks.contains(DEFAULT_CALENDAR_TEXT_CONTENT_TRANSFER_ENCODING)
+				|| locks.getValues().keySet().stream().anyMatch(LockedEmailConfiguration::isProtectionSetting);
+	}
+
+	private static boolean isProtectionSetting(final String key) {
+		return key.startsWith("simplejavamail.smime.") || key.startsWith("simplejavamail.dkim.");
+	}
+
 	void applyToComposed(final InternalEmailPopulatingBuilder target, final SubmissionRestrictions inherited, final Email... inputs) {
 		applyLocks(target, inherited.archiveRecipients(), inputs);
 		final SubmissionRestrictions selected = locks.contains(DEFAULT_BCC_NAME)
@@ -309,8 +319,15 @@ final class LockedEmailConfiguration {
 		return Objects.requireNonNull(configured, "Locked sender has no configured mailbox").getAddress();
 	}
 
+	/** Match an archive member to a configured Bcc before the template can add a second copy. */
+	List<Recipient> lockedCopies() {
+		return locks.contains(DEFAULT_BCC_ADDRESS) ? configuredDefaults.getBccRecipients() : List.of();
+	}
+
 	private void completeRecipients(final EmailPopulatingBuilder target, final List<Recipient> inheritedArchives) {
-		final List<Recipient> recipients = new ArrayList<>(target.getRecipients());
+		// Locks can also arrive from a previously completed draft or another Mailer on the route.
+		final List<Recipient> local = SubmissionRestrictions.separatePrivateCopies(target.getRecipients(), lockedCopies());
+		final List<Recipient> recipients = new ArrayList<>(SubmissionRestrictions.separatePrivateCopies(local, inheritedArchives));
 		// Editing To or Cc can remove the only occurrence that satisfied an earlier archive requirement.
 		SubmissionRestrictions.includeMissing(recipients, inheritedArchives);
 		includeLockedVisibleDestinations(recipients);
@@ -391,8 +408,7 @@ final class LockedEmailConfiguration {
 	void verifyExactCompatibility(final Email email) {
 		verifyReadableExactHeaders(email);
 		for (String key : locks.getValues().keySet()) {
-			if (MESSAGE_DEFAULTS.stream().anyMatch(property -> property.key().equals(key))
-					|| key.startsWith("simplejavamail.smime.") || key.startsWith("simplejavamail.dkim.")) {
+			if (MESSAGE_DEFAULTS.stream().anyMatch(property -> property.key().equals(key)) || isProtectionSetting(key)) {
 				if (!isEnvelopeOnlyLock(key) && !matchesExactHeader(key, email)) {
 					throw locks.conflict(key, "This factory requires a locked message setting that Simple Java Mail cannot apply or confirm for this exact EML "
 							+ "without changing the preserved message. Exact EML keeps its original bytes, including any signatures. "

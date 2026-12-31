@@ -147,9 +147,12 @@ acceptance receipt followed by a cleanup failure. Do not retrospectively refund 
 may conservatively consume allowance even when no SMTP command was sent, because invocation is the portable boundary. These counters
 describe local attempts; they do not claim to reproduce the provider's quota accounting.
 
-Recipient cost comes from the resolved intended submission envelope, including BCC and envelope overrides, not merely the original
-Email builder's recipient list. Preserve recipient occurrences instead of silently deduplicating them. Validation, rehearsal, probing
-and logging-only operations consume no allowance.
+Recipient cost comes from the selected destination’s intended submission envelope, including Bcc and delivery overrides.
+Count each occurrence, including repeated mailboxes. The [mailbox resolution decision](0014-send-time-rehearsal.md#one-entry-per-smtp-mailbox)
+accepted 27 December 2026 under [#1001](https://github.com/bbottema/simple-java-mail/issues/1001) extends this rule
+to inspection. A dispatcher and the limiter should see the same cost for the same resolved inputs, including the members
+of an explicit address group. Validation, rehearsal, local previews, diagnostic probes and logging-only operations consume
+no sending allowance. The application still owns any shared quota across processes.
 
 Support `CustomMailer` by limiting its callback invocations using the invoking Mailer's configured group and intended envelope. One
 invocation costs one message and its intended recipient count. The callback's hidden retries, recipient changes and additional sends
@@ -160,6 +163,10 @@ remain outside the guarantee; do not pretend to discover its remote account or t
 Ordinary allowance waits must hold no borrowed connection or started proxy resource. Destination selection and authoritative recipient
 costing therefore need to be available before those waits. Separate selection from acquisition where necessary, without duplicating
 upstream load-balancing logic or adding message serialization and attachment reads just to count recipients.
+
+Resolve the same occurrences for costing, [delivery preview](0014-send-time-rehearsal.md)
+and submission. In particular, count an [envelope-only archive copy](0046-finalizing-mail-for-queued-submission.md)
+by restoring it alongside the visible mailboxes. Never put it in a temporary Bcc header just to count it.
 
 Delayed reservations must not become a bank of unrestricted later submissions when connection setup or MIME preparation catches up.
 Respect the selected burst policy at the invocation boundary, not merely at an earlier acquisition-admission boundary.

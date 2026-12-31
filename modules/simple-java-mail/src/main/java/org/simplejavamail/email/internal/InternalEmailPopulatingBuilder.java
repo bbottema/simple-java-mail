@@ -22,6 +22,17 @@ public interface InternalEmailPopulatingBuilder extends EmailPopulatingBuilder, 
 	ConfidentialContentState getConfidentialContentState();
 	void retainConfidentialContentState(ConfidentialContentState state);
 	SubmissionRestrictions getSubmissionRestrictions();
+	void validateProtectionFamilies();
+
+	/** Allows route diagnostics to describe the conflict without echoing recipient details. */
+	final class ConflictingProtection extends IllegalArgumentException {
+		private static final long serialVersionUID = 1L;
+
+		ConflictingProtection(final String message) {
+			super(message);
+		}
+	}
+
 	void retainSubmissionRestrictions(SubmissionRestrictions restrictions);
 	String getPublicSubject();
 	void retainPublicSubject(String subject);

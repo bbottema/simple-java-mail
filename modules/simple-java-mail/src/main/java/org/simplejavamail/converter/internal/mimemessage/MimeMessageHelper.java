@@ -30,10 +30,12 @@ import org.simplejavamail.api.email.Recipient;
 import org.simplejavamail.api.email.ValueInspection;
 import org.simplejavamail.api.internal.general.MessageHeader;
 import org.simplejavamail.email.internal.InternalEmail;
+import org.simplejavamail.email.internal.SubmissionRestrictions;
 import org.simplejavamail.internal.util.MiscUtil;
 import org.simplejavamail.internal.util.MimeTypeUtil;
 import org.simplejavamail.internal.util.NamedDataSource;
 import org.simplejavamail.internal.util.MessageIdFixingMimeMessage;
+import org.simplejavamail.internal.util.SmtpMailboxes;
 
 import java.io.UnsupportedEncodingException;
 import java.nio.charset.Charset;
@@ -200,6 +202,21 @@ public class MimeMessageHelper {
 			setAddressHeader(message, "From", new Address[]{MiscUtil.asInternetAddress(fromRecipient, CHARACTER_ENCODING)});
 		}
 	}
+
+	/** Use the same header writer and reader as submission without preparing a body or generating an ID. */
+	@Nullable
+	public static String resolveFromHeader(final Email email, final Session session) throws MessagingException {
+		if (email.getFromRecipient() == null) {
+			return null;
+		}
+		final MimeMessage headers = new MimeMessage(session);
+		setFrom(email, headers);
+		final Address[] from = headers.getFrom();
+		if (from == null || from.length != 1 || !(from[0] instanceof InternetAddress) || ((InternetAddress) from[0]).isGroup()) {
+			throw new MessagingException("Supply one sender mailbox for the recipient check.");
+		}
+		return ((InternetAddress) from[0]).getAddress();
+	}
 	
 	/**
 	 * Fills the {@link Message} instance with recipients from the {@link Email}.
@@ -218,14 +235,30 @@ public class MimeMessageHelper {
 			final Set<String> envelopeOnlyBcc) throws MessagingException {
 		final Map<Message.RecipientType, List<Address>> recipientsByType = new LinkedHashMap<>();
 		for (final Recipient recipient : recipients) {
-			if (Message.RecipientType.BCC.equals(recipient.getType()) && envelopeOnlyBcc.contains(recipient.getAddress())) {
+			if (Message.RecipientType.BCC.equals(recipient.getType()) && !envelopeOnlyBcc.isEmpty()
+					&& envelopeOnlyBcc.contains(SubmissionRestrictions.mailboxKey(recipient))) {
 				continue;
 			}
-			recipientsByType.computeIfAbsent(recipient.getType(), ignored -> new ArrayList<>())
-					.add(MiscUtil.asInternetAddress(recipient, CHARACTER_ENCODING));
+			final Address header = SmtpMailboxes.groupMembers(recipient.getAddress()) == null
+					? MiscUtil.asInternetAddress(recipient, CHARACTER_ENCODING) : new GroupHeader(recipient.getAddress());
+			recipientsByType.computeIfAbsent(recipient.getType(), ignored -> new ArrayList<>()).add(header);
 		}
 		for (final Map.Entry<Message.RecipientType, List<Address>> entry : recipientsByType.entrySet()) {
 			setAddressHeader(message, entry.getKey().toString(), entry.getValue().toArray(new Address[0]));
+		}
+	}
+
+	/** Jakarta Mail would wrap a group followed by a comment in angle brackets. Keep the original header text. */
+	private static final class GroupHeader extends InternetAddress {
+		private static final long serialVersionUID = 1L;
+
+		private GroupHeader(final String group) {
+			setAddress(group);
+		}
+
+		@Override
+		public boolean isGroup() {
+			return true;
 		}
 	}
 
@@ -252,10 +285,9 @@ public class MimeMessageHelper {
 	 * Projects only recipient headers, using the same setters as full MIME construction. Sending-limit admission needs the intended
 	 * delivery count before acquiring a connection, without reading attachments, rendering bodies or generating a Message-ID.
 	 */
-	public static Address[] resolveRecipientHeaders(final Email email, final Session session) throws MessagingException {
+	public static MimeMessage recipientHeaders(final Email email, final Session session) throws MessagingException {
 		final MimeMessage headers = new MimeMessage(session);
-		// This local projection is for the delivery envelope, so include even a hidden archive mailbox.
-		setRecipientHeaders(email.getRecipients(), headers, Set.of());
+		setRecipients(email, headers);
 		for (final Map.Entry<String, Collection<String>> header : email.getHeaders().entrySet()) {
 			if ("Newsgroups".equalsIgnoreCase(header.getKey())) {
 				try {
@@ -265,8 +297,7 @@ public class MimeMessageHelper {
 				}
 			}
 		}
-		final Address[] recipients = headers.getAllRecipients();
-		return recipients == null ? new Address[0] : recipients;
+		return headers;
 	}
 
 	/** Keep display names MIME-encoded even when UTF-8 is enabled for internationalized mailbox addresses. */

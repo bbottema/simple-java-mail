@@ -3,6 +3,7 @@ package org.simplejavamail.api.mailer.spi;
 import jakarta.mail.Address;
 import jakarta.mail.MessagingException;
 import jakarta.mail.SendFailedException;
+import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -11,6 +12,7 @@ import org.simplejavamail.api.mailer.MailRecipientResult;
 import org.simplejavamail.api.mailer.MailRetryDisposition;
 import org.simplejavamail.api.mailer.MailSubmissionStatus;
 import org.simplejavamail.api.mailer.SmtpServerResponse;
+import org.simplejavamail.internal.util.SmtpMailboxes;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -189,7 +191,7 @@ public final class MailTransportResult {
 	private List<MailRecipientResult> describeEnvelopeRecipients(@NotNull final Address[] envelopeRecipients) {
 		final List<MailRecipientResult> remaining = new ArrayList<>(recipientResults);
 		final List<MailRecipientResult> results = new ArrayList<>();
-		for (final Address address : envelopeRecipients) {
+		for (final Address address : reportedMailboxes(envelopeRecipients)) {
 			results.add(describeRecipient(address, consumeRecipientDisposition(remaining, address)));
 		}
 		return results;
@@ -210,9 +212,19 @@ public final class MailTransportResult {
 	private static void appendRecipients(final List<MailRecipientResult> recipients, @Nullable final Address[] addresses,
 			final MailRecipientDisposition disposition) {
 		if (addresses != null) {
-			for (final Address address : addresses) {
+			for (final Address address : reportedMailboxes(addresses)) {
 				recipients.add(describeRecipient(address, disposition));
 			}
+		}
+	}
+
+	/** Match basic provider evidence and intended recipients at the same mailbox granularity.
+	 * Never let an unparseable provider address replace the original submission result. */
+	private static Address[] reportedMailboxes(final Address[] addresses) {
+		try {
+			return SmtpMailboxes.expand(addresses);
+		} catch (AddressException malformed) {
+			return addresses;
 		}
 	}
 

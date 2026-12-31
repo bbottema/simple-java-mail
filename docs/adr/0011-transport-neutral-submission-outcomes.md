@@ -64,10 +64,15 @@ envelope. [ADR 0035](0035-tolerant-reading-and-strict-production.md#readable-sel
 owns header authority, and [ADR 0014](0014-send-time-rehearsal.md#typed-delivery-overrides-and-raw-header-control-accepted-29-october-2026)
 owns the shared preparation checks.
 
-For logging-only sends, derive recipient results from the already prepared MIME recipient view, or the explicit delivery overrides, in their
-prepared order. Duplicate occurrences belong to that view. The earlier composed-header route could retain a named group as one planned
-entry before transport expanded it. Ordinary generic header choices now use typed mailbox interpretation. Recipient inspection does not acquire a
+For logging-only sends, derive recipient results from the already prepared MIME recipient view or the explicit delivery overrides.
+The [27 December 2026 amendment](0014-send-time-rehearsal.md#one-entry-per-smtp-mailbox) implemented under
+[#1001](https://github.com/bbottema/simple-java-mail/issues/1001) aligns resolvable SMTP recipient intent with the
+same ordered mailbox occurrences as rehearsal, including groups and duplicates. Recipient inspection does not acquire a
 transport, repeat MIME/security preparation or read content again.
+
+A [recipient probe](0020-dedicated-smtp-connection-diagnostics.md#checking-recipients-before-upload) can reuse
+`SmtpRecipientStatus` to describe a reply to RCPT TO. It ends before content upload. Its replies belong only to the
+probe report. Submission receipts, retry decisions and acceptance evidence come from the actual send.
 
 A CustomMailer receipt can describe the recipient intent SJM prepared before invoking the callback. The callback owns its external mapping
 and may choose a different envelope; its mutations are not observations of delivery. Capture the prepared intent before invoking it and

@@ -30,6 +30,7 @@ import org.simplejavamail.api.mailer.spi.MailTransportResult;
 import org.simplejavamail.api.mailer.spi.PreparedMail;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
 import org.simplejavamail.internal.modules.BatchModule;
+import org.simplejavamail.internal.util.SmtpMailboxes;
 import org.simplejavamail.internal.util.concurrent.MailSendControl;
 import org.simplejavamail.mailer.internal.MailSendAttempt;
 import org.simplejavamail.mailer.internal.MailSendDiagnosticsRecorder;
@@ -224,8 +225,8 @@ public class TransportRunner {
 	public static MailTransportResult capturePreparedRecipients(@NotNull final Email email, @NotNull final MimeMessage message)
 			throws MessagingException {
 		try {
-			return MailTransportResult.unknown(null).withEnvelopeRecipients(
-					SessionBasedEmailToMimeMessageConverter.resolveEnvelopeRecipients(email, message));
+			final Address[] recipients = SessionBasedEmailToMimeMessageConverter.resolveEnvelopeRecipients(email, message);
+			return MailTransportResult.unknown(null).withEnvelopeRecipients(SmtpMailboxes.expand(recipients));
 		} catch (AddressException uninterpretableRecipientHeader) {
 			return null;
 		}

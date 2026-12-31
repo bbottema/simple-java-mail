@@ -2,6 +2,7 @@ package org.simplejavamail.mailer.internal.ratelimit;
 
 import org.simplejavamail.api.email.config.SmtpDeliveryOptions;
 import org.simplejavamail.api.mailer.config.ConnectionPoolConfig;
+import org.simplejavamail.api.mailer.config.FailoverPolicy;
 import org.simplejavamail.api.mailer.config.SendingLimitsConfig;
 import org.simplejavamail.api.mailer.config.SocksProxyConfig;
 import org.simplejavamail.api.mailer.config.ValidationConfig;
@@ -41,6 +42,7 @@ import org.simplejavamail.internal.util.MailTransportLifecycleResolver;
 import org.simplejavamail.mailer.internal.MailerFromSessionBuilderImpl;
 import testutil.ConfigLoaderTestHelper;
 import testutil.retry.RetryProviderTransport;
+import testutil.smtp.RecordingSmtpServer;
 import testutil.socks.AuthenticatedSocksTestPeer;
 
 import java.io.ByteArrayOutputStream;
@@ -267,6 +269,86 @@ class MailerSendingLimitsTest {
 			} finally {
 				waiting.requestCancellation();
 			}
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"ordinary", "batch", "callback"})
+	void bothProviderInvocationsConsumeRecipientAllowance(final String scope) throws Exception {
+		final AtomicLong time = new AtomicLong();
+		final AtomicReference<Thread> sender = new AtomicReference<>();
+		final FactorySendingLimits limits = new FactorySendingLimits(() -> {
+			sender.set(Thread.currentThread());
+			return time.get();
+		});
+		final RetryProviderTransport.State provider = new RetryProviderTransport.State();
+		final SendingLimitsConfig account = SendingLimitsConfig.builder().withRecipientRateLimit(2, PERIOD).withRateLimitGroup("retry").build();
+		final Email invoice = email("one recipient, two attempts");
+		try (Mailer mailer = new MailerFromSessionBuilderImpl(ConfigLoader.builder().load(), limits)
+				.usingSession(RetryProviderTransport.session(provider))
+				.withSendingLimitsConfig(account)
+				.withMailSendRetryPolicy(MailSendRetryPolicy.builder().withMaximumAttempts(2).withRetryDelay(Duration.ofNanos(1)).build())
+				.buildMailer()) {
+			if ("batch".equals(scope)) {
+				mailer.async().sendMailsInSimpleBatch(List.of(invoice)).getCompletion().get(5, SECONDS);
+			} else if ("callback".equals(scope)) {
+				mailer.withOpenConnection(connection -> connection.sendMail(invoice));
+			} else {
+				mailer.async().sendMail(invoice).getCompletion().get(5, SECONDS);
+			}
+			assertThat(provider.invocations).hasValue(2);
+			assertThat(provider.captures).hasValue(1);
+
+			// A 451 and its successful retry fill this window. A fresh send must wait for it to roll.
+			sender.set(null);
+			final MailSend<MailSubmissionReceipt> next = mailer.async().sendMail(email("next invoice"));
+			try {
+				final var completion = next.getCompletion();
+				final long started = System.nanoTime();
+				while (!completion.isDone() && !waitingForRate(sender.get())) {
+					assertThat(System.nanoTime() - started).as("arrival at the rate gate").isLessThan(SECONDS.toNanos(5));
+					Thread.sleep(1);
+				}
+				assertThat(provider.invocations).hasValue(2);
+				assertThat(completion).isNotDone();
+				time.set(PERIOD.toNanos());
+				limits.register("retry", null, new SendingRateLimit(2, PERIOD), true, unused -> { }).wakeWaiters();
+				assertThat(completion.get(5, SECONDS).getStatus()).isEqualTo(MailSubmissionStatus.ACCEPTED);
+				assertThat(provider.invocations).hasValue(3);
+			} finally {
+				next.requestCancellation();
+			}
+		}
+	}
+
+	private static boolean waitingForRate(final Thread worker) {
+		return worker != null && worker.getState() == Thread.State.TIMED_WAITING
+				&& stream(worker.getStackTrace()).anyMatch(frame -> frame.getClassName().equals(MailSendRateLimiter.class.getName()));
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void retainedEmailUsesTheSelectedMailersRecipientLimit(final boolean batch) throws Exception {
+		final SimpleJavaMail factory = SimpleJavaMail.withConfig(ConfigLoaderTestHelper.emptyConfig());
+		final Email oversized = factory.emailBuilder().copying(email("two recipients")).bcc("archive@example.org").buildEmail();
+		final State selected = new State();
+		try (var primary = new RecordingSmtpServer((peer, connection) -> peer.close());
+			 Mailer fallback = builder(new FactorySendingLimits(), selected)
+					 .withSendingLimitsConfig(SendingLimitsConfig.builder().withRecipientRateLimit(1, PERIOD).build()).buildMailer();
+			 Mailer owner = factory.mailerBuilder().withSMTPServer("localhost", primary.port())
+					 .withTransportStrategy(TransportStrategy.SMTP)
+					 .withFailoverMailer(fallback, FailoverPolicy.builder().build()).buildMailer()) {
+			if (batch) {
+				assertThatThrownBy(() -> owner.sync().sendMailsInSimpleBatch(List.of(oversized)))
+						.hasMessageContaining("2 envelope recipients");
+			} else {
+				assertThatThrownBy(() -> owner.withOpenConnection(sender -> sender.sendMail(oversized)))
+						.hasMessageContaining("2 envelope recipients");
+			}
+			assertThat(selected.submissions).hasValue(0);
+			owner.sync().sendMailsInSimpleBatch(List.of(email("one recipient")));
+			assertThat(selected.submissions).hasValue(1);
+			assertThat(primary.messages()).isEmpty();
 		}
 	}
 

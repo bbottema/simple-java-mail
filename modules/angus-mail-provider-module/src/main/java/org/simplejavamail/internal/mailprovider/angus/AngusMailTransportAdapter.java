@@ -232,10 +232,12 @@ public final class AngusMailTransportAdapter implements MailTransportAdapter {
         // Use Angus's own monitor to keep reporting changes, sending and response capture atomic.
         //noinspection SynchronizationOnLocalVariableOrMethodParameter
         synchronized (smtpTransport) {
-            final Address[] expandedEnvelopeRecipients = AngusRecipientCommands.expandRecipients(preparedMail.getRecipients());
+            Address[] expandedEnvelopeRecipients = preparedMail.getRecipients();
             final Long serverMaximumMessageSize = smtpTransport instanceof ManagedAngusTransport
                     ? ((ManagedAngusTransport) smtpTransport).getServerMaximumMessageSize() : null;
             try {
+                final var resolved = AngusRecipientCommands.resolveRecipients(expandedEnvelopeRecipients);
+                expandedEnvelopeRecipients = resolved.addresses();
                 final String protocol = protocolOf(smtpTransport);
                 verifyRecipientRejectionChoice(smtpTransport, preparedMail, protocol, expandedEnvelopeRecipients);
                 final boolean supportsDsn = supportsUsableDsn(smtpTransport);
@@ -247,7 +249,7 @@ public final class AngusMailTransportAdapter implements MailTransportAdapter {
                             + "No message was submitted.",
                             expandedEnvelopeRecipients);
                 }
-                final AngusRecipientCommands recipientCommands = AngusRecipientCommands.prepare(smtpTransport, preparedMail, supportsDsn);
+                final AngusRecipientCommands recipientCommands = AngusRecipientCommands.prepare(smtpTransport, preparedMail, supportsDsn, resolved);
                 final ConfiguredMailExtension existingMailExtension = mailExtensionOf(preparedMail.getMimeMessage(), protocol);
                 verifyLockedNotificationExtension(preparedMail.getDeliveryEnvelope(), existingMailExtension, expandedEnvelopeRecipients);
                 if (smtpTransport instanceof ManagedAngusTransport) {
@@ -261,11 +263,11 @@ public final class AngusMailTransportAdapter implements MailTransportAdapter {
                 final AngusMailFromParameters mailFromParameters = AngusContentNegotiation.resolveMailParameters(smtpTransport, preparedMail, protocol,
                         mailExtensionWithRequireTls, existingMailExtension.sourceDescription, expandedEnvelopeRecipients);
                 final MimeMessage message = resolveMessageForTransport(preparedMail, mailFromParameters, envelopeId, recipientCommands,
-                        requireTlsSelected, smtpTransport instanceof ManagedAngusTransport);
+                        requireTlsSelected, smtpTransport instanceof ManagedAngusTransport, expandedEnvelopeRecipients);
                 if (message instanceof AngusSmtpMessage && smtpTransport instanceof ManagedAngusTransport) {
                     ((AngusSmtpMessage) message).progress = progress;
                 }
-                final MailTransportResult result = sendWithRecipientReporting(smtpTransport, message, preparedMail, expandedEnvelopeRecipients);
+                final MailTransportResult result = sendWithRecipientReporting(smtpTransport, message, expandedEnvelopeRecipients);
                 if (!(message instanceof AngusSmtpMessage)) {
                     return result;
                 }
@@ -338,8 +340,13 @@ public final class AngusMailTransportAdapter implements MailTransportAdapter {
         return true;
     }
 
-    private static void verifyRequireTlsConnection(@NotNull final SMTPTransport transport, @Nullable final Session session,
+    static void verifyRequireTlsConnection(@NotNull final SMTPTransport transport, @Nullable final Session session,
             @NotNull final String protocol, @NotNull final Address[] recipients) throws MailTransportCompatibilityException {
+        verifyRequireTlsConnection(transport, session, protocol, recipients, () -> { });
+    }
+
+    static void verifyRequireTlsConnection(final SMTPTransport transport, @Nullable final Session session,
+            final String protocol, final Address[] recipients, final Runnable afterLookup) throws MailTransportCompatibilityException {
         if (!transport.isSSL()) {
             throw new MailTransportCompatibilityException("This email requires REQUIRETLS, but the SMTP connection is not using TLS. "
                     + "Use SMTP_TLS or SMTPS, or make sure opportunistic SMTP successfully negotiates STARTTLS. No message was submitted.", recipients);
@@ -351,11 +358,13 @@ public final class AngusMailTransportAdapter implements MailTransportAdapter {
                     + "Enable verifyingServerIdentity(true), or set '" + prefix
                     + ".ssl.checkserveridentity=true'. No message was submitted.", recipients);
         }
+        afterLookup.run();
         if (trustsEveryCertificate(properties, prefix)) {
             throw new MailTransportCompatibilityException("This email requires REQUIRETLS, but the Mailer is configured to trust every TLS certificate. "
                     + "Remove trustingAllHosts(true) and use the JVM trust store or a specific trusted host. No message was submitted.", recipients);
         }
-        if (hasOpaqueSocketFactory(properties, prefix)) {
+        afterLookup.run();
+        if (hasOpaqueSocketFactory(properties, prefix, afterLookup)) {
             throw new MailTransportCompatibilityException("This email requires REQUIRETLS, but a custom socket factory owns TLS certificate handling, "
                     + "so Simple Java Mail cannot confirm that the server certificate was trusted. Use the default TLS setup, or clear the email's "
                     + "REQUIRETLS requirement. No message was submitted.", recipients);
@@ -367,12 +376,20 @@ public final class AngusMailTransportAdapter implements MailTransportAdapter {
         }
     }
 
-    private static boolean hasOpaqueSocketFactory(final Properties properties, final String prefix) {
+    private static boolean hasOpaqueSocketFactory(final Properties properties, final String prefix, final Runnable afterLookup) {
         final Object socketFactory = properties.get(prefix + ".socketFactory");
-        return (socketFactory != null && !(socketFactory instanceof AngusSocketFactory))
-                || properties.getProperty(prefix + ".socketFactory.class") != null
-                || properties.get(prefix + ".ssl.socketFactory") != null
-                || properties.getProperty(prefix + ".ssl.socketFactory.class") != null;
+        afterLookup.run();
+        if (socketFactory != null && !(socketFactory instanceof AngusSocketFactory)) {
+            return true;
+        }
+        final String configuredClass = properties.getProperty(prefix + ".socketFactory.class");
+        afterLookup.run();
+        if (configuredClass != null) {
+            return true;
+        }
+        final Object sslFactory = properties.get(prefix + ".ssl.socketFactory");
+        afterLookup.run();
+        return sslFactory != null || properties.getProperty(prefix + ".ssl.socketFactory.class") != null;
     }
 
     private static boolean trustsEveryCertificate(final Properties properties, final String prefix) {
@@ -441,12 +458,12 @@ public final class AngusMailTransportAdapter implements MailTransportAdapter {
     }
 
     /** RFC 3461 advertises DSN without EHLO parameters; reject parameterized variants instead of guessing at non-standard semantics. */
-    private static boolean supportsUsableDsn(final SMTPTransport transport) {
+    static boolean supportsUsableDsn(final SMTPTransport transport) {
         final String parameters = transport.getExtensionParameter("DSN");
         return transport.supportsExtension("DSN") && (parameters == null || parameters.trim().isEmpty());
     }
 
-    private static boolean containsEnvelopeIdentifier(@Nullable final String extension) {
+    static boolean containsEnvelopeIdentifier(@Nullable final String extension) {
         if (extension != null) {
             for (final String parameter : extension.split("\\s+")) {
                 if (parameter.equalsIgnoreCase("ENVID") || parameter.regionMatches(true, 0, "ENVID=", 0, 6)) {
@@ -484,13 +501,13 @@ public final class AngusMailTransportAdapter implements MailTransportAdapter {
 
     @NotNull
     private static MailTransportResult sendWithRecipientReporting(@NotNull final SMTPTransport smtpTransport,
-            @NotNull final MimeMessage message, @NotNull final PreparedMail preparedMail,
+            @NotNull final MimeMessage message,
             @NotNull final Address[] expandedEnvelopeRecipients) {
         final boolean originalReportSuccess = smtpTransport.getReportSuccess();
         final SmtpResponseSnapshot responseBeforeSend = captureResponseSnapshot(smtpTransport);
         smtpTransport.setReportSuccess(true);
         try {
-            smtpTransport.sendMessage(message, preparedMail.getRecipients());
+            smtpTransport.sendMessage(message, expandedEnvelopeRecipients);
             return MailTransportResult.accepted(expandedEnvelopeRecipients,
                     captureNewResponse(smtpTransport, responseBeforeSend)).withEnvelopeRecipients(expandedEnvelopeRecipients);
         } catch (final MessagingException failure) {
@@ -506,13 +523,14 @@ public final class AngusMailTransportAdapter implements MailTransportAdapter {
     @NotNull
     private static MimeMessage resolveMessageForTransport(@NotNull final PreparedMail preparedMail,
             @NotNull final AngusMailFromParameters mailFromParameters, @Nullable final String envelopeId,
-            @Nullable final AngusRecipientCommands recipientCommands, final boolean requireTlsSelected, final boolean managedTransport)
+            @Nullable final AngusRecipientCommands recipientCommands, final boolean requireTlsSelected, final boolean managedTransport,
+            final Address[] expandedEnvelopeRecipients)
             throws MessagingException {
         final DeliveryEnvelope envelope = preparedMail.getDeliveryEnvelope();
         return managedTransport || recipientCommands != null || envelopeId != null || requireTlsSelected
                 || mailFromParameters.getMailExtension() != null || envelope.hasProviderSpecificOptions()
                 || preparedMail.getContentRequirement() != ContentRequirement.NORMAL
-                ? new AngusSmtpMessage(preparedMail, mailFromParameters, envelopeId, recipientCommands, requireTlsSelected)
+                ? new AngusSmtpMessage(preparedMail, mailFromParameters, envelopeId, recipientCommands, requireTlsSelected, expandedEnvelopeRecipients)
                 : preparedMail.getMimeMessage();
     }
 
@@ -582,6 +600,13 @@ public final class AngusMailTransportAdapter implements MailTransportAdapter {
         AngusSmtpMessage(@NotNull final PreparedMail preparedMail, @NotNull final AngusMailFromParameters mailFromParameters,
                 @Nullable final String envelopeId, @Nullable final AngusRecipientCommands recipientCommands,
                 final boolean requireTlsSelected) throws MessagingException {
+            this(preparedMail, mailFromParameters, envelopeId, recipientCommands, requireTlsSelected,
+                    AngusRecipientCommands.resolveRecipients(preparedMail.getRecipients()).addresses());
+        }
+
+        private AngusSmtpMessage(@NotNull final PreparedMail preparedMail, @NotNull final AngusMailFromParameters mailFromParameters,
+                @Nullable final String envelopeId, @Nullable final AngusRecipientCommands recipientCommands,
+                final boolean requireTlsSelected, final Address[] expandedEnvelopeRecipients) throws MessagingException {
             super(sessionOf(preparedMail.getMimeMessage()));
             this.delegate = preparedMail.getMimeMessage();
             this.contentRequirement = preparedMail.getContentRequirement();
@@ -589,7 +614,7 @@ public final class AngusMailTransportAdapter implements MailTransportAdapter {
             this.recipientCommands = recipientCommands;
             this.selectedEnvelopeId = envelopeId;
             this.requireTlsSelected = requireTlsSelected;
-            this.recipients = preparedMail.getRecipients();
+            this.recipients = expandedEnvelopeRecipients;
             copyHeaders(delegate, this);
             retainProviderOptions(delegate);
             super.setMailExtension(envelopeId == null ? mailFromParameters.getMailExtension()
@@ -630,7 +655,7 @@ public final class AngusMailTransportAdapter implements MailTransportAdapter {
                 throw new MailTransportCompatibilityException(String.format(Locale.ROOT,
                         "This email is %,d bytes, but the SMTP server advertises a limit of %,d bytes. "
                                 + "Reduce its content or attachments, or use a server with a higher limit. No message was submitted.",
-                        messageSize, serverMaximum), AngusRecipientCommands.expandRecipients(recipients));
+                        messageSize, serverMaximum), recipients);
             }
             if (sizeAdvertised) {
                 super.setMailExtension(AngusMessageSize.withDeclaration(super.getMailExtension(), messageSize));

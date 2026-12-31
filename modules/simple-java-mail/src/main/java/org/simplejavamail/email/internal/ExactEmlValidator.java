@@ -11,6 +11,7 @@ import jakarta.mail.internet.MimeMultipart;
 import org.jetbrains.annotations.NotNull;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.Recipient;
+import org.simplejavamail.internal.util.SmtpMailboxes;
 import java.io.IOException;
 import java.util.Locale;
 
@@ -67,6 +68,7 @@ public final class ExactEmlValidator {
 			if (parsedAddresses.length != 1 || parsedAddresses[0].isGroup()) {
 				throw new IllegalArgumentException(parameterName + " must contain exactly one mailbox: " + address);
 			}
+			SmtpMailboxes.checkParsedList(address, parsedAddresses);
 			parsedAddresses[0].validate();
 			return new Recipient(parsedAddresses[0].getPersonal(), parsedAddresses[0].getAddress(), null, null);
 		} catch (final AddressException invalidAddress) {

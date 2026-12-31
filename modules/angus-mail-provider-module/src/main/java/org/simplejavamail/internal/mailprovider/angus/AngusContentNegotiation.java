@@ -67,7 +67,7 @@ final class AngusContentNegotiation {
         String resolvedExtension = configuredMailExtension;
         final boolean declareSmtpUtf8 = containsExtension(configuredMailExtension, SMTP_UTF8)
                 || smtpUtf8Required && transport.supportsExtension(SMTP_UTF8);
-        if (declareSmtpUtf8 && !transportAddsSmtpUtf8(transport, preparedMail.getMimeMessage())) {
+        if (declareSmtpUtf8 && !transportAddsSmtpUtf8(transport, preparedMail.getMimeMessage().getSession())) {
             resolvedExtension = appendExtension(resolvedExtension, SMTP_UTF8);
         }
         if (eightBitMimeRequired) {
@@ -91,7 +91,7 @@ final class AngusContentNegotiation {
         if (!smtpUtf8Required) {
             return;
         }
-        if (!transport.supportsExtension(SMTP_UTF8) && !preparedMail.isLegacySmtpContentSupportEnabled()) {
+        if (!permitsUtf8Content(transport, preparedMail.isLegacySmtpContentSupportEnabled())) {
             final String remedy = internationalizedEnvelope
                     ? "This email has an internationalized sender or recipient address, but your SMTP server does not advertise SMTPUTF8. "
                             + "Use a server with SMTPUTF8 support, or supply a valid ASCII-only alternative address. "
@@ -100,7 +100,7 @@ final class AngusContentNegotiation {
             throw new MailTransportCompatibilityException(remedy + legacySupportRemedy(), recipients);
         }
         if ((internationalizedEnvelope || !submittedContent.headersAreFinalized)
-                && !utf8CommandEncodingEnabled(transport, preparedMail.getMimeMessage())) {
+                && !utf8CommandEncodingEnabled(transport, preparedMail.getMimeMessage().getSession())) {
             throw new MailTransportCompatibilityException("This email needs UTF-8 output, but it is disabled for this SMTP transport. "
                     + "If you set mail.mime.allowutf8 to false, remove that override or set it to true. For a caller-supplied Session, set this "
                     + "property to true before creating the Mailer and its transports. No message was submitted.", recipients);
@@ -174,7 +174,7 @@ final class AngusContentNegotiation {
         final Session session = message.getSession();
         final String property = "mail." + protocol + ".from";
         declarations.add(AngusConfigurationResolver.declaration(setting, ConfigurationOrigin.Kind.SESSION, property,
-                session == null ? null : nonEmpty(session.getProperty(property))));
+                sessionEnvelopeSender(session, protocol)));
         selected = AngusConfigurationResolver.resolve(setting, declarations).valueOrNull();
         if (selected != null) {
             return selected;
@@ -191,6 +191,11 @@ final class AngusContentNegotiation {
     }
 
     @Nullable
+    static String sessionEnvelopeSender(@Nullable final Session session, final String protocol) {
+        return session == null ? null : nonEmpty(session.getProperty("mail." + protocol + ".from"));
+    }
+
+    @Nullable
     private static String nonEmpty(@Nullable final String value) {
         return value == null || value.isEmpty() ? null : value;
     }
@@ -200,19 +205,23 @@ final class AngusContentNegotiation {
         return address instanceof InternetAddress ? ((InternetAddress) address).getAddress() : address == null ? null : address.toString();
     }
 
-    private static boolean containsNonAscii(@Nullable final String value) {
+    static boolean containsNonAscii(@Nullable final String value) {
         return value != null && value.chars().anyMatch(character -> character > 0x7f);
     }
 
-    private static boolean transportAddsSmtpUtf8(@NotNull final SMTPTransport transport, @NotNull final MimeMessage message) {
-        return transport.supportsExtension(SMTP_UTF8) && utf8CommandEncodingEnabled(transport, message);
+    static boolean transportAddsSmtpUtf8(@NotNull final SMTPTransport transport, @Nullable final Session session) {
+        return transport.supportsExtension(SMTP_UTF8) && utf8CommandEncodingEnabled(transport, session);
     }
 
-    private static boolean utf8CommandEncodingEnabled(final SMTPTransport transport, final MimeMessage message) {
+    /** A verified legacy relay can accept UTF-8 without permitting an SMTPUTF8 declaration. */
+    static boolean permitsUtf8Content(final SMTPTransport transport, final boolean legacySmtpContentSupport) {
+        return legacySmtpContentSupport || transport.supportsExtension(SMTP_UTF8);
+    }
+
+    static boolean utf8CommandEncodingEnabled(final SMTPTransport transport, @Nullable final Session session) {
         if (transport instanceof ManagedAngusTransport) {
             return ((ManagedAngusTransport) transport).isUtf8CommandEncodingEnabled();
         }
-        final Session session = message.getSession();
         return session != null && PropUtil.getBooleanProperty(session.getProperties(), "mail.mime.allowutf8", false);
     }
 
@@ -222,19 +231,24 @@ final class AngusContentNegotiation {
             return false;
         }
         final String suppliedSubmitter = message instanceof SMTPMessage ? ((SMTPMessage) message).getSubmitter() : null;
-        final String property = "mail." + protocol + ".submitter";
-        final String submitter = AngusConfigurationResolver.messageOrSession(property, suppliedSubmitter,
-                suppliedSubmitter == null && message.getSession() != null ? message.getSession().getProperty(property) : null);
+        final String submitter = resolveSubmitter(message.getSession(), protocol, suppliedSubmitter);
         if (!containsInternationalizedMailbox(submitter, recipients)) {
             return false;
         }
         // Without negotiated UTF-8 Angus drops this advanced AUTH parameter. Legacy content permission cannot make it safe to lose that identity.
-        if (!transportAddsSmtpUtf8(transport, message)) {
+        if (!transportAddsSmtpUtf8(transport, message.getSession())) {
             throw new MailTransportCompatibilityException("A custom SMTP submitter identity contains non-ASCII characters that this connection cannot "
                     + "preserve. Enable UTF-8 encoding and use a server advertising SMTPUTF8, or correct/remove SMTPMessage.setSubmitter(...) or "
                     + "mail." + protocol + ".submitter in the integration supplying it. No message was submitted.", recipients);
         }
         return true;
+    }
+
+    @Nullable
+    static String resolveSubmitter(@Nullable final Session session, final String protocol, @Nullable final String suppliedSubmitter) {
+        final String property = "mail." + protocol + ".submitter";
+        return AngusConfigurationResolver.messageOrSession(property, suppliedSubmitter,
+                suppliedSubmitter == null && session != null ? session.getProperty(property) : null);
     }
 
     private static boolean angusMayConvertBodyToEightBit(@NotNull final SMTPTransport transport, @NotNull final PreparedMail preparedMail,

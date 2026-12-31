@@ -115,7 +115,20 @@ or cryptographic output on separate preparations.
 ### Match complete recipients and conservatively identify resources
 
 Recipient matching uses the complete recipient value: name, address, recipient role, S/MIME certificate and notification preferences.
-Do not deduplicate by address alone, normalize new address equivalences, or collapse To/Cc/Bcc roles.
+Preserve To/Cc/Bcc roles and every submitted occurrence. For a required private copy, apply the
+[archive mailbox comparison](0046-finalizing-mail-for-queued-submission.md) to the address field alone.
+For example, the same archive with a different notification choice still represents a distinct template value.
+Keep ordinary recipient equality unchanged.
+
+Completing an invoice can split a Bcc group to keep an archive address private. If that invoice later serves as a template
+for the original draft, compare the group's individual members before adding template recipients. Otherwise both the
+archive and the auditor could receive a second copy. Use the private copies carried by the draft, required by the route
+or present in eligible Bcc templates to identify groups that need splitting. Ignore suppressed templates. A requirement
+already satisfied by a template's To or Cc alone supplies no private Bcc for comparison.
+
+After splitting, keep every submitted occurrence in order. Apply the same complete-recipient comparison to template
+members as to individually supplied addresses. [Archive requirements](0046-finalizing-mail-for-queued-submission.md#reusing-an-approved-email-as-a-template-15-december-2026)
+still follow the selected occurrences.
 
 Resource matching is an internal merge operation, separate from public `AttachmentResource.equals()` and Email equality. A repeated
 AttachmentResource is recognized directly. Different resource objects match only when their attachment metadata and recognized source

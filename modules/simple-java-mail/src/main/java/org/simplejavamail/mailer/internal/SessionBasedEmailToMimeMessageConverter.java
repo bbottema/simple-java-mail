@@ -8,6 +8,7 @@ import jakarta.mail.Address;
 import jakarta.mail.Message.RecipientType;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
+import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import lombok.AccessLevel;
@@ -30,8 +31,10 @@ import org.simplejavamail.api.mailer.spi.DeliveryRecipient;
 import org.simplejavamail.api.mailer.spi.MailTransportCompatibilityException;
 import org.simplejavamail.api.mailer.spi.PreparedMail;
 import org.simplejavamail.email.internal.InternalEmail;
+import org.simplejavamail.email.internal.SubmissionRestrictions;
 import org.simplejavamail.converter.internal.mimemessage.ConfidentialContentGuard;
 import org.simplejavamail.internal.util.FinalizedMimeMessage;
+import org.simplejavamail.internal.util.SmtpMailboxes;
 import org.simplejavamail.mailer.internal.util.SessionLogger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -130,10 +133,14 @@ public class SessionBasedEmailToMimeMessageConverter {
     }
 
     static void verifySelectedSession(final Session origin, final Session selected) {
-        final SessionBasedEmailToMimeMessageConverter owner = context(origin);
-        final SessionBasedEmailToMimeMessageConverter destination = context(selected);
+        verifySelectedSession(origin, selected, SessionPropertyReader.DIRECT);
+    }
+
+    static void verifySelectedSession(final Session origin, final Session selected, final SessionPropertyReader reader) {
+        final SessionBasedEmailToMimeMessageConverter owner = reader.read(() -> context(origin));
+        final SessionBasedEmailToMimeMessageConverter destination = reader.read(() -> context(selected));
         if (destination != null && destination.lockedSmtpConfiguration != null) {
-            destination.lockedSmtpConfiguration.verifySelected(destination.lockedSmtpConfiguration, selected);
+            destination.lockedSmtpConfiguration.verifySelected(destination.lockedSmtpConfiguration, selected, reader);
         }
         if (owner == null || owner.lockedSmtpConfiguration == null || !owner.lockedSmtpConfiguration.hasLocks()) {
             return;
@@ -145,7 +152,7 @@ public class SessionBasedEmailToMimeMessageConverter {
                     + "Register the participating connections through Simple Java Mail Mailers, "
                     + "or put independently managed connections in a separate pool cluster.");
         }
-        owner.lockedSmtpConfiguration.verifySelected(destination.lockedSmtpConfiguration, selected);
+        owner.lockedSmtpConfiguration.verifySelected(destination.lockedSmtpConfiguration, selected, reader);
     }
 
     static Email applySelectedMessageLocks(final Session selected, final Email email) {
@@ -191,13 +198,15 @@ public class SessionBasedEmailToMimeMessageConverter {
         }
         final PreparedMail preparedMail = prepareMail(email, mimeMessage);
         final Address[] recipients = preparedMail.getRecipients();
+        // The typed envelope expands groups together with their preferences. Mixed destinations only have the address view.
+        final boolean mixedDestinations = hasNonSmtpRecipients(recipients);
         return MailRehearsalImpl.builder()
             .effectiveEmail(email)
             .emlBytes(emlBytes)
             .emailId(mimeMessage.getMessageID())
             .envelopeSender(preparedMail.getDeliveryEnvelope().getEnvelopeFrom())
-            .envelopeRecipients(requireMailboxAddresses(recipients))
-            .nonSmtpRecipients(hasNonSmtpRecipients(recipients))
+            .envelopeRecipients(requireMailboxAddresses(mixedDestinations ? SmtpMailboxes.expand(recipients) : recipients))
+            .nonSmtpRecipients(mixedDestinations)
             .recipientOptions(preparedMail.getDeliveryEnvelope().getRecipientOptions())
             .maximumEmailSize(emailGovernance.getMaximumEmailSize())
             .fullRehearsal(processSecurityAndValidateSize)
@@ -234,9 +243,13 @@ public class SessionBasedEmailToMimeMessageConverter {
 
     /** Duplicate recipient occurrences remain distinct and follow the exact order used for SMTP RCPT commands. */
     private static List<DeliveryRecipient> resolveDeliveryRecipients(final Email email, final Address[] envelopeRecipients)
-            throws MailTransportCompatibilityException {
+            throws MessagingException {
         final List<Recipient> emailRecipients = emailRecipientsInEnvelopeOrder(email);
         if (!hasRecipientNotificationPreferences(emailRecipients)) {
+            // Providers still need unambiguous groups when no per-recipient preferences were supplied.
+            for (Address recipient : envelopeRecipients) {
+                SmtpMailboxes.groupMembers(recipient);
+            }
             return emptyList();
         }
         requireMatchingRecipientOccurrences(emailRecipients, envelopeRecipients);
@@ -275,13 +288,16 @@ public class SessionBasedEmailToMimeMessageConverter {
     }
 
     private static List<DeliveryRecipient> bindNotificationPreferencesToEnvelope(final List<Recipient> emailRecipients,
-            final Address[] envelopeRecipients) {
+            final Address[] envelopeRecipients) throws AddressException {
         final List<DeliveryRecipient> deliveryRecipients = new ArrayList<>();
         for (int index = 0; index < emailRecipients.size(); index++) {
             // Header parsing may normalize mailbox spelling. Bind the policy to the resulting envelope, not the earlier input string.
             final Address address = envelopeRecipients[index];
-            deliveryRecipients.add(new DeliveryRecipient(address instanceof InternetAddress ? ((InternetAddress) address).getAddress() : address.toString(),
-                    emailRecipients.get(index).getDeliveryStatusNotificationNotifyOptions()));
+            final String mailbox = address instanceof InternetAddress ? ((InternetAddress) address).getAddress() : address.toString();
+            // Keep the group's position in the SPI list. Only actual mailboxes can require DSN support.
+            final InternetAddress[] members = SmtpMailboxes.groupMembers(address);
+            deliveryRecipients.add(new DeliveryRecipient(mailbox, members != null && members.length == 0
+                    ? emptyList() : emailRecipients.get(index).getDeliveryStatusNotificationNotifyOptions()));
         }
         return deliveryRecipients;
     }
@@ -290,17 +306,29 @@ public class SessionBasedEmailToMimeMessageConverter {
     @NotNull
     public static SmtpDeliveryEnvelope resolveDeliveryEnvelope(final Email email, final MimeMessage message) {
         try {
-            final Address[] recipients = resolveEnvelopeRecipients(email, message);
-            if (hasNonSmtpRecipients(recipients)) {
-                throw new IllegalArgumentException("The prepared message includes a non-SMTP destination such as a newsgroup. "
-                        + "Use withOverrideReceivers(...) to supply the intended SMTP addresses before sending.");
-            }
-            return MailRehearsalImpl.deliveryEnvelope(email, resolveEnvelopeSender(email),
-                    requireMailboxAddresses(recipients), resolveDeliveryRecipients(email, recipients));
+            return deliveryEnvelope(email, resolveEnvelopeRecipients(email, message));
         } catch (MessagingException failure) {
             rethrowIfInterrupted(failure);
             throw new IllegalArgumentException("Cannot resolve the SMTP delivery envelope. Check the prepared addresses "
                     + "and their notification preferences, or supply explicit delivery addresses with withOverrideReceivers(...).", failure);
+        }
+    }
+
+    static SmtpDeliveryEnvelope deliveryEnvelope(final Email email, final Address[] recipients) throws MessagingException {
+        if (hasNonSmtpRecipients(recipients)) {
+            throw new NonSmtpDestination();
+        }
+        return MailRehearsalImpl.deliveryEnvelope(email, resolveEnvelopeSender(email),
+                requireMailboxAddresses(recipients), resolveDeliveryRecipients(email, recipients));
+    }
+
+    static final class NonSmtpDestination extends IllegalArgumentException {
+        private static final long serialVersionUID = 1L;
+        static final String DESCRIPTION = "The prepared message includes a non-SMTP destination such as a newsgroup (Newsgroups). "
+                + "Use withOverrideReceivers(...) to supply the intended SMTP addresses before sending.";
+
+        private NonSmtpDestination() {
+            super(DESCRIPTION);
         }
     }
 
@@ -315,6 +343,11 @@ public class SessionBasedEmailToMimeMessageConverter {
         if (!email.getOverrideReceivers().isEmpty()) {
             return asInternetAddresses(email.getOverrideReceivers(), StandardCharsets.UTF_8).toArray(new Address[0]);
         }
+        return resolveHeaderRecipients(email, mimeMessage);
+    }
+
+    /** A local header projection and the finished message omit and restore the same private copies. */
+    static Address[] resolveHeaderRecipients(final Email email, final MimeMessage mimeMessage) throws MessagingException {
         final InternalEmail governed = InternalEmail.requireInternalEmail(email);
         final Address[] prepared = recipientsOrEmpty(mimeMessage);
         if (governed.getEnvelopeOnlyBcc().isEmpty()) {
@@ -332,8 +365,11 @@ public class SessionBasedEmailToMimeMessageConverter {
         final int visibleBcc = recipientCount(message, RecipientType.BCC);
         int consumed = 0;
         for (final Recipient recipient : email.getBccRecipients()) {
-            if (hidden.contains(recipient.getAddress())) {
-                envelope.add(position++, asInternetAddress(recipient, StandardCharsets.UTF_8));
+            if (hidden.contains(SubmissionRestrictions.mailboxKey(recipient))) {
+                // This copy bypassed the MIME header parser that normally removes surrounding whitespace.
+                final InternetAddress address = asInternetAddress(recipient, StandardCharsets.UTF_8);
+                address.setAddress(address.getAddress().strip());
+                envelope.add(position++, address);
             } else if (consumed < visibleBcc) {
                 consumed++;
                 position++;

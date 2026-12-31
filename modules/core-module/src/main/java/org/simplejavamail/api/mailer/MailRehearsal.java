@@ -60,7 +60,7 @@ public interface MailRehearsal extends Serializable {
 	 * Check where the Mailer would send the message. If you set override receivers, you’ll see those addresses
 	 * here even when the visible To and Cc headers still show the original recipients.
 	 *
-	 * @return The unmodifiable address list in transport order. A named group can occupy a single entry.
+	 * @return The unmodifiable address list in transport order. Named groups contribute each member in order.
 	 * @see #getDeliveryEnvelope()
 	 */
 	@NotNull
@@ -69,7 +69,7 @@ public interface MailRehearsal extends Serializable {
 	/**
 	 * Call {@code getDeliveryEnvelope().getRecipients()} when you need each address with its own
 	 * notification preferences. For example, the same address can occur twice with different instructions
-	 * for reporting a failure. The list preserves delivery order and keeps a named group as one entry.
+	 * for reporting a failure. The list preserves delivery order and includes each member of a named group.
 	 * Display names, To/Cc/Bcc roles and certificates stay on the {@link #getEffectiveEmail() effective Email}.
 	 * <p>
 	 * The envelope also tells you whether the server must honor a notification request. To store the

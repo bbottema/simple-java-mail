@@ -68,12 +68,17 @@ final class ConnectionPropertyValues {
 
     @Nullable
     static Object visibleValue(final Properties properties, final String key) {
+        return visibleValue(properties, key, SessionPropertyReader.DIRECT);
+    }
+
+    @Nullable
+    static Object visibleValue(final Properties properties, final String key, final SessionPropertyReader reader) {
         if (readsString(key)) {
-            final String visible = properties.getProperty(key);
-            return visible != null ? visible : properties.get(key);
+            final String visible = reader.read(() -> properties.getProperty(key));
+            return visible != null ? visible : reader.read(() -> properties.get(key));
         }
-        final Object direct = properties.get(key);
-        return direct != null ? direct : properties.getProperty(key);
+        final Object direct = reader.read(() -> properties.get(key));
+        return direct != null ? direct : reader.read(() -> properties.getProperty(key));
     }
 
     static boolean equivalent(final String key, @Nullable final Object first, @Nullable final Object second) {

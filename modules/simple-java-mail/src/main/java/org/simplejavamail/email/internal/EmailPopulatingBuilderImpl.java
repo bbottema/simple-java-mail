@@ -625,7 +625,8 @@ public class EmailPopulatingBuilderImpl implements InternalEmailPopulatingBuilde
 		locksOf(config).verify(EMBEDDEDIMAGES_DYNAMICRESOLUTION_MUSTBESUCCESFUL, embeddedImageAutoResolutionMustBeSuccesful);
 	}
 
-	private void validateProtectionFamilies() {
+	@Override
+	public void validateProtectionFamilies() {
 		if (openPgpSigningConfig == null && openPgpEncryptionConfig == null) {
 			return;
 		}
@@ -654,7 +655,7 @@ public class EmailPopulatingBuilderImpl implements InternalEmailPopulatingBuilde
 		if (openPgpEncryptionConfig != null) {
 			openPgpSources.add("email-level OpenPGP encryption");
 		}
-		throw new IllegalArgumentException("S/MIME and OpenPGP/MIME are both configured for this email: "
+		throw new ConflictingProtection("S/MIME and OpenPGP/MIME are both configured for this email: "
 				+ String.join(", ", smimeSources) + "; " + String.join(", ", openPgpSources) + ". "
 				+ "Simple Java Mail supports either format, but not wrapping one inside the other. "
 				+ "Choose the format your recipients support. "

@@ -29,13 +29,24 @@ final class SessionPropertyObservation<T> {
     @Nullable T providerValueOrNull() { return providerValue; }
 
     static Properties snapshot(final Properties source) {
-        final Properties inheritedView = (Properties) source.clone();
-        // Clearing the clone's entries exposes inherited Strings without calling a user-defined clear/putAll implementation.
-        inheritedView.entrySet().clear();
+        return snapshot(source, SessionPropertyReader.DIRECT);
+    }
+
+    static Properties snapshot(final Properties source, final SessionPropertyReader reader) {
+        final Properties inheritedView = (Properties) reader.read(source::clone);
         final Properties inherited = new Properties();
-        inheritedView.stringPropertyNames().forEach(key -> inherited.setProperty(key, inheritedView.getProperty(key)));
         final Properties snapshot = new Properties(inherited);
-        snapshot.putAll(source);
+        // Take the direct entries from the same copy. Inherited lookups may call back into the owner.
+        reader.run(() -> snapshot.putAll(inheritedView));
+        // Clearing the clone's entries exposes inherited Strings without calling a user-defined clear/putAll implementation.
+        final var entries = reader.read(inheritedView::entrySet);
+        reader.run(entries::clear);
+        // Each getter on the clone may run different application code and consume the previous interrupt.
+        final var names = reader.read(inheritedView::stringPropertyNames);
+        reader.run(() -> names.forEach(key -> {
+            final String value = reader.read(() -> inheritedView.getProperty(key));
+            inherited.setProperty(key, value);
+        }));
         return snapshot;
     }
 }

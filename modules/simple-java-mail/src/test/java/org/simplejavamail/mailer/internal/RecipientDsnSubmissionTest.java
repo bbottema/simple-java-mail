@@ -10,6 +10,7 @@ import java.time.Duration;
 import org.simplejavamail.api.mailer.MailSendHandlers;
 import jakarta.mail.Message.RecipientType;
 import jakarta.mail.Session;
+import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.Test;
@@ -282,6 +283,74 @@ class RecipientDsnSubmissionTest {
             assertThat(outcomes).hasSize(2);
             assertThat(outcomes.get(0).isSuccessful()).isTrue();
             assertThat(outcomes.get(1).isSuccessful()).isFalse();
+        }
+    }
+
+    @Test
+    void aMalformedDeliveryOverrideIsRejectedBeforeDispatchToAnyProvider() throws Exception {
+        final Recipient invalid = new Recipient(null, ":first@example.org,second@example.org;", RecipientType.TO, null);
+        final Email input = mail.emailBuilder().copying(email(recipient(RecipientType.TO)))
+                .withOverrideReceivers(invalid).buildEmailCompletedWithDefaultsAndOverrides();
+        try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true).withValidationConfig(ValidationConfig.builder()
+                .withClientValidationWarningsOnly(true).build()).buildMailer()) {
+            assertThatThrownBy(() -> SessionBasedEmailToMimeMessageConverter.convertAndLogPreparedMail(mailer.getSession(), input))
+                    .isInstanceOf(AddressException.class).hasMessageContaining("group");
+        }
+    }
+
+    @Test
+    void theProviderContractDoesNotRequireDsnForAnEmptyGroup() throws Exception {
+        final Recipient hidden = new Recipient(null, "Undisclosed:;", RecipientType.TO, null, List.of(FAILURE));
+        final Email draft = email(hidden, recipient(RecipientType.TO));
+        try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true).withValidationConfig(ValidationConfig.builder()
+                .withClientValidationWarningsOnly(true).build()).buildMailer()) {
+            final Email effective = mailer.rehearse(draft).getEffectiveEmail();
+            final PreparedMail prepared = SessionBasedEmailToMimeMessageConverter.convertAndLogPreparedMail(mailer.getSession(), effective);
+            assertThat(prepared.getDeliveryEnvelope().hasRecipientNotifyOptions()).isFalse();
+        }
+    }
+
+    @Test
+    void anEmptyGroupDoesNotRequireDsnForTheOtherMailbox() throws Exception {
+        final Recipient hidden = new Recipient(null, "Undisclosed:;", RecipientType.TO, null, List.of(FAILURE));
+        final Email draft = email(hidden, recipient(RecipientType.TO));
+        try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, peer -> {
+            peer.greet("250 localhost");
+            expectCommand(peer, MAIL_FROM);
+            acceptRecipients(peer, "RCPT TO:<" + ADDRESS + ">");
+            finishConnection(peer);
+        }); Mailer mailer = builder(server).withValidationConfig(ValidationConfig.builder()
+                .withClientValidationWarningsOnly(true).build()).buildMailer()) {
+            final var intended = mailer.previewDeliveryEnvelope(draft);
+            assertThat(intended.getRecipients()).singleElement().satisfies(recipient -> {
+                assertThat(recipient.getAddress()).isEqualTo(ADDRESS);
+                assertThat(recipient.getDeliveryStatusNotificationNotifyOptions()).isEmpty();
+            });
+            assertThat(mailer.rehearse(draft).getDeliveryEnvelope()).isEqualTo(intended);
+            assertThat(mailer.sync().sendMail(draft).getAcceptedRecipients()).containsExactly(ADDRESS);
+        }
+    }
+
+    @Test
+    void thePreviewAndBothRehearsalsMatchEveryRcptCommandWithoutChangingTheGroupHeader() throws Exception {
+        final String other = "warehouse@example.test";
+        final var orders = new Recipient(null, "Orders:" + ADDRESS + "," + other + ";",
+                RecipientType.TO, null, List.of(FAILURE));
+        final var draft = email(orders, recipient(RecipientType.TO, NEVER));
+        try (ScriptedSmtpServer server = new ScriptedSmtpServer(1, peer -> {
+            peer.greet(DSN);
+            readGeneratedEnvelopeId(peer, MAIL_FROM);
+            final String content = acceptRecipients(peer, command(ADDRESS, "FAILURE"),
+                    command(other, "FAILURE"), command(ADDRESS, "NEVER"));
+            assertThat(content).contains("Orders:");
+            finishConnection(peer);
+        }); Mailer mailer = builder(server).withValidationConfig(ValidationConfig.builder()
+                .withClientValidationWarningsOnly(true).build()).buildMailer()) {
+            final var intended = mailer.previewDeliveryEnvelope(draft);
+            assertThat(intended.getRecipients()).extracting(Recipient::getAddress).containsExactly(ADDRESS, other, ADDRESS);
+            assertThat(mailer.rehearse(draft, false).getDeliveryEnvelope()).isEqualTo(intended);
+            assertThat(mailer.rehearse(draft).getDeliveryEnvelope()).isEqualTo(intended);
+            assertThat(mailer.sync().sendMail(draft).getAcceptedRecipients()).containsExactly(ADDRESS, other, ADDRESS);
         }
     }
 

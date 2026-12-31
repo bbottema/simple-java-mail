@@ -53,12 +53,13 @@ public final class MailRehearsalImpl implements MailRehearsal {
 		this.emlBytes = requireNonNull(emlBytes, "emlBytes").clone();
 		this.emailId = emailId;
 		this.envelopeSender = envelopeSender;
-		this.envelopeRecipients = List.copyOf(envelopeRecipients);
 		// A NewsAddress can look exactly like a mailbox in the address-only preview.
 		this.nonSmtpRecipients = nonSmtpRecipients;
 		this.deliveryEnvelope = nonSmtpRecipients ? null
-				: deliveryEnvelope(effectiveEmail, envelopeSender, this.envelopeRecipients, recipientOptions);
+				: deliveryEnvelope(effectiveEmail, envelopeSender, envelopeRecipients, recipientOptions);
 		this.envelopeRecipientDetails = deliveryEnvelope == null ? List.of() : deliveryEnvelope.getRecipients();
+		this.envelopeRecipients = deliveryEnvelope == null ? List.copyOf(envelopeRecipients)
+				: envelopeRecipientDetails.stream().map(Recipient::getAddress).collect(java.util.stream.Collectors.toUnmodifiableList());
 		this.maximumEmailSize = maximumEmailSize;
 		this.missingSizePolicy = missingSizePolicy;
 		this.fullRehearsal = fullRehearsal;

@@ -5,6 +5,7 @@ import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.api.email.AttachmentResource;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailProperty;
+import org.simplejavamail.api.email.Recipient;
 import org.simplejavamail.internal.configresolution.ConfigurationChoice;
 import org.simplejavamail.internal.configresolution.ConfigurationDeclaration;
 import org.simplejavamail.internal.configresolution.ConfigurationOrigin;
@@ -55,6 +56,27 @@ public final class EmailConfigurationResolver {
                 email -> email.getCalendarText() == null ? null : email).valueOrNull();
     }
 
+    /** A completed template may have split a Bcc group to hide an archive copy. Compare the same members
+     * in the draft before selecting contributions. Only a selected template copy can transfer its restriction. */
+    public static List<Recipient> eligibleTemplateArchives(@Nullable final Email provided, final Email defaults, final Email overrides) {
+        final List<Recipient> archives = new ArrayList<>();
+        if (allowed(provided, EmailProperty.BCC_RECIPIENTS, true)) {
+            addPrivateCopies(archives, overrides);
+        }
+        if (allowed(provided, EmailProperty.BCC_RECIPIENTS, false)) {
+            addPrivateCopies(archives, defaults);
+        }
+        return archives;
+    }
+
+    private static void addPrivateCopies(final List<Recipient> archives, final Email template) {
+        final List<Recipient> required = InternalEmail.requireInternalEmail(template).getSubmissionRestrictions().archiveRecipients();
+        if (!required.isEmpty()) {
+            // The template's To or Cc may already have satisfied a requirement without contributing a Bcc.
+            template.getBccRecipients().stream().filter(required::contains).forEach(archives::add);
+        }
+    }
+
     public static <T> List<T> collection(@Nullable final Email provided, final Email defaults, final Email overrides,
             final EmailProperty property, final Function<Email, ? extends Collection<T>> getter, final BiPredicate<T, T> sameValue) {
         return collectionSelection(provided, defaults, overrides, property, getter, sameValue).getValues();
@@ -63,28 +85,29 @@ public final class EmailConfigurationResolver {
     /** Records ownership when each occurrence is admitted, before equal/reused resources can lose their distinct source positions. */
     public static <T> CollectionSelection<T> collectionSelection(@Nullable final Email provided, final Email defaults, final Email overrides,
             final EmailProperty property, final Function<Email, ? extends Collection<T>> getter, final BiPredicate<T, T> sameValue) {
-        final Function<Email, List<T>> listGetter = email -> new ArrayList<>(getter.apply(email));
-        final ConfigurationSetting<List<T>> setting = ConfigurationSetting.of("email", property.name());
-        final List<ConfigurationDeclaration<List<T>>> declarations = capture(setting, provided, defaults, overrides, property, listGetter);
+        // Select the sources before interpreting their entries. A suppressed Bcc group need never be parsed.
+        final ConfigurationSetting<Email> setting = ConfigurationSetting.of("email", property.name());
+        final List<ConfigurationDeclaration<Email>> declarations = capture(setting, provided, defaults, overrides, property, Function.identity());
         final Collection<T> submitted = provided == null ? List.of() : getter.apply(provided);
         final List<T> result = new ArrayList<>();
         final List<CollectionOccurrence<T>> occurrences = new ArrayList<>();
-        for (ConfigurationDeclaration<List<T>> declaration : ConfigurationResolver.eligibleDeclarations(setting, declarations, TEMPLATE_PRECEDENCE)) {
-            final List<T> values = declaration.getChoice().valueOrNull();
+        for (ConfigurationDeclaration<Email> declaration : ConfigurationResolver.eligibleDeclarations(setting, declarations, TEMPLATE_PRECEDENCE)) {
             if (declaration.getOrigin().getKind() == ConfigurationOrigin.Kind.SUBMITTED) {
-                result.addAll(values); // Every submitted occurrence belongs to the caller, including intentional duplicates.
-                for (int index = 0; index < values.size(); index++) {
-                    occurrences.add(new CollectionOccurrence<>(values.get(index), ConfigurationOrigin.Kind.SUBMITTED, index));
+                result.addAll(submitted); // Every submitted occurrence belongs to the caller, including intentional duplicates.
+                int index = 0;
+                for (T value : submitted) {
+                    occurrences.add(new CollectionOccurrence<>(value, ConfigurationOrigin.Kind.SUBMITTED, index++));
                 }
             } else {
-                for (int index = 0; index < values.size(); index++) {
-                    final T candidate = values.get(index);
+                int index = 0;
+                for (T candidate : getter.apply(declaration.getChoice().valueOrNull())) {
                     final boolean alreadySubmitted = declaration.getOrigin().getKind() == ConfigurationOrigin.Kind.OVERRIDE
                             && contains(submitted, candidate, sameValue);
                     if (!alreadySubmitted && !contains(result, candidate, sameValue)) {
                         result.add(candidate);
                         occurrences.add(new CollectionOccurrence<>(candidate, declaration.getOrigin().getKind(), index));
                     }
+                    index++;
                 }
             }
         }

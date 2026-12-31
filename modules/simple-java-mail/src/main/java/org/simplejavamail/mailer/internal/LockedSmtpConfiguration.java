@@ -60,16 +60,21 @@ final class LockedSmtpConfiguration {
      * Construction has already validated the same pure connection requirements.
      */
     void verifySelected(final LockedSmtpConfiguration selected, final Session session) {
+        verifySelected(selected, session, SessionPropertyReader.DIRECT);
+    }
+
+    void verifySelected(final LockedSmtpConfiguration selected, final Session session, final SessionPropertyReader reader) {
         if (locks.isEmpty()) {
             return;
         }
-        connectionRequirements.verifySession(session);
+        connectionRequirements.verifySession(session, reader);
         if (locks.contains(CUSTOM_SSLFACTORY_CLASS) && selected.suppliedSslFactoryInstance) {
             throw locks.conflict(CUSTOM_SSLFACTORY_CLASS, "The selected SMTP registration supplies an SSL factory instance instead of using the locked class. "
                     + "Use a compatible registration or separate these configurations into different pool clusters.");
         }
         verifySelectedValue(SMTP_PASSWORD, selected.server == null ? null : selected.server.getPassword());
-        if (locks.contains(SMTP_PASSWORD) && session.getProperties().containsKey(TransportStrategy.OAUTH2_TOKEN_PROVIDER_PROPERTY)) {
+        if (locks.contains(SMTP_PASSWORD)
+                && reader.read(() -> session.getProperties().containsKey(TransportStrategy.OAUTH2_TOKEN_PROVIDER_PROPERTY))) {
             throw locks.conflict(SMTP_PASSWORD, "The selected SMTP Session uses a runtime access-token provider, which can replace this Mailer's locked credential. "
                     + "Remove that provider from the selected SMTP configuration, "
                     + "or remove the SMTP credential lock from the configuration source if credentials should be supplied dynamically.");

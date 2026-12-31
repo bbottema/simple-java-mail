@@ -7,6 +7,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.api.email.Recipient;
+import org.simplejavamail.internal.util.SmtpMailboxes;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -49,15 +50,19 @@ public final class MailboxInterpretation {
     /** Uses Jakarta Mail grammar, retrying only historical top-level semicolon separators. */
     @NotNull
     public static InternetAddress[] parseList(@NotNull final String source) throws AddressException {
+        String input = source;
+        InternetAddress[] addresses;
         try {
-            return InternetAddress.parse(source, false);
+            addresses = InternetAddress.parse(input, false);
         } catch (final AddressException notAnRfcList) {
-            final String compatibleSource = replaceLegacySeparators(source);
-            if (compatibleSource.equals(source)) {
+            input = replaceLegacySeparators(source);
+            if (input.equals(source)) {
                 throw notAnRfcList;
             }
-            return InternetAddress.parse(compatibleSource, false);
+            addresses = InternetAddress.parse(input, false);
         }
+        SmtpMailboxes.checkParsedList(input, addresses);
+        return addresses;
     }
 
     /** Returns a single ordinary mailbox, or null when the source should remain one uninterpreted recipient value. */
@@ -92,8 +97,9 @@ public final class MailboxInterpretation {
                                         @Nullable final String name, final boolean fixedName, @Nullable final RecipientType type)
             throws AddressException {
         for (final InternetAddress address : addresses) {
-            if (address.isGroup()) {
-                appendMailboxes(target, address.getGroup(false), name, fixedName, type);
+            final InternetAddress[] members = address.isGroup() ? SmtpMailboxes.groupMembers(address) : null;
+            if (members != null) {
+                appendMailboxes(target, members, name, fixedName, type);
             } else {
                 target.add(new Recipient(selectName(name, fixedName, address.getPersonal()), address.getAddress(), type, null));
             }

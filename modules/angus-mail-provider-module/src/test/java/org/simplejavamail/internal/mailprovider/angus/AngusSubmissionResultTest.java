@@ -20,6 +20,7 @@ import org.simplejavamail.api.mailer.MailRetryDisposition;
 import org.simplejavamail.api.mailer.MailSubmissionStatus;
 import org.simplejavamail.api.mailer.spi.ContentRequirement;
 import org.simplejavamail.api.mailer.spi.DeliveryEnvelope;
+import org.simplejavamail.api.mailer.spi.MailTransportCompatibilityException;
 import org.simplejavamail.api.mailer.spi.MailTransportResult;
 import org.simplejavamail.api.mailer.spi.PreparedMail;
 
@@ -120,6 +121,25 @@ class AngusSubmissionResultTest {
 				new Address[]{address}, null, null);
 		final MessagingException failure = new MessagingException("wrapper failed", reporting);
 		assertThat(AngusSubmissionResult.fromFailure(failure, new Address[]{address}, null).getFailure()).containsSame(failure);
+	}
+
+	@Test
+	void aMalformedAddressGroupDoesNotReachTheTransport() throws Exception {
+		final Session session = Session.getInstance(new Properties());
+		final ProbeTransport transport = new ProbeTransport(session);
+		transport.uncheckedFailure = new IllegalStateException("A malformed group must fail before submission.");
+		final InternetAddress invalid = new InternetAddress();
+		invalid.setAddress(":first@example.org,second@example.org;");
+		final PreparedMail mail = PreparedMail.builder()
+				.withMimeMessage(messageWithBody(session))
+				.withRecipients(new Address[]{invalid})
+				.withDeliveryEnvelope(DeliveryEnvelope.builder().build())
+				.withContentRequirement(ContentRequirement.NORMAL)
+				.build();
+		final MailTransportResult result = new AngusMailTransportAdapter().sendMessage(transport, mail);
+		assertThat(result.getStatus()).isEqualTo(MailSubmissionStatus.REJECTED);
+		assertThat(result.getFailure().orElseThrow()).isInstanceOf(MailTransportCompatibilityException.class)
+				.hasMessageContaining("group").hasMessageNotContaining("first@example.org");
 	}
 
 	@Test

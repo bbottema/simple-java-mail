@@ -310,20 +310,25 @@ final class LockedSmtpConnectionRequirements {
 
 	/** Checks literal Session requirements without constructing operational resources or inspecting hidden provider state. */
 	void verifySession(final Session session) {
+		verifySession(session, SessionPropertyReader.DIRECT);
+	}
+
+	void verifySession(final Session session, final SessionPropertyReader reader) {
 		if (locks.isEmpty()) {
 			return;
 		}
 		for (String key : requiredSessionValues.keySet()) {
-			verifySessionValue(key, ConnectionPropertyValues.visibleValue(session.getProperties(), key));
+			verifySessionValue(key, ConnectionPropertyValues.visibleValue(session.getProperties(), key, reader));
 		}
 		if (Boolean.FALSE.equals(locks.getValues().get(DEFAULT_TRUST_ALL_HOSTS.key()))) {
-			final TransportStrategy strategy = MailerSessionSettings.transportStrategy(session.getProperties());
-			if (strategy != null && "*".equals(session.getProperty(strategy.propertyNameSSLTrust()))) {
+			final TransportStrategy strategy = reader.read(() -> MailerSessionSettings.transportStrategy(session.getProperties()));
+			if (strategy != null && "*".equals(reader.read(() -> session.getProperty(strategy.propertyNameSSLTrust())))) {
 				throw locks.conflict(DEFAULT_TRUST_ALL_HOSTS, "The selected SMTP Session trusts every server certificate, but this locked setting disables trust-all. "
 						+ "Remove the trust-all customization from the selected SMTP configuration, or change this lock in its configuration source.");
 			}
 		}
 	}
+
 	private void verifySessionValue(final String key, @Nullable final Object actual) {
 		final Object expected = requiredSessionValues.get(key);
 		// Disabling opportunistic TLS removes this property on owned Sessions; Jakarta Mail's absent-value behavior is false.

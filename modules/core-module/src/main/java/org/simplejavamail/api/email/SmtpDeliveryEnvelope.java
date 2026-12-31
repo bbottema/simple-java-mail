@@ -1,10 +1,13 @@
 package org.simplejavamail.api.email;
 
+import jakarta.mail.internet.AddressException;
+import jakarta.mail.internet.InternetAddress;
 import lombok.EqualsAndHashCode;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.api.email.config.SmtpDeliveryOptions;
 import org.simplejavamail.api.mailer.MailRehearsal;
+import org.simplejavamail.internal.util.SmtpMailboxes;
 
 import java.io.Serializable;
 import java.util.ArrayList;
@@ -13,9 +16,9 @@ import java.util.List;
 import static java.util.Objects.requireNonNull;
 
 /**
- * Keep these delivery instructions alongside the EML when storing the two separately. For example, an invoice can go
- * to an archive mailbox that never appears in the message headers. Restoring this envelope also preserves whether
- * the SMTP server must honor a delivery notification request.
+ * Inspect where a message goes and which delivery instructions accompany it. An invoice can go to an archive
+ * mailbox that never appears in its headers. Each address has its own entry, even when it occurs twice.
+ * Save this snapshot alongside the EML if you store them separately.
  * <p>
  * Use {@link Email#getDeliveryEnvelope()} on a finished exact Email or {@link MailRehearsal#getDeliveryEnvelope()}
  * on a preview. The snapshot contains no message content, certificates or connection settings. Your application
@@ -90,6 +93,11 @@ public final class SmtpDeliveryEnvelope implements Serializable {
 		return deliveryStatusNotificationRequired;
 	}
 
+	/** Restore the same mailbox view for snapshots written before named groups were expanded. */
+	private Object readResolve() {
+		return toBuilder().withRecipients(recipients).build();
+	}
+
 	@Override
 	public String toString() {
 		return "SmtpDeliveryEnvelope{recipientCount=" + recipients.size()
@@ -138,21 +146,43 @@ public final class SmtpDeliveryEnvelope implements Serializable {
 
 		/**
 		 * Supply the complete delivery list in order, including hidden recipients. If a mailbox occurs twice,
-		 * each occurrence keeps its own notification preference. The immutable snapshot drops display names,
+		 * each occurrence keeps its own notification preference. A named address group contributes its members in
+		 * order, each with the group's preference. Trailing whitespace or a comment does not change the members.
+		 * Supply a separate entry for each group or mailbox. A list address managed by the relay counts once. The snapshot drops display names,
 		 * To/Cc/Bcc roles and certificates. An empty preview can have no recipients. Restoring exact mail
 		 * requires at least one recipient and validates each address as a single mailbox.
 		 *
 		 * @param recipients addresses and preferences to copy
 		 * @return this builder
+		 * @throws IllegalArgumentException if a group has no name, contains another group or cannot be parsed
 		 */
 		@NotNull
 		public Builder withRecipients(@NotNull final List<Recipient> recipients) {
 			final List<Recipient> addresses = new ArrayList<>(recipients.size());
 			for (final Recipient recipient : recipients) {
-				addresses.add(new Recipient(null, recipient.getAddress(), null, null, recipient.getDeliveryStatusNotificationNotifyOptions()));
+				appendMailboxes(addresses, requireNonNull(recipient, "recipient"));
 			}
 			this.recipients = List.copyOf(addresses);
 			return this;
+		}
+
+		private static void appendMailboxes(final List<Recipient> target, final Recipient recipient) {
+			try {
+				final InternetAddress[] members = SmtpMailboxes.groupMembers(recipient.getAddress());
+				if (members == null) {
+					target.add(mailbox(recipient.getAddress(), recipient));
+					return;
+				}
+				for (InternetAddress member : members) {
+					target.add(mailbox(member.getAddress(), recipient));
+				}
+			} catch (AddressException invalidGroup) {
+				throw new IllegalArgumentException("Cannot resolve the SMTP address group. Supply the individual mailboxes.", invalidGroup);
+			}
+		}
+
+		private static Recipient mailbox(final String address, final Recipient source) {
+			return new Recipient(null, address, null, null, source.getDeliveryStatusNotificationNotifyOptions());
 		}
 
 		/** @see #withRecipients(List) */

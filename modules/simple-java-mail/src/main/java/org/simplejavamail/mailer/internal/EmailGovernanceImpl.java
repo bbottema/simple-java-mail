@@ -319,6 +319,39 @@ public class EmailGovernanceImpl implements EmailGovernance {
 		return finishCompletion(provided, builder);
 	}
 
+	/** Select only the fields needed for delivery. A normal build can resolve remote images and forwards. */
+	Email previewDelivery(final Email supplied, final List<EmailGovernanceImpl> additionalLockOwners) {
+		if (InternalEmail.requireInternalEmail(supplied).isExactEml()) {
+			return prepareExactEmail(supplied);
+		}
+		final InternalEmailPopulatingBuilder builder = (InternalEmailPopulatingBuilder) emailBuilder.startingBlank();
+		final SubmissionRestrictions archives = selectAddressHeaders(supplied, builder, new EnumMap<>(EmailProperty.class), additionalLockOwners);
+		selectMetadataForLocks(supplied, builder, additionalLockOwners);
+		final SubmissionRestrictions inherited = selectDeliveryEnvelope(supplied, builder, archives);
+		// A Newsgroups field can add a non-mailbox destination even when it looks like an SMTP address.
+		builder.retainReceivedHeaders(HeaderSettings.snapshot(EmailConfigurationResolver.headerResolutions(supplied, emailDefaults, emailOverrides)));
+		lockedEmailConfiguration.applyToComposed(builder, inherited, supplied, emailDefaults, emailOverrides);
+		builder.validateProtectionFamilies();
+		return new InternalEmail(builder);
+	}
+
+	/** Earlier owners check the selected values, including overrides that the caller did not suppress. */
+	private void selectMetadataForLocks(final Email supplied, final InternalEmailPopulatingBuilder builder,
+			final List<EmailGovernanceImpl> additionalLockOwners) {
+		if (locksOf(config).isEmpty() && additionalLockOwners.isEmpty()) {
+			return;
+		}
+		if (locksOf(config).contains(DEFAULT_SUBJECT)
+				|| additionalLockOwners.stream().anyMatch(owner -> locksOf(owner.config).contains(DEFAULT_SUBJECT))) {
+			selectSubject(supplied, builder);
+		}
+		// A partial lock, such as a DKIM selector, needs the rest of the selected configuration even on the first route.
+		if (lockedEmailConfiguration.requiresEncodingOrProtection()
+				|| additionalLockOwners.stream().anyMatch(owner -> owner.lockedEmailConfiguration.requiresEncodingOrProtection())) {
+			selectContentEncodingAndProtection(supplied, builder);
+		}
+	}
+
 	private InternalEmailPopulatingBuilder startCompletion(@Nullable final Email provided) {
 		final MimeMessage emailToForward = resolveEmailProperty(provided, EmailProperty.MAIL_TO_FORWARD, Email::getEmailToForward);
 		final InternalEmailPopulatingBuilder builder = (InternalEmailPopulatingBuilder) (emailToForward == null
@@ -389,7 +422,7 @@ public class EmailGovernanceImpl implements EmailGovernance {
 
 	private List<ConfigurationResolution<List<String>>> selectMessageContent(@Nullable final Email provided, final InternalEmailPopulatingBuilder builder,
 			final Map<EmailProperty, CollectionSelection<?>> collectionSelections) {
-		builder.withSubject(resolveEmailProperty(provided, EmailProperty.SUBJECT, Email::getSubject));
+		selectSubject(provided, builder);
 		builder.withPlainText(resolveEmailProperty(provided, EmailProperty.BODY_TEXT, Email::getPlainText));
 		builder.withHTMLText(resolveEmailProperty(provided, EmailProperty.BODY_HTML, Email::getHTMLText));
 		final Email calendarSource = resolveCalendarSource(provided);
@@ -412,6 +445,10 @@ public class EmailGovernanceImpl implements EmailGovernance {
 	private void selectMessageIdentity(@Nullable final Email provided, final InternalEmailPopulatingBuilder builder) {
 		ofNullable(resolveEmailProperty(provided, EmailProperty.SENT_DATE, Email::getSentDate)).ifPresent(builder::fixingSentDate);
 		GovernedEmailInspection.selectMessageId(builder, provided, emailDefaults, emailOverrides);
+	}
+
+	private void selectSubject(@Nullable final Email provided, final InternalEmailPopulatingBuilder builder) {
+		builder.withSubject(resolveEmailProperty(provided, EmailProperty.SUBJECT, Email::getSubject));
 	}
 
 	private void selectContentEncodingAndProtection(@Nullable final Email provided, final InternalEmailPopulatingBuilder builder) {
@@ -668,28 +705,43 @@ public class EmailGovernanceImpl implements EmailGovernance {
 	@NotNull
 	private CollectionSelection<Recipient> resolveEmailRecipientSelection(@Nullable final Email email, @NotNull final EmailProperty emailProperty,
 			final List<EmailGovernanceImpl> additionalLockOwners) {
-		return EmailConfigurationResolver.collectionSelection(email, emailDefaults, emailOverrides, emailProperty, recipientGetter(emailProperty),
-				(first, second) -> recipientForComparison(first, emailProperty, additionalLockOwners)
-						.equals(recipientForComparison(second, emailProperty, additionalLockOwners)));
+		final List<Recipient> archives = emailProperty == EmailProperty.BCC_RECIPIENTS
+				? archivesForComparison(email, additionalLockOwners) : List.of();
+		final var getter = recipientGetter(emailProperty, archives);
+		return EmailConfigurationResolver.collectionSelection(email, emailDefaults, emailOverrides, emailProperty, getter,
+				(first, second) -> recipientForComparison(first, emailProperty, additionalLockOwners, archives)
+						.equals(recipientForComparison(second, emailProperty, additionalLockOwners, archives)));
 	}
 
-	private static Function<Email, List<Recipient>> recipientGetter(final EmailProperty property) {
+	private Function<Email, List<Recipient>> recipientGetter(final EmailProperty property, final List<Recipient> archives) {
 		switch (property) {
 			case REPLYTO_RECIPIENT: return Email::getReplyToRecipients;
 			case TO_RECIPIENTS: return Email::getToRecipients;
 			case CC_RECIPIENTS: return Email::getCcRecipients;
-			case BCC_RECIPIENTS: return Email::getBccRecipients;
+			case BCC_RECIPIENTS: return source -> SubmissionRestrictions.separatePrivateCopies(source.getBccRecipients(), archives);
 			default: throw new IllegalArgumentException("Not a recipient collection: " + property);
 		}
 	}
 
-	private Recipient recipientForComparison(final Recipient recipient, final EmailProperty field,
+	/** Match each source in the same form that a completed draft will carry into the next pass. */
+	private List<Recipient> archivesForComparison(@Nullable final Email supplied,
 			final List<EmailGovernanceImpl> additionalLockOwners) {
+		final List<Recipient> archives = new ArrayList<>(restrictionsOf(supplied).archiveRecipients());
+		archives.addAll(EmailConfigurationResolver.eligibleTemplateArchives(supplied, emailDefaults, emailOverrides));
+		archives.addAll(lockedEmailConfiguration.lockedCopies());
+		for (EmailGovernanceImpl owner : additionalLockOwners) {
+			archives.addAll(owner.lockedEmailConfiguration.lockedCopies());
+		}
+		return archives;
+	}
+
+	private Recipient recipientForComparison(final Recipient recipient, final EmailProperty field,
+			final List<EmailGovernanceImpl> additionalLockOwners, final List<Recipient> archives) {
 		Recipient completed = lockedEmailConfiguration.recipientAfterNameCompletion(recipient, field);
 		for (final EmailGovernanceImpl owner : additionalLockOwners) {
 			completed = owner.lockedEmailConfiguration.recipientAfterNameCompletion(completed, field);
 		}
-		return completed;
+		return SubmissionRestrictions.forArchiveComparison(completed, archives);
 	}
 
 }

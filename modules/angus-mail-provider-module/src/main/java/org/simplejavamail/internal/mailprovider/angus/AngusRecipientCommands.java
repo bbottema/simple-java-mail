@@ -2,8 +2,8 @@ package org.simplejavamail.internal.mailprovider.angus;
 
 import jakarta.mail.Address;
 import jakarta.mail.MessagingException;
+import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
-import jakarta.mail.internet.ParseException;
 import org.eclipse.angus.mail.smtp.SMTPTransport;
 import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.api.email.config.DeliveryStatusNotification.NotifyOption;
@@ -12,9 +12,9 @@ import org.simplejavamail.api.mailer.spi.MailTransportCompatibilityException;
 import org.simplejavamail.api.mailer.spi.PreparedMail;
 import org.simplejavamail.internal.configresolution.ConfigurationOrigin;
 import org.simplejavamail.internal.configresolution.ConfigurationSetting;
+import org.simplejavamail.internal.util.SmtpMailboxes;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 
@@ -42,34 +42,42 @@ final class AngusRecipientCommands {
     @Nullable
     static AngusRecipientCommands prepare(final SMTPTransport transport, final PreparedMail mail, final boolean supportsDsn)
             throws MailTransportCompatibilityException {
-        validateRecipientNotifySupport(transport, mail, supportsDsn);
-        if (!(transport instanceof ManagedAngusTransport) || !supportsDsn) {
+        return prepare(transport, mail, supportsDsn, resolveRecipients(mail.getRecipients()));
+    }
+
+    @Nullable
+    static AngusRecipientCommands prepare(final SMTPTransport transport, final PreparedMail mail, final boolean supportsDsn,
+            final SmtpMailboxes.Resolved resolved) throws MailTransportCompatibilityException {
+        final boolean canSetOptions = transport instanceof ManagedAngusTransport && supportsDsn;
+        if (!canSetOptions && !mail.getDeliveryEnvelope().hasRecipientNotifyOptions()) {
             return null;
         }
         final Address[] recipients = mail.getRecipients();
         final List<DeliveryRecipient> recipientPolicies = mail.getDeliveryEnvelope().getRecipientOptions();
         validateRecipientPolicyOrder(recipients, recipientPolicies);
-        return new AngusRecipientCommands(expandPoliciesInAngusRecipientOrder(recipients, recipientPolicies),
-                ((ManagedAngusTransport) transport).supportsUtf8RecipientCommands());
+        final List<Set<NotifyOption>> options = recipientOptions(resolved, recipientPolicies);
+        // A preference attached to an empty group never reaches an RCPT command.
+        if (!canSetOptions) {
+            if (options.stream().anyMatch(preference -> !preference.isEmpty())) {
+                throw unsupportedRecipientNotifications(transport, resolved.addresses());
+            }
+            return null;
+        }
+        return new AngusRecipientCommands(options, ((ManagedAngusTransport) transport).supportsUtf8RecipientCommands());
     }
 
     /** Explicit recipient preferences must be supported; automatic ORCPT is optional and may be omitted instead. */
-    private static void validateRecipientNotifySupport(final SMTPTransport transport, final PreparedMail mail, final boolean supportsDsn)
-            throws MailTransportCompatibilityException {
-        final boolean recipientPreferences = mail.getDeliveryEnvelope().hasRecipientNotifyOptions();
-        if (recipientPreferences && !(transport instanceof ManagedAngusTransport)) {
-            throw new MailTransportCompatibilityException("This transport cannot apply recipient-specific delivery-notification settings. "
+    private static MailTransportCompatibilityException unsupportedRecipientNotifications(final SMTPTransport transport, final Address[] recipients) {
+        if (!(transport instanceof ManagedAngusTransport)) {
+            return new MailTransportCompatibilityException("This transport cannot apply recipient-specific delivery-notification settings. "
                     + "They require Simple Java Mail's managed Angus transport; a caller-owned Session can bypass it. "
                     + "Create the Mailer with withSMTPServer(...) without supplying a Session, "
                     + "or remove the recipient-specific settings and use best-effort Email-level settings instead. No message was submitted.",
-                    mail.getRecipients());
+                    recipients);
         }
-        if (recipientPreferences && !supportsDsn) {
-            throw new MailTransportCompatibilityException("This SMTP connection does not advertise usable DSN support, so your recipient-specific "
-                    + "notification settings cannot be sent. Use a server with DSN support, or remove the recipient-specific settings "
-                    + "if sending without those notification requests is acceptable. No message was submitted.",
-                    mail.getRecipients());
-        }
+        return new MailTransportCompatibilityException("This SMTP connection does not advertise usable DSN support, so your recipient-specific "
+                + "notification settings cannot be sent. Use a server with DSN support, or remove the recipient-specific settings "
+                + "if sending without those notification requests is acceptable. No message was submitted.", recipients);
     }
 
     /**
@@ -100,39 +108,27 @@ final class AngusRecipientCommands {
                 + "No message was submitted.", recipients);
     }
 
-    /**
-     * Angus sends one RCPT command per member of an RFC address group, so repeat the group's preference for each member.
-     * These are Jakarta Mail address groups, not Simple Java Mail's Recipients policy groups.
-     */
-    private static List<Set<NotifyOption>> expandPoliciesInAngusRecipientOrder(final Address[] recipients,
+    /** The SPI pairs preferences with the original addresses. Only the transport uses one entry per RCPT. */
+    private static List<Set<NotifyOption>> recipientOptions(final SmtpMailboxes.Resolved resolved,
             final List<DeliveryRecipient> recipientPolicies) {
-        final List<Set<NotifyOption>> expandedRecipientNotifyOptions = new ArrayList<>();
-        for (int index = 0; index < recipients.length; index++) {
-            final Set<NotifyOption> options = recipientPolicies.isEmpty() ? emptySet() : recipientPolicies.get(index).getNotifyOptions();
-            final int memberCount = expandRecipients(new Address[]{recipients[index]}).length;
-            expandedRecipientNotifyOptions.addAll(Collections.nCopies(memberCount, options));
+        final List<Set<NotifyOption>> options = new ArrayList<>(resolved.addresses().length);
+        for (int index = 0; index < resolved.addresses().length; index++) {
+            options.add(recipientPolicies.isEmpty() ? emptySet() : recipientPolicies.get(resolved.sourceIndex(index)).getNotifyOptions());
         }
-        return expandedRecipientNotifyOptions;
+        return options;
     }
 
-    /** Mirrors Angus group expansion for both reporting and recipient policies; never changes the supplied addresses or MIME headers. */
-    static Address[] expandRecipients(final Address[] addresses) {
-        final List<Address> envelope = new ArrayList<>();
-        for (final Address address : addresses) {
-            if (address instanceof InternetAddress && ((InternetAddress) address).isGroup()) {
-                try {
-                    final InternetAddress[] members = ((InternetAddress) address).getGroup(true);
-                    if (members != null) {
-                        Collections.addAll(envelope, members);
-                        continue;
-                    }
-                } catch (final ParseException ignored) {
-                    // Angus retains an unparseable group and lets the original send report the failure.
-                }
-            }
-            envelope.add(address);
+    static SmtpMailboxes.Resolved resolveRecipients(final Address[] addresses) throws MailTransportCompatibilityException {
+        try {
+            return SmtpMailboxes.resolve(addresses);
+        } catch (AddressException invalidGroup) {
+            throw unresolvableGroup(addresses);
         }
-        return envelope.toArray(new Address[0]);
+    }
+
+    private static MailTransportCompatibilityException unresolvableGroup(final Address[] recipients) {
+        return new MailTransportCompatibilityException("Cannot resolve the SMTP address group. "
+                + "Supply the individual mailboxes. No message was submitted.", recipients);
     }
 
     String applyToRecipientCommand(final String command, final int recipientIndex) throws MessagingException {

@@ -39,7 +39,12 @@ public final class PreparedMail {
         return mimeMessage;
     }
 
-    /** A defensive copy of the ordered envelope recipients, including duplicate occurrences. */
+    /**
+     * A defensive copy of the ordered envelope recipients, including duplicate occurrences.
+     * A named address group can occupy one position here. Match any {@link DeliveryEnvelope#getRecipientOptions()}
+     * to these positions before expanding groups for SMTP. Give each member its group's preference and skip empty
+     * groups. Use the same mailbox order for RCPT commands and recipient results, keeping the message headers intact.
+     */
     @NotNull
     public Address[] getRecipients() {
         return recipients.clone();

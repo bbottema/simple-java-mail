@@ -81,6 +81,15 @@ class AngusRecipientCommandsTest {
     }
 
     @Test
+    void anEmptyGroupCannotRequireARecipientCommandEvenOnCallerOwnedTransports() throws Exception {
+        final String group = "Undisclosed:;";
+        final String address = "a@example.test";
+        final PreparedMail mail = preparedMail(new String[]{group, address},
+                List.of(new DeliveryRecipient(group, List.of(FAILURE)), new DeliveryRecipient(address, emptyList())));
+        assertThat(AngusRecipientCommands.prepare(new SMTPTransport(session, null), mail, false)).isNull();
+    }
+
+    @Test
     void emptyRfcGroupsDoNotConsumeCommandPreference() throws Exception {
         final String emptyGroup = "Empty:;";
         final AngusRecipientCommands commands = prepareRecipientCommands(new String[]{emptyGroup, "a@example.test"},

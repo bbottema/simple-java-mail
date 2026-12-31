@@ -21,6 +21,23 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class MailTransportResultTest {
 
 	@Test
+	void basicProviderEvidenceAndEnvelopeUseTheSameGroupMembers() throws Exception {
+		final Address[] group = {new InternetAddress("Sales: a@example.org, b@example.org;")};
+		final Address[] first = {new InternetAddress("a@example.org")};
+		final Address[] second = {new InternetAddress("b@example.org")};
+		final MessagingException failure = new MessagingException("unsupported");
+		final var unsent = MailTransportResult.failed(failure, null, null, group, null).withEnvelopeRecipients(group);
+		assertThat(unsent.getRecipientResults()).extracting(MailRecipientResult::getEnvelopeAddress)
+				.containsExactly("a@example.org", "b@example.org");
+		assertThat(unsent.getRecipientResults()).extracting(MailRecipientResult::getDisposition)
+				.containsOnly(MailRecipientDisposition.VALID_UNSENT);
+		final var partial = MailTransportResult.failed(failure, null, second, first, null).withEnvelopeRecipients(group);
+		assertThat(partial.getRecipientResults()).extracting(MailRecipientResult::getDisposition)
+				.containsExactly(MailRecipientDisposition.VALID_UNSENT, MailRecipientDisposition.ACCEPTED);
+		assertThat(partial.withEnvelopeRecipients(second)).isSameAs(partial);
+	}
+
+	@Test
 	void sizeAndEnvelopeIdFactsSurviveImmutableEnrichment() throws Exception {
 		final Address[] envelope = {new InternetAddress("recipient@example.org")};
 		final MailTransportResult original = MailTransportResult.failed(new MessagingException("not submitted"), null);
