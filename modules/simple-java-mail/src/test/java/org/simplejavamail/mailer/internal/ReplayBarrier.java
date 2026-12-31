@@ -1,5 +1,6 @@
 package org.simplejavamail.mailer.internal;
 
+import java.lang.management.ManagementFactory;
 import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -47,6 +48,24 @@ final class ReplayBarrier {
     static boolean waitingInClose(final Thread thread) {
         return thread.getState() == Thread.State.WAITING && Arrays.stream(thread.getStackTrace())
                 .anyMatch(frame -> frame.getMethodName().equals("close") && frame.getClassName().equals(MailerImpl.class.getName()));
+    }
+
+    /** The same monitor can guard capture, admission and return. Check the actual blocking frame as well as the owner. */
+    static void awaitMonitor(final Thread caller, final Object monitor, final Class<?> owner, final String method)
+            throws InterruptedException {
+        awaitState(() -> blockedAtMonitor(caller, monitor, owner, method), owner.getSimpleName() + "." + method);
+    }
+
+    static boolean blockedAtMonitor(final Thread caller, final Object monitor, final Class<?> owner, final String method) {
+        final var info = ManagementFactory.getThreadMXBean().getThreadInfo(caller.getId(), 1);
+        if (info == null || info.getThreadState() != Thread.State.BLOCKED
+                || info.getLockOwnerId() != Thread.currentThread().getId()
+                || info.getLockInfo().getIdentityHashCode() != System.identityHashCode(monitor)) {
+            return false;
+        }
+        final StackTraceElement[] frames = info.getStackTrace();
+        return frames.length == 1 && frames[0].getClassName().equals(owner.getName())
+                && frames[0].getMethodName().equals(method);
     }
 
     static void awaitState(final BooleanSupplier reached, final String barrier) throws InterruptedException {

@@ -52,12 +52,16 @@ import org.simplejavamail.mailer.internal.util.SmtpAuthenticator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.ref.WeakReference;
 import java.net.InetSocketAddress;
-import java.util.Map;
-import java.util.List;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -86,6 +90,11 @@ public class MailerImpl implements Mailer {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(MailerImpl.class);
 	static final String SESSION_OWNER = "org.simplejavamail.internal.mailerOwner";
+	// Properties can call back into construction, even between checking and writing the marker.
+	// Only the identity set's own add/remove hold its lock, never application code.
+	private static final Set<Properties> SESSION_OWNER_CHANGES = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
+	// If even restoring the marker fails, remember just this Properties identity without retaining the caller's Session.
+	private static final List<WeakReference<Properties>> FAILED_OWNER_RELEASES = new ArrayList<>();
 
 	/**
 	 * Used to actually send the email. This session can come from being passed in the default constructor, or made by <code>Mailer</code> directly.
@@ -142,7 +151,7 @@ public class MailerImpl implements Mailer {
 	private final Capacity capacityView = new CapacityView();
 	private final Object connectionCheckLock = new Object();
 
-	@Nullable private volatile CompletableFuture<Void> shutdownFuture;
+	@Nullable private volatile ShutdownAttempt shutdownAttempt;
 
 	/** Reserve all live allowance rules before constructing the validated owned route. */
 	static MailerImpl construct(final ValidatedMailerPlan plan) {
@@ -246,7 +255,6 @@ public class MailerImpl implements Mailer {
 					: preparedPlan;
 			if (ownsSession) { session = createOwnedSession(serverConfig, transportStrategy, sessionSettings.finalProperties(baseline, operationalConfig.getProperties())); }
 			this.session = session;
-			this.rehearsalSessionContext = new RehearsalSessionContext(session, SESSION_OWNER);
 			this.operationalConfig = operationalConfig;
 			this.poolModule = usesSmtpConnection() && ModuleLoader.batchModuleAvailable() ? ModuleLoader.loadBatchModule() : null;
 			final TransportStrategy effectiveTransportStrategy = sessionSettings.getTransportStrategy();
@@ -254,6 +262,7 @@ public class MailerImpl implements Mailer {
 					operationalConfig, effectiveTransportStrategy, sessionSettings.copyEffectiveProperties());
 			this.mailSendObserverNotifier = observerNotifier;
 			this.mailSendOperations = new MailSendOperations(operationalConfig);
+			this.rehearsalSessionContext = new RehearsalSessionContext(session, SESSION_OWNER, mailSendOperations);
 			this.capacityDispatcher = new CapacityDispatcher(this);
 			this.connectionObserver = new DestinationConnectionObserver(definition.recovery, mailSendOperations,
 					describeDestination(definition, serverConfig), supportsBackgroundConnectionSetup());
@@ -381,14 +390,31 @@ public class MailerImpl implements Mailer {
 	private void claimSessionOwnership() {
 		final Properties properties = session.getProperties();
 		synchronized (properties) {
-			if (properties.containsKey(SESSION_OWNER)) {
-				throw new IllegalArgumentException("This Session or its Properties object already belongs to another Mailer, "
-						+ "which may still be building or shutting down. Sharing it would mix their email defaults, overrides and connection settings. "
-						+ "Reuse the existing Mailer, or create a fresh Session with independent Properties copied from your original SMTP settings. "
-						+ "If you do not need a custom Session, call this factory's mailerBuilder() without supplying one.");
+			if (!SESSION_OWNER_CHANGES.add(properties)) { throw sessionAlreadyOwned(); }
+			try {
+				if (failedOwnerRelease(properties) || properties.containsKey(SESSION_OWNER)) { throw sessionAlreadyOwned(); }
+				properties.put(SESSION_OWNER, sessionOwner);
+			} finally {
+				SESSION_OWNER_CHANGES.remove(properties);
 			}
-			properties.put(SESSION_OWNER, sessionOwner);
 		}
+	}
+
+	private static boolean failedOwnerRelease(final Properties properties) {
+		synchronized (FAILED_OWNER_RELEASES) {
+			FAILED_OWNER_RELEASES.removeIf(reference -> reference.get() == null);
+			for (WeakReference<Properties> reference : FAILED_OWNER_RELEASES) {
+				if (reference.get() == properties) { return true; }
+			}
+			return false;
+		}
+	}
+
+	private static IllegalArgumentException sessionAlreadyOwned() {
+		return new IllegalArgumentException("This Session or its Properties object already belongs to another Mailer, "
+				+ "which may still be building or shutting down. Sharing it would mix their email defaults, overrides and connection settings. "
+				+ "Reuse the existing Mailer, or create a fresh Session with independent Properties copied from your original SMTP settings. "
+				+ "If you do not need a custom Session, call this factory's mailerBuilder() without supplying one.");
 	}
 
 	/** Only completed cleanup can retire this owner; failed/rejected construction must never retire somebody else's converter. */
@@ -397,10 +423,30 @@ public class MailerImpl implements Mailer {
 	private void releaseSessionOwnership(final boolean retireConverter) {
 		final Properties properties = session.getProperties();
 		synchronized (properties) {
-			if (properties.get(SESSION_OWNER) == sessionOwner) {
-				if (retireConverter) { SessionBasedEmailToMimeMessageConverter.unprimeSession(session); }
-				properties.remove(SESSION_OWNER);
+			// A rejected nested build has no claim to undo.
+			if (!SESSION_OWNER_CHANGES.add(properties)) { return; }
+			try {
+				if (properties.get(SESSION_OWNER) == sessionOwner) {
+					if (retireConverter) { SessionBasedEmailToMimeMessageConverter.unprimeSession(session); }
+					removeSessionOwner(properties);
+				}
+			} finally {
+				SESSION_OWNER_CHANGES.remove(properties);
 			}
+		}
+	}
+
+	private void removeSessionOwner(final Properties properties) {
+		try {
+			properties.remove(SESSION_OWNER);
+		} catch (RuntimeException | Error failure) {
+			// A custom remove can throw after deleting the marker. Unresolved cleanup retains ownership.
+			try { properties.putIfAbsent(SESSION_OWNER, sessionOwner); }
+			catch (RuntimeException | Error cleanup) {
+				synchronized (FAILED_OWNER_RELEASES) { FAILED_OWNER_RELEASES.add(new WeakReference<>(properties)); }
+				suppress(failure, cleanup);
+			}
+			throw failure;
 		}
 	}
 
@@ -925,7 +971,8 @@ public class MailerImpl implements Mailer {
 				new FailoverSharedSends(this, mailSendOperations, mailSendObserverNotifier).withOpenConnection(checkedOpenConnectionCallback);
 				return;
 			}
-			SessionBasedEmailToMimeMessageConverter.verifySelectedSession(session, session);
+			// Supplied Session properties can call close() before the connection callback starts.
+			mailSendOperations.withinOperation(() -> SessionBasedEmailToMimeMessageConverter.verifySelectedSession(session, session));
 			new SendMailsWithOpenConnectionClosure<>(operationalConfig, session, checkedOpenConnectionCallback, this::prepareEmailForSending,
 					mailSendObserverNotifier, operationalConfig.isTransportModeLoggingOnly(), mailSendOperations, sendingLimits)
 					.runOpenConnectionCallback();
@@ -1024,34 +1071,78 @@ public class MailerImpl implements Mailer {
 	 * @see Mailer#closeAsync()
 	 */
 	@Override
-	public synchronized CompletableFuture<Void> closeAsync() {
-		if (shutdownFuture == null) {
-			Error captureFailure = null;
-			try {
-				rehearsalSessionContext.freezeForShutdown();
-			} catch (Error failure) {
-				captureFailure = failure;
-			}
-			try {
-				mailSendOperations.shutdown();
-				// Other Mailers can stop considering this member before its last connection returns.
-				definition.recovery.signalCapacityChange();
-				capacityDispatcher.close();
-				shutdownFuture = CompletableFuture.runAsync(this::drainExecutorAndCloseConnectionPools, this::startShutdownThread);
-			} catch (RuntimeException | Error initiationFailure) {
-				if (captureFailure == null) { throw initiationFailure; }
-				if (initiationFailure != captureFailure) { captureFailure.addSuppressed(initiationFailure); }
-			}
-			if (captureFailure != null) { throw captureFailure; }
+	public CompletableFuture<Void> closeAsync() {
+		final ShutdownAttempt attempt;
+		synchronized (mailSendOperations.admissionMonitor()) {
+			if (shutdownAttempt != null) { return shutdownAttempt.completion.copy(); }
+			attempt = new ShutdownAttempt();
+			mailSendOperations.sealAdmission();
+			shutdownAttempt = attempt;
 		}
-		// Callers may compose, cancel or complete their view, but only the owned shutdown task can complete actual cleanup.
-		return shutdownFuture.copy();
+		if (mailSendOperations.onBorrowedWorker()) {
+			// A second borrower may have to wait for this worker to launch cleanup.
+			mailSendOperations.withinOperation(owner ->
+					owner == mailSendOperations && shutdownAttempt == attempt && attempt.launcher != null, () -> {
+				launchShutdown(attempt);
+				return null;
+			});
+		} else {
+			launchShutdown(attempt);
+		}
+		return attempt.completion.copy();
 	}
 
-	private void drainExecutorAndCloseConnectionPools() {
+	private void launchShutdown(final ShutdownAttempt attempt) {
+		Error captureFailure = null;
+		try {
+			rehearsalSessionContext.freezeForShutdown();
+		} catch (Error failure) {
+			captureFailure = failure;
+		}
+		final CompletableFuture<Void> worker;
+		try {
+			mailSendOperations.shutdown();
+			// Other Mailers can stop considering this member before its last connection returns.
+			definition.recovery.signalCapacityChange();
+			capacityDispatcher.close();
+			worker = CompletableFuture.runAsync(() -> drainExecutorAndCloseConnectionPools(attempt), this::startShutdownThread);
+		} catch (RuntimeException | Error initiationFailure) {
+			// Admission stays sealed. A later caller may retry only a launch that never started cleanup.
+			synchronized (mailSendOperations.admissionMonitor()) { shutdownAttempt = null; }
+			attempt.completion.completeExceptionally(shutdownFailure("Unable to start Mailer cleanup", initiationFailure));
+			if (captureFailure == null) { throw initiationFailure; }
+			if (initiationFailure != captureFailure) { captureFailure.addSuppressed(initiationFailure); }
+			throw captureFailure;
+		} finally {
+			attempt.launcher = null;
+		}
+		worker.whenComplete((ignored, failure) -> {
+			if (failure == null) { attempt.completion.complete(null); }
+			else { attempt.completion.completeExceptionally(failure); }
+		});
+		if (captureFailure != null) { throw captureFailure; }
+	}
+
+	// Both copy() and runAsync() would otherwise format the caller's throwable while settling the future.
+	private static CompletionException shutdownFailure(final String message, final Throwable failure) {
+		return failure instanceof CompletionException ? (CompletionException) failure : new CompletionException(message, failure);
+	}
+
+	private static final class ShutdownAttempt {
+		private final CompletableFuture<Void> completion = new CompletableFuture<>();
+		@Nullable private volatile Thread launcher = Thread.currentThread();
+		@Nullable private volatile Thread worker;
+
+		boolean wouldWaitForSelf() {
+			return Thread.currentThread() == launcher || Thread.currentThread() == worker;
+		}
+	}
+
+	private void drainExecutorAndCloseConnectionPools(final ShutdownAttempt attempt) {
+		attempt.worker = Thread.currentThread();
 		try {
 			// Accepted operations may still be parked for retry. Keep their executor open until every logical operation has finished.
-			mailSendOperations.shutdown().get();
+			mailSendOperations.awaitShutdown();
 			// Reporting is not part of graceful draining. Discard pending progress without waiting for an application callback or executor.
 			mailSendObserverNotifier.closeProgress();
 			if (!operationalConfig.isExecutorServiceIsUserProvided()) { operationalConfig.getExecutorService().shutdown(); }
@@ -1061,9 +1152,13 @@ public class MailerImpl implements Mailer {
 			closeOwnedConnectionResources();
 		} catch (InterruptedException interrupted) {
 			Thread.currentThread().interrupt();
-			throw new CompletionException(interrupted);
+			throw new CompletionException("Mailer cleanup was interrupted", interrupted);
 		} catch (ExecutionException failure) {
-			throw new CompletionException(failure.getCause());
+			throw new CompletionException("Mailer cleanup failed", failure.getCause());
+		} catch (RuntimeException | Error failure) {
+			throw shutdownFailure("Mailer cleanup failed", failure);
+		} finally {
+			attempt.worker = null;
 		}
 	}
 
@@ -1079,6 +1174,7 @@ public class MailerImpl implements Mailer {
 			throw failure;
 		}
 		closeOwnedFailoverMailer();
+		rehearsalSessionContext.awaitLiveCopies();
 		releaseSessionOwnership();
 	}
 
@@ -1089,7 +1185,7 @@ public class MailerImpl implements Mailer {
 	}
 
 	private void startShutdownThread(final Runnable cleanup) {
-		// Leave the common pool available for application callbacks and skip inheritance hooks under the Mailer monitor.
+		// Leave the common pool available for application callbacks.
 		mailSendOperations.serviceThreads(() -> "Simple Java Mail graceful shutdown").newThread(cleanup).start();
 	}
 
@@ -1184,12 +1280,12 @@ public class MailerImpl implements Mailer {
 	public void close() throws ExecutionException, InterruptedException {
 		if (PoolCallbackScope.isActive()) {
 			// A completed drain can be observed without entering shutdown or reserving a worker.
-			final CompletableFuture<Void> completion = shutdownFuture;
-			if (completion == null || !completion.isDone()) {
+			final ShutdownAttempt attempt = shutdownAttempt;
+			if (attempt == null || !attempt.completion.isDone()) {
 				throw new IllegalStateException("A connection pool callback cannot wait for Mailer shutdown. "
 						+ "Call closeAsync() and return from the callback. Wait for cleanup on an independent thread.");
 			}
-			completion.get();
+			attempt.completion.get();
 			return;
 		}
 		checkBlockingClose();
@@ -1202,7 +1298,10 @@ public class MailerImpl implements Mailer {
 	// failover Mailer has a separate lifetime and must never extend this check.
 	private void checkBlockingClose() {
 		for (MailerImpl target = this; target != null; target = target.ownsFailoverMailer ? target.failoverMailer : null) {
-			if (target.mailSendOperations.isCurrentOperation()
+			final ShutdownAttempt attempt = target.shutdownAttempt;
+			if (attempt != null && attempt.wouldWaitForSelf()
+					|| (attempt == null || !attempt.completion.isDone()) && target.rehearsalSessionContext.wouldBlockRetirement()
+					|| target.mailSendOperations.isCurrentOperation()
 					|| target.ownsMailSendExecutor() && MailSendExecutor.isCurrentWorker(target.operationalConfig.getExecutorService())) {
 				throw new IllegalStateException("A Mailer operation or worker cannot wait for its own shutdown, including through "
 						+ "a Mailer that owns it. Call closeAsync() and return before waiting on an independent thread.");

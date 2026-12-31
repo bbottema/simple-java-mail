@@ -385,14 +385,16 @@ final class MailSendAdmission {
 
     /** Retries of previously admitted emails still need a worker while the Mailer drains. */
     void beginDraining() {
-        synchronized (this) {
-            if (lifecycle != Lifecycle.OPEN) {
-                return;
-            }
+        sealForShutdown();
+        publishChanges();
+    }
+
+    /** The shutdown owner publishes its completion before releasing this gate. Cancel alarms afterwards. */
+    synchronized void sealForShutdown() {
+        if (lifecycle == Lifecycle.OPEN) {
             lifecycle = Lifecycle.DRAINING;
             revokeReservations();
         }
-        publishChanges();
     }
 
     void stop() {

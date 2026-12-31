@@ -17,6 +17,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
+import java.util.function.Consumer;
 
 import static java.util.Objects.requireNonNull;
 
@@ -65,6 +66,11 @@ final class MailSendRetryingSubmission implements MailSendOperation.RetryingWork
 	@Override
 	public boolean retains(final MailSendOperations participant) {
 		return connection.retains(participant);
+	}
+
+	@Override
+	public void forEachDelegate(final Consumer<MailSendOperations.Scope> action) {
+		connection.forEachDelegate(action);
 	}
 
 	/** Ordinary turns expose this connection through MailSendOperation.retains. Retained sends stay in their outer scope. */

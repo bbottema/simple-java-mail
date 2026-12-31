@@ -3,9 +3,10 @@
 - Status: Accepted, recorded retrospectively
 - Decision recorded: 2026-09-16; not the original decision date
 - Applies to: `codex/10.0.0`
-- Implementation status: Implemented, unreleased 10.0.0 behavior
+- Implementation status: The existing 10.0.0 behavior is implemented and unreleased. The 29 December 2026 amendments on [shutdown ownership](#one-owner-for-mailer-shutdown) and [connection check pickup](#who-may-start-a-connection-check) are accepted and implemented for 10.0.0.
 - Standalone batch shutdown clarification: Accepted, 2026-10-22; implemented and reviewed for unreleased 10.0.0 under [#826](https://github.com/bbottema/simple-java-mail/issues/826) and [#827](https://github.com/bbottema/simple-java-mail/issues/827).
 - Amendment: [ADR 0047](0047-predictable-mail-execution.md) (2026-12-16) defines ownership during grants, executor handoff and retirement.
+- [Starting the completion worker after cancellation](#starting-the-completion-worker-after-cancellation) accepted 2026-12-31.
 
 ## Context
 
@@ -19,9 +20,9 @@ Standalone batch scheduling retires unstarted work when executor admission throw
 
 ### Independent offline preparation (accepted 2 November 2026)
 
-Rehearsal and validation retain their synchronous, no-SMTP behavior during and after closing. They are not accepted send operations and do not delay send draining or resource cleanup. ADR 0014 owns their independent preparation configuration; releasing the sending Session's converter and ownership token must not retire or replace the old Mailer's preview policy. Existing send, connection-check, callback and close self-wait rules retain their scope. #709 tracks the correction.
+Rehearsal and validation retain their synchronous, no-SMTP behavior during and after closing. They take no send place. A live settings reader can delay Session retirement only until it has a private copy. ADR 0014 owns their independent preparation configuration; releasing the sending Session's converter and ownership token must not retire or replace the old Mailer's preview policy. Existing send, connection-check, callback and close self-wait rules retain their scope. #709 tracks the correction.
 
-This independence adds no rehearsal admission or drain. Work an application deliberately runs inside an accepted send or on the Mailer's owned executor keeps that enclosing lifetime, including the existing blocking-close self-wait guard. A standalone rehearsal on a caller/application thread can initiate or await sending cleanup without waiting for itself. Metadata-capture failure cannot skip initiating owned cleanup or silently reuse another Mailer's configuration.
+This independence adds no rehearsal admission or drain. Work an application deliberately runs inside an accepted send or on the Mailer's owned executor keeps that enclosing lifetime, including the existing blocking-close self-wait guard. Once it has its private settings, a standalone rehearsal on an application thread can initiate or await sending cleanup without waiting for itself. Metadata-capture failure cannot skip initiating owned cleanup or silently reuse another Mailer's configuration.
 
 Offer an opt-in waiting-capacity policy on the Mailer's owned executor. Capacity `-1` retains the unbounded default, `0` uses direct handoff, and positive capacities provide a bounded FIFO queue. `REJECT` reports a typed rejection immediately. `WAIT_FOR_CAPACITY` waits on the submitting thread for a bounded admission interval; it does not run SMTP work on that thread as a fallback. A total send budget can further shorten the wait.
 
@@ -45,6 +46,27 @@ shutdown exception type is added.
 Use a dedicated daemon cleanup thread to wait outside the Mailer monitor. Reject blocking `close()` from the Mailer's own operation or owned worker to prevent a direct self-wait. Graceful shutdown does not request cancellation. Inline observer work is part of draining; accepted offloaded observer callbacks are application-owned after handoff and are not joined.
 
 When Mailers share a built-in executor, [ADR 0047](0047-predictable-mail-execution.md#coordinate-blocking-close-on-the-shared-executor) governs blocking waits between borrowers. A borrower can finish its own work while the owner still owes worker termination. Only the owner shuts down the executor. A refusal to wait leaves existing shutdown and admitted work intact.
+
+### One owner for Mailer shutdown
+
+Copying a caller's Session settings or creating a cleanup thread can invoke application code. If that
+code calls `closeAsync()` again, it needs a view of the same shutdown. A synchronized method alone
+allows the original thread to enter twice. Waiting for a cleanup worker to start before recording who
+owns shutdown also lets a callback wait for the worker it has yet to launch.
+
+Claim one shutdown attempt, seal admission and publish its private completion before calling out.
+Only that attempt's owner initiates cleanup. A concurrent or reentrant `closeAsync()` returns a
+detached view without waiting for the initiator. Refuse a blocking `close()` that would wait for
+its own launch, cleanup worker, live settings copy or Session properties lock with
+`IllegalStateException`. Keep the existing rules for independent Mailers, borrowed executors
+and admitted work.
+
+The initiator [freezes the preparation settings](0014-send-time-rehearsal.md#session-settings-during-shutdown)
+outside the Mailer and preparation monitors. A capture failure must still allow cleanup to start.
+If the worker cannot start, fail the views of that attempt and let a later close retry the launch
+with admission still closed. A failure from cleanup that actually ran remains the outcome of that
+cleanup. The [standalone executor](#standalone-batch-shutdown-accepted-22-october-2026) shares the
+launch rule and retains its own forced-shutdown behavior.
 
 ### Shutdown from pool callbacks (accepted 22 December 2026)
 
@@ -75,6 +97,75 @@ A waiting grant task joins the same FIFO as ordinary admission and direct reserv
 
 Commit these decisions before waking waiters, handing work to an executor, starting cleanup or completing futures. An [application executor](0047-predictable-mail-execution.md#8-support-borrowed-executors-under-explicit-conditions) can run work inline or reject it. A progress guarantee assumes it runs accepted work and signals rejection. Silent discard can prevent the send from finishing.
 
+### Who may start a connection check
+
+A borrowed executor may queue a check, fail to create a worker and run the queued task when unrelated
+work arrives. A late task must never request credentials or open a connection after the scheduling
+failure retired it. This extends the [standalone scheduling rule](#unstarted-standalone-work-after-scheduling-error-accepted-2-november-2026)
+to asynchronous `testConnection()` and [both kinds of probe](0020-dedicated-smtp-connection-diagnostics.md#checking-recipients-before-upload),
+including inspections across routes.
+
+Worker pickup and failure to schedule compete for one pending action. Only the winner can take it.
+If scheduling fails first, retire the action immediately, even if the executor never runs it.
+Preserve the existing rejection translation and exceptional completion for other runtime failures.
+If the worker has already taken the action, it owns the result and cleanup. An ordinary executor
+exception after pickup cannot replace that result.
+
+Propagate the original `Error` on the submitting thread in either order. Retire any still-unclaimed
+action before propagation. When pickup won, the caller can see the error even though work has begun.
+The error alone gives no permission to repeat the operation.
+
+### Connection checks while holding a pooled connection
+
+**Accepted 29 December 2026.** A failover-enabled `withOpenConnection` callback can hold the
+only connection in a pool. Calling `testConnection()` from that callback would ask for a
+connection that only the callback can return. A dedicated probe can encounter the same wait
+indirectly through a concurrent health check.
+
+Reject a synchronous Mailer health check, connection probe or recipient probe with
+`IllegalStateException` when the executing thread already holds a pooled SMTP connection.
+Check before waiting for a diagnostic lock or capturing routes. Apply the rule across Mailers,
+including all-route requests and nested calls, even if a pool currently has spare capacity.
+Leave the current operation, its connection and the Mailer's admission state intact.
+The caller can check before borrowing or after returning the connection.
+
+Apply the same refusal while the thread is doing physical work for a pool. For example, an
+access token supplier can run while the pool is opening a connection. A competing health
+check can already need the reserved place or the allocator's turn. The supplier must be
+able to return before that check finishes. This applies to foreground and background
+work, including connection validation and disposal, even before anyone has borrowed a
+connection. Keep the two scopes separate because their lifetimes and shutdown rules differ.
+
+An application executor that runs the check inline exposes the same refusal through the future.
+Another worker can run its own check. The application must let the borrower return instead of
+waiting on a future that might need its connection. Dedicated connections and offline previews
+remain independent. See [the diagnostic contract](0020-dedicated-smtp-connection-diagnostics.md#checking-from-a-pool-borrower)
+and [the dependency rule](0047-predictable-mail-execution.md#when-a-check-needs-the-callers-connection).
+
+### Checks during route capture
+
+**Amended 30 December 2026.** An invoice preview can block a connection check even though
+the preview never opens a connection. A supplied settings getter can hold the properties
+monitor while a concurrent check owns the diagnostic lock and needs those properties.
+Starting a check inside the getter would leave each thread waiting for the other.
+
+Refuse a health check, connection probe or recipient probe executing on the same thread
+while SJM reads route settings or [copies live preparation settings](0014-send-time-rehearsal.md#session-settings-during-shutdown).
+This includes offline delivery previews, rehearsal, validation and the copy made during shutdown.
+Apply the rule across Mailers. A different Mailer can lead back to the first through its cluster
+or failover path. Discovering that overlap later could already have contacted another relay.
+
+Refuse the whole nested check with `IllegalStateException` before collecting destinations,
+waiting for a diagnostic lock or contacting a relay. An inline executor reports the refusal
+through its future. A separate worker can proceed under the usual rules. The settings callback
+must return before waiting for work that needs its settings.
+
+Allow the preview itself. Settings access gives the reader no send admission and no extra
+claim on shutdown. Restore the prior restriction on every exit, including a failed nested
+copy. Release the outer restriction as soon as the settings work finishes, before the
+inspection starts its own visits. Later validation and rendering have no restriction
+from the copy. Existing restrictions on the enclosing operation still apply.
+
 ### When a stopped send gives back its place
 
 A finite built-in queue bounds admitted work even when reporting falls behind. Otherwise a blocked result observer could let a dispatcher keep taking jobs, cancelling them and moving the backlog to the reporting worker. All asynchronous callers share this budget, including [reservations and callback grants](0045-capacity-signals-for-pull-based-dispatch.md).
@@ -86,6 +177,25 @@ Remove a stopped task promptly and drop its captured work. Its place becomes reu
 A returning retry can pass admission and then lose its worker before the executor even queues the task. The operation must still report the earlier SMTP refusal. Hold its admission place under the same two conditions as a queued retry that loses its worker. A retry refused at admission never acquired that place. Its retry permit still bounds the work waiting to report.
 
 `AsyncQueueSnapshot.getPendingCompletionCount()` counts places held solely because reporting has yet to start. Existing active, queued and reserved counts retain their meanings. An observer already running, an initial rejection and a parked retry with only a retry permit contribute nothing to this count. The retry owner [bounds parked work separately](0030-safe-bounded-mail-send-retries.md#keep-one-logical-operation-and-a-bounded-waiting-collection).
+
+#### Starting the completion worker after cancellation
+
+**Accepted 31 December 2026.** A cancelled invoice may be the last job in the queue. Its old task can
+no longer send it, but the caller still needs the cancellation result. Put that result in the Mailer's
+private queue exactly once before trying to start its lazy completion worker. If startup throws, try
+to start the worker once more. Never resubmit the email or queue a second report.
+
+If both attempts fail, retain the result. A later report can start the same worker. Shutdown can
+also start it, whether shutdown was already waiting or begins later. A completely idle Mailer
+can leave the result pending until one of those opportunities arises. This assumes a worker can
+eventually start and the application's callbacks return.
+
+Keep the [separation between signalling and reporting](0017-deadlines-and-physical-cancellation.md#decision).
+Only the completion worker takes the report. The cancellation caller, deadline worker and shutdown
+worker never run its observers. A deadline worker has no role in restarting the reporter. This keeps
+ordinary sends free of an eager reporting thread and avoids an additional dependency on a timer.
+[Reporting and removal](../concurrency/03-executor-admission.md#when-the-first-completion-worker-cannot-start)
+describe how the Mailer drains retained results.
 
 ### Standalone batch shutdown (accepted 22 October 2026)
 
@@ -114,6 +224,8 @@ state. During construction, the launcher refuses a blocking close of the same ex
 attempt through `shutdown()` or close an independent executor. Restore the caller's prior ownership before reporting
 a launch failure. Existing views receive that failure and the next shutdown call can retry. Admission stays
 sealed until cleanup finishes. Forced escalation remains counted until its effects return.
+Once the cleanup worker observes the last operation and any earlier cancellation have
+finished, a later caller joins cleanup. It cannot start a second round of cancellation.
 
 [ADR 0015](0015-execution-views-and-transport-pooling.md) continues to own standalone resource management. The two tracking issues retain
 implementation, verification and delivery evidence; the correction targets the development branch and does not constitute a published release.
@@ -145,7 +257,7 @@ Waiting only for owned executor termination would miss synchronous and caller-ex
 
 Draining is not instantaneous and has no independent forced-completion guarantee. Slow inline observers, synchronous future continuations, blocked custom code or an external executor that never executes accepted work can delay it. An offloaded callback may still run after shutdown completes. An explicit `closeAsync().get()` inside one's own callback bypasses the `close()` guard; cross-Mailer dependency cycles are not generally detected. Connection-test/probe tasks are separate helper paths and do not automatically acquire the complete send-operation contract.
 
-Serialize connection tests and probes separately from shutdown and admission. A stalled greeting must leave the executor free to reject another check immediately when full. A check acquires a lifetime scope when it starts, including on an application-owned executor. Shutdown can close admission immediately and then wait for the running check to release its scope before retiring the Session. Reject a blocking close from inside that check to avoid waiting for itself. Once shutdown is visible, both checks fail with `IllegalStateException` before scheduling, without increasing the queue counters. A scheduling rejection on an open Mailer instead reports `MailSendRejectedException`. Apply the self-wait guard to the handoff and the check itself. A queued check must recheck shutdown before opening a connection. An unstarted check on a borrowed executor cannot delay cleanup.
+Serialize connection tests and probes separately from shutdown and admission. A stalled greeting must leave the executor free to reject another check immediately when full. A check acquires a lifetime scope when it starts, including on an application-owned executor. Shutdown can close admission immediately and then wait for the running check to release its scope before retiring the Session. Reject a blocking close from inside that check to avoid waiting for itself. Once shutdown is visible, both checks fail with `IllegalStateException` before scheduling, without increasing the queue counters. A scheduling rejection on an open Mailer instead reports `MailSendRejectedException`. Apply the self-wait guard to the handoff and the check itself. A queued check must recheck shutdown before opening a connection. An unstarted check on a borrowed executor cannot delay cleanup. The [recipient probe decision](0020-dedicated-smtp-connection-diagnostics.md#alternatives-and-consequences) keeps each physical check independent and disallows nested synchronous checks.
 
 ## Implementation and regression anchors
 

@@ -12,6 +12,7 @@ import org.simplejavamail.mailer.internal.util.AcquiredMailTransport;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -23,6 +24,7 @@ abstract class RoutedConnectionScope implements AutoCloseable, MailSendOperation
 	final MailerImpl initiator;
 	final MailerImpl selectedDestination;
 	final List<MailerImpl> routeStages;
+	private final MailSendOperations initiatorOperations;
 	private final MailSendDiagnosticsRecorder diagnostics;
 	private final List<MailSendOperations.Scope> delegatedScopes = new ArrayList<>();
 	@Nullable private AcquiredMailTransport acquiredTransport;
@@ -31,6 +33,7 @@ abstract class RoutedConnectionScope implements AutoCloseable, MailSendOperation
 	RoutedConnectionScope(final MailerImpl initiator, final MailerImpl destination, final List<MailerImpl> stages,
 			final MailSendDiagnosticsRecorder diagnostics) {
 		this.initiator = initiator;
+		initiatorOperations = initiator.operations();
 		selectedDestination = destination;
 		routeStages = List.copyOf(stages);
 		this.diagnostics = diagnostics;
@@ -121,14 +124,19 @@ abstract class RoutedConnectionScope implements AutoCloseable, MailSendOperation
 	}
 
 	final <T> T executeWithinOwners(final Supplier<T> operation) {
-		return initiator.operations().withinOperation(this, operation);
+		return initiatorOperations.withinOperation(this, operation);
+	}
+
+	@Override
+	public final void forEachDelegate(final Consumer<MailSendOperations.Scope> action) {
+		delegatedScopes.forEach(action);
 	}
 
 	// Published with the retry continuation. Membership is fixed after construction. A late
 	// executor callback only depends on the participants whose scopes are still active.
 	@Override
 	public final boolean retains(final MailSendOperations participant) {
-		if (initiator.operations() == participant) {
+		if (initiatorOperations == participant) {
 			return true;
 		}
 		for (MailSendOperations.Scope scope : delegatedScopes) {

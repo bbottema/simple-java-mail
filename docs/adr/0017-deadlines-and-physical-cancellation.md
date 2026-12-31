@@ -23,6 +23,10 @@ If the send deadline expires during either wait, withdraw the pending request ev
 
 Separate deadline signalling from terminal reporting. A lazy deadline worker invokes short internal stop actions, while a separate completion worker retires unstarted operations and runs their terminal reporting. Running operations unwind and finish on their execution thread. This keeps a slow observer or future continuation from holding up unrelated deadline signals. A cancelled wrapper remaining in an external executor becomes inert and releases its captured work.
 
+[ADR 0016](0016-bounded-async-admission-and-shutdown.md#starting-the-completion-worker-after-cancellation)
+governs a failed launch of that completion worker. The original stop and any earlier receipt survive.
+A deadline worker signals the stop and leaves reporting and worker recovery to their owners.
+
 Discover physical-abort support through the provider lifecycle SPI. For compatible library-owned Angus Sessions, install a managed transport and supported socket factory that captures the socket before connection setup. Abort closes that handle without the SMTP monitor; an abort latch also closes a socket published after cancellation. Preserve Angus's protocol, proxy and TLS responsibilities. Do not use reflective access or mutate caller-owned Sessions to manufacture support.
 
 Carry cancellation and the remaining budget into pool claims. Fence acquisition handlers before handoff, and bind abort authority to the exclusive lease generation. Fence/detach stop registrations before successful reuse; invalidate an aborted lease and await invalidated disposal on the ordinary send cleanup path before publishing its terminal outcome. A late handle cannot abort a new borrower.

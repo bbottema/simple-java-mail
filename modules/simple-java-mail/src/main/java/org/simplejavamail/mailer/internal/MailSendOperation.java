@@ -181,8 +181,14 @@ final class MailSendOperation<T> implements MailSendOperations.Participants {
         }
 
         @Nullable MailSendRetryCoordinator.Ticket runTurn() {
-            final MailSendOperation<?> send = operation;
+            final MailSendOperation<?> send = readOperation(this);
             return send == null ? null : send.runTurn(this);
+        }
+
+        // A worker can be paused after this volatile read. Only the later check under control
+        // authorizes work. Keep the read separate so a regression can hold this exact interval.
+        @Nullable static MailSendOperation<?> readOperation(final Turn turn) {
+            return turn.operation;
         }
     }
 
@@ -368,6 +374,7 @@ final class MailSendOperation<T> implements MailSendOperations.Participants {
             throw finalRetryAdmissionFailure(unavailableCapacity);
         }
         retryTicket = ticket;
+        owner.updateRetryDemand(retryingWork, true);
         retryingWork.retryScheduled(delay);
         // No attempt state is mutated after publishing WAITING. A cancellation completion may now release the replay snapshot.
         synchronized (control) {
@@ -449,6 +456,7 @@ final class MailSendOperation<T> implements MailSendOperations.Participants {
         final MailSendRetryCoordinator.Ticket ticket = retryTicket;
         if (ticket != null) {
             retryTicket = null;
+            owner.updateRetryDemand(retryingWork, false);
             try {
                 ticket.close();
             } catch (RuntimeException alarmFailure) {
@@ -494,12 +502,13 @@ final class MailSendOperation<T> implements MailSendOperations.Participants {
                 }
             }
         }
-        owner.completeUnstarted(turn, () -> {
+        // The caller can be the only thread able to start the reporter, including during cancellation.
+        withinParticipants(() -> owner.completeUnstarted(turn, () -> {
             if (turn != null) {
                 turn.reportingStarted();
             }
             owner.withinOperation(this, () -> finish(null, terminal));
-        });
+        }));
     }
 
     private Throwable finish(final T result, final Throwable cause) {

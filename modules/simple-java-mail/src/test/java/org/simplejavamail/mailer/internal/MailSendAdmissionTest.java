@@ -3,6 +3,7 @@ package org.simplejavamail.mailer.internal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.mailer.AsyncQueueRejectionReason;
@@ -12,10 +13,12 @@ import org.simplejavamail.config.ConfigLoader;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
@@ -211,6 +214,125 @@ class MailSendAdmissionTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"none,ABC", "A,BC", "B,AC", "C,AB"})
+    void survivingWaitersKeepTheirOrder(final String withdrawn, final String expected) throws Exception {
+        final var admission = new MailSendAdmission(1, 0, MailSendRejectedException::new);
+        final var timers = new ScheduledThreadPoolExecutor(1);
+        final var callers = Executors.newFixedThreadPool(3);
+        final var requests = new LinkedHashMap<String, Future<?>>();
+        final var withdrawing = new AtomicBoolean();
+        final var winners = new StringBuffer();
+        try (var held = admission.reserve(0, 0, timers, () -> true)) {
+            for (String id : List.of("A", "B", "C")) {
+                final var joined = new CountDownLatch(1);
+                requests.put(id, callers.submit(() -> {
+                    try (var place = admission.reserve(TICK, 0, timers, () -> {
+                        joined.countDown();
+                        return !withdrawing.get() || !id.equals(withdrawn);
+                    })) {
+                        if (place != null) {
+                            winners.append(id);
+                        }
+                    }
+                    return null;
+                }));
+                ReplayBarrier.await(joined, id + " joined the queue");
+            }
+            synchronized (admission) {
+                withdrawing.set(true);
+                admission.wakeWaiters();
+                // The gate can discard a sleeping head. A later waiter removes its own ticket.
+                assertThat(admission.hasCapacity()).isFalse();
+            }
+            if (requests.containsKey(withdrawn)) {
+                ReplayBarrier.await(requests.get(withdrawn), "withdraw " + withdrawn);
+            }
+            held.close();
+            for (var request : requests.values()) {
+                ReplayBarrier.await(request, "all live callers served");
+            }
+            assertThat(winners.toString()).isEqualTo(expected);
+        } finally {
+            admission.stop();
+            callers.shutdownNow();
+            timers.shutdownNow();
+        }
+    }
+
+    @Test
+    void withdrawingTheSecondWaiterKeepsTheFirstRetryAheadOfNewArrivals() throws Exception {
+        final var admission = new MailSendAdmission(1, 0, MailSendRejectedException::new);
+        final var timers = new ScheduledThreadPoolExecutor(1);
+        final var callers = Executors.newFixedThreadPool(2);
+        final var first = new CountDownLatch(1);
+        final var second = new CountDownLatch(1);
+        final var interested = new AtomicBoolean(true);
+        try (var held = admission.reserve(0, 0, timers, () -> true)) {
+            final var retry = callers.submit(() -> {
+                synchronized (admission) {
+                    first.countDown();
+                    admission.admitTask(TICK, true, null);
+                }
+                return true;
+            });
+            ReplayBarrier.await(first, "retry joining the admission queue");
+            final var later = callers.submit(() -> admission.reserve(TICK, 0, timers, () -> {
+                second.countDown();
+                return interested.get();
+            }));
+            ReplayBarrier.await(second, "second caller waiting for the same place");
+            synchronized (admission) {
+                interested.set(false);
+                admission.wakeWaiters();
+            }
+            assertThat(ReplayBarrier.await(later, "second caller withdrew")).isNull();
+            // The sleeper cannot repair a lost ticket before this immediate caller asks.
+            synchronized (admission) {
+                held.close();
+                assertThat(tryAdmission(admission, false)).as("the earlier retry still owns the next turn").isFalse();
+            }
+            assertThat(ReplayBarrier.await(retry, "retry admitted")).isTrue();
+            admission.leftExecutor(() -> { });
+            assertThat(admission.availablePlaces()).isOne();
+        } finally {
+            admission.stop();
+            callers.shutdownNow();
+            timers.shutdownNow();
+        }
+    }
+
+    @Test
+    void aQueuedRetryKeepsItsTurnWhenShutdownRevokesTheLastReservation() throws Exception {
+        final var admission = new MailSendAdmission(1, 0, MailSendRejectedException::new);
+        final var timers = new ScheduledThreadPoolExecutor(1);
+        final var olderRan = new AtomicBoolean();
+        final var older = new FutureTask<Void>(() -> {
+            admission.admitTask(TICK, true, null);
+            olderRan.set(true);
+            admission.leftExecutor(() -> { });
+            return null;
+        });
+        final var caller = new Thread(older);
+        try (var held = admission.reserve(0, 0, timers, () -> true)) {
+            caller.start();
+            ReplayBarrier.awaitState(() -> caller.getState() == Thread.State.TIMED_WAITING, "older retry waiting for a place");
+            // Two Mailers can dispatch retries to the same executor. Let the later one
+            // ask before the sleeper resumes. Its wait releases the gate to the older one.
+            synchronized (admission) {
+                admission.beginDraining();
+                assertRejected(held::consume, EXECUTOR_SHUT_DOWN);
+                admission.admitTask(TICK, true, null);
+                assertThat(olderRan).as("the earlier retry must enter first").isTrue();
+            }
+            admission.leftExecutor(() -> { });
+            ReplayBarrier.await(older, "older retry finished");
+        } finally {
+            admission.stop();
+            timers.shutdownNow();
+        }
+    }
+
     @Test
     void aDrainingRetryCanUseARevokedPlaceBeforeTheInitialWaiterRuns() throws Exception {
         final var admission = new MailSendAdmission(1, 0, MailSendRejectedException::new);
@@ -308,6 +430,31 @@ class MailSendAdmissionTest {
             } finally {
                 release.countDown();
             }
+        }
+    }
+
+    @Test
+    void theAlarmUsesTheRemainingGrantTimeAndTheLastTickCanStillBeSpent() throws Exception {
+        final var clock = new AtomicLong();
+        final var admission = new MailSendAdmission(1, 0, MailSendRejectedException::new, clock::get);
+        final var delayNanos = new AtomicLong();
+        final var timers = new ScheduledThreadPoolExecutor(1) {
+            @Override
+            public ScheduledFuture<?> schedule(final Runnable alarm, final long delay, final TimeUnit unit) {
+                delayNanos.set(unit.toNanos(delay));
+                return super.schedule(alarm, 1, MINUTES);
+            }
+        };
+        try (var place = admission.reserve(0, TICK, timers, () -> true)) {
+            assertThat(delayNanos).hasValue(TICK);
+            clock.set(TICK - 1);
+            place.consume();
+            clock.set(TICK);
+            assertThat(admission.hasCapacity()).isFalse();
+            admission.leftExecutor(() -> { });
+            assertThat(admission.hasCapacity()).isTrue();
+        } finally {
+            timers.shutdownNow();
         }
     }
 

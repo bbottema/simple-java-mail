@@ -3,6 +3,8 @@ package org.simplejavamail.mailer.internal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.mailer.MailSendCancelledException;
 import org.simplejavamail.api.mailer.MailSubmissionException;
@@ -15,6 +17,8 @@ import org.simplejavamail.api.mailer.config.MailSendRetryPolicy;
 
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -93,6 +97,196 @@ class MailSendRetrySchedulingTest {
             }
         } finally {
             timers.shutdownNow();
+        }
+    }
+
+    private enum PeerActivation { FIRST, SECOND, AFTER_WITHDRAWAL }
+
+    @ParameterizedTest
+    @EnumSource(PeerActivation.class)
+    void aLateAlarmCannotDispatchAWithdrawnRetryWhileItsReporterWaits(final PeerActivation activation) throws Exception {
+        final var signals = new ArrayList<Runnable>();
+        final var alarms = new ArrayList<ScheduledFuture<?>>();
+        final var timers = new ScheduledThreadPoolExecutor(1) {
+            @Override
+            public ScheduledFuture<?> schedule(final Runnable action, final long delay, final TimeUnit unit) {
+                final var alarm = super.schedule(action, delay, unit);
+                signals.add(action);
+                alarms.add(alarm);
+                return alarm;
+            }
+        };
+        timers.setRemoveOnCancelPolicy(true);
+        final var calls = new LinkedBlockingQueue<MailSendRetryCoordinator.Ticket>();
+        final var operation = recordResumptions(calls);
+        final Duration delay = Duration.ofHours(1);
+        try (var retries = new MailSendRetryCoordinator(2, timers, Thread::new);
+             var stopped = retries.reserve(operation, delay);
+             var live = retries.reserve(operation, delay)) {
+            final int peer = activation == PeerActivation.FIRST ? 0 : 1;
+            if (activation == PeerActivation.FIRST) {
+                live.activate();
+            }
+            stopped.activate();
+            if (activation == PeerActivation.SECOND) {
+                live.activate();
+            }
+            stopped.withdraw();
+            assertThat(alarms.get(1 - peer).isCancelled()).as("cancel before reporting").isTrue();
+            signals.get(1 - peer).run();
+            if (activation == PeerActivation.AFTER_WITHDRAWAL) {
+                live.activate();
+            }
+            assertThat(alarms.get(peer).isDone()).isFalse();
+            assertThat(timers.getQueue()).containsExactly((Runnable) alarms.get(peer));
+            signals.get(peer).run();
+            assertThat(calls.poll(5, SECONDS)).isSameAs(live);
+            assertThatThrownBy(() -> retries.reserve(operation, delay)).hasMessageContaining("waiting capacity");
+
+            stopped.close();
+            stopped.close();
+            try (var replacement = retries.reserve(operation, delay)) {
+                assertThat(replacement).isNotNull();
+                assertThatThrownBy(() -> retries.reserve(operation, delay)).hasMessageContaining("waiting capacity");
+            }
+        } finally {
+            timers.shutdownNow();
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false, false", "true, false", "false, true", "true, true"})
+    void twoReadyAlarmsResumeOnlyTheirOwnLiveTickets(final boolean withdrawFirst, final boolean secondAlarmFirst) throws Exception {
+        final var alarms = new ArrayList<Runnable>();
+        final var timers = new ScheduledThreadPoolExecutor(1) {
+            @Override
+            public ScheduledFuture<?> schedule(final Runnable action, final long delay, final TimeUnit unit) {
+                alarms.add(action);
+                return mock(ScheduledFuture.class);
+            }
+        };
+        final var start = new CountDownLatch(1);
+        final var dispatcher = new AtomicReference<Thread>();
+        final var firstCalls = new LinkedBlockingQueue<MailSendRetryCoordinator.Ticket>();
+        final var secondCalls = new LinkedBlockingQueue<MailSendRetryCoordinator.Ticket>();
+        final var firstOwner = recordResumptions(firstCalls);
+        final var secondOwner = recordResumptions(secondCalls);
+        final Duration delay = Duration.ofHours(1);
+        try (var retries = new MailSendRetryCoordinator(2, timers, task -> {
+            final var worker = new Thread(() -> {
+                await(start);
+                task.run();
+            });
+            dispatcher.set(worker);
+            return worker;
+        }); var first = retries.reserve(firstOwner, delay); var second = retries.reserve(secondOwner, delay)) {
+            first.activate();
+            second.activate();
+            assertThat(alarms).hasSize(2);
+            if (secondAlarmFirst) {
+                Collections.reverse(alarms);
+            }
+            alarms.forEach(Runnable::run);
+            if (withdrawFirst) {
+                first.withdraw();
+            }
+            start.countDown();
+            // The dispatcher has drained both signals. Either operation could have gone first.
+            ReplayBarrier.awaitState(() -> {
+                final var info = ManagementFactory.getThreadMXBean().getThreadInfo(dispatcher.get().getId());
+                return info != null && info.getThreadState() == Thread.State.WAITING && info.getLockInfo() != null
+                        && info.getLockInfo().getIdentityHashCode() == System.identityHashCode(retries);
+            }, "dispatcher waiting for another alarm");
+            assertThat(secondCalls).containsExactly(second);
+            if (withdrawFirst) {
+                assertThat(firstCalls).isEmpty();
+            } else {
+                assertThat(firstCalls).containsExactly(first);
+            }
+            assertThatThrownBy(() -> retries.reserve(firstOwner, delay)).hasMessageContaining("waiting capacity");
+        } finally {
+            start.countDown();
+            timers.shutdownNow();
+        }
+    }
+
+    private static MailSendOperation<?> recordResumptions(final LinkedBlockingQueue<MailSendRetryCoordinator.Ticket> calls) {
+        final var operation = mock(MailSendOperation.class);
+        doAnswer(call -> {
+            call.getArgument(0, Runnable.class).run();
+            return null;
+        }).when(operation).withinParticipants(any(Runnable.class));
+        doAnswer(call -> {
+            calls.add(call.getArgument(0));
+            return null;
+        }).when(operation).resume(any());
+        return operation;
+    }
+
+    @Test
+    void aRetryTimerUsesOnlyTheDelayRemainingAfterParking() throws Exception {
+        final var armed = new AtomicReference<Duration>();
+        final var timers = new ScheduledThreadPoolExecutor(1) {
+            @Override
+            public ScheduledFuture<?> schedule(final Runnable action, final long delay, final TimeUnit unit) {
+                armed.set(Duration.ofNanos(unit.toNanos(delay)));
+                return super.schedule(action, delay, unit);
+            }
+        };
+        final var owner = new MailSendOperations(configuration(mock(ExecutorService.class)), timers);
+        final var operation = owner.<Void>begin(value -> { }, failure -> { });
+        final Duration delay = Duration.ofHours(1);
+        try (var ticket = owner.reserveRetry(operation, delay)) {
+            final long parked = System.nanoTime();
+            // The previous turn can still be returning its place when this ticket starts waiting.
+            final var worker = Executors.newSingleThreadExecutor();
+            try {
+                final var elapsed = worker.submit(() -> Duration.ofNanos(System.nanoTime() - parked)).get(5, SECONDS);
+                ticket.activate();
+                assertThat(elapsed).isPositive();
+                assertThat(armed.get()).isPositive().isLessThanOrEqualTo(delay.minus(elapsed));
+            } finally {
+                worker.shutdownNow();
+            }
+        } finally {
+            operation.executeSync(() -> null);
+            owner.shutdown().get(5, SECONDS);
+        }
+    }
+
+    @Test
+    void timerRejectionBeforeCancellationRetainsTheRefusalAndTheSchedulerFailure() throws Exception {
+        final var rejection = new RejectedExecutionException("scheduler unavailable");
+        final var timers = new ScheduledThreadPoolExecutor(1) {
+            @Override
+            public ScheduledFuture<?> schedule(final Runnable action, final long delay, final TimeUnit unit) {
+                throw rejection;
+            }
+        };
+        final var executor = mock(ExecutorService.class);
+        doAnswer(call -> {
+            call.getArgument(0, Runnable.class).run();
+            return null;
+        }).when(executor).execute(any());
+        final var owner = new MailSendOperations(configuration(executor), timers);
+        final var operation = owner.<String>begin(value -> { }, failure -> { });
+        final var release = new CountDownLatch(1);
+        owner.completeUnstarted(null, () -> await(release));
+        try {
+            operation.schedule(() -> operation.executeRetrying(retryOnce()));
+            operation.handle().requestCancellation();
+            assertThat(operation.handle().getCompletion()).isNotDone();
+            assertThatThrownBy(() -> owner.reserveRetry(operation, Duration.ZERO)).hasMessageContaining("waiting capacity");
+            release.countDown();
+            final Throwable failure = operation.handle().getCompletion().handle((v, error) -> error).get(5, SECONDS);
+            assertThat(failure).hasMessage("refused");
+            assertThat(failure.getSuppressed()).singleElement().satisfies(reason ->
+                    assertThat(reason.getSuppressed()).containsExactly(rejection));
+            owner.reserveRetry(operation, Duration.ZERO).close();
+        } finally {
+            release.countDown();
+            operation.handle().requestCancellation();
+            owner.shutdown().get(5, SECONDS);
         }
     }
 
