@@ -23,6 +23,31 @@ Require the selected Angus provider's actual support for the transport hook befo
 
 On the direct path, create and capture the unconnected physical socket before proxy DNS, TCP connection or SOCKS negotiation. The socket facade performs method selection, username/password authentication and CONNECT with one remaining setup budget; zero retains unlimited setup. Restore the ordinary socket read timeout before TLS and SMTP. Retain the original SMTP endpoint and address kind, destination permission checks, options, binding behavior and passive metadata. Closing the facade disposes the same physical socket, with idempotent ownership and first/suppressed cleanup failures. Control writes do not acquire a separate timer.
 
+A [dedicated diagnostic](0020-dedicated-smtp-connection-diagnostics.md#remembering-an-interruption-across-routes)
+owns its socket separately. If a probe stops before the proxy wrapper takes ownership, dispose of
+the physical socket. After wrapping, dispose through the wrapper. Hand the connection to the probe
+only when it can take over cleanup. Ordinary sends still track the physical connection early for cancellation.
+
+An application socket can throw even when asked whether it has already closed. Only a
+confirmed earlier close releases the facade from attempting disposal. If the status check
+throws, still try to close the socket. Keep the first failure and attach any later, distinct
+failure. A failed close leaves the physical outcome uncertain. Report a disposal failure
+to the owning inspection at the point where it occurs. An outer owner can see a closed
+facade even though the attempt to close its underlying socket failed.
+
+**Probe interruption, accepted 30 December 2026.** The inspection owns the interruption record.
+The SOCKS client borrows two operations from the provider through the existing core-internal socket
+contract. It reports a visible interruption immediately and checks permission before each new setup
+action. It cannot change the route list, restore a thread flag or decide the result. The shared
+provider retains no invocation state. Ordinary sends have no probe control.
+
+Finish a pending reply within its original budget and keep any actual refusal. If the check stopped
+while the proxy answered a login, do not request CONNECT. If CONNECT was already issued, the remote
+connection might already exist. Dispose through the current owner. Preserve the observation across
+individual physical socket calls, including a failed call followed by cleanup that clears the flag.
+The distinction between SJM's proxy steps and fallback inside an admitted provider call is defined
+in [ADR 0020](0020-dedicated-smtp-connection-diagnostics.md#remembering-an-interruption-across-routes).
+
 Preserve the application's transport, ordinary socket and TLS factory choices, including supported instance and class forms. Use the independent transport hook for physical creation; leave Angus's TLS selection, trust precedence, original SNI/hostname and custom trust callbacks intact. Do not use deferred SSL facades to evade native write-timeout wrapping, replace TLS with defaults or change connection properties around a connect call. No new networking dependency or JVM-global Authenticator/factory state is introduced.
 
 The Angus lifecycle adapter exposes this behavior through a core-internal configuration capability. An explicitly selected authenticated proxy permits that narrow decoration on the same caller-supplied Angus Session. It does not permit replacing its Session or provider. Other mail providers remain outside the agreed direct integration; CustomMailer owns its route. Connectivity through a supplied Session or opaque factory does not itself create cancellation or total-deadline support. Owned Sessions preserve tracked physical handles and the existing exclusive-lease fencing.

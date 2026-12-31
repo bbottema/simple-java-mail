@@ -161,7 +161,7 @@ class SocksConnectReplyTest {
 
             try (Socket rawSocket = new Socket();
                  Socket socket = new SocksSocket(rawSocket, new InetSocketAddress(listener.getInetAddress(), listener.getLocalPort()),
-                         new ProxyCredentials("proxy-user", "proxy-secret"))) {
+                         new ProxyCredentials("proxy-user", "proxy-secret"), null)) {
                 assertThrows(EOFException.class, () -> socket.connect(
                         new InetSocketAddress(InetAddress.getByAddress(new byte[] {127, 0, 0, 1}), 25)));
             }

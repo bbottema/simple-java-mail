@@ -107,13 +107,13 @@ class AngusWriteTimeoutSchedulerTest {
         AngusWriteTimeoutScheduler.configure(properties, "mail.smtp");
         assertThat(AngusWriteTimeoutScheduler.find(properties, "smtp")).isSameAs(configured);
         final Properties probe = (Properties) properties.clone();
-        AngusWriteTimeoutScheduler.isolateProbe(probe, "mail.smtp");
+        AngusWriteTimeoutScheduler.isolateProbe(probe, "mail.smtp", new ProbeInterruption());
         assertThat(AngusWriteTimeoutScheduler.find(probe, "smtp")).isNotSameAs(configured);
         final ScheduledThreadPoolExecutor external = new ScheduledThreadPoolExecutor(1);
         try {
             properties.put("mail.smtp.executor.writetimeout", external);
             AngusWriteTimeoutScheduler.configure(properties, "mail.smtp");
-            AngusWriteTimeoutScheduler.isolateProbe(properties, "mail.smtp");
+            AngusWriteTimeoutScheduler.isolateProbe(properties, "mail.smtp", new ProbeInterruption());
             assertThat(properties.get("mail.smtp.executor.writetimeout")).isSameAs(external);
             assertThat(AngusWriteTimeoutScheduler.find(properties, "smtp")).isNull();
         } finally {

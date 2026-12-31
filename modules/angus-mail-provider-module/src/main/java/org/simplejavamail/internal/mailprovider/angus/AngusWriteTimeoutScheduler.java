@@ -37,9 +37,11 @@ final class AngusWriteTimeoutScheduler extends AbstractExecutorService implement
     }
 
     /** A probe copied the source Session's properties, but must not inherit its internal runtime ownership. */
-    static void isolateProbe(final Properties properties, final String prefix) {
-        if (properties.get(prefix + ".executor.writetimeout") instanceof AngusWriteTimeoutScheduler) {
-            properties.put(prefix + ".executor.writetimeout", new AngusWriteTimeoutScheduler());
+    static void isolateProbe(final Properties properties, final String prefix, final ProbeInterruption interruption) {
+        final String key = prefix + ".executor.writetimeout";
+        final Object retained = interruption.read(() -> properties.get(key));
+        if (retained instanceof AngusWriteTimeoutScheduler) {
+            interruption.write(() -> properties.put(key, new AngusWriteTimeoutScheduler()));
         }
     }
 

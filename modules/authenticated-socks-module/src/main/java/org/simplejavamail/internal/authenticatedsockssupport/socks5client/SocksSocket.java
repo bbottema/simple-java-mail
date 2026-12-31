@@ -1,9 +1,12 @@
 package org.simplejavamail.internal.authenticatedsockssupport.socks5client;
 
+import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.api.internal.authenticatedsockssupport.common.AuthenticatedSocksSocketProvider;
+import org.simplejavamail.api.internal.authenticatedsockssupport.common.AuthenticatedSocksSocketProvider.ProbeControl;
 import org.simplejavamail.api.mailer.config.ProxyConfig;
 
 import javax.net.ssl.SSLSocket;
+import java.io.Closeable;
 import java.io.FilterInputStream;
 import java.io.FilterOutputStream;
 import java.io.IOException;
@@ -27,6 +30,7 @@ public final class SocksSocket extends Socket {
     private final Socket physical;
     private final InetSocketAddress proxyAddress;
     private final ProxyCredentials credentials;
+    @Nullable private final ProbeControl probe;
     private final Object state = new Object();
     private volatile InetSocketAddress destination;
     private volatile boolean connected;
@@ -42,13 +46,15 @@ public final class SocksSocket extends Socket {
         final String password = config.getPassword();
         final InetSocketAddress proxyAddress = InetSocketAddress.createUnresolved(host, port);
         SocksAuthenticationHelper.validateCredentials(username, password);
-        return raw -> new SocksSocket(raw, proxyAddress, new ProxyCredentials(username, password));
+        return (raw, probe) -> new SocksSocket(raw, proxyAddress, new ProxyCredentials(username, password), probe);
     }
 
-    SocksSocket(final Socket physical, final InetSocketAddress proxyAddress, final ProxyCredentials credentials)
+    SocksSocket(final Socket physical, final InetSocketAddress proxyAddress, final ProxyCredentials credentials,
+            @Nullable final ProbeControl probe)
             throws SocketException {
         this.physical = requireNonNull(physical, "unconnectedSocket");
-        if (physical.isConnected()) { throw new SocketException("Authenticated SOCKS requires an unconnected physical socket"); }
+        this.probe = probe;
+        if (observe(physical::isConnected)) { throw new SocketException("Authenticated SOCKS requires an unconnected physical socket"); }
         if (physical instanceof SSLSocket) { throw new SocketException("Authenticated SOCKS requires a plain physical socket before TLS layering"); }
         this.proxyAddress = requireNonNull(proxyAddress, "proxyAddress");
         this.credentials = credentials;
@@ -65,6 +71,7 @@ public final class SocksSocket extends Socket {
         }
         if (!(endpoint instanceof InetSocketAddress)) { throw new IllegalArgumentException("Unsupported address type"); }
         final InetSocketAddress target = (InetSocketAddress) endpoint;
+        requireActiveSetup();
         checkDestinationPermission(target);
         synchronized (state) {
             if (closed) { throw new SocketException("Socket is closed"); }
@@ -72,29 +79,79 @@ public final class SocksSocket extends Socket {
             connecting = true;
         }
         try {
-            final ConnectBudget budget = new ConnectBudget(timeout);
-            final int ordinaryReadTimeout = physical.getSoTimeout();
-            final InetSocketAddress proxy = proxyAddress.isUnresolved()
-                    ? new InetSocketAddress(proxyAddress.getHostString(), proxyAddress.getPort()) : proxyAddress;
-            physical.connect(proxy, budget.remainingMillis());
-            final Socket negotiation = new NegotiationSocket(budget);
-            if (SocksAuthenticationHelper.shouldAuthenticate(negotiation)) {
-                SocksAuthenticationHelper.performUserPasswordAuthentication(negotiation, credentials);
-            }
-            SocksCommandSender.send(negotiation, target);
-            budget.remainingMillis();
-            physical.setSoTimeout(ordinaryReadTimeout);
-            requireOpen();
-            synchronized (state) {
-                if (closed) { throw new SocketException("Socket was closed during SOCKS setup"); }
-                destination = target;
-                connected = true;
-            }
+            establishTunnel(target, new ConnectBudget(timeout));
+            publishDestination(target);
         } catch (IOException | RuntimeException | Error failure) {
-            closeAfterFailure(failure);
+            observeInterruption();
+            closeAfterFailure(this, failure);
             throw failure;
         } finally {
             connecting = false;
+        }
+    }
+
+    private void establishTunnel(final InetSocketAddress target, final ConnectBudget budget) throws IOException {
+        requireActiveSetup();
+        final int ordinaryReadTimeout = observe(physical::getSoTimeout);
+        connectToProxy(budget);
+        negotiateTunnel(target, new NegotiationSocket(budget));
+        requireActiveSetup();
+        budget.remainingMillis();
+        physical.setSoTimeout(ordinaryReadTimeout);
+    }
+
+    private void connectToProxy(final ConnectBudget budget) throws IOException {
+        requireActiveSetup();
+        final InetSocketAddress proxy = proxyAddress.isUnresolved()
+                ? new InetSocketAddress(proxyAddress.getHostString(), proxyAddress.getPort()) : proxyAddress;
+        requireActiveSetup();
+        physical.connect(proxy, budget.remainingMillis());
+    }
+
+    private void negotiateTunnel(final InetSocketAddress target, final Socket negotiation) throws IOException {
+        requireActiveSetup();
+        if (SocksAuthenticationHelper.shouldAuthenticate(negotiation)) {
+            requireActiveSetup();
+            SocksAuthenticationHelper.performUserPasswordAuthentication(negotiation, credentials);
+        }
+        requireActiveSetup();
+        SocksCommandSender.send(negotiation, target);
+    }
+
+    private void publishDestination(final InetSocketAddress target) throws SocketException {
+        requireOpen();
+        requireActiveSetup();
+        synchronized (state) {
+            if (closed) { throw new SocketException("Socket was closed during SOCKS setup"); }
+            destination = target;
+            connected = true;
+        }
+    }
+
+    private void requireActiveSetup() {
+        if (probe != null) {
+            probe.requireActiveSetup();
+        }
+    }
+
+    private void observeInterruption() {
+        if (probe != null) {
+            probe.observe();
+        }
+    }
+
+    @FunctionalInterface
+    private interface SocketCall<T, E extends Exception> {
+        T invoke() throws E;
+    }
+
+    /** Calls on the physical socket can consume a signal, including when a read or a close throws. */
+    private <T, E extends Exception> T observe(final SocketCall<T, E> call) throws E {
+        observeInterruption();
+        try {
+            return call.invoke();
+        } finally {
+            observeInterruption();
         }
     }
 
@@ -115,26 +172,58 @@ public final class SocksSocket extends Socket {
         if (!connected) { throw new SocketException("Socket is not connected"); }
     }
 
-    private void closeAfterFailure(final Throwable failure) {
+    private static void closeAfterFailure(final Closeable owner, final Throwable failure) {
         try {
-            close();
+            owner.close();
         } catch (IOException | RuntimeException | Error cleanup) {
             if (cleanup != failure) { failure.addSuppressed(cleanup); }
         }
     }
 
     @Override public void close() throws IOException {
+        observeInterruption();
         synchronized (state) {
             if (closed) { return; }
             closed = true;
         }
         // No state monitor is held across physical disposal or blocking protocol work.
-        if (!physical.isClosed()) { physical.close(); }
+        try {
+            final boolean alreadyClosed;
+            try {
+                alreadyClosed = observe(physical::isClosed);
+            } catch (RuntimeException | Error statusFailure) {
+                // Only a confirmed earlier close can discharge this owner's disposal obligation.
+                if (probe != null) { probe.reportSocketStatusFailure(); }
+                closeAfterFailure(this::closePhysical, statusFailure);
+                throw statusFailure;
+            }
+            if (!alreadyClosed) { closePhysical(); }
+        } finally {
+            observeInterruption();
+        }
     }
 
-    @Override public InputStream getInputStream() throws IOException { requireConnected(); return physical.getInputStream(); }
-    @Override public OutputStream getOutputStream() throws IOException { requireConnected(); return physical.getOutputStream(); }
-    @Override public void bind(final SocketAddress point) throws IOException { requireOpen(); physical.bind(point); }
+    private void closePhysical() throws IOException {
+        try {
+            physical.close();
+        } catch (IOException | RuntimeException | Error failure) {
+            // A setup failure can suppress this exception before the probe sees the facade again.
+            if (probe != null) { probe.reportSocketCloseFailure(); }
+            throw failure;
+        }
+    }
+
+    @Override public InputStream getInputStream() throws IOException { requireConnected(); return observe(physical::getInputStream); }
+    @Override public OutputStream getOutputStream() throws IOException { requireConnected(); return observe(physical::getOutputStream); }
+    @Override public void bind(final SocketAddress point) throws IOException {
+        requireOpen();
+        requireActiveSetup();
+        try {
+            physical.bind(point);
+        } finally {
+            observeInterruption();
+        }
+    }
     @Override public InetAddress getInetAddress() { return connected ? destination.getAddress() : null; }
     @Override public int getPort() { return connected ? destination.getPort() : 0; }
     @Override public SocketAddress getRemoteSocketAddress() { return connected ? destination : null; }
@@ -144,7 +233,7 @@ public final class SocksSocket extends Socket {
     @Override public SocketChannel getChannel() { return physical.getChannel(); }
     @Override public boolean isConnected() { return connected; }
     @Override public boolean isBound() { return physical.isBound(); }
-    @Override public boolean isClosed() { return closed || physical.isClosed(); }
+    @Override public boolean isClosed() { return closed || observe(physical::isClosed); }
     @Override public boolean isInputShutdown() { return physical.isInputShutdown(); }
     @Override public boolean isOutputShutdown() { return physical.isOutputShutdown(); }
     @Override public void shutdownInput() throws IOException { requireConnected(); physical.shutdownInput(); }
@@ -156,8 +245,15 @@ public final class SocksSocket extends Socket {
     @Override public void sendUrgentData(final int value) throws IOException { requireConnected(); physical.sendUrgentData(value); }
     @Override public void setOOBInline(final boolean value) throws SocketException { requireOpen(); physical.setOOBInline(value); }
     @Override public boolean getOOBInline() throws SocketException { requireOpen(); return physical.getOOBInline(); }
-    @Override public void setSoTimeout(final int value) throws SocketException { requireOpen(); physical.setSoTimeout(value); }
-    @Override public int getSoTimeout() throws SocketException { requireOpen(); return physical.getSoTimeout(); }
+    @Override public void setSoTimeout(final int value) throws SocketException {
+        requireOpen();
+        try {
+            physical.setSoTimeout(value);
+        } finally {
+            observeInterruption();
+        }
+    }
+    @Override public int getSoTimeout() throws SocketException { requireOpen(); return observe(physical::getSoTimeout); }
     @Override public void setSendBufferSize(final int value) throws SocketException { requireOpen(); physical.setSendBufferSize(value); }
     @Override public int getSendBufferSize() throws SocketException { requireOpen(); return physical.getSendBufferSize(); }
     @Override public void setReceiveBufferSize(final int value) throws SocketException { requireOpen(); physical.setReceiveBufferSize(value); }
@@ -182,30 +278,67 @@ public final class SocksSocket extends Socket {
         private final ConnectBudget budget;
         private NegotiationSocket(final ConnectBudget budget) { this.budget = budget; }
         @Override public InputStream getInputStream() throws IOException {
-            return new FilterInputStream(physical.getInputStream()) {
+            return new FilterInputStream(observe(physical::getInputStream)) {
                 @Override public int read() throws IOException {
-                    physical.setSoTimeout(budget.remainingMillis());
-                    return in.read();
+                    prepareReplyRead();
+                    return observe(in::read);
                 }
                 @Override public int read(final byte[] bytes, final int offset, final int length) throws IOException {
                     if (length == 0) { return 0; }
-                    physical.setSoTimeout(budget.remainingMillis());
-                    return in.read(bytes, offset, length);
+                    prepareReplyRead();
+                    return observe(() -> in.read(bytes, offset, length));
                 }
             };
         }
+
+        /** Finish the outstanding reply, even if its first byte or a timeout callback interrupted the caller. */
+        private void prepareReplyRead() throws IOException {
+            observeInterruption();
+            try {
+                physical.setSoTimeout(budget.remainingMillis());
+            } finally {
+                observeInterruption();
+            }
+        }
+
         @Override public OutputStream getOutputStream() throws IOException {
-            return new FilterOutputStream(physical.getOutputStream()) {
+            requireActiveSetup();
+            return new FilterOutputStream(observe(physical::getOutputStream)) {
                 @Override public void write(final int value) throws IOException {
-                    budget.remainingMillis(); out.write(value); budget.remainingMillis();
+                    writeRequest(() -> out.write(value));
                 }
                 @Override public void write(final byte[] bytes, final int offset, final int length) throws IOException {
-                    budget.remainingMillis(); out.write(bytes, offset, length); budget.remainingMillis();
+                    writeRequest(() -> out.write(bytes, offset, length));
                 }
-                @Override public void flush() throws IOException { budget.remainingMillis(); out.flush(); budget.remainingMillis(); }
+                @Override public void flush() throws IOException {
+                    // Finish sending a request already written, without granting permission for a new one.
+                    withinBudget(out::flush);
+                }
             };
         }
+
+        private void writeRequest(final Write request) throws IOException {
+            requireActiveSetup();
+            withinBudget(request);
+        }
+
+        private void withinBudget(final Write operation) throws IOException {
+            observeInterruption();
+            budget.remainingMillis();
+            try {
+                operation.run();
+            } finally {
+                observeInterruption();
+            }
+            budget.remainingMillis();
+        }
+
         @Override public void close() throws IOException { SocksSocket.this.close(); }
+    }
+
+    @FunctionalInterface
+    private interface Write {
+        void run() throws IOException;
     }
 
     private static final class ConnectBudget {

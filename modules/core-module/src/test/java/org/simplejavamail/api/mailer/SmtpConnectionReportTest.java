@@ -20,6 +20,86 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SmtpConnectionReportTest {
     @Test
+    void startTlsRenderingUsesTheObservedPhaseAndUpgradeState() {
+        final var plain = SmtpConnectionReport.builder().host("localhost").port(587).protocol("smtp")
+                .startedAt(Instant.EPOCH).completedAt(Instant.EPOCH).supported(true).build();
+        final var unfinished = plain.toBuilder().startTlsAttempted(true).failureDescription("Stopped locally.").build();
+        assertThat(plain.toString()).contains("STARTTLS: not attempted");
+        assertThat(unfinished.toString()).contains("STARTTLS: not completed");
+        assertThat(unfinished.toBuilder().failurePhase(SmtpConnectionPhase.CLOSE).build().toString()).contains("STARTTLS: not completed");
+        assertThat(unfinished.toBuilder().failurePhase(SmtpConnectionPhase.STARTTLS).build().toString()).contains("STARTTLS: failed");
+        assertThat(unfinished.toBuilder().startTlsCompleted(true).tlsActive(true).failurePhase(SmtpConnectionPhase.EHLO)
+                .build().toString()).contains("STARTTLS: completed");
+    }
+
+    @Test
+    void interruptionIsIndependentOfTheFailureAndSurvivesCopies() throws Exception {
+        final var refused = report().failurePhase(SmtpConnectionPhase.AUTHENTICATION)
+                .failureDescription("Authentication did not complete.").build();
+        assertThat(refused.isInterrupted()).isFalse();
+        final var stopped = refused.toBuilder().interrupted(true).build();
+        final var copy = (SmtpConnectionReport) roundTrip(stopped);
+        assertThat(copy.isInterrupted()).isTrue();
+        assertThat(copy.getFailurePhase()).isEqualTo(SmtpConnectionPhase.AUTHENTICATION);
+        assertThat(copy.getFailureDescription()).isEqualTo(refused.getFailureDescription());
+        assertThat(copy.toBuilder().interrupted(false).build().isInterrupted()).isFalse();
+        assertThat(refused.isInterrupted()).isFalse();
+        final var incomplete = SmtpRecipientProbeReport.builder().connectionReport(copy).recipientResults(List.of()).build();
+        assertThat(incomplete.isInterrupted()).isTrue();
+        assertThat(incomplete.isSuccessful()).isFalse();
+    }
+
+    @Test
+    void aCompleteRecipientListCanOutliveAnInterruptedCheck() throws Exception {
+        final var connection = report().connected(true).build();
+        final var accepted = new SmtpServerResponse(250, "250 OK");
+        final var recipient = new SmtpRecipientProbeReport.RecipientResult("buyer@example.org", true, accepted);
+        final var complete = SmtpRecipientProbeReport.builder().connectionReport(connection)
+                .envelopeSender("sender@example.org").senderResponse(accepted)
+                .recipientResults(List.of(recipient)).resetResponse(accepted).build();
+        assertThat(complete.isSuccessful()).isTrue();
+        assertThat(complete.isInterrupted()).isFalse();
+        final var stopped = complete.toBuilder().interrupted(true).build();
+        final var copy = (SmtpRecipientProbeReport) roundTrip(stopped.toBuilder().build());
+        assertThat(copy.isInterrupted()).isTrue();
+        assertThat(copy.isSuccessful()).isFalse();
+        assertThat(copy.isComplete()).isTrue();
+        assertThat(copy.areAllRecipientsAccepted()).isTrue();
+        assertThat(copy.getConnectionReport().isInterrupted()).isFalse();
+        assertThat(copy.getConnectionReport().isSuccessful()).isTrue();
+        assertThat(connection.toBuilder().interrupted(true).build().isSuccessful()).isFalse();
+        assertThat(copy.toBuilder().interrupted(false).build().isSuccessful()).isTrue();
+    }
+
+    @Test
+    void olderReportsHaveNoRecordedInterruptionEvenWhenTheTextMentionsIt() throws Exception {
+        // The earlier recipient and connection reports both used serialVersionUID 1 and had no interruption field.
+        final String fixture = "rO0ABXNyADZvcmcuc2ltcGxlamF2YW1haWwuYXBpLm1haWxlci5TbXRwUmVjaXBpZW50UHJvYmVSZXBvcnQAAAAAAAAAAQIABkwAEGNvbm5l"
+                + "Y3Rpb25SZXBvcnR0ADRMb3JnL3NpbXBsZWphdmFtYWlsL2FwaS9tYWlsZXIvU210cENvbm5lY3Rpb25SZXBvcnQ7TAAOZW52ZWxvcGVTZW5k"
+                + "ZXJ0ABJMamF2YS9sYW5nL1N0cmluZztMABJmYWlsdXJlRGVzY3JpcHRpb25xAH4AAkwAEHJlY2lwaWVudFJlc3VsdHN0ABBMamF2YS91dGls"
+                + "L0xpc3Q7TAANcmVzZXRSZXNwb25zZXQAMkxvcmcvc2ltcGxlamF2YW1haWwvYXBpL21haWxlci9TbXRwU2VydmVyUmVzcG9uc2U7TAAOc2Vu"
+                + "ZGVyUmVzcG9uc2VxAH4ABHhwc3IAMm9yZy5zaW1wbGVqYXZhbWFpbC5hcGkubWFpbGVyLlNtdHBDb25uZWN0aW9uUmVwb3J0AAAAAAAAAAEC"
+                + "ABRaAA1hdXRoZW50aWNhdGVkWgAXYXV0aGVudGljYXRpb25SZXF1ZXN0ZWRaAAljb25uZWN0ZWRJAARwb3J0WgARc3RhcnRUbHNBdHRlbXB0"
+                + "ZWRaABFzdGFydFRsc0NvbXBsZXRlZFoACXN1cHBvcnRlZFoACXRsc0FjdGl2ZUwACGFmdGVyVGxzdAAwTG9yZy9zaW1wbGVqYXZhbWFpbC9h"
+                + "cGkvbWFpbGVyL1NtdHBDYXBhYmlsaXRpZXM7TAAXYXV0aGVudGljYXRpb25NZWNoYW5pc21xAH4AAkwACWJlZm9yZVRsc3EAfgAHTAALY29t"
+                + "cGxldGVkQXR0ABNMamF2YS90aW1lL0luc3RhbnQ7TAASZmFpbHVyZURlc2NyaXB0aW9ucQB+AAJMAAxmYWlsdXJlUGhhc2V0ADNMb3JnL3Np"
+                + "bXBsZWphdmFtYWlsL2FwaS9tYWlsZXIvU210cENvbm5lY3Rpb25QaGFzZTtMAAhncmVldGluZ3EAfgACTAAEaG9zdHEAfgACTAAIcHJvdG9j"
+                + "b2xxAH4AAkwACXN0YXJ0ZWRBdHEAfgAITAAKdGxzRGV0YWlsc3QALkxvcmcvc2ltcGxlamF2YW1haWwvYXBpL21haWxlci9TbXRwVGxzRGV0"
+                + "YWlscztMAAh3YXJuaW5nc3EAfgADeHAAAAEAAAJLAAABAHBwcHNyAA1qYXZhLnRpbWUuU2VylV2EuhsiSLIMAAB4cHcNAgAAAAAAAAAFAAAA"
+                + "AHhwcHB0ABJsZWdhY3kuZXhhbXBsZS5vcmd0AARzbXRwc3EAfgAMdw0CAAAAAAAAAAAAAAAAeHBzcgARamF2YS51dGlsLkNvbGxTZXJXjqu2"
+                + "OhuoEQMAAUkAA3RhZ3hwAAAAAXcEAAAAAXQAIEFuIGVhcmxpZXIgdGVzdCB3YXMgaW50ZXJydXB0ZWQueHB0ACRUaGUgcmVjaXBpZW50IGNo"
+                + "ZWNrIHdhcyBpbnRlcnJ1cHRlZC5zcQB+ABEAAAABdwQAAAAAeHBw";
+        try (var input = new ObjectInputStream(new ByteArrayInputStream(Base64.getDecoder().decode(fixture)))) {
+            final var sample = (SmtpRecipientProbeReport) input.readObject();
+            assertThat(sample.isInterrupted()).isFalse();
+            assertThat(sample.getFailureDescription()).contains("interrupted");
+            assertThat(sample.getConnectionReport().isInterrupted()).isFalse();
+            assertThat(sample.getConnectionReport().getWarnings()).containsExactly("An earlier test was interrupted.");
+            assertThat(sample.getConnectionReport().isSuccessful()).isTrue();
+        }
+    }
+
+    @Test
     void generatedBuilderDefaultsAndReplacementsPreserveIndependentSnapshots() {
         final SmtpConnectionReport initial = SmtpConnectionReport.builder().host("localhost").port(25).protocol("smtp")
                 .startedAt(Instant.EPOCH).completedAt(Instant.EPOCH).build();

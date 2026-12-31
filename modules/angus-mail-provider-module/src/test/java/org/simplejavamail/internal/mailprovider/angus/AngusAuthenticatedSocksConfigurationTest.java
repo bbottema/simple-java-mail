@@ -46,7 +46,7 @@ class AngusAuthenticatedSocksConfigurationTest {
         final Session session = Session.getInstance(properties);
         final Provider original = session.getProvider("smtp");
         final AngusMailTransportLifecycleAdapter adapter = new AngusMailTransportLifecycleAdapter();
-        adapter.configureAuthenticatedSocks(session, "smtp", socket -> socket);
+        adapter.configureAuthenticatedSocks(session, "smtp", (socket, control) -> socket);
         assertThat(session.getProvider("smtp")).isSameAs(original);
         assertThat(properties.get("mail.smtp.socketFactory")).isSameAs(raw);
         assertThat(properties.get("mail.smtp.ssl.socketFactory")).isSameAs(tls);
@@ -70,7 +70,7 @@ class AngusAuthenticatedSocksConfigurationTest {
         properties.put("mail.smtp.socketFactory", raw);
         properties.put("mail.smtp.socketFactory.transport", transport);
         final List<String> calls = new ArrayList<>();
-        final AngusSocketFactory factory = new AngusSocketFactory(properties, "mail.smtp", socket -> {
+        final AngusSocketFactory factory = new AngusSocketFactory(properties, "mail.smtp", (socket, control) -> {
             assertThat(socket).isSameAs(physical);
             calls.add("wrap");
             return facade;
@@ -94,10 +94,10 @@ class AngusAuthenticatedSocksConfigurationTest {
         final Socket second = mock(Socket.class);
         when(raw.createSocket()).thenReturn(first, second);
         source.put("mail.smtp.socketFactory", raw);
-        final AngusSocketFactory factory = new AngusSocketFactory(source, "mail.smtp", socket -> socket);
+        final AngusSocketFactory factory = new AngusSocketFactory(source, "mail.smtp", (socket, control) -> socket);
         source.put("mail.smtp.socketFactory.transport", factory);
         final Properties probeProperties = (Properties) source.clone();
-        final AngusSocketFactory probe = factory.forProbe(probeProperties);
+        final AngusSocketFactory probe = factory.forProbe(probeProperties, new ProbeInterruption());
         probeProperties.put("mail.smtp.socketFactory.transport", probe);
         factory.bind(socket -> { throw new IOException("source operation was stopped"); });
         assertThat(probe.createSocket()).isSameAs(first);
@@ -116,7 +116,7 @@ class AngusAuthenticatedSocksConfigurationTest {
         when(raw.createSocket()).thenReturn(physical);
         org.mockito.Mockito.doThrow(cleanupFailure).when(physical).close();
         properties.put("mail.smtp.socketFactory", raw);
-        final AngusSocketFactory factory = new AngusSocketFactory(properties, "mail.smtp", socket -> { throw failure; });
+        final AngusSocketFactory factory = new AngusSocketFactory(properties, "mail.smtp", (socket, control) -> { throw failure; });
         assertThatThrownBy(factory::createSocket).isSameAs(failure)
                 .satisfies(rejected -> assertThat(rejected.getSuppressed()).containsExactly(cleanupFailure));
         verify(physical).close();
@@ -130,7 +130,7 @@ class AngusAuthenticatedSocksConfigurationTest {
         when(raw.createSocket()).thenReturn(physical);
         properties.put("mail.smtp.socketFactory", raw);
         properties.setProperty("mail.smtp.proxy.host", "http-proxy.invalid");
-        final AngusSocketFactory factory = new AngusSocketFactory(properties, "mail.smtp", socket -> {
+        final AngusSocketFactory factory = new AngusSocketFactory(properties, "mail.smtp", (socket, control) -> {
             throw new AssertionError("SOCKS must not replace the native HTTP CONNECT route");
         });
         assertThat(factory.createSocket()).isSameAs(physical);
@@ -144,7 +144,7 @@ class AngusAuthenticatedSocksConfigurationTest {
         when(delegate.createSocket()).thenReturn(physical);
         LazyTransportState.factory = delegate;
         properties.setProperty("mail.smtp.socketFactory.transport.class", LazyTransportFactory.class.getName());
-        final AngusSocketFactory factory = new AngusSocketFactory(properties, "mail.smtp", socket -> socket);
+        final AngusSocketFactory factory = new AngusSocketFactory(properties, "mail.smtp", (socket, control) -> socket);
         assertThat(LazyTransportState.initialized).isFalse();
         assertThat(LazyTransportState.calls).isZero();
         assertThat(factory.createSocket()).isSameAs(physical);
@@ -160,7 +160,7 @@ class AngusAuthenticatedSocksConfigurationTest {
         properties.setProperty("mail.smtp.socketFactory.fallback", "true");
         final Session session = Session.getInstance(properties);
         final AngusMailTransportLifecycleAdapter adapter = new AngusMailTransportLifecycleAdapter();
-        adapter.configureAuthenticatedSocks(session, "smtp", socket -> socket);
+        adapter.configureAuthenticatedSocks(session, "smtp", (socket, control) -> socket);
         adapter.configureOwnedSession(session, "smtp");
         try (Transport transport = session.getTransport("smtp")) {
             assertThat(adapter.createAbortAction(transport)).isEmpty();
@@ -183,7 +183,7 @@ class AngusAuthenticatedSocksConfigurationTest {
         properties.setProperty("mail.smtp.socketFactory.class", RawClassFactory.class.getName());
         properties.setProperty("mail.smtp.connectiontimeout", "1");
         properties.setProperty("mail.smtp.socketFactory.fallback", "false");
-        new AngusMailTransportLifecycleAdapter().configureAuthenticatedSocks(Session.getInstance(properties), "smtp", socket -> socket);
+        new AngusMailTransportLifecycleAdapter().configureAuthenticatedSocks(Session.getInstance(properties), "smtp", (socket, control) -> socket);
         assertThat(RawClassState.calls).isZero();
         assertThat(properties).doesNotContainKey("mail.smtp.socketFactory");
         assertThatThrownBy(() -> SocketFetcher.getSocket("127.0.0.1", 1, properties, "mail.smtp", false)).isInstanceOf(IOException.class);
@@ -196,7 +196,7 @@ class AngusAuthenticatedSocksConfigurationTest {
         final SocketFactory regular = mock(SocketFactory.class);
         properties.put("mail.smtps.ssl.socketFactory", mock(SSLSocketFactory.class));
         properties.put("mail.smtps.socketFactory", regular);
-        final AngusSocketFactory factory = new AngusSocketFactory(properties, "mail.smtps", socket -> socket);
+        final AngusSocketFactory factory = new AngusSocketFactory(properties, "mail.smtps", (socket, control) -> socket);
         try (Socket ignored = factory.createSocket()) {
             verify(regular, never()).createSocket();
         }
@@ -206,7 +206,7 @@ class AngusAuthenticatedSocksConfigurationTest {
     void aDefaultDirectCreatorRetainsOwnedAbortSupport() throws Exception {
         final Session session = Session.getInstance(new Properties());
         final AngusMailTransportLifecycleAdapter adapter = new AngusMailTransportLifecycleAdapter();
-        adapter.configureAuthenticatedSocks(session, "smtp", socket -> socket);
+        adapter.configureAuthenticatedSocks(session, "smtp", (socket, control) -> socket);
         adapter.configureOwnedSession(session, "smtp");
         try (Transport transport = session.getTransport("smtp")) {
             assertThat(adapter.createAbortAction(transport)).isPresent();
@@ -225,7 +225,7 @@ class AngusAuthenticatedSocksConfigurationTest {
                 }
                 final Session session = Session.getInstance(properties);
                 final AngusMailTransportLifecycleAdapter adapter = new AngusMailTransportLifecycleAdapter();
-                adapter.configureAuthenticatedSocks(session, "smtp", socket -> socket);
+                adapter.configureAuthenticatedSocks(session, "smtp", (socket, control) -> socket);
                 adapter.configureOwnedSession(session, "smtp");
                 try (Transport transport = session.getTransport("smtp")) {
                     assertThat(adapter.createAbortAction(transport)).as("opaque %s class=%s", key, classChoice).isEmpty();
@@ -240,7 +240,7 @@ class AngusAuthenticatedSocksConfigurationTest {
         properties.setProperty("mail.smtp.socks.host", "127.0.0.1");
         properties.setProperty("mail.smtp.socks.port", "1");
         properties.put("mail.smtp.socketFactory", new AngusSocketFactory(properties, "mail.smtp"));
-        final AngusSocketFactory direct = new AngusSocketFactory(properties, "mail.smtp", socket -> socket);
+        final AngusSocketFactory direct = new AngusSocketFactory(properties, "mail.smtp", (socket, control) -> socket);
         assertThat(direct.ownsPhysicalSocket()).isTrue();
         try (ServerSocket destination = new ServerSocket(0, 1, InetAddress.getLoopbackAddress()); Socket socket = direct.createSocket()) {
             destination.setSoTimeout(1000);
@@ -256,10 +256,10 @@ class AngusAuthenticatedSocksConfigurationTest {
     void ownedDirectDefaultsFallbackToFalseWhileSuppliedConfigurationRemainsNative() throws Exception {
         final AngusMailTransportLifecycleAdapter adapter = new AngusMailTransportLifecycleAdapter();
         final Session supplied = Session.getInstance(new Properties());
-        adapter.configureAuthenticatedSocks(supplied, "smtp", socket -> socket);
+        adapter.configureAuthenticatedSocks(supplied, "smtp", (socket, control) -> socket);
         assertThat(supplied.getProperties()).doesNotContainKey("mail.smtp.socketFactory.fallback");
         final Session owned = Session.getInstance(new Properties());
-        adapter.configureAuthenticatedSocks(owned, "smtp", socket -> socket);
+        adapter.configureAuthenticatedSocks(owned, "smtp", (socket, control) -> socket);
         adapter.configureOwnedSession(owned, "smtp");
         assertThat(owned.getProperty("mail.smtp.socketFactory.fallback")).isEqualTo("false");
     }
@@ -271,7 +271,7 @@ class AngusAuthenticatedSocksConfigurationTest {
             properties.put("mail.smtp.socketFactory.fallback", selected);
             final Session session = Session.getInstance(properties);
             final AngusMailTransportLifecycleAdapter adapter = new AngusMailTransportLifecycleAdapter();
-            adapter.configureAuthenticatedSocks(session, "smtp", socket -> socket);
+            adapter.configureAuthenticatedSocks(session, "smtp", (socket, control) -> socket);
             adapter.configureOwnedSession(session, "smtp");
             assertThat(properties.get("mail.smtp.socketFactory.fallback")).isSameAs(selected);
         }
@@ -281,7 +281,7 @@ class AngusAuthenticatedSocksConfigurationTest {
             final Properties properties = new Properties(defaults);
             final Session session = Session.getInstance(properties);
             final AngusMailTransportLifecycleAdapter adapter = new AngusMailTransportLifecycleAdapter();
-            adapter.configureAuthenticatedSocks(session, "smtp", socket -> socket);
+            adapter.configureAuthenticatedSocks(session, "smtp", (socket, control) -> socket);
             adapter.configureOwnedSession(session, "smtp");
             assertThat(properties.getProperty("mail.smtp.socketFactory.fallback")).isEqualTo(selected);
             assertThat(properties).doesNotContainKey("mail.smtp.socketFactory.fallback");
@@ -298,7 +298,7 @@ class AngusAuthenticatedSocksConfigurationTest {
         properties.setProperty("mail.smtps.ssl.enable", "false");
         properties.put("mail.smtps.ssl.socketFactory", sslSlot);
         properties.put("mail.smtps.socketFactory", ignoredRegular);
-        final AngusSocketFactory factory = new AngusSocketFactory(properties, "mail.smtps", socket -> socket);
+        final AngusSocketFactory factory = new AngusSocketFactory(properties, "mail.smtps", (socket, control) -> socket);
         assertThat(factory.createSocket()).isSameAs(physical);
         verify(ignoredRegular, never()).createSocket();
     }
@@ -312,7 +312,7 @@ class AngusAuthenticatedSocksConfigurationTest {
         properties.setProperty("mail.smtp.socketFactory.class", GenericFactory.class.getName());
         properties.setProperty("mail.smtp.socketFactory.fallback", "false");
         final Session session = Session.getInstance(properties);
-        new AngusMailTransportLifecycleAdapter().configureAuthenticatedSocks(session, "smtp", socket -> socket);
+        new AngusMailTransportLifecycleAdapter().configureAuthenticatedSocks(session, "smtp", (socket, control) -> socket);
         assertThat(properties).doesNotContainKey("mail.smtp.socketFactory");
         final AngusSocketFactory creator = (AngusSocketFactory) properties.get("mail.smtp.socketFactory.transport");
         assertThat(GenericClassState.calls).isZero();
@@ -332,7 +332,7 @@ class AngusAuthenticatedSocksConfigurationTest {
         properties.put("mail.smtps.socketFactory", regular);
         properties.setProperty("mail.smtps.ssl.socketFactory.class", NullFactory.class.getName());
         properties.setProperty("mail.smtps.socketFactory.fallback", "false");
-        new AngusMailTransportLifecycleAdapter().configureAuthenticatedSocks(Session.getInstance(properties), "smtps", socket -> socket);
+        new AngusMailTransportLifecycleAdapter().configureAuthenticatedSocks(Session.getInstance(properties), "smtps", (socket, control) -> socket);
         final SocketFactory creator = (SocketFactory) properties.get("mail.smtps.socketFactory.transport");
         assertThat(creator.createSocket()).isSameAs(physical);
         verify(regular).createSocket();
@@ -346,7 +346,7 @@ class AngusAuthenticatedSocksConfigurationTest {
         properties.setProperty("mail.smtp.socketFactory.port", "42424");
         properties.setProperty("mail.smtp.socketFactory.fallback", "false");
         properties.setProperty("mail.smtp.connectiontimeout", "1");
-        new AngusMailTransportLifecycleAdapter().configureAuthenticatedSocks(Session.getInstance(properties), "smtp", physical -> {
+        new AngusMailTransportLifecycleAdapter().configureAuthenticatedSocks(Session.getInstance(properties), "smtp", (physical, control) -> {
             assertThat(physical).isExactlyInstanceOf(Socket.class);
             final Socket memory = mock(Socket.class);
             doAnswer(call -> {
@@ -365,7 +365,7 @@ class AngusAuthenticatedSocksConfigurationTest {
         final Properties properties = new Properties();
         properties.setProperty("mail.smtp.socketFactory.transport.class", NullFactory.class.getName());
         properties.setProperty("mail.smtp.socketFactory.fallback", "true");
-        final AngusSocketFactory creator = new AngusSocketFactory(properties, "mail.smtp", socket -> {
+        final AngusSocketFactory creator = new AngusSocketFactory(properties, "mail.smtp", (socket, control) -> {
             throw new AssertionError("A missing explicit transport must not select a default socket");
         });
         assertThatThrownBy(creator::createSocket).isInstanceOf(IOException.class).hasMessageContaining("did not return a SocketFactory");
@@ -378,7 +378,7 @@ class AngusAuthenticatedSocksConfigurationTest {
         properties.put("mail.smtp.socketFactory", regular);
         properties.setProperty("mail.smtp.socketFactory.fallback", "false");
         final AtomicInteger wrapped = new AtomicInteger();
-        final AngusSocketFactory creator = new AngusSocketFactory(properties, "mail.smtp", socket -> {
+        final AngusSocketFactory creator = new AngusSocketFactory(properties, "mail.smtp", (socket, control) -> {
             wrapped.incrementAndGet();
             return socket;
         });
@@ -395,7 +395,7 @@ class AngusAuthenticatedSocksConfigurationTest {
         final Properties properties = new Properties();
         properties.put("mail.smtp.socketFactory.transport", mock(SocketFactory.class));
         properties.setProperty("mail.smtp.socketFactory.fallback", "true");
-        final AngusSocketFactory creator = new AngusSocketFactory(properties, "mail.smtp", socket -> {
+        final AngusSocketFactory creator = new AngusSocketFactory(properties, "mail.smtp", (socket, control) -> {
             throw new AssertionError("An explicit transport returning no socket must not select a default socket");
         });
         assertThatThrownBy(creator::createSocket).isInstanceOf(IOException.class).hasMessageContaining("returned no socket");

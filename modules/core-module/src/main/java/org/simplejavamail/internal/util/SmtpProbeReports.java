@@ -10,31 +10,49 @@ import java.util.List;
 
 /** Shared report initialization and safe failure descriptions; never copies a provider exception message. */
 public final class SmtpProbeReports {
+    /** The CLI supplies the equivalent option when it renders this built-in diagnostic. */
+    public static final String MISSING_SENDER = "Cannot determine the return mailbox. Use withEnvelopeSender(...) or supply an Email with a sender.";
+
     private SmtpProbeReports() {
     }
 
     public static SmtpConnectionReport.SmtpConnectionReportBuilder begin(final Session session, final boolean authenticate) {
+        return begin(session, authenticate, () -> { });
+    }
+
+    /** Each lookup on a supplied Session can run application code, including the fallback lookup. */
+    public static SmtpConnectionReport.SmtpConnectionReportBuilder begin(final Session session, final boolean authenticate,
+            final Runnable afterLookup) {
         final String protocol = session.getProperty("mail.transport.protocol");
+        afterLookup.run();
         if (protocol == null) {
             return SmtpConnectionReport.builder().host("unknown").port(-1).protocol("unknown")
                     .startedAt(Instant.now()).authenticationRequested(authenticate).warnings(List.of());
         }
-        final String configuredHost = session.getProperty("mail." + protocol + ".host");
-        final String fallbackHost = session.getProperty("mail.host");
-        final Object configuredSsl = session.getProperties().get("mail." + protocol + ".ssl.enable");
-        final Object sslEnabled = configuredSsl == null ? session.getProperty("mail." + protocol + ".ssl.enable") : configuredSsl;
-        final boolean implicitTls = protocol.equals("smtps") || Boolean.TRUE.equals(sslEnabled) || "true".equalsIgnoreCase(sslEnabled instanceof String ? (String) sslEnabled : null);
-        final int defaultPort = protocol.equals("smtp") || protocol.equals("smtps") ? (implicitTls ? 465 : 25) : -1;
-        return SmtpConnectionReport.builder().host(configuredHost != null ? configuredHost : fallbackHost != null ? fallbackHost : "localhost")
-                .port(configuredPort(session, protocol, defaultPort)).protocol(protocol)
+        return SmtpConnectionReport.builder().host(configuredHost(session, protocol, afterLookup))
+                .port(configuredPort(session, protocol, afterLookup)).protocol(protocol)
                 .startedAt(Instant.now()).authenticationRequested(authenticate).warnings(List.of());
     }
 
-    private static int configuredPort(final Session session, final String protocol, final int defaultPort) {
+    /** Resolve the same logical relay for route previews and connection reports. */
+    public static String configuredHost(final Session session, final String protocol, final Runnable afterLookup) {
+        final String host = session.getProperty("mail." + protocol + ".host");
+        afterLookup.run();
+        if (host != null) {
+            return host;
+        }
+        final String fallback = session.getProperties().getProperty("mail.host", "localhost");
+        afterLookup.run();
+        return fallback;
+    }
+
+    /** Use the provider's default port only for protocols with a known default. */
+    public static int configuredPort(final Session session, final String protocol, final Runnable afterLookup) {
+        final Object sslEnabled = setting(session, "mail." + protocol + ".ssl.enable", afterLookup);
+        final boolean implicitTls = protocol.equals("smtps") || Boolean.TRUE.equals(sslEnabled) || "true".equalsIgnoreCase(sslEnabled instanceof String ? (String) sslEnabled : null);
+        final int defaultPort = protocol.equals("smtp") || protocol.equals("smtps") ? (implicitTls ? 465 : 25) : -1;
         final String propertyName = "mail." + protocol + ".port";
-        final Object directValue = session.getProperties().get(propertyName);
-        // Like Angus PropUtil, a direct opaque value masks inherited String defaults.
-        final Object value = directValue == null ? session.getProperty(propertyName) : directValue;
+        final Object value = setting(session, propertyName, afterLookup);
         int port = defaultPort;
         if (value instanceof Integer) {
             port = (Integer) value;
@@ -47,6 +65,18 @@ public final class SmtpProbeReports {
             }
         }
         return port == -1 ? defaultPort : port;
+    }
+
+    /** Like Angus PropUtil, a direct opaque value masks inherited String defaults. */
+    private static Object setting(final Session session, final String name, final Runnable afterLookup) {
+        final Object direct = session.getProperties().get(name);
+        afterLookup.run();
+        if (direct != null) {
+            return direct;
+        }
+        final String inherited = session.getProperty(name);
+        afterLookup.run();
+        return inherited;
     }
 
     public static String describeFailure(final SmtpConnectionPhase phase, final Throwable failure) {

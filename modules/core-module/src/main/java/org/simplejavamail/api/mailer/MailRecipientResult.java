@@ -76,21 +76,6 @@ public final class MailRecipientResult implements Serializable {
 	/** @return The RCPT outcome, derived from the primary reply code rather than human-readable text. */
 	@NotNull
 	public SmtpRecipientStatus getRcptStatus() {
-		if (Boolean.FALSE.equals(rcptAttempted)) {
-			return SmtpRecipientStatus.NOT_ATTEMPTED;
-		}
-		if (rcptResponse != null) {
-			switch (rcptResponse.getReturnCode() / 100) {
-				case 2:
-					return SmtpRecipientStatus.ACCEPTED;
-				case 4:
-					return SmtpRecipientStatus.TEMPORARILY_REJECTED;
-				case 5:
-					return SmtpRecipientStatus.PERMANENTLY_REJECTED;
-				default:
-					return SmtpRecipientStatus.UNKNOWN;
-			}
-		}
-		return SmtpRecipientStatus.UNKNOWN;
+		return SmtpRecipientStatus.fromReply(rcptAttempted, rcptResponse);
 	}
 }

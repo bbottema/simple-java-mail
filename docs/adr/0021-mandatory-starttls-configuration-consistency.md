@@ -34,11 +34,24 @@ Using the diagnostic probe as proof of safety would inspect a different connecti
 
 This is a construction-time consistency guarantee. It does not protect against subsequent mutation of the exposed Session, override caller-owned providers/socket factories, or constitute a new independently verified trust verdict. Those limits are explicit in #735, not inferred exceptions added by this record.
 
-The [custom-factory safeguards](../concurrency/07-angus-transport-abort.md) complements, rather than expands, this TLS
-strategy check. An owned custom factory defaults to no fallback; explicitly configured true/false is preserved. Deliberate fallback can
-abandon that factory's trust or client identity, even though implicit-TLS fallback still uses TLS. It never becomes a STARTTLS plaintext
-retry. A thin SSL decorator closes the connected socket if wrapping fails before handoff, preserving the failure and suppressing close
-errors; Angus still owns TLS negotiation and trust. Public class-factory access respects JPMS exports, with an instance as the alternative.
+The [custom-factory safeguards](../concurrency/07-angus-transport-abort.md) complement this TLS strategy check.
+An owned custom factory defaults to no fallback. Preserve explicit settings. Enabling fallback can
+abandon that factory's trust or client identity, even though implicit TLS still uses TLS. It never
+becomes a plaintext STARTTLS retry. If wrapping fails, close the socket the decorator owns and
+preserve the original failure with any close failure suppressed. Angus still owns TLS negotiation
+and trust. Public class-factory access respects JPMS exports, with an instance as the alternative.
+
+The selected application factory can still throw from its trusted-host check after the handshake.
+On that exceptional path the managed decorator closes the exact TLS wrapper before propagating
+the original failure, retaining a distinct close failure as suppressed. An explicit refusal still
+returns to Angus for its normal rejection cleanup. The rule applies to checks and sends that use
+the decorator. It does not change the application's trust decision.
+
+Keep the same choice for a [dedicated probe](0020-dedicated-smtp-connection-diagnostics.md#remembering-an-interruption-across-routes).
+If the factory interrupts the caller and fails, Angus may already be trying a replacement socket at
+the same relay before it returns control. SJM must honor the stop at its own handoffs. A probe cannot
+change a shared factory or disable fallback to prevent the provider's internal attempt.
+
 Locks are checked again after owned provider initialization so a locked value cannot silently be replaced by a provider safeguard.
 
 ## Implementation evidence

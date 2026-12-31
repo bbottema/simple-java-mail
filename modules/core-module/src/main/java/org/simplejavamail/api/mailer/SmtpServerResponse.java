@@ -11,10 +11,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * SMTP server response captured during a message submission attempt.
+ * SMTP reply from a message submission or a diagnostic check.
  * <p>
  * On a {@link MailSubmissionReceipt}, a final positive response confirms message acceptance for processing, not mailbox delivery.
  * On a {@link MailRecipientResult}, a positive RCPT response accepts only that envelope recipient; DATA can still fail afterwards.
+ *
+ * A {@link SmtpRecipientProbeReport} exposes only the reply codes, without uploading a message.
  *
  * @see MailSubmissionReceipt
  */
@@ -40,7 +42,9 @@ public final class SmtpServerResponse implements Serializable {
 	}
 
 	/**
-	 * @return The raw SMTP reply text, or {@code null} if the transport did not provide it. Treat this as untrusted server text when logging it.
+	 * A submission can include the server's original reply. Take care when logging it because the server can
+	 * repeat private information. Recipient probes keep only the reply codes, such as {@code 550 5.1.1}.
+	 * @return The retained reply text, or {@code null} when only the numeric return code is available.
 	 */
 	@Nullable
 	public String getResponse() {
@@ -58,7 +62,7 @@ public final class SmtpServerResponse implements Serializable {
 	 * Returns an RFC 3463 enhanced status such as {@code 5.1.1}, when it appears at the start of the reply text.
 	 * Malformed, conflicting or primary-code-mismatched statuses remain absent. Every line of a multiline enhanced reply
 	 * must agree, as required by RFC 2034. Unknown but syntactically valid subject/detail values are preserved.
-	 * The complete provider reply remains available through {@link #getResponse()}, even when no enhanced status can be interpreted.
+	 * Use {@link #getResponse()} to inspect the text retained for this reply.
 	 */
 	@NotNull
 	public Optional<EnhancedStatusCode> getEnhancedStatusCode() {

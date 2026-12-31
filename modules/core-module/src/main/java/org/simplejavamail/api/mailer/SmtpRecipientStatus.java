@@ -11,5 +11,24 @@ public enum SmtpRecipientStatus {
 	/** The provider knows RCPT TO was not attempted. */
 	NOT_ATTEMPTED,
 	/** The provider did not expose a conclusive RCPT TO reply. */
-	UNKNOWN
+	UNKNOWN;
+
+	static SmtpRecipientStatus fromReply(final Boolean rcptAttempted, final SmtpServerResponse rcptResponse) {
+		if (Boolean.FALSE.equals(rcptAttempted)) {
+			return SmtpRecipientStatus.NOT_ATTEMPTED;
+		}
+		if (rcptResponse != null) {
+			switch (rcptResponse.getReturnCode() / 100) {
+				case 2:
+					return SmtpRecipientStatus.ACCEPTED;
+				case 4:
+					return SmtpRecipientStatus.TEMPORARILY_REJECTED;
+				case 5:
+					return SmtpRecipientStatus.PERMANENTLY_REJECTED;
+				default:
+					return SmtpRecipientStatus.UNKNOWN;
+			}
+		}
+		return SmtpRecipientStatus.UNKNOWN;
+	}
 }

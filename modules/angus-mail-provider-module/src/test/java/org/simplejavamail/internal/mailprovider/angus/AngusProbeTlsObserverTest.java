@@ -21,9 +21,51 @@ import java.util.Properties;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class AngusProbeTlsObserverTest {
+    @ParameterizedTest
+    @ValueSource(strings = {"certificates", "protocol", "cipher", "failed"})
+    void metadataCannotEraseAnInterruptionOrChangeTheVerifierDecision(final String stage) throws Exception {
+        final var tls = tlsSession(1);
+        final var session = Session.getInstance(new Properties());
+        session.getProperties().put("mail.smtp.ssl.hostnameverifier", (HostnameVerifier) (host, peer) -> false);
+        final var stop = new ProbeInterruption();
+        final var observer = new AngusProbeTlsObserver(session, "smtp", stop);
+        final Certificate[] original = tls.getPeerCertificates();
+        when(tls.getPeerCertificates()).thenAnswer(call -> {
+            if (stage.equals("certificates")) { Thread.currentThread().interrupt(); }
+            return original;
+        });
+        when(tls.getProtocol()).thenAnswer(call -> {
+            Thread.interrupted();
+            if (stage.equals("protocol")) { Thread.currentThread().interrupt(); }
+            return "TLSv1.3";
+        });
+        when(tls.getCipherSuite()).thenAnswer(call -> {
+            Thread.interrupted();
+            if (stage.equals("cipher") || stage.equals("failed")) { Thread.currentThread().interrupt(); }
+            if (stage.equals("failed")) { throw new IllegalStateException("metadata unavailable"); }
+            return "TLS_AES_256_GCM_SHA384";
+        });
+        try {
+            assertThat(verifyHostname(session, tls)).isFalse();
+        } finally {
+            Thread.interrupted();
+        }
+        assertThat(stop.observe()).isTrue();
+        assertThat(stop.stoppedSetup()).as("only optional metadata was skipped").isFalse();
+        if (stage.equals("certificates")) {
+            verify(tls, never()).getProtocol();
+        }
+        if (stage.equals("certificates") || stage.equals("protocol")) {
+            verify(tls, never()).getCipherSuite();
+        }
+        assertThat(observer.getDetails() != null).isEqualTo(stage.equals("cipher"));
+    }
+
     private static final String CERTIFICATE_SUBJECT = "CN=smtp.example.org";
     private static final String TRUNCATION_WARNING = "Only the first 32 certificate identities are shown; additional names were omitted.";
 

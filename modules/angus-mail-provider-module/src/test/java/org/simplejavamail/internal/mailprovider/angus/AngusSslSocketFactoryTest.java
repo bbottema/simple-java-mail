@@ -3,7 +3,9 @@ package org.simplejavamail.internal.mailprovider.angus;
 import org.eclipse.angus.mail.util.MailSSLSocketFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.simplejavamail.api.mailer.SmtpConnectionPhase;
 
 import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.SSLSocket;
@@ -13,11 +15,13 @@ import java.net.InetAddress;
 import java.net.Socket;
 import java.util.Properties;
 import java.util.Queue;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -25,10 +29,86 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class AngusSslSocketFactoryTest {
+    @ParameterizedTest
+    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    void interruptedWrapDisposesOnlyWhatTheProbeOwns(final boolean autoClose, final boolean failed) throws Exception {
+        final var application = mock(SSLSocketFactory.class);
+        final var raw = mock(Socket.class);
+        final var wrapper = mock(SSLSocket.class);
+        final var consumed = InputStream.nullInputStream();
+        final var original = new IOException("factory failed");
+        final var close = new IOException("close failed");
+        doThrow(close).when(raw).close();
+        doThrow(close).when(wrapper).close();
+        when(application.createSocket(raw, consumed, autoClose)).thenAnswer(call -> {
+            Thread.currentThread().interrupt();
+            if (failed) {
+                throw original;
+            }
+            return wrapper;
+        });
+        final var shared = new AngusSslSocketFactory(application, "mail.smtps.socketFactory");
+        try (var stop = new ProbeInterruption()) {
+            final var probe = shared.forProbe(stop);
+            final Throwable failure;
+            try {
+                failure = catchThrowable(() -> probe.createSocket(raw, consumed, autoClose));
+            } finally {
+                Thread.interrupted();
+            }
+            assertThat(stop.observe()).isTrue();
+            if (failed) {
+                assertThat(failure).isSameAs(original);
+            } else {
+                assertThat(failure).isInstanceOf(CancellationException.class);
+            }
+            if (!failed || autoClose) {
+                assertThat(failure.getSuppressed()).containsExactly(close);
+            } else {
+                assertThat(failure.getSuppressed()).isEmpty();
+            }
+            verify(raw, failed && autoClose ? times(1) : never()).close();
+            verify(wrapper, failed ? never() : times(1)).close();
+            ProbeSocketHandoffTest.checkSetupReport(stop, failure, failed ? SmtpConnectionPhase.CONNECT : SmtpConnectionPhase.CLOSE,
+                    !failed || autoClose);
+        }
+    }
+
+    @Test
+    void failedTrustPreservesTheCauseAndClosesThroughTheWrapper() throws Exception {
+        final var application = mock(MailSSLSocketFactory.class);
+        final var raw = mock(Socket.class);
+        final var wrapper = mock(SSLSocket.class);
+        final var primary = new IllegalStateException("callback failure");
+        final var cleanup = new IOException("close failure");
+        when(application.createSocket(raw, "localhost", 465, true)).thenReturn(wrapper);
+        when(application.isServerTrusted("localhost", wrapper)).thenAnswer(call -> {
+            Thread.currentThread().interrupt();
+            throw primary;
+        });
+        doThrow(cleanup).when(wrapper).close();
+        try (var interruption = new ProbeInterruption()) {
+            final var probe = new AngusSslSocketFactory(application, "mail.smtps.socketFactory").forProbe(interruption);
+            probe.createSocket(raw, "localhost", 465, true);
+            try {
+                assertThatThrownBy(() -> probe.isServerTrusted("localhost", wrapper)).isSameAs(primary);
+            } finally {
+                Thread.interrupted();
+            }
+            assertThat(interruption.observe()).isTrue();
+            assertThat(primary.getSuppressed()).containsExactly(cleanup);
+            verify(wrapper).close();
+            verify(raw, never()).close();
+            assertThat(probe.isServerTrusted("localhost", wrapper)).isFalse();
+            ProbeSocketHandoffTest.checkSetupReport(interruption, primary, SmtpConnectionPhase.CONNECT, true);
+        }
+    }
+
     @Test
     void angusCanStillApplyTheOriginalFactorysTrustedHostCheck() throws Exception {
         final MailSSLSocketFactory application = mock(MailSSLSocketFactory.class);

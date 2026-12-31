@@ -56,9 +56,9 @@ final class AngusSocketFactories {
                 || properties.get(prefix + ".socketFactory.transport") != null || properties.getProperty(prefix + ".socketFactory.transport.class") != null;
     }
 
-    static SocketFactory resolveFactory(final String className, final String propertyName) throws IOException {
+    static SocketFactory resolveFactory(final String className, final String propertyName, @Nullable final ProbeInterruption probe) throws IOException {
         try {
-            final SocketFactory resolved = invokeFactory(className);
+            final SocketFactory resolved = invokeFactory(className, probe);
             if (resolved != null) {
                 return resolved;
             }
@@ -76,9 +76,9 @@ final class AngusSocketFactories {
     }
 
     @Nullable
-    static SocketFactory resolveLegacyFactory(final String className, final String propertyName) throws IOException {
+    static SocketFactory resolveLegacyFactory(final String className, final String propertyName, @Nullable final ProbeInterruption probe) throws IOException {
         try {
-            return invokeFactory(className);
+            return invokeFactory(className, probe);
         } catch (InvocationTargetException failure) {
             final Throwable cause = failure.getCause();
             if (cause instanceof IOException) { throw (IOException) cause; }
@@ -91,10 +91,13 @@ final class AngusSocketFactories {
     }
 
     @Nullable
-    private static SocketFactory invokeFactory(final String className) throws ReflectiveOperationException {
-        final Method method = loadFactoryClass(className).getMethod("getDefault");
+    private static SocketFactory invokeFactory(final String className, @Nullable final ProbeInterruption probe) throws ReflectiveOperationException {
+        final Method method = loadFactoryClass(className, probe).getMethod("getDefault");
         if (!Modifier.isStatic(method.getModifiers())) {
             throw new NoSuchMethodException("getDefault() must be public and static");
+        }
+        if (probe != null) {
+            probe.requireActiveSetup();
         }
         return (SocketFactory) method.invoke(null);
     }
@@ -122,7 +125,7 @@ final class AngusSocketFactories {
             return null;
         }
         try {
-            return loadFactoryClass(className);
+            return loadFactoryClass(className, null);
         } catch (ClassNotFoundException | LinkageError | SecurityException unavailable) {
             // Leave a bad class untouched: Angus reports its original failure when connecting, not during offline preparation.
             return null;
@@ -130,14 +133,21 @@ final class AngusSocketFactories {
     }
 
     /** Match Angus's context-loader preference without triggering the application's static initializer. */
-    static Class<?> loadFactoryClass(final String className) throws ClassNotFoundException {
+    static Class<?> loadFactoryClass(final String className, @Nullable final ProbeInterruption probe) throws ClassNotFoundException {
+        if (probe != null) {
+            probe.requireActiveSetup();
+        }
         final ClassLoader contextLoader = Thread.currentThread().getContextClassLoader();
         if (contextLoader != null) {
             try {
-                return Class.forName(className, false, contextLoader);
+                return probe == null ? Class.forName(className, false, contextLoader)
+                        : probe.read(() -> Class.forName(className, false, contextLoader));
             } catch (ClassNotFoundException ignored) {
                 // The provider loader is the same fallback used by SocketFetcher.
             }
+        }
+        if (probe != null) {
+            probe.requireActiveSetup();
         }
         return Class.forName(className, false, AngusSocketFactories.class.getClassLoader());
     }

@@ -38,8 +38,8 @@ public final class SmtpConnectionReport implements Serializable {
     @NotNull private final Instant startedAt;
     @NotNull private final Instant completedAt;
     private final boolean supported;
-    /** Whether setup returned successfully; the dedicated socket is closed before this report is returned. */
     private final boolean connected;
+    private final boolean interrupted;
     private final boolean authenticationRequested;
     private final boolean authenticated;
     private final boolean startTlsAttempted;
@@ -58,7 +58,7 @@ public final class SmtpConnectionReport implements Serializable {
     /** Provider-adapter construction boundary. All supplied collections and display fields are copied. */
     private SmtpConnectionReport(@NotNull final String host, final int port, @NotNull final String protocol,
             @NotNull final Instant startedAt, @NotNull final Instant completedAt, final boolean supported, final boolean connected,
-            final boolean authenticationRequested, final boolean authenticated, final boolean startTlsAttempted,
+            final boolean interrupted, final boolean authenticationRequested, final boolean authenticated, final boolean startTlsAttempted,
             final boolean startTlsCompleted, final boolean tlsActive, @Nullable final String greeting,
             @Nullable final SmtpCapabilities beforeTls, @Nullable final SmtpCapabilities afterTls,
             @Nullable final SmtpTlsDetails tlsDetails, @Nullable final String authenticationMechanism,
@@ -71,6 +71,7 @@ public final class SmtpConnectionReport implements Serializable {
         this.completedAt = requireNonNull(completedAt, "completedAt");
         this.supported = supported;
         this.connected = connected;
+        this.interrupted = interrupted;
         this.authenticationRequested = authenticationRequested;
         this.authenticated = authenticated;
         this.startTlsAttempted = startTlsAttempted;
@@ -97,9 +98,22 @@ public final class SmtpConnectionReport implements Serializable {
         return capabilities;
     }
 
-    /** Whether connection, requested authentication and cleanup completed without a recorded failure. */
+    /**
+     * Was the thread interrupted during the connection check? If the relay refused a login
+     * at the same time, {@link #getFailurePhase()} still identifies the refusal.
+     * <p>
+     * A standalone check includes closing the connection and returning from the destination.
+     * Inside a recipient probe, a stop after successful setup belongs to the
+     * {@link SmtpRecipientProbeReport#isInterrupted() recipient check} alone.
+     */
+    public boolean isInterrupted() {
+        return interrupted;
+    }
+
+    /** Did connection, any requested login and cleanup finish without a failure or interruption? */
     public boolean isSuccessful() {
-        return supported && connected && failurePhase == null && (!authenticationRequested || authenticated);
+        return supported && connected && !interrupted && failurePhase == null && failureDescription == null
+                && (!authenticationRequested || authenticated);
     }
 
     /** The initial SMTP greeting, or {@code null} if unread; never an AUTH response. */
@@ -114,7 +128,7 @@ public final class SmtpConnectionReport implements Serializable {
     /** Mechanism observed in an AUTH command, or {@code null} if unobserved; not simply the first configured or advertised mechanism. */
     @Nullable
     public String getAuthenticationMechanism() { return authenticationMechanism; }
-    /** The first failed step, or {@code null} when none failed; later cleanup failures appear in warnings without erasing earlier facts. */
+    /** The first failed SMTP step. This can be {@code null} if the caller was interrupted after a successful exchange. */
     @Nullable
     public SmtpConnectionPhase getFailurePhase() { return failurePhase; }
     /** A safe, actionable description, or {@code null} when absent; never a provider exception message or authentication reply. */
@@ -140,7 +154,7 @@ public final class SmtpConnectionReport implements Serializable {
                 .append("\nEndpoint: ").append(host).append(':').append(port < 0 ? "not specified" : port).append(" (").append(protocol).append(")")
                 .append("\nGreeting: ").append(greeting == null ? "not observed" : greeting)
                 .append("\nBefore TLS: ").append(getBeforeTls().map(Object::toString).orElse("not available"))
-                .append("\nSTARTTLS: ").append(startTlsCompleted ? "completed" : startTlsAttempted ? "failed" : "not attempted")
+                .append("\nSTARTTLS: ").append(startTlsStatus())
                 .append("\nAfter TLS: ").append(getAfterTls().map(Object::toString).orElse("not available"))
                 .append("\nTLS active during setup: ").append(tlsActive)
                 .append("\nTLS details: ").append(getTlsDetails().map(Object::toString).orElse("not available"))
@@ -151,9 +165,17 @@ public final class SmtpConnectionReport implements Serializable {
         if (failurePhase != null) {
             report.append("\nFailure at ").append(failurePhase).append(": ")
                     .append(failureDescription == null ? "not available" : failureDescription);
+        } else if (failureDescription != null) {
+            report.append("\nProblem: ").append(failureDescription);
         }
         warnings.forEach(warning -> report.append("\nNote: ").append(warning));
         return report.append("\nElapsed: ").append(Duration.between(startedAt, completedAt).toMillis()).append("ms").toString();
+    }
+
+    private String startTlsStatus() {
+        if (startTlsCompleted) { return "completed"; }
+        if (!startTlsAttempted) { return "not attempted"; }
+        return failurePhase == SmtpConnectionPhase.STARTTLS ? "failed" : "not completed";
     }
 
     private Object readResolve() {
@@ -190,12 +212,20 @@ public final class SmtpConnectionReport implements Serializable {
         return completedAt;
     }
 
-    /** Whether the provider supports connection probing. */
+    /**
+     * Can the provider perform the requested check? Some providers can inspect the connection but
+     * cannot check recipients. A draft error can prevent a supported check from opening a connection.
+     * @see #isConnected()
+     */
     public boolean isSupported() {
         return supported;
     }
 
-    /** Whether setup returned successfully; the dedicated socket is closed before this report is returned. */
+    /**
+     * Did the connection setup complete? If the relay later refuses QUIT, this can still be true.
+     * Check {@link #isSuccessful()} for the full result. If closing the socket threw an exception,
+     * the probe may be unable to tell whether the socket was released.
+     */
     public boolean isConnected() {
         return connected;
     }

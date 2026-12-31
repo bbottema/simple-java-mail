@@ -3,6 +3,7 @@ package org.simplejavamail.internal.authenticatedsockssupport.socks5client;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
@@ -28,6 +29,7 @@ import java.net.SocketTimeoutException;
 import java.security.Permission;
 import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -40,6 +42,121 @@ import static org.junit.jupiter.api.Assertions.*;
 @Timeout(15)
 class SocksSocketProviderTest {
     private static final byte[] SUCCESS = {5, 2, 1, 0, 5, 0, 0, 1, 127, 0, 0, 1, 0, 25, '2', '2', '0'};
+
+    enum Signal { STREAM, WRITE, FLUSH, READ_TIMEOUT, FIRST_BYTE, LOGIN_FAILURE, RESTORE_TIMEOUT }
+
+    @ParameterizedTest
+    @EnumSource(Signal.class)
+    void callbackHandoffsKeepTheStopAndCompleteOutstandingReplies(final Signal signal) throws Exception {
+        final var calls = new InterruptedSocket(signal);
+        final var control = new Check();
+        try (var socket = provider(new MutableConfig("127.0.0.1", 1080)).wrap(calls, control)) {
+            final var target = new InetSocketAddress("127.0.0.1", 25);
+            if (signal == Signal.LOGIN_FAILURE) {
+                final var failure = assertThrows(IOException.class, () -> socket.connect(target, 5000));
+                assertSame(calls.readFailure, failure);
+                assertArrayEquals(new Throwable[]{calls.closeFailure}, failure.getSuppressed());
+                assertEquals(2, calls.requests);
+            } else {
+                assertThrows(CancellationException.class, () -> socket.connect(target, 5000));
+                final int requests = signal == Signal.STREAM ? 0 : signal == Signal.RESTORE_TIMEOUT ? 3 : 1;
+                assertEquals(requests, calls.requests);
+                assertEquals(requests == 3 ? 14 : 2 * requests, calls.received);
+            }
+            assertTrue(control.observed);
+            assertFalse(socket.isConnected());
+            assertTrue(socket.isClosed());
+        } finally {
+            Thread.interrupted();
+        }
+        assertEquals(1, calls.closes);
+    }
+
+    private static final class Check implements AuthenticatedSocksSocketProvider.ProbeControl {
+        private boolean observed;
+        private int failedLookups;
+        private int failedCloses;
+        @Override public void reportSocketStatusFailure() { failedLookups++; }
+        @Override public void reportSocketCloseFailure() { failedCloses++; }
+        @Override public boolean observe() {
+            observed |= Thread.currentThread().isInterrupted();
+            return observed;
+        }
+        @Override public void requireActiveSetup() {
+            if (observe()) {
+                throw new CancellationException();
+            }
+        }
+    }
+
+    /** Every later socket callback may clear the flag. Keep the actual request and byte counts independent. */
+    private static final class InterruptedSocket extends Socket {
+        private final Signal signal;
+        private final IOException readFailure = new IOException("login reply failed");
+        private final IOException closeFailure = new IOException("close failed");
+        private int requests;
+        private int received;
+        private int closes;
+
+        private InterruptedSocket(final Signal signal) {
+            this.signal = signal;
+        }
+
+        private void callback(final Signal stage) {
+            Thread.interrupted();
+            if (stage == signal) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        @Override public void connect(final SocketAddress target, final int timeout) { }
+        @Override public int getSoTimeout() { return 0; }
+        @Override public void setSoTimeout(final int timeout) {
+            callback(timeout == 0 ? Signal.RESTORE_TIMEOUT : Signal.READ_TIMEOUT);
+        }
+        @Override public boolean isClosed() {
+            Thread.interrupted();
+            return closes != 0;
+        }
+        @Override public InputStream getInputStream() {
+            Thread.interrupted();
+            return new InputStream() {
+                @Override public int read() throws IOException {
+                    if (signal == Signal.LOGIN_FAILURE && received == 2) {
+                        callback(Signal.LOGIN_FAILURE);
+                        throw readFailure;
+                    }
+                    if (received == 0) {
+                        callback(Signal.FIRST_BYTE);
+                    } else {
+                        Thread.interrupted();
+                    }
+                    return SUCCESS[received++];
+                }
+            };
+        }
+        @Override public OutputStream getOutputStream() {
+            callback(Signal.STREAM);
+            return new OutputStream() {
+                @Override public void write(final int value) { fail("expected complete request"); }
+                @Override public void write(final byte[] bytes, final int offset, final int length) {
+                    requests++;
+                    callback(Signal.WRITE);
+                }
+                @Override public void flush() {
+                    callback(Signal.FLUSH);
+                }
+            };
+        }
+        @Override public void close() throws IOException {
+            Thread.interrupted();
+            closes++;
+            super.close();
+            if (signal == Signal.LOGIN_FAILURE) {
+                throw closeFailure;
+            }
+        }
+    }
 
     @Test
     void rejectsATlsSocketBeforeAnyPlaintextNegotiationOrConnection() throws Exception {
@@ -218,6 +335,135 @@ class SocksSocketProviderTest {
             assertEquals(0, physical.streamAcquisitions);
         } finally {
             System.setSecurityManager(previous);
+        }
+    }
+
+    @Test
+    void aConfirmedEarlierCloseReportsNoFailureAndDischargesDisposal() throws Exception {
+        final var control = new Check();
+        final var physical = new CountingSocket();
+        final var socket = provider(new MutableConfig("127.0.0.1", 1080)).wrap(physical, control);
+        physical.close();
+        socket.close();
+        socket.close();
+        assertTrue(socket.isClosed());
+        assertEquals(1, physical.closes);
+        assertEquals(0, control.failedLookups);
+        assertEquals(0, control.failedCloses);
+    }
+
+    @Test
+    void statusAndCloseFailuresStayWithTheOriginalSetupFailure() throws Exception {
+        final var setup = new IOException("setup failed");
+        final var lookup = new IllegalStateException("status unavailable");
+        final var disposal = new IOException("close failed");
+        final var control = new Check();
+        final var physical = new CountingSocket() {
+            @Override public void connect(final SocketAddress target, final int timeout) throws IOException {
+                Thread.currentThread().interrupt();
+                throw setup;
+            }
+            @Override public boolean isClosed() {
+                if (Thread.interrupted()) { throw lookup; }
+                return super.isClosed();
+            }
+            @Override public void close() throws IOException {
+                super.close();
+                throw disposal;
+            }
+        };
+        try (var socket = provider(new MutableConfig("127.0.0.1", 1080)).wrap(physical, control)) {
+            assertSame(setup, assertThrows(IOException.class, () -> socket.connect(new InetSocketAddress("127.0.0.1", 25))));
+            assertTrue(control.observed);
+            assertArrayEquals(new Throwable[]{lookup}, setup.getSuppressed());
+            assertArrayEquals(new Throwable[]{disposal}, lookup.getSuppressed());
+            assertTrue(socket.isClosed());
+            assertTrue(physical.isClosed());
+            assertEquals(1, control.failedLookups);
+            assertEquals(1, control.failedCloses);
+        } finally {
+            Thread.interrupted();
+            if (!physical.isClosed()) { assertThrows(IOException.class, physical::close); }
+        }
+        assertEquals(1, physical.closes);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"released", "beforeRelease", "afterRelease", "sameFailure"})
+    void aFailedStatusLookupCannotDischargeDisposal(final String outcome) throws Exception {
+        final var lookup = new IllegalStateException("status unavailable");
+        final var disposal = new IOException("close failed");
+        final var control = new Check();
+        final var physical = new Socket() {
+            int calls;
+            boolean released;
+            @Override public boolean isClosed() {
+                Thread.currentThread().interrupt();
+                throw lookup;
+            }
+            @Override public void close() throws IOException {
+                calls++;
+                Thread.interrupted();
+                if (outcome.equals("beforeRelease")) { throw disposal; }
+                if (outcome.equals("sameFailure")) { throw lookup; }
+                released = true;
+                if (outcome.equals("afterRelease")) { throw disposal; }
+            }
+        };
+        final var socket = provider(new MutableConfig("127.0.0.1", 1080)).wrap(physical, control);
+        try {
+            assertSame(lookup, assertThrows(IllegalStateException.class, socket::close));
+            assertTrue(control.observed);
+            assertTrue(socket.isClosed());
+            socket.close();
+            assertEquals(1, physical.calls);
+            assertEquals(outcome.equals("released") || outcome.equals("afterRelease"), physical.released);
+            assertArrayEquals(outcome.endsWith("Release") ? new Throwable[]{disposal} : new Throwable[0], lookup.getSuppressed());
+            assertEquals(1, control.failedLookups);
+            assertEquals(outcome.equals("released") ? 0 : 1, control.failedCloses);
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void concurrentCloseClaimsDisposalBeforeCallingThePhysicalSocket(final boolean alreadyClosed) throws Exception {
+        final var entered = new CountDownLatch(1);
+        final var release = new CountDownLatch(1);
+        final var physical = new CountingSocket() {
+            boolean checking;
+            @Override public boolean isClosed() {
+                if (!checking) { return super.isClosed(); }
+                entered.countDown();
+                try {
+                    assertTrue(release.await(5, TimeUnit.SECONDS));
+                } catch (InterruptedException stopped) {
+                    throw new AssertionError(stopped);
+                }
+                return super.isClosed();
+            }
+        };
+        // Simulate cancellation through the independently tracked socket before facade disposal.
+        final var socket = provider(new MutableConfig("127.0.0.1", 1080)).wrap(physical);
+        if (alreadyClosed) { physical.close(); }
+        physical.checking = true;
+        final var executor = Executors.newSingleThreadExecutor();
+        try {
+            final var disposal = executor.submit(() -> { socket.close(); return null; });
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            assertTrue(socket.isClosed());
+            socket.close();
+            assertEquals(alreadyClosed ? 1 : 0, physical.closes);
+            release.countDown();
+            disposal.get(5, TimeUnit.SECONDS);
+            socket.close();
+            assertTrue(physical.isClosed());
+            assertEquals(1, physical.closes);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
         }
     }
 

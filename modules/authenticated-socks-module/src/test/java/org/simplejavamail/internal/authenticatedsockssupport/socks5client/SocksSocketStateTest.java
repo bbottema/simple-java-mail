@@ -39,7 +39,7 @@ class SocksSocketStateTest {
     }
 
     private static Socket facade(final PhysicalSocket physical) throws IOException {
-        return new SocksSocket(physical, new InetSocketAddress("127.0.0.1", 1080), new ProxyCredentials("user", "password"));
+        return new SocksSocket(physical, new InetSocketAddress("127.0.0.1", 1080), new ProxyCredentials("user", "password"), null);
     }
 
     private static final class PhysicalSocket extends Socket {

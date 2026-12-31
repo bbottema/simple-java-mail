@@ -56,10 +56,10 @@ class AngusResolvedSocksEndpointTest {
         final Properties properties = properties("::1", 1082);
         final AngusSocketFactory factory = resolved(properties);
         final Properties probe = (Properties) properties.clone();
-        assertThat(proxyAddress(factory.rebind(probe))).isEqualTo(new InetSocketAddress(InetAddress.getByName("::1"), 1082));
+        assertThat(proxyAddress(factory.rebind(probe, new ProbeInterruption()))).isEqualTo(new InetSocketAddress(InetAddress.getByName("::1"), 1082));
         probe.setProperty("mail.smtp.socks.host", "127.0.0.1:bad:port");
         probe.put("mail.smtp.socks.port", 1083);
-        assertThat(proxyAddress(factory.rebind(probe))).isEqualTo(new InetSocketAddress("127.0.0.1", 1083));
+        assertThat(proxyAddress(factory.rebind(probe, new ProbeInterruption()))).isEqualTo(new InetSocketAddress("127.0.0.1", 1083));
         assertThat(properties.getProperty("mail.smtp.socks.host")).isEqualTo("::1");
     }
 
