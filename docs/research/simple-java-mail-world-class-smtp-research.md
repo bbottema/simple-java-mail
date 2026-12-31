@@ -1,6 +1,6 @@
 # The world-class SMTP framework
 
-**Comparison research · 25 December 2026**
+**Comparison research · 27 December 2026**
 
 **Simple Java Mail 10.0.0 across eight language ecosystems**
 
@@ -32,7 +32,7 @@ I chose the checks and data points to make the comparison as fair as possible. I
 
 | Stack | Version | SMTP | Messages | Pooling | Dispatch | Recovery | Diagnostics | Integrations | Relay tools | Network | TLS |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Simple Java Mail (Java) | 10.0.0 | 3/4 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 2/3 | 3/3 | 2/3 |
+| Simple Java Mail (Java) | 10.0.0 | 3/4 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 2/3 |
 | MailKit + MimeKit (C# / .NET) | 5.0.0 | 4/4 | 3/3 | 1/3 | 0/3 | 1/3 ? | 3/3 | 1/3 | 2/3 | 3/3 | 2/3 |
 | Nodemailer (JavaScript / Node.js) | 10.6.4 | 3/4 | 2/3 | 3/3 | 1/3 | 1/3 ? | 2/3 ? | 1/3 | 1/3 | 3/3 | 2/3 |
 | Symfony Mailer (PHP) | 8.2.0 | 1/4 | 3/3 | 2/3 | 2/3 | 1/3 | 2/3 ? | 3/3 | 2/3 | 0/3 | 2/3 |
@@ -62,7 +62,7 @@ Each chart compares Simple Java Mail with one other stack. Rings mark one, two a
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery ?"], diagnostics["Diagnostics"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,2,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
   curve peer["MailKit + MimeKit (C# / .NET)"]{3,3,1,0,1,3,1,2,3,2}
   min 0
   max 3
@@ -77,7 +77,7 @@ Open checks for MailKit + MimeKit in Recovery (1).
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery ?"], diagnostics["Diagnostics ?"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,2,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
   curve peer["Nodemailer (JavaScript / Node.js)"]{2.25,2,3,1,1,2,1,1,3,2}
   min 0
   max 3
@@ -92,7 +92,7 @@ Open checks for Nodemailer in Recovery (1), Diagnostics (1).
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery"], diagnostics["Diagnostics ?"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,2,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
   curve peer["Symfony Mailer (PHP)"]{0.75,3,2,2,1,2,3,2,0,2}
   min 0
   max 3
@@ -107,7 +107,7 @@ Open checks for Symfony Mailer in Diagnostics (1).
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery ?"], diagnostics["Diagnostics ?"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,2,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
   curve peer["PHPMailer (PHP)"]{1.5,2,1,0,2,2,1,3,1,2}
   min 0
   max 3
@@ -122,7 +122,7 @@ Open checks for PHPMailer in Recovery (1), Diagnostics (1).
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,2,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
   curve peer["email + smtplib (Python)"]{1.5,1,1,0,1,2,1,3,0,1}
   min 0
   max 3
@@ -135,7 +135,7 @@ radar-beta
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery ?"], diagnostics["Diagnostics ?"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,2,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
   curve peer["Mail + Rails Action Mailer (Ruby)"]{1.5,1,1,2,0,2,3,3,0,2}
   min 0
   max 3
@@ -150,7 +150,7 @@ Open checks for Mail + Rails Action Mailer in Recovery (1), Diagnostics (1).
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,2,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
   curve peer["Lettre (Rust)"]{0.75,2,1,0,1,2,1,3,1,2}
   min 0
   max 3
@@ -163,7 +163,7 @@ radar-beta
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery"], diagnostics["Diagnostics ?"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,2,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
   curve peer["go-mail (Go)"]{1.5,2,1,0,0,2,1,3,1,2}
   min 0
   max 3
@@ -178,7 +178,7 @@ Open checks for go-mail in Diagnostics (1).
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,2,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
   curve peer["Eclipse Vert.x Mail Client (Java)"]{0.75,2,2,0,1,1,2,0,2,2}
   min 0
   max 3
@@ -191,7 +191,7 @@ radar-beta
 ```mermaid
 radar-beta
   axis protocol["SMTP ?"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery"], diagnostics["Diagnostics ?"], integration["Integrations"], relay["Relay tools"], network["Network ?"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,2,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
   curve peer["Chilkat MailMan (Java)"]{1.5,3,1,0,1,2,0,3,2,2}
   min 0
   max 3
@@ -206,7 +206,7 @@ Open checks for Chilkat MailMan in SMTP (1), Diagnostics (1), Network (1).
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,2,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
   curve peer["Jakarta Mail / Angus"]{2.25,1,1,0,1,2,2,2,2,2}
   min 0
   max 3
@@ -219,7 +219,7 @@ radar-beta
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,2,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
   curve peer["Spring Mail"]{1.5,1,2,2,2,2,3,2,2,2}
   min 0
   max 3
@@ -232,7 +232,7 @@ radar-beta
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,2,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
   curve peer["Commons Email"]{1.5,1,0,0,1,2,2,2,2,1}
   min 0
   max 3
@@ -420,13 +420,13 @@ SJM already reused connections and limited the size of the live pool. Explicit r
 
 ### Message integrity and operations
 
-SJM can rehearse a message before SMTP, carry exact EML through the normal sending infrastructure, and apply DKIM, S/MIME or OpenPGP through optional modules. Its sending limits and per-stage observations help an application explain queue and relay delays. MimeKit also supplies substantial cryptographic APIs. For integration work, examine where the final bytes are fixed and which component signs or encrypts them.
+SJM can [preview delivery addresses](https://www.simplejavamail.org/debugging.html#section-preview-envelope) across routes without reading attachments. It can rehearse a message, submit exact EML and apply DKIM, S/MIME or OpenPGP. MimeKit also supplies substantial cryptographic APIs. Check where each integration fixes the final bytes and which component protects them.
 
 [SJM rehearsal evidence](https://github.com/bbottema/simple-java-mail/blob/f3aa13691fa3d869de7328a05027fc1635506477/modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/MailerRehearsalTest.java) · [Exact message inspection](https://github.com/bbottema/simple-java-mail/blob/f3aa13691fa3d869de7328a05027fc1635506477/modules/simple-java-mail/src/test/java/org/simplejavamail/email/internal/ExactEmailProtectionInspectionTest.java) · [MimeKit S/MIME](https://mimekit.net/docs/html/T_MimeKit_Cryptography_ApplicationPkcs7Mime.htm)
 
 ### Where relay operators have a different choice
 
-The expanded checks give Chilkat 3/3 on relay tools and SJM 2/3. Both can inspect the relay and issue a custom command, although SJM uses a separately opened Angus transport for the latter. Chilkat’s VerifyRecips also runs and resets a recipient envelope before any content is uploaded. Python’s smtplib, Ruby’s net-smtp and PHPMailer expose named operations for the same task. This checks what the contacted relay will accept at RCPT. Final delivery can still fail.
+The [recipient probe](https://www.simplejavamail.org/debugging.html#section-probe-recipients) raises SJM’s Relay tools score from 2/3 to 3/3, level with Chilkat. On loopback, SJM recorded a login, one accepted and one refused recipient, then reset before upload. Chilkat’s `VerifyRecips` checks the same stage. Python, Ruby and PHPMailer expose named operations. SJM uses Angus for custom commands. Only an actual submission can establish content acceptance.
 
 Both Java clients earn 2/3 on TLS for different reasons. SJM’s managed TLS verifies the chain and hostname by default. Chilkat 11.8.0 requires both checks to be enabled, and supplies a rotating public-key pin set that would require custom TLS code with SJM. Both can require encryption. SJM’s ordinary SMTP strategy can continue in plaintext if STARTTLS is absent. These are configuration differences even when the totals match.
 
@@ -454,6 +454,7 @@ Both SMTP scores rise with envelope PIPELINING. SJM already offered client-speci
 | Recovery | 1/3 | 3/3 |
 | Diagnostics | 2/3 | 3/3 |
 | Integrations | 2/3 | 3/3 |
+| Relay tools | 2/3 | 3/3 |
 
 ### Eclipse Angus
 
@@ -516,7 +517,7 @@ Both SMTP scores rise with envelope PIPELINING. SJM already offered client-speci
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
-| Check SMTP credentials without submitting a message | Provided | `probeConnection(true)` reports greeting, TLS and authentication on a dedicated connection. | [SJM connection probe](https://www.simplejavamail.org/debugging.html#section-smtp-capabilities) |
+| Check SMTP credentials without submitting a message | Provided | `probe().withAuthentication().connection()` reports greeting, TLS and authentication on a dedicated connection. | [SJM connection probe](https://www.simplejavamail.org/debugging.html#section-smtp-capabilities) |
 | Inspect an SMTP protocol trace | Provided | Enable the session debug output when investigating a protocol exchange. | [Jakarta Mail / Angus](https://www.simplejavamail.org/debugging.html#section-debug-logging) |
 | Observe upload byte counts while a send is running | Provided | The progress observer exposes uploaded MIME bytes when the managed provider observes the transfer. | [SJM progress observer + managed Angus](https://www.simplejavamail.org/analyzing-send-results.html#section-live-progress) |
 
@@ -528,12 +529,12 @@ Both SMTP scores rise with envelope PIPELINING. SJM already offered client-speci
 | Use a mail service wired by a first-party framework integration | Provided | Bind application properties and inject the configured Mailer into a Spring bean. | [SJM Spring Boot starter](https://www.simplejavamail.org/spring.html#section-spring-beans) |
 | Hand a send to a durable queue through a first-party integration | Provided | The worker sends a job your application has claimed from durable storage. It returns the SMTP receipt on success and preserves any available receipt on failure. The Spring endpoint passes that result to the flow. Your application controls storage, acknowledgements and redelivery. | [SJM Integration Toolbox](https://www.simplejavamail.org/integration-toolbox.html#section-send-claimed-job) · [Spring reply and error paths](https://www.simplejavamail.org/integration-toolbox.html#section-spring-messaging) · [Runnable outbox](https://www.simplejavamail.org/patterns/transaction-outbox.html#follow-one-job) |
 
-### Working directly with a relay · 2/3
+### Working directly with a relay · 3/3
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
 | Read which extensions the connected relay advertises | Provided | Inspect the EHLO capabilities on a fresh connection, including the snapshot after STARTTLS when available. | [SJM connection probe](https://www.simplejavamail.org/debugging.html#section-smtp-capabilities) |
-| Try envelope recipients and stop before sending content | Handled elsewhere | The probe inspects the connection. For an envelope-only check the application must manage MAIL, RCPT and RSET through the provider. | [SJM probe and Angus provider](https://www.simplejavamail.org/debugging.html#section-smtp-capabilities) |
+| Try envelope recipients and stop before sending content | Provided | `probe().recipients(email)` tries MAIL and RCPT without uploading content. It resets a usable transaction and keeps replies already received. Use `allRoutes()` to compare relays. | [SJM recipient probe](https://www.simplejavamail.org/debugging.html#section-probe-recipients) |
 | Issue a custom SMTP command and read its reply | Provided | Open a separate Angus transport from the Mailer’s Session. Its simpleCommand and getLastServerResponse expose the exchange. This is a provider API outside the managed send. | [Mailer Session + Angus SMTPTransport](https://github.com/bbottema/simple-java-mail/blob/99f8ac77e3a3062145448d19f526851bca13eaa4/modules/core-module/src/main/java/org/simplejavamail/api/mailer/Mailer.java#L55-L62) · [Angus SMTP command API](https://github.com/eclipse-ee4j/angus-mail/blob/e86c28147862a02e461062528dedb0a3fa64a48a/providers/smtp/src/main/java/org/eclipse/angus/mail/smtp/SMTPTransport.java#L3322-L3340) |
 
 ### Network routes and proxy authentication · 3/3
@@ -1707,13 +1708,15 @@ MailMan’s documented tools include SPKI pin sets (`TlsPinSet`), explicit SNI, 
 
 ### The application needs a send result it can act on
 
-SJM supplies recipient outcomes, explicit uncertainty and retry guidance, plus progress, cancellation, deadlines and optional OpenTelemetry. Its exact EML path preserves the supplied bytes with a separate envelope. It also supplies envelope DSN, connection reuse, sending limits, connection failover and a probe with available TLS metadata.
+SJM supplies recipient outcomes, explicit uncertainty and retry guidance, plus progress, cancellation, deadlines and optional OpenTelemetry. Its exact EML path preserves the supplied bytes with a separate envelope. It also supplies envelope DSN, connection reuse, sending limits and connection failover.
+
+A [delivery preview](https://www.simplejavamail.org/debugging.html#section-preview-envelope) resolves each route’s addresses locally. A [recipient probe](https://www.simplejavamail.org/debugging.html#section-probe-recipients) asks the relay about those addresses without uploading content. Only the latter earns the recipient check under Relay tools. Neither establishes delivery.
 
 Angus supplies HTTP CONNECT through `mail.smtp.proxy.*`. For authenticated SOCKS5, the optional SJM module now connects directly through the proxy. The old setup ran a local bridge. The new one keeps credentials on the Mailer and leaves TLS to Angus. Applications no longer have to allocate a listening port for each bridge.
 
 [SJM 9 bridge](https://github.com/bbottema/simple-java-mail/blob/9.3.11/modules/core-module/src/main/java/org/simplejavamail/api/mailer/MailerGenericBuilder.java#L172-L199) · [Direct SOCKS configuration](https://www.simplejavamail.org/configuration.html#section-proxy-bridge-ports) · [Angus transport and TLS factories](https://github.com/eclipse-ee4j/angus-mail/pull/228)
 
-[SJM development revision](https://github.com/bbottema/simple-java-mail/commit/99f8ac77e3a3062145448d19f526851bca13eaa4) · [Send results](https://www.simplejavamail.org/analyzing-send-results.html) · [Exact EML](https://www.simplejavamail.org/email-conversion.html#section-exact-eml) · [Execution and limits](https://www.simplejavamail.org/sending-and-execution.html) · [Failover](https://www.simplejavamail.org/smtp-connection-failover.html#section-policy) · [SMTP probe](https://www.simplejavamail.org/debugging.html#section-smtp-capabilities) · [Telemetry](https://www.simplejavamail.org/opentelemetry.html) · [Angus proxy properties](https://eclipse-ee4j.github.io/angus-mail/docs/api/org.eclipse.angus.mail/org/eclipse/angus/mail/smtp/package-summary.html#mail.smtp.proxy.host)
+[Send results](https://www.simplejavamail.org/analyzing-send-results.html) · [Exact EML](https://www.simplejavamail.org/email-conversion.html#section-exact-eml) · [Execution and limits](https://www.simplejavamail.org/sending-and-execution.html) · [Failover](https://www.simplejavamail.org/smtp-connection-failover.html#section-policy) · [Connection probe](https://www.simplejavamail.org/debugging.html#section-smtp-capabilities) · [Recipient probe contract](https://github.com/bbottema/simple-java-mail/issues/1002) · [Telemetry](https://www.simplejavamail.org/opentelemetry.html) · [Angus proxy properties](https://eclipse-ee4j.github.io/angus-mail/docs/api/org.eclipse.angus.mail/org/eclipse/angus/mail/smtp/package-summary.html#mail.smtp.proxy.host)
 
 ## What the Chilkat loopback showed
 
