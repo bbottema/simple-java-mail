@@ -83,6 +83,13 @@ import static org.simplejavamail.internal.util.Preconditions.checkNonEmptyArgume
 @SuppressWarnings("SameParameterValue")
 public class Email implements Serializable {
 
+    /**
+     * Coordinates generated IDs with their inspection facts and serialized snapshots.
+     * @hidden
+     */
+    @ApiStatus.Internal
+    protected transient Object identityLock = new Object();
+
     private EmailSourceData sourceData = EmailInspection.empty();
     private List<EmailProblem> problems = Collections.emptyList();
     private volatile org.simplejavamail.api.email.EmailInspection selectionInspection;
@@ -481,8 +488,65 @@ public class Email implements Serializable {
 	 */
 	private void writeObject(@NotNull final ObjectOutputStream outputStream)
 			throws IOException {
-		outputStream.defaultWriteObject();
+		writeMessageState(outputStream);
 		outputStream.writeObject(snapshotForwardedMessage());
+	}
+
+	private void writeMessageState(final ObjectOutputStream outputStream) throws IOException {
+		final ObjectOutputStream.PutField fields = outputStream.putFields();
+		fields.put("ignoreDefaults", ignoreDefaults);
+		fields.put("ignoreOverrides", ignoreOverrides);
+		fields.put("serializationFormatVersion", serializationFormatVersion);
+		fields.put("tlsRequiredForOnwardDelivery", tlsRequiredForOnwardDelivery);
+		fields.put("attachments", attachments);
+		fields.put("bounceToRecipient", bounceToRecipient);
+		fields.put("calendarMethod", calendarMethod);
+		fields.put("calendarTextContentTransferEncoding", calendarTextContentTransferEncoding);
+		fields.put("capturedReceiptGroups", capturedReceiptGroups);
+		fields.put("confidentialHeaderNames", confidentialHeaderNames);
+		fields.put("contentTransferEncoding", contentTransferEncoding);
+		fields.put("deliveryStatusNotification", deliveryStatusNotification);
+		fields.put("deliveryStatusReport", deliveryStatusReport);
+		fields.put("dispositionNotificationTo", dispositionNotificationTo);
+		fields.put("dispositionNotificationToRecipients", dispositionNotificationToRecipients);
+		fields.put("dkimConfig", dkimConfig);
+		fields.put("embeddedImages", embeddedImages);
+		fields.put("explicitHeaderNames", explicitHeaderNames);
+		fields.put("fromRecipient", fromRecipient);
+		fields.put("headers", headers);
+		fields.put("htmlTextContentTransferEncoding", htmlTextContentTransferEncoding);
+		fields.put("openPgpEncryptionConfig", openPgpEncryptionConfig);
+		fields.put("openPgpSigningConfig", openPgpSigningConfig);
+		fields.put("overrideReceivers", overrideReceivers);
+		fields.put("plainTextContentTransferEncoding", plainTextContentTransferEncoding);
+		fields.put("problems", problems);
+		fields.put("propertiesNotToApplyDefaultValueFor", propertiesNotToApplyDefaultValueFor);
+		fields.put("propertiesNotToApplyOverrideValueFor", propertiesNotToApplyOverrideValueFor);
+		fields.put("recipients", recipients);
+		fields.put("replyToRecipients", replyToRecipients);
+		fields.put("returnReceiptTo", returnReceiptTo);
+		fields.put("returnReceiptToRecipients", returnReceiptToRecipients);
+		fields.put("sendingToAcceptedRecipients", sendingToAcceptedRecipients);
+		fields.put("sentDate", sentDate);
+		fields.put("smimeEncryptionConfig", smimeEncryptionConfig);
+		fields.put("smimeSigningConfig", smimeSigningConfig);
+		fields.put("sourceData", sourceData);
+		fields.put("subject", subject);
+		fields.put("text", text);
+		fields.put("textCalendar", textCalendar);
+		fields.put("textHTML", textHTML);
+		fields.put("useDispositionNotificationTo", useDispositionNotificationTo);
+		fields.put("useReturnReceiptTo", useReturnReceiptTo);
+		final String capturedId;
+		final org.simplejavamail.api.email.EmailInspection capturedInspection;
+		synchronized (identityLock) {
+			capturedId = id;
+			capturedInspection = selectionInspection;
+		}
+		fields.put("id", capturedId);
+		fields.put("selectionInspection", capturedInspection);
+		// Graph traversal can read borrowed content or invoke application serialization callbacks.
+		outputStream.writeFields();
 	}
 
 	/**
@@ -490,6 +554,7 @@ public class Email implements Serializable {
 	 */
 	private void readObject(@NotNull final ObjectInputStream inputStream)
 			throws IOException, ClassNotFoundException {
+		identityLock = new Object();
 		inputStream.defaultReadObject();
 		detachMessageMetadata();
 		restorePropertySelectors();

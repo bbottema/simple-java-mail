@@ -143,7 +143,7 @@ conservative fallback applies without adding persistent provenance or changing t
 
 There will be **no caller-supplied resource identity API**. Do not add a deduplication key, callback or extension SPI for this purpose.
 
-Copying or completing a draft while another send assigns its Message-ID must capture the identity with its inspection. A later write to the original cannot supply a different identity or inspection to that snapshot. Restore a recipient field's history only if its selected occurrences still survive the final locks.
+Copying, completing or serializing a draft while another send assigns its Message-ID must capture the identity with its inspection. Either complete pair can win. Capture the two together before handing content to code that can block or call back into the application. A later write to the original cannot supply a different identity or inspection to that snapshot. Restore a recipient field's history only if its selected occurrences still survive the final locks.
 
 ### Preserve suppression and sending boundaries
 

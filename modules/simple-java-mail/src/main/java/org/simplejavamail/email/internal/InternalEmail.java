@@ -40,7 +40,6 @@ public class InternalEmail extends Email {
 
     @Nullable
     private InternalEmail userProvidedEmail;
-    private transient Object identityLock = new Object();
     private boolean defaultsAndOverridesApplied;
     private SubmissionRestrictions submissionRestrictions = SubmissionRestrictions.none();
     // Older serialized Emails stored these separately. Only readObject reads them.
@@ -220,7 +219,6 @@ public class InternalEmail extends Email {
      */
     private void readObject(final ObjectInputStream input) throws IOException, ClassNotFoundException {
         input.defaultReadObject();
-        identityLock = new Object();
         if (submissionRestrictions == null) {
             submissionRestrictions = SubmissionRestrictions.fromLegacyFields(deliveryStatusNotificationRequired,
                     envelopeOnlyBcc == null ? Set.of() : envelopeOnlyBcc);
