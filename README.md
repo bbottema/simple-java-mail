@@ -296,9 +296,22 @@ For bursty background work, `AsyncExecutionConfig.builder().withQueueCapacity(10
 
 For an obsolete notification, retain its `MailSend` and call `requestCancellation()`. A total budget is opt-in with `withMailSendTimeout(Duration.ofSeconds(30))`. Neither a request nor a timeout proves non-acceptance: inspect the eventual completion and any receipt. See [deadlines and cancellation](https://www.simplejavamail.org/sending-and-execution.html#section-send-deadlines).
 
-Before sending, `mailer.sync().testConnection()` checks the SMTP path. For a structured explanation, `mailer.sync().probeConnection()` returns separate pre-/post-TLS capabilities, TLS metadata where available, and safe failure details from a fresh dedicated connection. It does not authenticate by default; `probeConnection(true)` explicitly tests configured credentials, and `mailer.async().probeConnection(...)` runs in the background. Neither sends an email. See [SMTP capability diagnostics](https://www.simplejavamail.org/debugging.html#section-smtp-capabilities) and the loopback-only [probe demo](modules/simple-java-mail/src/test/java/demo/SmtpConnectionProbeDemoApp.java).
+Who will receive an invoice? `email.getRecipients()` shows the draft. [Preview delivery addresses](https://www.simplejavamail.org/debugging.html#section-preview-envelope) to include hidden archive copies or a staging redirect before reading attachments. `previewDeliveryEnvelope` returns the common instructions when all configured routes agree. Use `previewDeliveryRoutes` to inspect differences.
 
-The CLI exposes the same report through `sjm probe`, optionally with `--authenticate`, for both one-shot and daemon execution. Failed and unsupported reports remain on stdout with exit code 3; successful probes return 0. See the [CLI probe examples](https://www.simplejavamail.org/cli.html#section-probe).
+```java
+SmtpDeliveryEnvelope delivery = mailer.previewDeliveryEnvelope(invoice);
+int recipientCount = delivery.getRecipients().size();
+
+// Only use approved samples here. The relay sees the sender and delivery addresses.
+SmtpRecipientProbeReport check = mailer.sync().probe()
+        .withAuthentication().recipients(onboardingEmail);
+```
+
+A [recipient probe](https://www.simplejavamail.org/debugging.html#section-probe-recipients) reports each reply and resets before upload. A relay can still refuse the actual submission. For a simple connection check, call `mailer.sync().testConnection()`. To inspect the greeting, capabilities and TLS, use `mailer.sync().probe().connection()`. Both probe types support `async()`, optional authentication and explicit `allRoutes()`.
+
+If a relay refuses a login as the worker stops, you can see both facts. Check `isInterrupted()` on the connection or recipient report alongside the failure and any replies. With `allRoutes()`, check the overall report too. The worker can stop after the last relay has finished. Try the [loopback demo](modules/simple-java-mail/src/test/java/demo/SmtpConnectionProbeDemoApp.java).
+
+Use [`sjm probe` or `sjm probe-recipients`](https://www.simplejavamail.org/cli.html#section-probe) from the CLI, including in daemon mode. A successful report returns exit code 0. Failed and unsupported reports stay on stdout and return 3.
 
 To match a later delivery-status notification to a particular send, retain `receipt.getEnvelopeId()`. The bundled Angus adapter generates a fresh UUID on each DSN-capable send; otherwise the value is `null` and sending continues normally. Use `SmtpDeliveryOptions.Builder.fixingEnvelopeId("order-42-attempt-1")` to supply a fixed value instead; that explicit request fails before submission if DSN is unsupported. ENVID is separate from Message-ID and leaves MIME bytes unchanged. Your application fetches later notifications; Simple Java Mail interprets their delivery reports when you convert them to Email. See the [ENVID usage and sample report](https://www.simplejavamail.org/features.html#section-dsn-envelope-id).
 

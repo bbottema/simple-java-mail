@@ -80,6 +80,9 @@ Full Simple Java Mail release history. The [README](https://github.com/bbottema/
 - [#714](https://github.com/bbottema/simple-java-mail/issues/714): added automatic, independently backing-off `SimpleJavaMailConfig`, `SimpleJavaMail`, and `Mailer` beans for Spring Boot 2.7 and 3.x, plus a dependency-only `simple-java-mail-spring-boot-starter` and a permanent compatibility matrix.
 ### Enhancements
 
+- [#1001](https://github.com/bbottema/simple-java-mail/issues/1001) adds `previewDeliveryEnvelope(email)` and `previewDeliveryRoutes(email)`. Check recipient counts, redirects and mandatory copies before reading attachments. Explicit address groups contribute one entry per mailbox throughout preparation and delivery accounting.
+- [#1002](https://github.com/bbottema/simple-java-mail/issues/1002) adds `mailer.sync().probe().recipients(...)`, its asynchronous counterpart and `sjm probe-recipients`. Inspect sender and recipient replies without uploading content. Use `allRoutes()` to compare configured relays or `probe().connection()` for connection details alone. Both individual reports expose `isInterrupted()` alongside any failure and replies received.
+
 - DKIM module discovery and RSA signing defer construction of the private Bouncy Castle provider until Ed25519 key parsing. Bouncy Castle remains a required dependency; provider initialization failures now surface on the first Ed25519 use.
 
 - [#977](https://github.com/bbottema/simple-java-mail/issues/977): added factory-scoped S/MIME key-cache capacity through `simplejavamail.smime.cache.capacity`. The default `-1` retains entries without a count limit, `0` disables completed-entry retention, and positive values apply least-recently-used capacity. Mailers and converters from one factory share reuse; separate factories remain independent. Evicted keys reload when needed without interrupting operations already using them.
@@ -143,6 +146,10 @@ Full Simple Java Mail release history. The [README](https://github.com/bbottema/
 - [#716](https://github.com/bbottema/simple-java-mail/issues/716): added focused Java 11 `Path` and `Instant` conveniences for configuration files, message bodies, EML and Outlook imports, exact EML, cryptographic material, and sent dates, while retaining the existing `File`, `InputStream`, and `Date` APIs.
 
 ### Other corrections
+
+- Run [connection tests and probes](https://www.simplejavamail.org/debugging.html#section-connection-test) before borrowing a pooled connection or after returning it. The Mailer now rejects a check on the borrowing thread with `IllegalStateException` so it cannot wait for its own connection.
+- [Serializing an Email](https://www.simplejavamail.org/email-conversion.html#section-serializing-emails) while a send assigns its Message-ID now keeps the saved ID and its inspection consistent. Existing serialized Emails remain readable.
+- [Pooled SMTP connections](https://www.simplejavamail.org/sending-and-execution.html#section-reusing-connections) now get a fresh idle interval on each healthy return. In 9.3.x, a long send could use up the idle interval before returning the connection. The separate creation-age limit still applies. Available connections can expire even at core size, and the pool tries to replace them in the background.
 
 - [#989](https://github.com/bbottema/simple-java-mail/issues/989) keeps shutdown and result notification working when an SMTP provider throws an undeclared checked exception during submission. The send reports `SUBMISSION` without inventing a receipt. The connection is discarded. A failure during final cleanup of a shared connection reports `CLEANUP` and leaves earlier email results intact.
 
