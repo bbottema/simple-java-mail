@@ -24,7 +24,7 @@ jobs:
   specification:
     name: ${{ matrix.check }}
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -59,7 +59,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       REPLAY_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -67,24 +67,30 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: maven
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Read the registered replay suites
         id: selection
         shell: pwsh
         run: |
-          $tests = ./tools/mail-execution/check-replays.ps1 -ListTests
+          $replays = ./tools/mail-execution/check-replays.ps1 -ListTests -IncludeCli
+          $boundaries = python -B tools/mail-execution/wait_contracts.py --list-tests --include-cli
+          if ($LASTEXITCODE -ne 0 -or !$boundaries -or !$replays) { throw 'Incomplete test selection' }
+          $tests = "$replays,$boundaries,ModuleLoaderTest"
           "tests=$tests" >> $env:GITHUB_OUTPUT
       - name: Replay the reviewed fixtures with the current reactor
         run: >-
-          mvn -B -ntp -pl modules/simple-java-mail -am test
-          -Dtest=${{ steps.selection.outputs.tests }},BatchTransportExecutorShutdownTest,PoolCallbackCloseTest,SimpleBatchTransportSetupCleanupTest,MailSendProgressDispatcherTest,MailSendProgressSmtpTest,LifecycleDelegatingTransportImplTest,PinnedConnectionAbortTest,AcquiredConnectionObservationTest,OAuth2AccessTokenProviderTest,FailoverProviderContractTest,RetryProviderBoundaryContractTest,MailTransportAdapterResolverTest,PoolAllowanceProgressTest,RetainedPoolProgressTest,BatchTransportSelectionTest,MailSendRateLimiterTest,RetiredRouteMembershipTest,PoolCapacityWatchTest,RetainedRoutePolicyTest,PooledRateOrderTest,PoolWaitDeadlineTest,ZeroWaitPoolContractTest,ClaimObservationOwnershipTest,PoolRateTimingTest,MailSendTelemetryDiagnosticsTest,CapacityDispatchTest,DispatchProgressTest,CapacityListenerModelTest,ListenerProgressTest,MixedListenerProgressTest,PublishedPoolRoomTest
+          mvn -B -ntp -pl modules/cli-module -am -Pparallel-cli-tests verify
+          -Dtest=${{ steps.selection.outputs.tests }}
           -Dexecution.replayRun="$REPLAY_RUN"
-          -Dsurefire.failIfNoSpecifiedTests=false -Dlicense.skip=true
+          -Dsurefire.failIfNoSpecifiedTests=false -Dlicense.skip=true -Dconfiguration.contract.skip=true
       - name: Require each scenario to pass exactly once
         shell: pwsh
-        run: ./tools/mail-execution/check-replays.ps1 -RunId $env:REPLAY_RUN
+        run: ./tools/mail-execution/check-replays.ps1 -IncludeCli -RunId $env:REPLAY_RUN
       - name: Check the waits against the sources and actual replay dependencies
         run: >-
-          python3 tools/mail-execution/wait_contracts.py
+          python3 tools/mail-execution/wait_contracts.py --include-cli
           --report modules/simple-java-mail/target/surefire-reports/TEST-org.simplejavamail.mailer.internal.ExecutionDependenciesTest.xml
           --run-id "$REPLAY_RUN"
       - uses: actions/upload-artifact@v4
@@ -94,4 +100,5 @@ jobs:
           path: |
             modules/simple-java-mail/target/surefire-reports/
             modules/batch-module/target/surefire-reports/
+            modules/cli-module/target/surefire-reports/
           if-no-files-found: error

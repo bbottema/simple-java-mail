@@ -7,48 +7,94 @@
     "generic-object-pool": "2.9.0"
   },
   "sources": {
+    "TransportConnectionHelper": "0cbee99a79075e33970be6cf36690a31acd37c7e7bb17033fa02cd4a1f852eb6",
+    "MailSendReplaySnapshot": "fe51faf7abb0592a92cac841816187b577f087ec0613f9e3324ab89409bceaff",
+    "SendMailsInSimpleBatchClosure": "0291dcf7ad3564208017fbd16b852e5151772822ef973dc86e1255540066736b",
+    "MailSendTelemetryRecorder": "fa763c863877a482176458f2561c9c9ba4fdb2c52ddbb27ad28af0af307ac4df",
+    "MailSendReportingWarnings": "930129e5af1198945c6ff1cc29c4d26cc47be7981f1c03fe87a83d26b5fba5c3",
+    "MailSendProgressRecorder": "44cb9eb8765d13e992c53361f89e422becd75798274c07911d0591da899a793c",
+    "MailSendControl": "3b49314f8243525130cf3cb783b6911a85031b9c72fc8d4f90fa9a2f0c52d1d0",
+    "CliCommandLineConsumerResultHandler": "56b384ccebc4b4a3d8db361aedb46213145684bd0ea678c68e225dfc0267b2b8",
+    "DaemonBootstrap": "2b451e14448e8ca0fdcc5811c47e91b5791c236496feb9e0d6d80c1842d1b68f",
+    "DaemonIoDeadline": "5b2acc2fcb8b94bc3e526753faf88982005b10ceb503dfdb98490a4b056637a4",
+    "DaemonMailerRegistry": "3c5d1fb89605e8bb42c6d440993dcd6bcff8ff830016395ce1ffeaa8c3f035b6",
+    "DaemonProtocol": "367e5a721962ac66fb2e30159d9fa75e7901ff01ba56c185a716c1ef768e146f",
+    "DaemonServer": "1140dea61cf7e0506efb156b61085e6b681d0635303b92c6ed1f3ea9758fdd09",
+    "DaemonShutdown": "292f84255b9de1bd6792ccf768afc4954e2bb3633b24f932c6500170d6b2752c",
+    "DaemonStateStore": "97dede7948612dacd5111eecce7500eb1cd32166b886b07de7b56928b9ff5197",
+    "RequestLedger": "2fd39697e61ee39f212913fe2387e59ec87c8cad419d0b606886f0a11e2b0154",
+    "ProbeInterruption": "b1aaf3fdeaa1c675eb1140ef194b4122d948700f4ea67c489efe061d3cf565b8",
+    "AngusSmtpConnectionProbeAdapter": "d79736318fd2ab7e85d01846179e5720f43f7ff27f7f9fae0fbfd71f0c88c4f1",
+    "AngusProbeTlsObserver": "98d80a1fa3e9269d29e9f149e50346741161f145b1e6e2b071548800245531aa",
+    "ProbeEnvelopeCommands": "7241ed5f29e622a33cff42c3ed52896c8a00c4ab1b279b668f6d8f48152c6c6f",
+    "AngusWriteTimeoutScheduler": "9ad0825fd87f2606e0af472e620611dc55495c0313e6c005192431106e65727a",
+    "AngusSocketFactories": "46e5835f9b58917daba4b6cc1e50ffa07f9f33ab431d44d95335035595a14d39",
+    "AngusSslSocketFactory": "441db03a095ed0b4944c7e8481a1c5e4f273bc87f360fd6acff72951b79ac5c8",
+    "AuthenticatedSocksSocketProvider": "bad3f59e0c28a66007fdfb16f0e1d12d04cb86e8bfa7c1044824aa5c4a15131a",
+    "SocksSocket": "9b7e3b0736fa1497ad30314ab8df28d9e77dfd2be6be590ea70bd1b4ebd6e82b",
+    "SocksAuthenticationHelper": "396b78b1cd72f129430e99ec3330e36f062513bf9561f7fdec1c64b553abe5dc",
+    "SocksCommandSender": "f4b5879675f9a5ba40ce2ff58122906eeb8b12e11cb051557e9f126e0639a8fa",
+    "AngusSocketFactory": "8e0591c129f578fff235729b218cc50fae0346ff05976b83b700f4dac7992649",
+    "AngusMailTransportAdapter": "a7a8bf1b08a8b577e0f0b9c8e4bd1a61b518a4395864343715ed2a11a594c433",
+    "AngusProbeTransport": "64d9410d9a7fbc9b873e489d377db41d08553188becc5c290022bf3cb152bba7",
+    "AngusRecipientProbe": "f63da6a6e6f503800e6650f76fcb36d68d13ba1e810d19f459885440e614908c",
     "CapacityDispatcher": "740cf2b0b9957335b846ed38f898ff59f1a3653f4d568f1d3ff8c73e5f514321",
     "CapacityRegistrationImpl": "5a78f236185d16e51b4fdb60c0b460789dee92f100179939079a5659daa24cab",
     "CapacityHandler": "76d64d409d25ded3403743cc6dcb878151ab7ef6eaf5ace820062ecb8fbc40f1",
     "CapacityInvocation": "4065ffc283f68286c7f541c7aee83ea7ac077d03c8c9fd1fc5ef0140afd6b0d5",
     "PoolCapacityWatch": "f6e054e73931a797ece705d4d976c0b4baf732b0f9b5a2b3808c85728a45b5b9",
-    "ConnectionSetupFailure": "4e2104940fcf859afde2b9f9fcd1947d824398b79905e6984ba0fe9443baff58",
+    "ConnectionSetupFailure": "d810d14b4a7fc866d8c6e3a8ed9913c3fe059db0f85299b56894b1ba1505ab82",
     "PoolCapacity": "f79a4e79a0eb0ea263e6abf1d1dadffa6963c12dc174ac4951da536b65df57ae",
     "PoolAllowanceHandoff": "0f88a212367a9b3f1c33ae7a55ed14ec8403c897d0001f776677ba130b156982",
-    "MailSendRateLimiter": "f31453c9b929af5ab321ae3fed1dacb50b154f8bc2f230800aae50aabe16cdf1",
-    "MailSendDiagnosticsRecorder": "7bbf50e2553ac76fcb5b7f0ca7916dd411364a598050bcd021a8268c7d16128f",
-    "MailConnectionRoute": "c770f9cb22f3ab6bf860d5e340b06e2cef2ea39edcdf933b615f403024dff500",
+    "MailSendRateLimiter": "3b1ace57ad89e41512a98fd3501427a6ae8962ee4cd785253d28e4d381ea8af2",
+    "MailSendDiagnosticsRecorder": "5f36299d70681f16fb09923b63a05c06285cb58dd4bbcde01c012d7725a1f4b8",
+    "MailConnectionRoute": "f21444deed85760315933428ba1a1376e69970b1e76db28e0e12183d56df49a2",
     "FailoverSharedSends": "973c85077fce0f2c5cef5a8a838973f1ca6e7934f241d79f3f4bb07b021b37b9",
-    "EmailSendingAllowance": "0cb70ea9c9c4ba0d4ede9cee364e342ce5d1b3715e3c5ff65cd757dc310e622e",
+    "EmailSendingAllowance": "e3102b16204a015992d8a0b26d3de1ef76d02ed95a80c9d4685bfcf522cd0720",
     "ConnectionRecovery": "a4f9a5c1232c11bd53c929277a9e378bca34b3cbc98e827d5f8d2fb99a7e9fd1",
-    "BatchSupport": "4b05469f60d62929abeb0360e9315bbfafb45eddf59d188162bcc8da27c8bf12",
-    "MailSendAdmission": "7bf4bc8cf4733427d86e6c69c5490b8e19431d567563da259a717d1652d476f5",
+    "BatchSupport": "92dd445281dd9343358d81d67d7be4444e1496fba5c862497ba4391555577f40",
+    "MailSendAdmission": "8bce0139f71cdd33781f54d2ceaf179f4c52150d2ca9f42afd47f7928ea22fcc",
     "MailSendAttempt": "0f3405eea7644613eaa714579528f9f718596d8e5f57eb61ce2a9eba96844e36",
-    "MailSendExecutor": "c6c2035543aee54739bb60a7473e93b846f05f6660ece37fa90e8a1404e391e1",
-    "MailSendObserverNotifier": "cd3c8357ff16afd7561b1eed8010bb5270cae9d45c984260e00ba268351fd468",
-    "MailSendOperation": "f28dcc2b7b8b1214d5a2b93aea10ceaeff60157bfa2737954a41b643f1c77c5a",
-    "MailSendOperations": "ac4197aa2341a38770cf4afb9fb5dc7cae7b8882f75a25f79c51a738f1b344a4",
+    "MailSendExecutor": "8f928c3aba4fcd7d097947f8444a9e3650303765b5f7306064a0d656431cbec0",
+    "MailSendObserverNotifier": "7ad2b3534c1cb71d8e960471f550fdca933abd09fd01502c5303fd029f96a06d",
+    "MailSendOperation": "e5ed78a60d0ab5c39a6f9c3675594232c8a47cfecd20b193c276445d86d13ef8",
+    "MailSendOperations": "7e408df186a7b796b53a76bb54c7d9ed7990a7047da1c6a834631f7bd706c80c",
     "MailSendRetryCoordinator": "6195248062600402567236440d3d91ed03f05499e1c529b3107dd8a2ba10a7c2",
-    "MailSendRetryingSubmission": "2dc122bef40ff56acbfbe00f33542f47d34d1ebcc26c7b5badb7ed0afe024488",
-    "MailerImpl": "3fe251b44728432293d029ed12df924a2d8502f684435edbc33e6192bead0266",
-    "ReadyMailSend": "ece72dd0adf3a87cc72d631a8db78a3149cfa6f1d39df7b67f85be5e8a0a4158",
-    "RoutedConnectionScope": "79d6e7f9791a81fbc45395664be1c6f07dfe9dfb79668eec45997fb51a0ef3a8",
-    "WorkerCloseWaits": "d69f96ed8151d7f1666d33c04bfbd60a94043e3bbc4182f8566f20241778a202",
-    "BatchTransportExecutor": "27c65cc449ccb7e7915a71dafb1f63543f5a4a869b20e2aba51775cdaa8e752c",
-    "BatchTransportEngine": "9f3c84d57cb58b26a986b51972d9e15d745d11ca4f58bef2fa3c6ceac378cd16",
+    "MailSendRetryingSubmission": "02a551cc96b9303abfb5c19c6c59fa73d1187656f867d1655bce0dbfe4d3f6fb",
+    "DeliveryRoute": "58c0815a92c9a71231e836d88f5ff3d2f3ddcce45d02d33a2c04476b048bcf68",
+    "DestinationConnectionObserver": "39dfa9d2e2b6b915a37caf6e642902d89b9c0a7dfe84a58e37e303c3355bfd7b",
+    "MailerHelper": "703bbf57460a194c1f6b3829b37f332b253c3bb5fabe6a161b45a2c2d1e16739",
+    "SmtpProbeReports": "aa932c8c02fd3e49773e2b15f1ad8591074304a98997e12f9416f78673f862aa",
+    "SmtpConnectionProbe": "a4ed506de833be3b1b5b7a8f968f39b1e592dee04d6c534d11901771b5f991b1",
+    "SmtpProbeRequest": "62a02874e013758e4f5fef00b990c03bef1af41d59b53401b622ab3f31cea5d2",
+    "MailerImpl": "780411467e5d462c2dfcd0c71243a049f703a0b1e62395050889ab902a02fa00",
+    "RehearsalSessionContext": "d9396746956cc7e577b15a3a515ae096b34a31c2a04a90863ac628a8bc8668e9",
+    "SessionPropertyObservation": "50cd451b5d73be4ffe6b228676cb18c0e9450c1d6046c0213348a03d33799ec6",
+    "ReadyMailSend": "9f62ed750304e602db3ed074caad2ce02da23e23e5abaa6e12dc1411cfb8c570",
+    "RoutedConnectionScope": "8ba1713e91ed0099ac83e844b909401ebecca16cefd3fafb58029be3ff123997",
+    "WorkerCloseWaits": "e012e9ad21a504bf643f368089709a74f5fcabafd75110a84e23d6d2203e36b2",
+    "BatchTransportExecutor": "ee8c3022bd222a49cdd7630fa90e0ae5b62d5714753bf62d0feb6c700d4b9d34",
+    "BatchTransportEngine": "52a3a72fa7f69b1b9ce14d0a40539b834a47ff6a8a1f200fd3217b7faa4db9e8",
     "RoutedMailConnection": "6e95e19c5a21bf427894225b4f9936f07e63c458aa8cf7de20118ed4b09d88fa",
     "PoolBorrowingBudget": "0069e8cd8b12a2f810b04cddff0ab8215b1210df46d229ca64973b38b6434765",
-    "PoolSettings": "6f8f5a86e4040688b20daf76c0bb30ffeea836f47cfb7dc519490eb9573e8058",
+    "SessionPropertyReader": "1ff70f056a67798a7b9fd42e8964cfc8b0524d01284f3a7351b98c76b360be76",
+    "LockedSmtpConfiguration": "f41c8a6b924487d6a153323be40714a9eec7088133fc4194835b57836c20d3ba",
+    "LockedSmtpConnectionRequirements": "7b3af2ca2c37efa7d73b40b82515b2fe4401e95e126ad943e319041e1fe58ee0",
+    "ConnectionPropertyValues": "9f19ac08e24669a0d065f0ff9c1b77e8953403ff54695fe42158a4470db894dc",
+    "MailerSessionSettings": "673379e9bb5e3c421447582853d8fa0c8b37045dfc25e2e3111eeccc56e082f7",
+    "SessionBasedEmailToMimeMessageConverter": "19da29103e9a9e6e938657ae4d83e4f4e5e7c0aa82353e157303be9bb539a284",
+    "PoolSettings": "7865d63bb890055774fb8ea68410737db6496e5c152dcf58696311c6e3fb7c00",
     "LifecycleDelegatingTransportImpl": "7c2d9c32e1cd146fa287525bd98a11108b85c3f7a023600510620ab796430d68",
+    "PoolLeaseScope": "f1f6b68bc1cd04899c0d78d125f3c1e3852ddc49b6714f0ba2ac42d577fc4f38",
     "PoolCallbackScope": "8e501bd2a2674b766c18d4bb73c77d90aa4fdfad2761afb7e39dffca028f2b60",
-    "MailTransportLifecycleResolver": "f10dafc08710526db5edf5bf7589d5a8b5e76d40f65d42c041951d6c839f36e1",
-    "MailTransportAdapterResolver": "0155fc0e7407db7544927c36578ab12424798f3c1927eed0369b08669276e3b5",
-    "TransportRunner": "5b39c54e4f513cd1d38796fffc233599010781060801515ad794ade38d0117bb",
-    "SendMailsWithOpenConnectionClosure": "f71ef45137d27e0c555157ad5b0c224a33a02203c14a3553e2c511c62f55c87f",
+    "MailTransportLifecycleResolver": "08a11bd22ba7701ce0673ea45717e13b7b6e142c316a0f12be6a8cec6f991fe4",
+    "MailTransportAdapterResolver": "ed66206d18307493cf889523bc118667eff96101afd4409520a5e44e702ffc6b",
+    "TransportRunner": "45245629e096364c5af2606a164f059441cd37765565635a04d09d0d49454a09",
+    "SendMailsWithOpenConnectionClosure": "cc377de2e35140c0e73ac0410c3e584f391cc05b62baeb33002e429a4835a296",
     "RetainedMailSendRetry": "87eb89a1d350d3532ee82ddbb34efc6295df7c3603b389b2feaaba88e9101d87",
-    "AcquiredMailTransport": "dcee858f9ac90a91293ef1639484933dff7f13f8f656d63cc6917e16c0311897",
-    "OAuth2AccessTokenResolver": "c42a819b36a8e087c1e5e62d247bbe71bb68d9041f9dabc44689f816e027b675",
-    "MailSendProgressDispatcher": "5d6ece4b0d45733a97e356cf768c6c01319d97da402831221c3a2e9d3165e43a"
+    "AcquiredMailTransport": "d24bdf27aefb9e9ec7b28838912f8527b120da3e56b3c6afd2d8ab3330227b6a",
+    "OAuth2AccessTokenResolver": "e449c048f08ca8416229fa5173750d338d3a1430655a2f4d1c1b3da10118046f",
+    "MailSendProgressDispatcher": "728c875f4139a80acea0c5c5c994ba6259df1c8bd1cfa5e56595ec37863495b5"
   },
   "waits": {
     "observer": {
@@ -57,28 +103,54 @@
       "needs": "Logical drain, owned executor termination and cleanup, unless the call is refused",
       "sharing": "Overlapping close calls on the same executor compete for permission to block. Already-running callbacks can also wait on one another.",
       "producers": ["drain", "termination"],
-      "release": "Return after shutdown, reject a self-wait, or initiate asynchronous close and leave the callback. Interruption exits a blocking wait.",
+      "release": "Record every blocking wait on a direct borrower of this worker's executor. Refuse a cycle or the loss of the last worker needed by the waiting callers. Count one physical worker once, even through nested closes. An independent synchronous sender can still finish. Every exit, including interruption, removes the wait.",
       "assumption": "The application does no other blocking work in the observer.",
-      "sources": ["MailerImpl.close", "MailSendOperations.isCurrentOperation", "MailSendOperation.publishOutcomeAndComplete", "MailSendAttempt.complete", "MailSendObserverNotifier.notifyCompletion", "MailSendExecutor.isCurrentWorker", "MailerImpl.checkBlockingClose", "MailSendOperations.beginBorrowerClose", "MailSendOperations.currentOwners", "MailSendExecutor.beginCloseWait", "WorkerCloseWaits.reserve", "WorkerCloseWaits.wouldWaitForCaller", "WorkerCloseWaits.close"],
-      "evidence": ["close-self", "close-independent", "close-borrowed-async", "close-retry-async", "close-borrowed", "close-borrower", "close-idle", "close-shared-same", "close-shared-siblings", "close-shared-draining"]
+      "sources": ["MailerImpl.close", "MailSendOperations.isCurrentOperation", "MailSendOperation.publishOutcomeAndComplete", "MailSendAttempt.complete", "MailSendObserverNotifier.notifyCompletion", "MailSendExecutor.isCurrentWorker", "MailerImpl.checkBlockingClose", "MailSendOperations.beginBorrowerClose", "MailSendOperations.currentOwners", "MailSendExecutor.beginCloseWait", "WorkerCloseWaits.reserve", "WorkerCloseWaits.wouldWaitForCaller", "WorkerCloseWaits.close", "WorkerCloseWaits.wouldTakeLastWorker", "WorkerCloseWaits.findBlocked", "MailSendOperations.needsBorrowedWorker", "MailSendOperations.updateRetryDemand", "MailSendOperations.contains", "MailSendOperation.releaseRetryTicket", "MailSendOperation.retiredBeforeExecution", "MailSendRetryingSubmission.forEachDelegate", "RoutedConnectionScope.forEachDelegate", "MailSendReportingWarnings.observerFailure", "MailSendAttempt.finishReporting", "MailSendTelemetryRecorder.complete"],
+      "evidence": ["close-self", "close-independent", "close-borrowed-async", "close-retry-async", "close-borrowed", "close-borrower", "close-idle", "close-shared-same", "close-shared-siblings", "close-shared-draining"],
+      "java": ["BorrowedExecutorCloseTest", "ReportingFailureTest"]
     },
     "drain": {
       "caller": "The target's graceful shutdown task",
       "holds": "Shutdown responsibility and the future seen by close callers",
       "needs": "Every active owner or retained operation to leave before executor and pool cleanup",
-      "sharing": "B counts its own work and delegated participation even with zero active workers on B.",
-      "producers": ["turn", "retry", "observer", "handoff", "pool-retirement"],
-      "release": "The last operation or scope release completes the logical drain. The owner still owes worker termination and resource cleanup.",
-      "assumption": "The shutdown task starts and resource disposal returns.",
-      "sources": ["MailerImpl.closeAsync", "MailerImpl.drainExecutorAndCloseConnectionPools", "MailSendOperations.shutdown", "MailSendOperations.finished", "MailSendOperations.claimCleanup", "RoutedConnectionScope.closeDelegatedScopes", "MailSendOperations.enter", "MailSendOperations.releaseBorrowedWorker", "MailSendOperation.finish", "MailerImpl.closeOwnedFailoverMailer"],
+      "sharing": "A peer counts delegated work even without a worker of its own. The original registration must admit the caller before a Session owner lookup can invoke application code.",
+      "producers": ["turn", "retry", "observer", "handoff", "pool-retirement", "connection-check", "session-snapshot"],
+      "release": "The last operation or scope release completes the logical drain. Keep stopped work queued through a failed reporter launch. Retry startup once and wake a waiting or later cleanup worker after a second failure. Only the reporter picks up the result. The owner still owes worker termination and resource cleanup.",
+      "assumption": "The shutdown task starts, can start a needed reporter and resource disposal returns.",
+      "sources": ["MailerImpl.closeAsync", "MailerImpl.drainExecutorAndCloseConnectionPools", "MailSendOperations.shutdown", "MailSendOperations.finished", "MailSendOperations.claimCleanup", "RoutedConnectionScope.closeDelegatedScopes", "MailSendOperations.enter", "MailSendOperations.releaseBorrowedWorker", "MailSendOperation.finish", "MailerImpl.closeOwnedFailoverMailer", "MailConnectionRoute.recordDefinitiveSkips", "MailConnectionRoute.visitSelectedCandidate", "MailConnectionRoute.withCurrentMember", "DestinationConnectionObserver.operations", "MailSendOperations.tryOpenScope", "MailSendOperations.withinOperation", "MailerImpl.selectedOwnerOrNull", "MailerImpl.withOpenConnection", "MailerImpl.withConnectionCheck", "MailSendOperations.openScope", "MailSendOperations.begin", "MailSendOperations.completeUnstarted", "MailSendOperations.startReporter", "MailSendOperations.awaitShutdown", "MailSendOperation.reportUnstarted", "MailSendOperation.withinParticipants"],
+      "java": ["MailerSessionOwnershipTest", "MailerShutdownContractTest", "ReporterStartupTest"],
       "evidence": ["close-independent", "close-accepted", "close-retry-async"]
+    },
+    "session-snapshot": {
+      "caller": "A live settings reader, the shutdown initiator or the worker about to release the Session",
+      "holds": "A reader retains only the right to copy settings. The initiator owns one published shutdown attempt with admission sealed.",
+      "needs": "Copying and retirement can wait for caller-owned Properties. Retirement also needs any live copies to finish.",
+      "sharing": "A property callback can initiate close or join a published attempt without waiting for a worker or another reader. The launcher cannot wait for itself.",
+      "producers": [],
+      "external": true,
+      "release": "Publish frozen settings or the failure before launching. Release live reads in finally. Await them only at Session retirement. A failed launch permits another attempt with the same snapshot. During a live settings copy, refuse same-thread diagnostics across Mailers. Restore the enclosing restriction on every exit.",
+      "assumption": "Property callbacks return without waiting for the shutdown they retain. An application retries a failed worker launch.",
+      "sources": ["MailerImpl.closeAsync", "MailerImpl.checkBlockingClose", "MailerImpl.launchShutdown", "MailerImpl.startShutdownThread", "MailerImpl.closeOwnedConnectionResources", "MailerImpl.releaseSessionOwnership", "MailerImpl.intendedEnvelope", "MailSendOperations.admissionMonitor", "MailSendOperations.sealAdmission", "MailSendAdmission.sealForShutdown", "RehearsalSessionContext.copyPreparationSettings", "RehearsalSessionContext.freezeForShutdown", "RehearsalSessionContext.wouldBlockRetirement", "RehearsalSessionContext.awaitLiveCopies", "SessionPropertyObservation.snapshot", "RehearsalSessionContext.captureProperties", "MailSendOperations.whileReadingSessionSettings", "MailerImpl.claimSessionOwnership", "MailerImpl.removeSessionOwner", "MailerImpl.failedOwnerRelease"],
+      "java": ["MailerShutdownContractTest", "ProbeSettingsTest", "MailerSessionOwnershipTest", "BorrowedExecutorCloseTest"]
+    },
+    "connection-check": {
+      "caller": "A synchronous caller or an executor worker inspecting a Mailer or testing its connection",
+      "holds": "A supplied Session getter can hold its settings monitor during capture. The initiating lifetime during all-route checks. One destination check lock and scope during each physical exchange.",
+      "needs": "A competing check can hold the destination check lock while it needs the caller's settings monitor. Cluster publication finishes before membership capture. A diagnostic waits for the destination check lock, then its lifecycle monitor. Returning the scope can wait for that monitor again after provider cleanup. Returning the initiating scope can then wait on a different Mailer's lifecycle monitor. Only testConnection can claim a pooled transport. Even with space, that claim can need the allocator held by a setup callback. An occupied place can also block it before or after pickup.",
+      "sharing": "Only the worker that wins pickup may proceed. Rejecting after pickup cannot revoke its result. A peer's check runs on the initiating thread. A replacement registration cannot take over an earlier check.",
+      "producers": ["pool-publication", "pool-room", "pool-callback", "lease-pickup", "session-snapshot"],
+      "release": "Refuse a check before route capture or diagnostic locking during route settings access, live preparation copies or physical pool work on this thread or while holding a pooled connection. Account for each overlapping lease through handback. Check the thread and captured owners after lifecycle admission. Check again before requesting credentials and connecting. Restore interruption from a failed credential wait before considering another destination. Keep each captured finding, including a skipped one. Once admitted, finish the exchange even if an earlier stage closes. Recheck the next path independently. Release each destination before deciding its result. Release the initiator before deciding aggregate success. A late interrupt leaves the destination results intact. While B returns its own scope, interruption still prevents B reporting success. Observe before nested close and every proxy handoff. Finish the pending reply but forbid a new proxy request after a visible stop. Dispose a failed trust handoff through its TLS wrapper. A local setup stop must not invent a TLS or login failure. Keep the interruption observed inside the provider even if a later cleanup wait clears the thread flag. Remember an interrupt at every observed callback return, including successful validation of each address, endpoint capture, converter and locked settings reads (including inherited fallbacks), sender and provider lookup. Keep the observation between snapshot getters and through provider factory, scheduler and envelope preparation. Remember the signal before reading a pending reply and between factory lookup, creation, wrapping, verification and disposal. Stop before the next connection or command under SJM control, including an authentication response. An in-flight provider call can still replace a socket at the same relay when fallback is enabled. An interrupted inspection must leave subsequent relays untouched.",
+      "assumption": "Provider calls and credential suppliers return. Application callbacks return without waiting on asynchronous work or shutdown that depends on their own return.",
+      "sources": ["MailerImpl.withConnectionCheck", "MailerImpl.ensureConnectionTestAllowed", "MailerImpl.inspectAllRoutes", "MailerImpl.scheduleConnectionCheck", "MailSendOperations.rejectNestedConnectionCheck", "MailSendOperations.tryOpenScope", "PoolCallbackScope.isActive", "BatchTransportEngine.claimRegistered", "BatchTransportEngine.tryClaimSelected", "PoolLeaseScope.acquired", "PoolLeaseScope.returned", "PoolLeaseScope.isActive", "AcquiredMailTransport.acquirePooled", "AcquiredMailTransport.returnUnhandedLease", "AcquiredMailTransport.close", "BatchTransportEngine.execute", "FailoverSharedSends.invokePinnedCallback", "DeliveryRoute.capture", "DeliveryRoute.captureCluster", "DeliveryRoute.snapshot", "DeliveryRoute.captureEndpoint", "MailerImpl.deliveryMetadata", "MailerHelper.validateForInspection", "MailerHelper.validateAddress", "SmtpProbeRequest.read", "SmtpProbeRequest.fallbackSender", "SmtpProbeReports.begin", "SmtpProbeReports.configuredHost", "SmtpProbeReports.setting", "SmtpConnectionProbe.withProvider", "SmtpConnectionProbe.createIsolatedSession", "DeliveryRoute.probe", "DeliveryRoute.describeFailure", "SmtpProbeRequest.checkEmail", "SmtpConnectionProbe.failed", "AngusProbeTransport.sendCommand", "AngusProbeTransport.simpleCommand", "ProbeInterruption.requireActiveSetup", "DestinationConnectionObserver.operations", "BatchSupport.poolMembers", "SmtpProbeRequest.all", "AngusRecipientProbe.check", "AngusRecipientProbe.checkRecipients", "MailSendExecutor.submitConnectionCheck", "MailSendExecutor.claim", "SmtpConnectionProbe.connect", "SmtpConnectionProbe.checkInterrupted", "OAuth2AccessTokenResolver.captureAccessTokenProvider", "SmtpConnectionProbe.credentialFailure", "SmtpConnectionProbe.getPasswordAuthentication", "OAuth2AccessTokenResolver.resolveProvidedToken", "TransportRunner.runOnSessionTransport", "MailSendOperations.enter", "MailSendOperations.finished", "SmtpConnectionProbe.interrupted", "AngusRecipientProbe.resetTransaction", "AngusProbeTransport.closeProbe", "SessionBasedEmailToMimeMessageConverter.verifySelectedSession", "SmtpProbeRequest.observe", "SmtpProbeRequest.wasObserved", "SmtpProbeRequest.record", "SmtpProbeRequest.close", "SmtpConnectionProbe.reportInterruption", "SmtpConnectionProbe.setupReport", "AngusProbeTransport.readServerResponse", "AngusProbeTransport.observeInterruption", "AngusProbeTransport.closeTransport", "AngusProbeTransport.recordCleanupFailure", "AuthenticatedSocksSocketProvider.reportSocketStatusFailure", "AuthenticatedSocksSocketProvider.reportSocketCloseFailure", "ProbeInterruption.reportSocketStatusFailure", "ProbeInterruption.reportSocketCloseFailure", "ProbeInterruption.closeSocket", "ProbeInterruption.resetSocketFailures", "SocksSocket.closePhysical", "AngusProbeTransport.recordDisposalFailure", "AngusProbeTransport.reportCleanup", "AngusProbeTransport.connectForProbe", "ProbeInterruption.observe", "ProbeInterruption.attach", "ProbeInterruption.close", "AngusSmtpConnectionProbeAdapter.createTransport", "AngusProbeTlsObserver.captureDetails", "AngusSocketFactory.find", "AngusMailTransportAdapter.verifyRequireTlsConnection", "ProbeEnvelopeCommands.resolveSender", "ProbeEnvelopeCommands.verifyCapabilities", "AngusRecipientProbe.checkEnvelope", "MailSendOperations.whileReadingSessionSettings", "DeliveryRoute.visit", "SessionPropertyReader.read", "SessionBasedEmailToMimeMessageConverter.context", "LockedSmtpConfiguration.verifySelected", "LockedSmtpConnectionRequirements.verifySession", "ConnectionPropertyValues.visibleValue", "MailerSessionSettings.transportStrategy", "DeliveryRoute.preview", "DeliveryRoute.captureRoutes", "MailerImpl.intendedEnvelope", "RehearsalSessionContext.captureProperties", "SessionPropertyObservation.snapshot", "ProbeInterruption.read", "ProbeInterruption.write", "AngusSmtpConnectionProbeAdapter.isolateSocketFactories", "AngusSocketFactory.rebind", "AngusSocketFactory.forProbe", "AngusSocketFactory.matchesConfiguredProxy", "AngusSocketFactory.resolveSocksPort", "AngusWriteTimeoutScheduler.isolateProbe", "ProbeInterruption.readWhileActive", "AngusSmtpConnectionProbeAdapter.isolateTlsFactory", "AngusProbeTransport.protocolConnect", "AngusProbeTransport.releaseConnectionResources", "AngusSocketFactory.createSocket", "AngusSocketFactory.verifyPhysicalSocket", "AngusSocketFactory.disposeFailedSocket", "AngusSocketFactory.createDirectPhysicalSocket", "AngusSocketFactory.createDefaultPhysicalSocket", "AngusSocketFactory.selectedLegacyFactory", "AngusSocketFactory.legacyFactory", "AngusSocketFactory.createUnconnectedSocket", "AngusSocketFactory.socksSocket", "AngusSocketFactories.resolveFactory", "AngusSocketFactories.resolveLegacyFactory", "AngusSocketFactories.invokeFactory", "AngusSocketFactories.loadFactoryClass", "AngusSslSocketFactory.forProbe", "AngusSslSocketFactory.create", "AngusSslSocketFactory.activeDelegate", "AngusSslSocketFactory.delegate", "AngusSslSocketFactory.isServerTrusted", "AngusSslSocketFactory.closeFailedSocket", "AngusProbeTlsObserver.peerIdentities", "AuthenticatedSocksSocketProvider.wrap", "AuthenticatedSocksSocketProvider.observe", "AuthenticatedSocksSocketProvider.requireActiveSetup", "SocksSocket.providerFor", "SocksSocket.connect", "SocksSocket.establishTunnel", "SocksSocket.connectToProxy", "SocksSocket.negotiateTunnel", "SocksSocket.publishDestination", "SocksSocket.requireActiveSetup", "SocksSocket.observeInterruption", "SocksSocket.observe", "SocksSocket.prepareReplyRead", "SocksSocket.withinBudget", "SocksSocket.writeRequest", "SocksSocket.closeAfterFailure", "SocksSocket.close", "SocksAuthenticationHelper.shouldAuthenticate", "SocksAuthenticationHelper.performUserPasswordAuthentication", "SocksCommandSender.send", "SocksCommandSender.checkServerReply", "AngusProbeTransport.close", "AngusProbeTransport.recordFailure", "AngusProbeTransport.startTLS", "AngusSslSocketFactory.checkSelectedFactory", "ProbeInterruption.stoppedSetup"],
+      "java": ["PooledDiagnosticTest", "PooledDiagnosticReplayTest", "DeliveryRouteInspectionTest", "SmtpConnectionProbeTest", "MailerConnectionTestLifecycleTest", "RetryEntryScopeTest", "ProbeInterruptionContractTest", "MailerPickupContractTest", "ProbeSessionTest", "ProbeCaptureReplayTest", "ProbeSettingsTest", "ProbeFactoryInterruptionTest", "SmtpSocketFactoryFallbackCharacterizationTest", "ProbeSocketHandoffTest", "AngusProbeTlsObserverTest", "AngusSslSocketFactoryTest", "ExecutionScenarioTest", "ProbeProxyInterruptionTest", "ProbeReplyBoundaryTest", "SocksSocketProviderTest", "ProbeAuthenticationReplyTest", "ProbeCleanupReplyTest"],
+      "evidence": ["diagnostic-own-lease", "diagnostic-busy-turn", "diagnostic-last-place", "diagnostic-spare-place", "probe-inline", "probe-rejected", "probe-before-token", "probe-token-source", "probe-token-failure", "probe-before-connect", "probe-invalid-interrupted", "probe-invalid-continue", "probe-capture", "probe-address", "probe-prepared", "probe-support", "probe-local-continue", "probe-setup-interrupted", "probe-setup-continue", "probe-wait", "probe-retired", "probe-admission-interrupt", "probe-admission-retired", "probe-admitted-retirement", "probe-drain", "probe-reply", "probe-reset", "probe-close", "probe-return", "probe-finish", "probe-normal", "probe-stop-peer", "probe-visit-peer", "probe-session", "probe-nested-capture", "probe-close-stage", "probe-close-initiator", "probe-close-member"]
     },
     "turn": {
       "caller": "An admitted send or resumed retry in the executor queue",
       "holds": "One place and the initiating Mailer's participation, plus B for a delegated retry",
       "needs": "Its executor's worker to finish the preceding turn and take the FIFO head",
       "sharing": "A borrowed executor has the same worker as its owner. A retry returns to the initiator's executor.",
-      "producers": ["observer", "pool-callback", "lease-pickup", "rate-turn", "pool-room"],
+      "producers": ["observer", "pool-callback", "lease-pickup", "rate-turn", "pool-room", "connection-check"],
       "release": "Worker exit returns the place. A parked retry arms its timer after release. Withdrawal and worker loss have separate reporting paths.",
       "assumption": "Workers run eligible turns. The shared-close checks also exercise two busy workers and a spare worker during competing reports.",
       "sources": ["MailerImpl.sendMailAsynchronously", "MailSendOperations.schedule", "MailSendAdmission.admitTask", "MailSendExecutor.execute", "MailSendExecutor.finishTurn", "MailSendOperation.runTurn", "MailSendOperations.beginAsyncEmail", "MailSendOperations.beginAsync", "MailerImpl.sendSimpleBatchAsynchronously"],
@@ -92,8 +164,9 @@
       "producers": ["timer", "turn", "handoff"],
       "release": "Terminal cleanup closes the retained scope before result publication. A stopped unstarted retry hands cleanup to the reporter.",
       "assumption": "One whole-message temporary refusal qualifies for retry. The next submission succeeds. No stop, deadline or admission rejection occurs.",
-      "sources": ["RoutedConnectionScope.retainParticipatingMailerScopes", "MailSendOperations.retainCurrentScope", "ReadyMailSend.releaseAttempt", "MailSendRetryingSubmission.close", "MailSendOperation.parkRetry", "MailSendOperation.resume", "MailSendOperation.closeRetryingWork"],
-      "evidence": ["close-retry-async", "close-accepted", "close-retry-timer", "close-retry-due"]
+      "sources": ["MailSendReplaySnapshot.capture", "MailTransportAdapterResolver.prepareForRepeatedSubmission", "ReadyMailSend.sendAndClose", "RoutedConnectionScope.closeAttemptResources", "RoutedConnectionScope.closeConnection", "RoutedConnectionScope.retainParticipatingMailerScopes", "MailSendOperations.retainCurrentScope", "ReadyMailSend.releaseAttempt", "MailSendRetryingSubmission.close", "MailSendOperation.parkRetry", "MailSendOperation.resume", "MailSendOperation.closeRetryingWork", "MailSendOperations.updateRetryDemand", "MailSendOperation.releaseRetryTicket", "MailSendRetryingSubmission.logRetry", "MailSendRetryingSubmission.recordProviderInvocation", "MailSendRetryingSubmission.invokeAndReleaseAttempt", "MailSendAttempt.submissionInvoked", "MailSendAttempt.submissionReturned", "MailSendAttempt.submissionFailed"],
+      "evidence": ["close-retry-async", "close-accepted", "close-retry-timer", "close-retry-due"],
+      "java": ["CheckedLifecycleAdapterTest", "CheckedProviderExitTest", "BorrowedExecutorCloseTest", "MailSendCleanupControlTest", "CheckedProviderTelemetryTest", "ReportingFailureTest"]
     },
     "timer": {
       "caller": "The initiator's retry dispatcher",
@@ -105,7 +178,8 @@
       "assumption": "Time advances and the dedicated timer and dispatcher threads run when enabled.",
       "sources": ["MailSendExecutor.finishTurn", "MailSendRetryCoordinator.activate", "MailSendRetryCoordinator.signalReady", "MailSendRetryCoordinator.awaitReadyTicket", "MailSendRetryCoordinator.dispatch"],
       "evidence": ["close-retry-timer", "close-retry-due"],
-      "external": true
+      "external": true,
+      "java": ["MailSendAdmissionTest", "MailSendRetrySchedulingTest"]
     },
     "handoff": {
       "caller": "A sender or a retry dispatcher that has entered a Mailer and needs its executor",
@@ -113,10 +187,11 @@
       "needs": "Admission and a physical queue slot, or a worker ready for direct pickup",
       "sharing": "A borrower can owe an executor turn even though the executor queue is empty. A retry can have a place while the physical queue is full.",
       "producers": ["turn"],
-      "release": "Pickup makes room. Rejection, worker loss or cancellation retires the handoff through its existing completion path.",
+      "release": "Pickup frees queue room. A worker can read the operation before claiming the send. If a stop or startup failure wins, a started worker skips the body and keeps its executor place until exit. The borrower can drain first.",
       "assumption": "A healthy built-in worker eventually picks up the next eligible turn. No external lock prevents the submitting thread from continuing.",
-      "sources": ["MailSendOperations.schedule", "MailSendAdmission.admitTask", "MailSendExecutor.submitAdmitted", "MailSendExecutor.handOffDuringWorkerTurnover", "MailSendOperation.resume"],
-      "evidence": ["close-borrowed", "close-retry-due", "close-retry-async"]
+      "sources": ["MailSendOperations.schedule", "MailSendAdmission.admitTask", "MailSendExecutor.submitAdmitted", "MailSendExecutor.handOffDuringWorkerTurnover", "MailSendOperation.resume", "MailSendExecutor.claimExit", "MailSendExecutor.start", "MailSendExecutor.retireStrandedTasks", "MailSendOperation.readOperation", "MailSendOperation.finishRejectedAdmission", "MailSendOperation.rejectTurn", "MailSendOperation.releaseRetryTicket", "MailSendAdmission.leftExecutor"],
+      "evidence": ["close-borrowed", "close-retry-due", "close-retry-async"],
+      "java": ["MailSendInitialHandoffTest", "MailSendReportFirstTest", "MailSendStartupHandoffTest", "MailSendPeerStartupTest", "MailSendRetryHandoffTest", "PickupControlContractTest", "MailSendAdmissionTest", "MailSendExecutorTest", "BufferedWorkerStartupTest"]
     },
     "termination": {
       "caller": "The owner of a built-in executor after its logical operations drain",
@@ -135,7 +210,7 @@
       "needs": "Previously accepted work and any claimed forced escalation to leave before closing the executor and the pools",
       "sharing": "Provider inspection owns no registration until publication. Shutdown may finish before that inspection returns.",
       "producers": ["batch-handoff", "batch-cleanup-launch", "pool-retirement"],
-      "release": "The cleanup worker waits for counted work, stops owned workers and closes the pool engine. Outcomes settle the published views.",
+      "release": "The cleanup worker waits for counted work, including any earlier forced cancellation. Once it observes zero under the admission monitor, later forced callers join that cleanup. The worker stops the owned executor, closes the pool engine and settles the published views.",
       "assumption": "Active callbacks, resource disposal and accepted executor work eventually return.",
       "sources": ["BatchTransportExecutor.beginShutdown", "BatchTransportExecutor.cancelAcceptedWork", "BatchTransportExecutor.completeShutdown", "BatchTransportExecutor.completeShutdownFuture", "BatchTransportEngine.shutdown", "BatchTransportExecutor.registerSession", "BatchTransportEngine.prepareRegistration", "BatchTransportEngine.registerPrepared", "BatchTransportExecutor.awaitAcceptedWork", "BatchTransportExecutor.closeOwnedResources"],
       "java": ["BatchTransportExecutorShutdownTest"]
@@ -150,7 +225,7 @@
       "release": "The pick-up owner finishes the operation. Only rejection of an unstarted task can retire it. Force can report cancellation earlier, while cleanup still waits for the callback to return.",
       "assumption": "The supplied executor runs accepted work or reports refusal.",
       "sources": ["BatchTransportExecutor.submitAccepted", "BatchTransportExecutor.enterExecution", "BatchTransportExecutor.rejectUnstarted", "BatchTransportExecutor.finish"],
-      "java": ["BatchTransportExecutorShutdownTest"]
+      "java": ["BatchTransportExecutorShutdownTest", "BatchPickupContractTest"]
     },
     "batch-cleanup-launch": {
       "caller": "The shutdown initiator that published the cleanup attempt",
@@ -162,7 +237,7 @@
       "release": "The launcher refuses a blocking close of its own executor while constructing the worker. After launch the worker owns cleanup. Restore the caller before publishing a failed attempt and allow another launch with admission sealed.",
       "assumption": "Thread startup returns or throws. Retry progress after a failed launch requires an application shutdown call.",
       "sources": ["BatchTransportExecutor.cleanupLauncher", "BatchTransportExecutor.startCleanup", "BatchTransportExecutor.launchCleanupWorker", "BatchTransportExecutor.close", "BatchTransportExecutor.detachedView"],
-      "java": ["BatchTransportExecutorShutdownTest"]
+      "java": ["BatchTransportExecutorShutdownTest", "BatchShutdownContractTest"]
     },
     "pool-retirement": {
       "caller": "Mailer and standalone cleanup after logical drain",
@@ -172,8 +247,8 @@
       "producers": ["pool-callback", "pool-publication", "lease-pickup"],
       "release": "The disposal worker settles each resource, isolates independently requested views and continues after an observer failure. Retirement tracks the registration independently of caller cancellation.",
       "assumption": "The selected factory starts real workers or fails promptly. Scheduled workers run, external borrowers return their leases and callbacks do not wait on sibling completions.",
-      "sources": ["MailerImpl.drainExecutorAndCloseConnectionPools", "BatchTransportExecutor.closeOwnedResources", "BatchTransportEngine.shutdown", "BatchTransportEngine.shutdownPool", "BatchTransportEngine.forgetRetiredClusters", "PoolSettings.newPoolWorker"],
-      "java": ["BatchTransportExecutorShutdownTest", "PoolCallbackCloseTest"]
+      "sources": ["MailerImpl.drainExecutorAndCloseConnectionPools", "BatchTransportExecutor.closeOwnedResources", "BatchTransportEngine.shutdown", "BatchTransportEngine.shutdownPool", "BatchTransportEngine.forgetRetiredClusters", "PoolSettings.newPoolWorker", "PoolSettings.expirationPolicy"],
+      "java": ["BatchTransportExecutorShutdownTest", "PoolCallbackCloseTest", "PoolIdleExpiryTest"]
     },
     "pool-publication": {
       "caller": "An explicit registration or a first claimant finishing an implicit pool",
@@ -183,8 +258,8 @@
       "producers": ["pool-callback"],
       "release": "A key cannot change its own registry during lookup. One initializer takes the factory and attaches the opening signal or retires its own entry. A nested factory cannot start the same registration. Physical publication rejects reentrant blocking close.",
       "assumption": "Workers are started by a cooperative factory. Disconnected inspection has not taken ownership and can still lose to shutdown.",
-      "sources": ["BatchTransportExecutor.registerSession", "BatchTransportEngine.tryRegister", "BatchTransportEngine.publishMember", "PoolSettings.newPoolWorker"],
-      "java": ["BatchTransportExecutorShutdownTest", "PoolCallbackCloseTest"]
+      "sources": ["BatchSupport.registerMember", "BatchTransportExecutor.registerSession", "BatchTransportEngine.tryRegister", "BatchTransportEngine.publishMember", "PoolSettings.newPoolWorker", "BatchTransportEngine.addMember", "BatchTransportEngine.registerPool", "BatchTransportEngine.rollbackEmptyCluster", "BatchTransportEngine.requireIndependentChange", "BatchTransportEngine.validateClaim", "BatchTransportEngine.registerPrepared", "BatchTransportExecutor.requireIndependentClusterAccess", "BatchTransportExecutor.configurationFor"],
+      "java": ["BatchTransportExecutorShutdownTest", "PoolCallbackCloseTest", "PoolRegistryReentryTest", "BatchSupportTest"]
     },
     "lease-pickup": {
       "caller": "An acquiring send or a retained sender using a new email's deadline",
@@ -194,8 +269,8 @@
       "producers": ["pool-callback"],
       "release": "Track the upstream handoff, copy both handles before arming abort and check time before publishing recovery. A late claim still owes handback. Fence the per-email control. An undeclared provider exit disqualifies this connection. Wait for disposal on invalidation, even after tracking ends. Keep shared cleanup separate from each submission outcome.",
       "assumption": "A supported provider abort returns without waiting for the SMTP monitor. The disposal worker services outstanding invalidations.",
-      "sources": ["AcquiredMailTransport.acquirePooled", "AcquiredMailTransport.returnUnhandedLease", "AcquiredMailTransport.registerEmailAbort", "AcquiredMailTransport.recordLeaseFailure", "AcquiredMailTransport.requireUsableForNextEmail", "MailTransportAdapterResolver.sendUsingAdapter", "MailTransportAdapterResolver.sendUsingGenericTransport", "TransportRunner.invokePreparedSubmission", "SendMailsWithOpenConnectionClosure.sendOnOpenConnection", "RetainedMailSendRetry.send", "RoutedMailConnection.send", "RoutedMailConnection.close", "LifecycleDelegatingTransportImpl.pickup", "LifecycleDelegatingTransportImpl.returnBeforePickup", "LifecycleDelegatingTransportImpl.registerEmailAbort", "LifecycleDelegatingTransportImpl.invalidateAndAwaitDisposal", "LifecycleDelegatingTransportImpl.awaitInvalidatedDisposal", "BatchTransportEngine.release", "BatchTransportEngine.invalidate"],
-      "java": ["AcquiredConnectionObservationTest", "LifecycleDelegatingTransportImplTest", "PinnedConnectionAbortTest", "FailoverProviderContractTest", "RetryProviderBoundaryContractTest", "MailTransportAdapterResolverTest"]
+      "sources": ["MailTransportLifecycleResolver.configure", "MailTransportLifecycleResolver.requireAbortSupport", "MailTransportLifecycleResolver.findAbortAction", "MailTransportLifecycleResolver.runAbort", "MailTransportLifecycleResolver.observeConnectionSetup", "MailTransportLifecycleResolver.closeProgressRegistration", "TransportConnectionHelper.registerAbort", "SendMailsInSimpleBatchClosure.registerAbortOrClose", "SendMailsWithOpenConnectionClosure.openSmtpTransport", "OAuth2AccessTokenResolver.resolveProvidedToken", "MailTransportAdapterResolver.consult", "TransportRunner.invokeCustomSubmission", "TransportConnectionHelper.connectTransport", "MailSendDiagnosticsRecorder.connectionAcquired", "AcquiredMailTransport.acquirePooled", "AcquiredMailTransport.returnUnhandedLease", "AcquiredMailTransport.registerEmailAbort", "AcquiredMailTransport.recordLeaseFailure", "AcquiredMailTransport.requireUsableForNextEmail", "MailTransportAdapterResolver.sendUsingAdapter", "MailTransportAdapterResolver.sendUsingGenericTransport", "TransportRunner.invokePreparedSubmission", "SendMailsWithOpenConnectionClosure.sendOnOpenConnection", "RetainedMailSendRetry.send", "RoutedMailConnection.send", "RoutedMailConnection.close", "LifecycleDelegatingTransportImpl.pickup", "LifecycleDelegatingTransportImpl.returnBeforePickup", "LifecycleDelegatingTransportImpl.registerEmailAbort", "LifecycleDelegatingTransportImpl.invalidateAndAwaitDisposal", "LifecycleDelegatingTransportImpl.awaitInvalidatedDisposal", "BatchTransportEngine.release", "BatchTransportEngine.invalidate", "MailSendControl.close", "MailSendControl.fire", "MailSendControl.onStop", "SendMailsWithOpenConnectionClosure.closeTransportIfOpened", "SendMailsInSimpleBatchClosure.sendEmailsUsingSingleTransport", "TransportRunner.sendMessageOnTransport", "AcquiredMailTransport.acquireDirect", "AcquiredMailTransport.observePhysicalSetup", "AcquiredMailTransport.rememberInterruption", "AcquiredMailTransport.connected", "AcquiredMailTransport.finish", "ConnectionSetupFailure.classify", "ConnectionSetupFailure.collectCauses", "ConnectionSetupFailure.hasUnresolvedCleanup", "ConnectionRecovery.claimPublication", "ConnectionRecovery.checkContinuation"],
+      "java": ["CheckedLifecycleAdapterTest", "MailTransportLifecycleResolverTest", "CheckedProviderExitTest", "CheckedProviderSetupTest", "AcquiredConnectionObservationTest", "LifecycleDelegatingTransportImplTest", "PinnedConnectionAbortTest", "FailoverProviderContractTest", "RetryProviderBoundaryContractTest", "MailTransportAdapterResolverTest", "MailSendControlTest", "LeaseHealthTest", "ReportingFailureTest", "ConnectionFailoverTest", "ConnectionSetupAuthenticationFailureTest", "ConnectionRecoveryOwnershipTest"]
     },
     "pool-callback": {
       "caller": "Send, cancellation or maintenance thread performing physical work for an SJM-managed pool",
@@ -204,7 +279,7 @@
       "sharing": "Another facade can acquire a dependency later through an admitted send or while retiring its own providers.",
       "producers": [],
       "external": true,
-      "release": "Protect physical work on the thread doing it. Both close methods refuse an unfinished wait before entering lifecycle locks. A completed result is still observable.",
+      "release": "Protect physical work on the thread doing it. Refuse nested synchronous diagnostics before taking a turn, even before pickup and during teardown. Both close methods refuse an unfinished wait before entering lifecycle locks. A completed result is still observable.",
       "assumption": "Callbacks return and do not wait indirectly on cleanup through application locks, another thread or an asynchronous result.",
       "sources": ["PoolCallbackScope.enter", "PoolCallbackScope.protect", "PoolCallbackScope.close", "PoolCallbackScope.isActive", "MailerImpl.close", "BatchTransportExecutor.close", "BatchTransportEngine.claimRegistered", "BatchTransportEngine.release", "BatchTransportEngine.invalidate", "PoolSettings.toSmtpClusterConfig", "PoolSettings.newPoolWorker", "LifecycleDelegatingTransportImpl.signalTransportUsed", "LifecycleDelegatingTransportImpl.signalTransportFailed", "RoutedMailConnection.registerEmailAbort", "AcquiredMailTransport.registerEmailAbort", "MailTransportLifecycleResolver.registerAbort", "OAuth2AccessTokenResolver.resolveProvidedToken"],
       "java": ["BatchTransportExecutorShutdownTest", "PoolCallbackCloseTest", "SimpleBatchTransportSetupCleanupTest", "OAuth2AccessTokenProviderTest"]
@@ -215,10 +290,10 @@
       "needs": "The current preparation owner to submit, withdraw or yield, and enough room in both rolling windows",
       "sharing": "The same factory account can cover several pools and executors.",
       "producers": ["pool-callback", "rate-reentry"],
-      "release": "A miss yields the preparation turn. At each grant inspect earlier yielded entries against their own published room and remaining time. No borrower holds the turn waiting for room.",
+      "release": "A miss yields the preparation turn. At each grant inspect earlier yielded entries against their own published room and remaining time. No borrower holds the turn waiting for room. Check the elapsed send deadline under the limiter monitor before charging. Run stop callbacks after leaving the monitor.",
       "assumption": "Time advances, the active preparation and callbacks finish and eligible workers run.",
-      "sources": ["MailSendRateLimiter.reserve", "MailSendRateLimiter.awaitReservation", "MailSendRateLimiter.waitForEarlierRequest", "MailSendRateLimiter.yieldForPool", "MailSendRateLimiter.resumeAfterPool", "MailSendRateLimiter.commit", "MailSendRateLimiter.release", "EmailSendingAllowance.reserve", "PoolAllowanceHandoff.regainAllowance", "ReadyMailSend.reserveAllowance", "ReadyMailSend.reacquire"],
-      "java": ["PoolAllowanceProgressTest", "MailSendRateLimiterTest", "RatePoolJoinTest"]
+      "sources": ["MailSendRateLimiter.reserve", "MailSendRateLimiter.awaitReservation", "MailSendRateLimiter.waitForEarlierRequest", "MailSendRateLimiter.yieldForPool", "MailSendRateLimiter.resumeAfterPool", "MailSendRateLimiter.commit", "MailSendRateLimiter.release", "EmailSendingAllowance.reserve", "PoolAllowanceHandoff.regainAllowance", "ReadyMailSend.reserveAllowance", "ReadyMailSend.reacquire", "MailSendRateLimiter.chargeAndRelease"],
+      "java": ["PoolAllowanceProgressTest", "MailSendRateLimiterTest", "RatePoolJoinTest", "MailerSendingLimitsTest"]
     },
     "rate-reentry": {
       "caller": "A younger rate waiter that sees room for an earlier sender whose thread has yet to resume",
@@ -252,7 +327,7 @@
       "release": "Try selection and claim without waiting for a place. Authorize every stage skipped by the proposed route before adoption. A refusal releases the unadopted candidate before the original scope closes. After adoption the batch owns the replacement through retirement of the previous scope.",
       "assumption": "The source, callback and provider finish. Open connections stay pinned.",
       "sources": ["MailConnectionRoute.selectMember", "MailConnectionRoute.execute", "MailConnectionRoute.checkProposedRoute", "RoutedConnectionScope.closeAfterFailure", "MailConnectionRoute.checkRetainedGroup", "ConnectionRecovery.inspectForRetainedRoute", "ConnectionSetupFailure.blockingFailure", "PoolCapacity.forRetainedRoute", "ConnectionRecovery.requireBypassPermission", "MailConnectionRoute.tryConnectionAttempts", "PoolCapacity.hadEligibleMember", "PoolCapacity.requireBypassPermission", "FailoverSharedSends.reconsiderEarlierDestinations", "RoutedConnectionScope.tryReplacement", "RoutedMailConnection.sendWithSendingAllowance", "BatchSupport.trySelectAvailableTransport", "BatchTransportEngine.trySelect", "ConnectionRecovery.close"],
-      "java": ["RetainedPoolProgressTest", "RetainedPoolJoinTest", "BatchSwitchTest", "PoolCapacityWatchTest", "RetiredRouteMembershipTest", "RetainedRoutePolicyTest"]
+      "java": ["RetainedPoolProgressTest", "RetainedPoolJoinTest", "BatchSwitchTest", "PoolCapacityWatchTest", "RetiredRouteMembershipTest", "RetainedRoutePolicyTest", "BatchRetryJoinTest", "RetainedScopeTest"]
     },
     "listener-offer": {
       "caller": "A live registration waiting for a turn to check its outbox",
@@ -262,8 +337,9 @@
       "producers": ["turn", "listener-refresh"],
       "release": "Offer the next eligible turn, preserving order through saturation and removal. Pause and close withdraw unentered tasks. Only the application wakes an empty outbox.",
       "assumption": "Callback workers run, executors start accepted tasks and earlier requests advance or leave. Capacity returns for the interested registration.",
-      "sources": ["CapacityDispatcher.register", "CapacityDispatcher.requestInspection", "CapacityDispatcher.inspectNext", "CapacityDispatcher.inspectAdmission", "CapacityDispatcher.subscribeToPool", "CapacityDispatcher.remove", "CapacityRegistrationImpl.nextOffer", "CapacityRegistrationImpl.canUsePublishedRoom", "CapacityRegistrationImpl.settle", "CapacityHandler.capacityChanged", "CapacityInvocation.prepareAndInvoke", "MailSendAdmission.placesForOffers"],
-      "java": ["MixedListenerProgressTest", "MixedListenerReplayTest", "PublishedPoolRoomTest", "ListenerContinuityTest", "ListenerProgressTest", "DispatchAdmissionJoinTest", "CapacityDispatchTest", "DispatchProgressTest", "CapacityListenerModelTest"]
+      "sources": ["CapacityDispatcher.register", "CapacityDispatcher.requestInspection", "CapacityDispatcher.inspectNext", "CapacityDispatcher.inspectAdmission", "CapacityDispatcher.subscribeToPool", "CapacityDispatcher.remove", "CapacityRegistrationImpl.nextOffer", "CapacityRegistrationImpl.canUsePublishedRoom", "CapacityRegistrationImpl.settle", "CapacityHandler.capacityChanged", "CapacityInvocation.prepareAndInvoke", "MailSendAdmission.placesForOffers", "CapacityInvocation.run", "MailSendAdmission.awaitTurn", "MailSendAdmission.armExpiry", "CapacityInvocation.entryRefusal", "CapacityDispatcher.offerNext", "CapacityRegistrationImpl.applyResult", "CapacityInvocation.canPark", "CapacityInvocation.handOff", "CapacityRegistrationImpl.closeIfRunningOnSendWorker"],
+      "java": ["MixedListenerProgressTest", "MixedListenerReplayTest", "PublishedPoolRoomTest", "ListenerContinuityTest", "ListenerProgressTest", "DispatchAdmissionJoinTest", "CapacityDispatchTest", "DispatchProgressTest", "CapacityListenerModelTest"],
+      "evidence": ["publication-pause", "publication-close", "publication-fifo-pause", "publication-fifo-close", "publication-install-pause", "publication-install-close", "publication-recheck-pause", "publication-recheck-close", "publication-entered-pause", "publication-entered-close", "publication-empty", "publication-siblings"]
     },
     "listener-refresh": {
       "caller": "A pool listener whose last inspection saw no eligible opening",
@@ -274,8 +350,44 @@
       "external": true,
       "release": "Deliver a due recheck once, even on alarm replacement. After a pool signal, a busy registration with published room qualifies an offer. Check the live route again after admission. Recovery, a failed read and retirement invalidate the saved route.",
       "assumption": "Time advances, timer work runs and the route can be inspected. A delayed inspection must leave admission-only sources free to proceed.",
-      "sources": ["PoolCapacityWatch.refreshAndCheckCapacity", "PoolCapacityWatch.publish", "PoolCapacityWatch.hasPublishedRoom", "PoolCapacityWatch.invalidateBusyRoute", "PoolCapacityWatch.scheduleRecheck", "PoolCapacityWatch.deliverRecheck", "PoolCapacityWatch.close", "CapacityDispatcher.poolCapacityChanged", "CapacityRegistrationImpl.poolHasRoom", "PoolCapacity.inspectCluster", "PoolCapacity.captureBusyMembers", "PoolCapacity.stillEligible", "BatchSupport.selectTransport", "BatchSupport.hasCapacity", "ConnectionRecovery.signalCapacityChange"],
+      "sources": ["PoolCapacityWatch.refreshAndCheckCapacity", "PoolCapacityWatch.publish", "PoolCapacityWatch.hasPublishedRoom", "PoolCapacityWatch.invalidateBusyRoute", "PoolCapacityWatch.scheduleRecheck", "PoolCapacityWatch.deliverRecheck", "PoolCapacityWatch.close", "CapacityDispatcher.poolCapacityChanged", "CapacityRegistrationImpl.poolHasRoom", "PoolCapacity.inspectCluster", "PoolCapacity.captureBusyMembers", "PoolCapacity.stillEligible", "BatchSupport.selectTransport", "BatchSupport.hasCapacity", "ConnectionRecovery.signalCapacityChange", "CapacityDispatcher.nextPoolCheck", "CapacityDispatcher.finish", "PoolCapacityWatch.inspectRoute", "PoolCapacityWatch.followMembers", "PoolCapacityWatch.subscribeToRoute"],
       "java": ["MixedListenerReplayTest", "PublishedPoolRoomTest", "ListenerContinuityTest", "ListenerProgressTest", "WatchLifetimeTest", "SelectorRecoveryJoinTest", "PoolCapacityWatchTest", "PoolRecheckTest"]
+    },
+    "daemon-admission": {
+      "caller": "A reply worker waiting for the result of an authenticated command",
+      "holds": "One reply slot, a channel and the result future captured when the request registered",
+      "needs": "The original request to reach application admission and finish, or the daemon to settle the result on refusal or drain",
+      "sharing": "While the identity is retained, matching requests observe one result. A new observer can see ambiguity after output eviction while an earlier observer still holds the original future. Controls use separate intake workers.",
+      "producers": ["daemon-registry", "rate-turn", "pool-room", "connection-check", "daemon-shutdown"],
+      "release": "Only the new owner can submit. Stop refuses pending owners and drain marks incomplete results ambiguous. Each observer releases its own slot and channel. Disconnecting leaves accepted work in place.",
+      "assumption": "Private executors run or reject submissions. The ledger retains identities for a bounded period within one daemon session. A synchronous Mailer command can make more than one SMTP attempt. Two admitted probes using the same profile can each hold a lease while the second waits for the first check to finish.",
+      "sources": ["CliCommandLineConsumerResultHandler.runProbe", "CliCommandLineConsumerResultHandler.printProbe", "DaemonServer.serveConnection", "DaemonServer.transferExecutionRequest", "DaemonServer.admitApplicationRequest", "DaemonServer.completeApplicationRequest", "DaemonServer.awaitApplicationResult", "DaemonServer.refuseIfUnadmitted", "DaemonServer.releaseOwnership", "DaemonServer.boundedExecutor", "DaemonProtocol.readRequest", "DaemonProtocol.validateFreshness", "RequestLedger.register", "RequestLedger.registrationForDuplicate", "RequestLedger.retainCompletedResult", "RequestLedger.encodedLength", "RequestLedger.discardOutputsUntilWithinLimit", "RequestLedger.removeOldestTerminal", "RequestLedger.pruneExpiredEntries", "RequestLedger.completeIncomplete", "RequestLedger.completedBefore"],
+      "evidence": ["daemon-admission-shared", "daemon-admission-refused", "daemon-admission-queued", "daemon-admission-changed", "daemon-admission-rejected", "daemon-admission-late", "daemon-admission-ambiguous", "daemon-admission-evicted", "daemon-admission-expired"],
+      "java": ["DaemonAdmissionReplayTest", "DaemonExecutionAdmissionTest", "RequestLedgerTest", "DaemonControlSaturationProcessTest", "DaemonShutdownRelayTest"]
+    },
+    "daemon-registry": {
+      "caller": "A command acquiring a cached Mailer or shutdown awaiting the close of every owned entry",
+      "holds": "A registered entry consumes capacity until removal. A creator choosing an idle victim holds the creation lock through synchronous retirement.",
+      "needs": "A factory outcome, an eligible entry for ordinary eviction, or the end of Mailer cleanup even after an interrupted close",
+      "sharing": "Leases protect ready Mailers from eviction. Pending construction and detached cleanup remain owned independently of lookup. A replacement has a separate lifetime.",
+      "producers": ["drain", "termination"],
+      "release": "Rejected construction or removal returns capacity. Shutdown freezes outstanding entries, forces retirement and starts independent closes. Each entry settles once when its own cleanup ends.",
+      "assumption": "Factory and close work must finish for clean shutdown. A blocked capacity retirement can delay new profiles while ready profiles and the shutdown gate remain independently accessible.",
+      "sources": ["DaemonMailerRegistry.registerEntry", "DaemonMailerRegistry.constructMailerIfNeeded", "DaemonMailerRegistry.publish", "DaemonMailerRegistry.awaitMailerConstruction", "DaemonMailerRegistry.tryAcquireExisting", "DaemonMailerRegistry.acquireReady", "DaemonMailerRegistry.release", "DaemonMailerRegistry.reserveCapacityOrRetireOldest", "DaemonMailerRegistry.retireOldestIdle", "DaemonMailerRegistry.idleAge", "DaemonMailerRegistry.canRetire", "DaemonMailerRegistry.retireIfExpired", "DaemonMailerRegistry.retire", "DaemonMailerRegistry.removeRetired", "DaemonMailerRegistry.forceRetire", "DaemonMailerRegistry.closeWhenConstructed", "DaemonMailerRegistry.observeInterruptedClose", "DaemonMailerRegistry.completeClose", "DaemonMailerRegistry.closeAfterExecutorDrainAsync", "DaemonMailerRegistry.freezeForShutdown", "DaemonMailerRegistry.startShutdownClose", "DaemonMailerRegistry.retireExpiredEntries", "DaemonMailerRegistry.closeWithin", "DaemonMailerRegistry.awaitActiveLeasesUntil", "DaemonMailerRegistry.hasActiveLeasesBefore"],
+      "evidence": ["registry-late", "registry-failed", "registry-interrupted", "registry-replaced", "registry-blocked", "registry-capacity", "registry-early-failure"],
+      "java": ["DaemonMailerRegistryReplayTest", "DaemonMailerRegistryTest", "DaemonExistingMailerLeaseTest", "DaemonMailerRegistryEvictionTest", "DaemonMailerRegistryShutdownTest"]
+    },
+    "daemon-shutdown": {
+      "caller": "The daemon stopping intake and waiting for accepted commands, network workers and Mailer cleanup",
+      "holds": "The instance lock through actual cleanup. The first stop fixes the shared monotonic deadline.",
+      "needs": "The application grace period or application drain, followed by network retirement and completion of all owned cleanup",
+      "sharing": "Repeated stops share the same budget. An authenticated standalone stop and JVM shutdown compete for process exit authority. Embedded operation cannot terminate the host.",
+      "producers": ["daemon-admission", "daemon-registry"],
+      "release": "Clean shutdown removes the session's discovery state and releases its lock after work finishes. A standalone watchdog can end the process at the deadline. An embedded daemon keeps the lock while work remains.",
+      "assumption": "Time advances and the watchdog runs independently. Clean completion needs workers and cleanup to return. Process tests exercise operating system lock and socket behavior.",
+      "sources": ["DaemonBootstrap.executeManagementCommand", "DaemonServer.stopResult", "DaemonServer.requestStop", "DaemonServer.cleanup", "DaemonServer.drainApplicationRequests", "DaemonServer.retireMailerRegistry", "DaemonServer.drainNetworkWorkers", "DaemonServer.awaitOwnedWorkAndCleanup", "DaemonServer.hasPendingCleanup", "DaemonServer.closeInstanceLock", "DaemonIoDeadline.after", "DaemonShutdown.beginAuthenticatedStop", "DaemonShutdown.enterJvmShutdown", "DaemonShutdown.applicationRemainingNanos", "DaemonShutdown.remainingNanos", "DaemonShutdown.awaitJvmShutdown", "DaemonShutdown.awaitDeadlineAndTerminate", "DaemonStateStore.tryLock", "DaemonStateStore.close"],
+      "evidence": ["daemon-shutdown-disconnect", "daemon-shutdown-ambiguous", "daemon-shutdown-repeat", "daemon-shutdown-jvm", "daemon-shutdown-control", "daemon-shutdown-embedded"],
+      "java": ["DaemonShutdownReplayTest", "DaemonShutdownTest", "DaemonBoundedShutdownProcessTest", "DaemonControlSaturationProcessTest", "DaemonShutdownNetworkTest", "DaemonShutdownRelayTest"]
     },
     "progress-dispatch": {
       "caller": "The Mailer-owned progress dispatcher waiting for a notification or handoff acknowledgement",
@@ -286,8 +398,8 @@
       "external": true,
       "release": "After handoff, the owned thread clears interrupt status left by the callback. A supplied thread retains its own interrupt status. Shutdown signals the dispatcher's closed flag.",
       "assumption": "A supplied executor eventually invokes or rejects a handed-off notification. Progress can wait for an outstanding callback while sending continues.",
-      "sources": ["MailSendProgressDispatcher.dispatchPending", "MailSendProgressDispatcher.awaitNextNotification", "MailSendProgressDispatcher.handOff", "MailSendProgressDispatcher.acknowledge"],
-      "java": ["MailSendProgressDispatcherTest", "MailSendProgressSmtpTest"]
+      "sources": ["MailSendProgressDispatcher.dispatchPending", "MailSendProgressDispatcher.awaitNextNotification", "MailSendProgressDispatcher.handOff", "MailSendProgressDispatcher.acknowledge", "MailSendProgressDispatcher.deliver", "MailSendProgressDispatcher.startDispatcherIfNeeded", "MailSendProgressRecorder.publishUpdate", "MailSendReportingWarnings.observerFailure"],
+      "java": ["MailSendProgressDispatcherTest", "MailSendProgressSmtpTest", "ReportingFailureTest"]
     }
   }
 }

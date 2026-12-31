@@ -25,7 +25,7 @@ The [workflow](../../.github/workflows/mail-execution.yml) defines three indepen
 
 1. Run the model checker above to check the rules and reproduce known mistakes in deliberately faulty models.
 2. [Compare the saved scenarios with the model](#verify-or-propose-scenarios) to check which answers are allowed.
-3. [Replay the scenarios in Java](#replay-a-scenario-in-java) to see whether the Mailer gives one of those answers. Only this part runs with the regular Maven tests.
+3. [Replay the scenarios in Java](#replay-a-scenario-in-java) to see whether the Mailer or CLI daemon gives one of those answers. The JUnit replays also run with the regular Maven tests.
 
 For TLC reports, look in `tools/mail-execution/target/` or set `--reports`. The runner exits unsuccessfully on missing or unexpected configurations, an incomplete check, an unexpected violation or a control that no longer finds the intended example.
 
@@ -66,7 +66,33 @@ Actual retired=retired/held
 Replay with -Dtest=AdmissionConformanceTest -Dexecution.scenario=listener-granted-close
 ```
 
-A barrier timeout means the driver could not reach the checkpoint. Investigate the blocked effect or the fixture first. A mismatch means the Java observations have ruled out every permitted history. The [matcher](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ExecutionScenario.java) filters entire histories after each observation. It also checks checkpoint order and requires the last observation.
+A barrier timeout means the driver could not reach the checkpoint. Investigate the blocked effect or the fixture first. A mismatch means the Java observations have ruled out every permitted history. The [shared matcher](../../modules/core-test-module/src/main/java/testutil/execution/ReplayFixture.java) filters entire histories after each observation. It also checks checkpoint order and requires the last observation.
+
+Call `finish()` on each replay after its last checkpoint. Call `scenario.report()` once in the
+outer test after cleanup and the remaining Java assertions. If a helper returns early, an unfinished
+replay cannot earn a success marker. The report checker also catches a test that skipped reporting
+entirely. Keep both checks.
+
+Some scenarios call for two distinct runs. For example, [returning a listener grant](../../modules/simple-java-mail/src/test/resources/mail-execution/listener-return-race.json)
+must exercise both closing first and returning first. Pass the expected number of runs to
+`scenario.report(count)` and check what actually happened in each run. Two copies of the same
+order give the right count and still miss half the case. In contrast, [an alarm race](../../modules/simple-java-mail/src/test/resources/mail-execution/alarm-race.json)
+can end either way in a single run. Require one complete allowed history there.
+
+The [daemon scenarios](../../modules/cli-module/src/test/resources/daemon-execution/manifest.json) use the
+same matcher. For example, to see why disconnecting one client need not cancel a command, run
+
+```powershell
+mvn -pl modules/cli-module -am test "-Dtest=DaemonAdmissionReplayTest" "-Dexecution.scenario=daemon-admission-shared" "-Dsurefire.failIfNoSpecifiedTests=false" "-Dlicense.skip=true"
+```
+
+[Main](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ExecutionScenario.java)
+and [CLI](../../modules/cli-module/src/test/java/org/simplejavamail/internal/clisupport/daemon/DaemonScenario.java)
+decode JSON only in their tests. Each registers its own drivers and checks the roles, inputs and constants it
+can reproduce. The [suite inventory](replay-suites.json) fixes the owning module, model and test class
+independently of the report. The [combined check](../../docs/TESTING.md#replay-capacity-scenarios) reads each
+module’s own reports with a single run ID. It also checks the ordinary tests for decisions that cannot
+be driven by a named scenario. Keep the resolved classpath from the main `ExecutionDependenciesTest`.
 
 ## Verify or propose scenarios
 
@@ -75,14 +101,21 @@ python tools/mail-execution/check.py --verify-scenarios
 python tools/mail-execution/check.py --propose-scenarios tools/mail-execution/target/proposal
 ```
 
-Verification reads the reviewed fixtures without rewriting them. Proposal requires a new or empty directory outside the reviewed fixtures. Compare the proposal with `modules/simple-java-mail/src/test/resources/mail-execution/` before adopting changes. Keep historical scenario IDs. Review the input order, identities, checkpoints and **every** permitted history. Reordering equivalent histories is harmless. Adding or removing one changes the accepted behavior.
+Verification reads the reviewed fixtures without rewriting them. Proposal requires a new or empty directory outside the reviewed fixtures. Compare its `mail-execution/` and `daemon-execution/` directories with the matching resources under `modules/simple-java-mail/src/test/resources/` and `modules/cli-module/src/test/resources/`. Each module has its own manifest. An ID may appear in only one of them. Keep historical scenario IDs. Review the input order, identities, checkpoints and **every** permitted history. Reordering equivalent histories is harmless. Adding or removing one changes the accepted behavior.
 
 1. [Read the trace](execution_trace.py). The runner exports JSON with `-dumpTrace json`. Rebuild the graph by state ID, validate edge endpoints and distinguish sets from the arrival queue. A closing edge records a cycle. A self-edge records stuttering even if TLC labels it with the preceding action.
 2. [Identify the inputs](scenarios.py). The source column names the control, witness or specification that motivates a schedule. A faulty FIFO decision supplies the two arrivals, never the winner. The abandoned-task case keeps the stutter as provenance, drops unrelated callers and runs the detached task once after closure. A successful safety check has no counterexample. Its extra schedules come from the reviewed catalogue. Unknown actions and unmapped scheduling changes require review.
 3. [Ask the accepted model](scenario_model.py). Each registered profile supplies the model, starting state, legal steps, bounds and checks. The schedule invokes model actions under those settings even when a faulty variant suggested the inputs. [Replay.tla](Replay.tla) projects admission and timer observations. [WorkerReplay.tla](WorkerReplay.tla) projects completion and room for a competing caller. Schedule position and history distinguish paths that meet again. The `AlreadySeen` invariant intentionally fails on each new complete history. Only that goal excludes previously collected histories. The final pass must exhaust the search. A blocked prefix, zero completions or more than 16 distinct histories per scenario fails verification. This is a tooling bound.
 4. [Drive Java independently](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/AdmissionConformanceTest.java). Each driver controls inputs and reports facts. Only the matcher decides whether those facts agree. The Java-only boundary checks include SMTP acceptance, the original scheduler exception and the effect of firing an old alarm after a new reservation.
 
-The manifest and catalogue must agree. Each v2 fixture records its stable ID, source, guarantee, model, accepted variant, bounds, constants, driver, JUnit suite, actor roles, coverage tags, cycle classification, ordered inputs and named checkpoints. The [Java driver registry](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ExecutionDriver.java) independently checks which combinations it can reproduce before any work starts. Each row of `histories` has one value per checkpoint. A single input can cross several checkpoints. For example, an immediate Java reservation combines joining and winning a place. A queued handoff has done neither. Raw TLC dumps, generated modules and logs stay in the reports directory.
+The two manifests and the catalogue must agree. Each v2 fixture records its stable ID, source, guarantee, model, accepted variant, bounds, constants, driver, JUnit suite, actor roles, coverage tags, cycle classification, ordered inputs and named checkpoints. The [main Java driver registry](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ExecutionDriver.java) independently checks which combinations it can reproduce before any work starts. Each row of `histories` has one value per checkpoint. A single input can cross several checkpoints. For example, an immediate Java reservation combines joining and winning a place. A queued handoff has done neither. Raw TLC dumps, generated modules and logs stay in the reports directory.
+
+Read `source` as the reason for choosing a schedule. Read `guarantee` as the rule to check.
+Those can come from different configurations. For example, `Dispatch-Reach` exhibits a useful
+callback order. `Dispatch-Parallel` checks `NoLostWake`. A `RetryTurns` fixture can exercise
+an inherited `SendRetry` rule even when the ordinary `RetryTurns-Safety` configuration checks
+only stale alarms and tasks. Read the assertions and progress assumptions enabled in each
+configuration before drawing a conclusion from a passing replay.
 
 ## Reference coverage
 
@@ -111,6 +144,89 @@ The waiting place explains why a reservation can succeed even though the worker 
 
 [SendRetry](SendRetry.tla) separates release of the transport, the start of notification, completion, the end of the initiating scope and worker exit. The successful-send projection observes only completion and admission. Its Java driver exercises an ordinary send. It makes no claim about delegated Mailer lifetime or retained scopes.
 
+### Who owns a turn before submission?
+
+Suppose a stop arrives while a thread factory is still deciding whether it can start a worker.
+The [send model](SendRetry.tla) starts after admission, with one executor place held. A stop records
+the request. The next decision depends on who takes responsibility for the turn.
+
+| What happens next | Who reports | When another sender can use the place |
+| --- | --- | --- |
+| The stop wins after the executor accepts the queued task | Completion worker | After both withdrawal and report pickup |
+| Repeated factory refusals leave a buffered task without a worker | Completion worker | After both physical exit and report pickup, in either order |
+| A peer removes the stranded task | Completion worker | The original caller can return or throw before the peer acknowledges exit. The two acknowledgements still govern reuse. |
+| Direct startup failure wins the physical exit decision on the first turn | Submitting caller | Before the caller freezes the result or invokes its observer |
+| On the first turn the worker starts, then the submitting caller reports failure before the worker claims the turn | Submitting caller | The worker skips the body and returns the place on exit. Reading the task earlier does not change the winner. |
+| Retry startup fails before the worker claims the turn | Completion worker | After the physical owner returns the place and the reporter takes the result, in either order. The earlier SMTP refusal remains primary. |
+| A worker claims the logical turn and then observes a stop | That worker | After synchronous callbacks and worker exit |
+
+`StrandedReach` shows that a result can finish while the executor still owes a place.
+`PeerExitReach` distinguishes a peer doing that cleanup from the original caller doing it.
+`RejectionReach` preserves the factory’s own exception after physical handoff. A library capacity
+failure can instead become a cancellation or timeout. In `PickedRetryReach` the stopped worker
+has returned the retry permit and still holds the executor place. It retains the previous refusal.
+
+[WorkerHandoff](WorkerHandoff.tla) follows the wrapper on every turn, including retries. Imagine a worker
+reading its task just as the caller gets an exception from the thread factory. In
+[one schedule](SendRetry-InitialBarrierReach.cfg) the caller reports failure. The worker must still leave
+before another task can use its place. [A different winner](SendRetry-WorkerWinsReach.cfg) claims the send
+before the exception. The original submitter then has no authority over the outcome or the next retry.
+The [admission guide](../../docs/concurrency/03-executor-admission.md#who-returns-one-physical-place)
+explains how the worker, caller and reporter divide the work.
+
+[MailSendRetryHandoffTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendRetryHandoffTest.java)
+holds the real worker on either side of the task read after a 451 refusal. Check the original receipt,
+the number of provider calls, the retry permit and the executor place separately. The borrowing Mailer can
+finish before the executor returns the place. `FinishShutdown` observes both obligations drained.
+[Removing worker progress](SendRetry-NoWorkerFairness.cfg) shows why the model needs an assumption
+about a started worker eventually running again. [The ordered checks](test_handoffs.py) also stop
+at the transfer itself. A wrong owner can leave the final count unchanged.
+
+Two controls check different ways to free a place too soon. [MissingReport](SendRetry-MissingReport.cfg)
+skips the obligation when the starter rejects the retry. [DropReport](SendRetry-DropReport.cfg)
+first establishes the obligation and then loses it as the worker exits. The Java test holds the
+reporter busy across worker exit. A late cancellation must preserve the 451 and the place stays
+unavailable until the reporter takes over.
+
+## CLI daemon coordination
+
+A client disconnects after the daemon has accepted a command. A second client asks for the same result.
+Can it still get the answer while someone stops the daemon? Start with [the command and its owners](../../docs/concurrency/16-cli-daemon.md).
+
+| Question | Bounded check | What to observe in Java |
+| --- | --- | --- |
+| Who may start the command? | [Admission](DaemonAdmission.tla) separates a reserved reply, ledger registration and application submission. [The schedules](daemon_admission_cases.py) include a duplicate held across output eviction and expiry. | The original may submit once. Each observer keeps the result it captured. A later request can find the result missing. Disconnecting releases no other owner’s slot. |
+| Who still owes a close? | [Registry](DaemonMailerRegistry.tla) tracks two slots, a replacement and detached close work. [The schedules](daemon_registry_cases.py) hold a factory or close across shutdown. | Removing the entry frees lookup capacity. A failed close cannot settle a still-pending peer. A late completion cannot close a replacement. |
+| What must finish before releasing the instance? | [Shutdown](DaemonShutdown.tla) shares [admission decisions](DaemonAdmissionDecision.tla) and [cleanup accounting](DaemonCleanup.tla). [The schedules](daemon_shutdown_cases.py) keep work pending on either side of grace. | A repeated stop cannot renew the deadline. The network pools can use the time left after grace. A still-live embedded daemon must retain the lock while cleanup is outstanding. |
+
+The joined check carries the relevant obligations across owners. It abstracts the clock into grace and
+the total deadline. It assumes uninterrupted network waits and leaves OS scheduling and process
+termination to [the process tests](../../docs/DEVELOPMENT.md#exercising-cli-process-modes).
+[Loopback tests](../../modules/cli-module/src/test/java/org/simplejavamail/internal/clisupport/daemon/DaemonShutdownRelayTest.java)
+count commands separately from SMTP attempts. Two observers may see one command. A temporary refusal can give
+that same command a second SMTP attempt. Neither client loss nor process exit proves delivery.
+
+The result can become visible just before the ledger records its completion. Hold that
+interval open and issue a second request for the same job. Both callers must still see
+the same work. [RequestLedgerTest](../../modules/cli-module/src/test/java/org/simplejavamail/internal/clisupport/daemon/RequestLedgerTest.java)
+uses zero and negative clock readings to check the retention and output limits.
+`Registration` compares the handle a caller receives with the one the ledger retains
+at that instant. An earlier caller can legitimately have a different answer after eviction.
+
+At application saturation, `AdmissionAvailable` and `AvailableWork` count the free waiting
+place independently of the executor decision. The Java test holds four commands in their
+handlers and checks the fifth command's queue position and eventual reply.
+
+At Mailer capacity, `SweepAvailable` keeps expiry possible with both slots occupied.
+The Java tests return a lease while the scanner waits for the entry monitor, then check
+which Mailer closes. They also compare idle ages across clock rollover.
+`CapacityDecision` follows a place released by a failed factory through to its new owner.
+
+At the first clock tick, `DrainAvailable` allows the controller to drain a still-running
+command. The Java test checks that the controller lets a worker finish at 20 seconds
+and requests interruption at 30 seconds. `Publication` checks which shutdown result wins
+near the end of the grace period. `ResultStable` protects that answer against later changes.
+
 ## Replaying a handoff across domains
 
 The four groups below use the same [manifest](../../modules/simple-java-mail/src/test/resources/mail-execution/manifest.json) and matcher as the reference cases. Pick the handoff that explains your change. The Java driver can hold an external event, such as a pool reply, and must then observe the decision that SJM makes.
@@ -128,14 +244,29 @@ Billing has an offer but no place yet. Another caller takes the last place. Bill
 
 Orders then gets an opportunity to use the returned place. With two places the [spare-opening case](../../modules/simple-java-mail/src/test/resources/mail-execution/spare-opening.json) releases both before a waiter resumes. The waiter must announce the spare and its held grant must count only once. [AdmissionHandoff](AdmissionHandoff.tla) reuses the FIFO actions in [Admission](Admission.tla). Untimed reservations stand in for occupied places in Java. The separate [direct pool test](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/DirectPoolClaimTest.java) expires a pending reservation and gives its place to a successor before the old check reports room, saturation or failure.
 
+Shutdown removes a waiter for its first send. A retry already in line keeps its position.
+Both waits eventually end. `AdmissionEffects` checks which request survived, and
+[the Java test](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendAdmissionTest.java)
+lets a newer retry compete before the first caller wakes up. Check who enters and who
+still owns the place. Look for an alarm installed after withdrawal and a reservation
+spent on the last eligible tick too.
+
+A worker can fail to start after two checks have queued. `WorkerEffects` tracks the task
+and the earlier result. [BufferedWorkerStartupTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/BufferedWorkerStartupTest.java)
+checks both completions after the factory returns. Once a send has a place, an
+interruption during the executor handoff still leaves one task to run.
+
 ### Dispatch and pool replies
 
 [ListenerRotation](ListenerRotation.tla) adds a replaceable third registration to the two stable listeners.
 The faulty [saved turn](ListenerRotation-Forget.cfg) disappears with its owner. Orders can keep missing every
-opening while Billing continues. The corrected model checks both stable listeners under recurring replacement,
-with either an active or paused third listener. [ListenerAlarm](ListenerAlarm.tla) separates an elapsed deadline,
-delivery of the alarm and another registration's inspection. One control cancels the last refresh and another
-restores a source that is waiting for work.
+opening while Billing continues. The corrected model checks both stable listeners under recurring replacement.
+If the third registration stays active, it must also get turns. A paused source can stay idle.
+
+[ListenerAlarm](ListenerAlarm.tla) separates an elapsed deadline, delivery of the alarm and
+another registration's inspection. `Silent` disables the timer. The listener must get its turn
+even if no other registration resumes to supply a wake. `Cancel` replaces the timer just before
+its worker runs. An empty outbox still needs a wake from the application.
 
 [ListenerContinuityTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ListenerContinuityTest.java)
 replays `listener-retire-*` and `listener-due-*`. It controls the return of a grant and timer delivery. The actual
@@ -181,13 +312,28 @@ The [pool schedules](dispatch_cases.py) cover expiry alone, either order with an
 
 [PoolRecheckTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/PoolRecheckTest.java) and [CallbackOverlapTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/CallbackOverlapTest.java) drive a real registration and admission gate. [DispatchReplay](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/DispatchReplay.java) supplies the clock, shared availability and final pool answer. After an inspection completes, the driver can observe that no work was offered without waiting for a timeout. The [overlap model](Dispatch.tla) and [pool model](PoolCheck.tla) make separate decisions. The Java tests for the [shared dispatcher and watcher](../../docs/concurrency/15-capacity-listeners.md#regression-evidence) still cover how the answers reach a registration.
 
+A job arrives while the dispatcher checks the pool. Compare
+[room available](../../modules/simple-java-mail/src/test/resources/mail-execution/pool-wake-room.json)
+and [lookup failed](../../modules/simple-java-mail/src/test/resources/mail-execution/pool-wake-failure.json).
+In the first case the handler gets to inspect the queue. If it finds no work, it can go idle.
+In the second case the application wake must still earn it a turn. In the
+[overlap case](../../modules/simple-java-mail/src/test/resources/mail-execution/callbacks-two-reads-wake.json)
+two reads are already in flight when the job arrives. Neither empty answer can clear the new wake.
+
 ### Execution and cancellation
 
 A queued send that never started owes two acknowledgements. Its wrapper must leave the executor and the reporter must take the result. The second acknowledgement releases the place. In [one ordering](../../modules/simple-java-mail/src/test/resources/mail-execution/execution-removal.json) the reporter is busy. In [the other](../../modules/simple-java-mail/src/test/resources/mail-execution/execution-finished-before-pickup.json) the application already sees cancellation but the worker still has the inert wrapper.
 
-The [execution driver](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ExecutionHandoffTest.java) also lets a worker pick up the wrapper during removal and stops a retry during worker creation. The [projection](ExecutionHandoff.tla) distinguishes an accepted send, cancellation with no SMTP receipt and cancellation retaining the first refusal. Java checks the exact 451 receipt, failure identity and number of messages seen on the wire. The model folds both physical removal and exit of an inert task into `WithdrawTurn`. Java exercises both paths.
+The [execution driver](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ExecutionHandoffTest.java) also lets a worker pick up the wrapper during removal and stops a retry during worker creation. The [projection](ExecutionHandoff.tla) distinguishes an accepted send, cancellation with no SMTP receipt and cancellation retaining the first refusal. Java checks the exact 451 receipt, failure identity and number of messages seen on the wire. The replay can use `WithdrawTurn` for direct removal. The composed send model also follows a worker that has taken the wrapper and must leave without running its body.
 
 The successful-send cases cover a rejected observer handoff, a borrowed worker and a one-email batch. Their common observation is when the executor has room again. The batch keeps its transport through per-email notification. These cases do not establish delegated ownership across a multi-email route switch.
+
+A 451 refusal can leave a retry waiting while another email uses the only worker.
+`RetryDecision` checks when the send can try again and when a valid retry must proceed.
+`ResumeWinner` distinguishes a failed resumption from a stop even when both keep the
+same receipt. [RetryPermits](RetryPermits.tla) checks that each ready ticket gets its
+own handoff or withdrawal. A second email should never have to wake a stalled dispatcher.
+When two tickets are ready, dispatch either one first and account for the other separately.
 
 ### Routing and replacement
 
@@ -243,6 +389,12 @@ The [provider driver](../../modules/simple-java-mail/src/test/java/org/simplejav
 
 Java checks the actual exception, suppression and receipt identities. Rate-limited cancellation uses an available allowance to isolate the pre-entry stop. The model tracks whether limiting was requested and abstracts allowance bookkeeping. [MailSendAttemptDiagnosticsTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendAttemptDiagnosticsTest.java) and the [handler tests](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/MailSendHandlersTest.java) check that optional detail failures leave the outcome usable and that concurrent sends of one Email stay independent.
 
+The provider, cleanup code and result handler can all fail in the same send. Count
+provider entries independently of the reported history. Keep each release obligation
+and check that the caller gets exactly one result, even if a logger throws while
+reporting a failure. The [reporting tests](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ReportingFailureTest.java)
+also check the next progress notification and the next authorized retry.
+
 ### Recovery and the next email
 
 `RetainedScope` and `BatchRetryJoin` check when a retained owner is required. `RetryEntryScopeTest` adds Java identity and nesting checks. It holds A, B and C plus a selected peer D, releases D through B during an inline call, and checks that a failure retaining D rolls back C and B.
@@ -250,6 +402,11 @@ Java checks the actual exception, suppression and receipt identities. Rate-limit
 [RecoveryConformanceTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/RecoveryConformanceTest.java) races two claimants without choosing a winner. It also delays settlement of a failed pool claim and checks cancellation and disposal failures. [ClusterProgressTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ClusterProgressTest.java) makes a separate cluster actually send during a blocked provider check. A controlled recheck timer can wake a waiting selector without a lease returning.
 
 The [retained driver](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/RetainedScopeReplay.java) begins with C serving email one. It uses controlled Jakarta transports and real pool registrations for the cluster cases. A and B can become eligible again, B can close during A’s setup, or B can be replaced under the same Session. If closing C fails after acquiring A, the caller must see C’s failure, with any failure closing A suppressed. The lazy iterator must still have yielded just one email. The model observes who owns the connection and when it is released. Java checks the physical closes, callback count, message identity and iterator reads.
+
+A caller can cancel a due recheck while its direct connection is still being disposed
+of. Another send may now recheck the primary. Keep cleanup paused and compare both
+calls with an otherwise identical owner who did not cancel. This separates recheck
+ownership from physical disposal. A pooled connection may still have to wait for room.
 
 ### Failure evidence and retained ownership
 
@@ -296,6 +453,13 @@ These are finite schedules. Each progress check assumes enabled work eventually 
 ### When a rate-limited sender misses its connection
 
 Run `python tools/mail-execution/check.py --model RatePoolJoin --model PoolTime --model RetainedPoolJoin --model RetryPoolJoin --model ClaimSetup`.
+The ordinary retry must wait for its worker to pick up the task before touching the selected pool.
+[RetryPoolJoin](RetryPoolJoin.tla) checks this handoff both with and without cancellation.
+A held connection changes the picture. [BatchRetryJoin](BatchRetryJoin.tla) keeps all three participating Mailers
+on the worker through the inline report. [MailerSendingLimitsTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ratelimit/MailerSendingLimitsTest.java)
+checks the account after a temporary refusal and a successful retry. With a limit of two recipients, the next
+one-recipient email must wait for a new window. It also checks which Mailer supplies the limit on a retained route.
+
 Each model separates actual work from a capacity miss. The [wait inventory](wait-contracts.json) names the producers
 and the source anchors. The replay fixtures below are paired with independent loopback tests.
 
@@ -310,6 +474,9 @@ the worker spends one tick at the pool, one waiting for its rate grant and one r
 The last observation `1/2` means one tick of rate waiting and two of acquisition. The pool has one tick left.
 [PoolRateTimingTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/PoolRateTimingTest.java)
 uses the actual limiter to check reporting delays on either side of the grant, cancellation and a competing reservation.
+A worker can report a grant late. In the model, `Resume` passes the send deadline check. A worker that spent
+its last borrowing tick after the grant can still reach the pool, where `Validate` must refuse provider work.
+The check uses elapsed ticks at each decision, so validation that started in time may finish late.
 
 When a batch stays on C, `Keep` fixes C as the proposed route even after a lost B claim. `CheckA` and `CheckB`
 sample the incident separately. The invariant derives the expected decision from those samples.
@@ -320,7 +487,11 @@ The `Revisit` and `EarlyB` controls respectively reconsider an owner already che
 
 [RetryPoolJoin](RetryPoolJoin.tla) runs the limiter inside a retry that still owns its delegated Mailer.
 The result observer of another send starts asynchronous closure. One independent task can always run.
-The holder already has admission on the closing Mailer. A competing borrower may enter only before closure.
+The holder already has admission on the closing Mailer. In the current one-worker order
+the observer starts closing before the retry can borrow. The competing claim requires
+an open Mailer, so these runs give no evidence for a new competitor during the retry.
+Use `RatePoolJoin` to exercise a competing claim separately. Its wake can run whenever
+room remains available. Check the actual registration and wake producer in Java too.
 The two newsletters share its rate account through another Mailer. They can outlive the invoice and shutdown.
 Controls with cancellation disabled strand the second newsletter by omitting its grant or freezing the model when
 the invoice finishes. The Java control closes admission while an open callback holds the lease, compares the refused
@@ -330,9 +501,11 @@ Two histories pin down when the batch can switch. A [refusal before adoption](..
 requires B to return before C. An [incident during C’s release](../../modules/simple-java-mail/src/test/resources/mail-execution/retained-pool-switch-late.json)
 allows the approved switch to finish. Both tests borrow from each pool again.
 
-[ClaimSetup](ClaimSetup.tla) tracks a claim through abandonment, disposal and a later borrower taking the place.
-The observer can clear an interrupt. A controlled claim must still stop. A busy result leaves the previous holder
-responsible for returning the place before a new borrower can acquire it.
+[ClaimSetup](ClaimSetup.tla) follows one controlled claim and a second call made after it returns.
+A busy result leaves the previous holder responsible for the place. The first call can lose its setup to
+an interrupt even if the observer clears the flag. It must wait for disposal to settle. The pool can
+[publish room earlier](../../docs/concurrency/06-pool-claims-and-leases.md#borrowing-with-a-sending-limit).
+The model allows either order and leaves concurrent claims on different transports outside this schedule.
 Stop inputs in this model end at provider work. After physical notification, [lease pickup](LeasePickup.tla) and
 the Java handoff tests cover cancellation racing acceptance of a usable lease.
 Use it alongside [LeasePickup](LeasePickup.tla) and [PoolCallbackJoin](PoolCallbackJoin.tla) for the later handoff
@@ -356,7 +529,7 @@ The [dependency model](ExecutionDependencies.tla) starts before either submissio
 
 ```shell
 python tools/mail-execution/wait_contracts.py --graph
-python tools/mail-execution/check.py --model ExecutionDependencies --model SharedClose
+python tools/mail-execution/check.py --model ExecutionDependencies --model SharedClose --model WorkerWaitGraph
 ```
 
 | What changes | What the check must show |
@@ -364,13 +537,27 @@ python tools/mail-execution/check.py --model ExecutionDependencies --model Share
 | A closes itself, or B borrows A's worker and tries to close A or B | `GuardReach`, `Worker` and `Operation` distinguish a live operation from an owned worker. `TerminationReach` holds B inside its observer after A finishes its own work. |
 | A closes independent B | `DrainReach` witnesses B still working. `Independent` verifies completion. An idle borrower can close as well. |
 | B needs A's only worker | `Guarded` and `Overlap` protect both a queued turn and a send that entered B before the executor knew about it. `Borrowed` and `Busy` deliberately disable that protection to reproduce the original wait. |
-| A sends through B and gets 250 or 451 | `Accepted` releases B before reporting. `Retry` retains B through another operation's retry on A. This indirect blocking wait still requires application cooperation. |
+| A sends through B and gets 250 or 451 | `Accepted` releases B before reporting. `Retry` retains B through another operation's retry on A. A direct borrower of A's executor records its worker dependency. A wait across separate executors can still require application cooperation. |
 | A retry has a place before the worker takes its next task | `HandoffReach` reaches a full buffer with a separate retry handoff. `CorrectLifetime` checks B's participation from send phases independently of the records used for drain. |
 | Two callbacks compete on one executor | [SharedClose](SharedClose.tla) checks the same target, different borrowers, already-started shutdown, admission races, interruption and withdrawal. A spare worker cannot run a callback that already started. |
 
 The [trace mapping](dependency_cases.py) preserves the circumstances of the old blocking failures. The [single-worker driver](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ExecutionDependenciesTest.java) also exercises closure before the timer, while dispatch is entering the executor and after queueing. It holds the final SMTP reply on the retry and checks that B still owes cleanup. [Two-worker replays](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/SharedCloseTest.java) require the first worker to wait and the second to receive a refusal. [Boundary tests](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/BorrowedExecutorCloseTest.java) exercise simultaneous callers, the interval before queue entry, independent reporting, longer chains, interruption during QUIT and private descendants.
 
-**Bounds and assumptions.** The first model starts with two unadmitted sends, one worker and one queue slot per built-in executor and at most one retry. The second starts at two overlapping callbacks, with an extra idle worker in the callback-cycle case. The checks assume enabled worker and timer steps run, external calls return and cleanup can start. They do not model arbitrary blocking code, opaque executor wrappers or unbounded workloads. Blocking controls check eventual return with the global deadlock check disabled so a stuttering trace can name the individual wait.
+[WorkerWaitGraph](WorkerWaitGraph.tla) follows up to four callbacks sharing one executor.
+Two calls on A can wait for B and C at the same time. Neither B nor C can then wait for A.
+Interrupt only the wait for B and B can safely wait for A. C still has to refuse.
+`BranchesReach` and `InterruptReach` check both orders. `RingReach` and `ChainReach`
+compare a cycle that a spare worker cannot break with a chain that needs a worker for a queued job.
+
+**Bounds and assumptions.** The dependency model starts with two sends, one worker
+and one queue slot per built-in executor and at most one retry. `SharedClose` starts
+with two overlapping callbacks, with an extra idle worker in the callback-cycle case.
+The graph models actual wait relationships. The Java tests establish when a handoff,
+a live settings read, a retained participant or a shutdown launcher contributes a
+dependency. The models assume enabled workers and timers run, external calls return
+and cleanup can start. They do not model waits hidden in application resources or
+opaque executors. A progress check must name the waiting caller even if an unrelated
+worker keeps running.
 
 ### Who can finish a pool callback?
 
@@ -427,7 +614,65 @@ check the thread that invokes an abort, including a later email on a pinned conn
 tests alongside the generated replays. Follow the [testing guide](../../docs/TESTING.md#replay-capacity-scenarios)
 to verify the upstream worker contracts against the actual dependency versions.
 
+### Session and cluster ownership
+
+[SessionClaim](SessionClaim.tla) covers a second builder entering from a settings
+callback, even through a different Session over the same Properties. Keep the claim
+until the first owner's work has drained and release succeeds. A failed rollback
+can lose the marker itself. `FirstClaim` checks the first opportunity for reuse, since
+a later successful build could conceal an incorrect initial refusal.
+
+[OperationEntry](OperationEntry.tla) separates owning a scope from running as its
+current operation. A supplied settings getter can call `close()` before the open
+connection callback starts. Java exercises the same dependency when a thread
+hook checks interruption after probe admission, creates a deadline worker or
+starts the cancellation reporter for a queued send. A blocking close would wait
+for the caller's own return. Refuse it without starting shutdown. An asynchronous
+close can still begin and must drain the admitted work. Successful setup permits
+that work to continue. An SMTP opening inside the open connection call needs
+separate admission and can still be refused during shutdown.
+
+A selected peer and a peer skipped because of a cached outage both require the
+original registration's scope before accessing its Session. If shutdown wins,
+even reading the replacement's settings and then refusing the visit is too late.
+A lost selection means capacity failure. A lost skip supplies no new reason for
+failover. An independent outage may still allow the healthy fallback. The path,
+earlier outage and setup response must remain as given when the call began.
+
+Run `python tools/mail-execution/check.py --model OperationEntry`. Each run follows
+one direct call or one peer, one close and one successful reuse. Progress assumes
+that callbacks and cleanup return and both the closer and the next builder run.
+The failure witness closes admission before the getter runs and checks that a
+throwing getter releases its scope. Java checks the actual hooks, nested callers
+and lifetime in [MailerShutdownContractTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailerShutdownContractTest.java)
+and [MailerSessionOwnershipTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailerSessionOwnershipTest.java).
+
+[RegistryJoin](RegistryJoin.tla) compares the Sessions visible in the cluster and
+by direct lookup. Let a key callback request shutdown while another registration
+waits for the registry. The callback must be able to return. The registering thread
+checks admission after gaining the turn. Java also checks a startup logger registering
+a different Session and two independent registries using the same key.
+
 ### Cleanup startup and progress reporting
+
+Run `python tools/mail-execution/check.py --model ReporterHandoff` to check the
+gap between withdrawing a queued send and the completion worker taking its
+result. [ReporterHandoff](ReporterHandoff.tla) follows one or two cancellations.
+A peer can post while the first caller is creating the worker. If construction
+throws, both reports still need an owner. Only the reporter can take a result.
+The observer and future must each receive the original cancellation once.
+Shutdown must wait through both callbacks. [SendRetry](SendRetry.tla) covers
+the separate decision to withdraw the turn and release its admission place.
+
+The caller retries startup once. After two failed launches the queue can stay
+pending until another caller succeeds or an independent shutdown worker helps.
+Shutdown can already be waiting or begin later. It must arm the next wake before
+checking for a busy launch, since that launch can still fail. The check assumes
+that thread hooks and callbacks return, enabled work runs and the shutdown
+worker can start the reporter when the slot is free. It assumes no future
+shutdown. [ReporterStartupTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ReporterStartupTest.java)
+checks actual thread identity, startup exceptions and the admission places
+held through pickup. Cancellation and deadline signalling never run observers.
 
 [BatchCleanupLaunch](BatchCleanupLaunch.tla) checks what happens when the standalone facade publishes a cleanup attempt
 and starting the worker throws. The first callers must receive the failure. A later call can start a new cleanup worker
@@ -435,25 +680,451 @@ while admission remains sealed. `SelfWait` models a launcher waiting for its own
 The reachability control requires that wait to be refused during a retry with the old failure still visible.
 The [batch shutdown tests](../../modules/batch-module/src/test/java/org/simplejavamail/batch/BatchTransportExecutorShutdownTest.java)
 also exercise rejection during a supplied-executor handoff, reentrant provider inspection and forced escalation.
+An earlier force request still owes its cancellation effects. Once cleanup admits no
+more work, another request joins it. Hold two live leases when issuing a forced
+shutdown and check both before allowing either callback to return. The final close
+count alone could conceal a missed invalidation. Let either callback return first
+and check that cleanup still waits for the other. Force can invalidate both leases
+before either return or just the remaining lease after the first return. The Java
+tests check the accepted count under its lifecycle monitor in both orders.
+
+[MailerShutdown](MailerShutdown.tla) applies the same single-launch rule to a Mailer. A preparation
+can be copying the live Session when a callback that holds its properties calls `closeAsync()`.
+The initiator can also call application code while freezing settings or creating the worker.
+Either callback must be able to join an existing attempt and return. A blocking caller cannot wait
+for its own launch or for a live copy it still holds. The cleanup worker releases the Session only
+after the last such copy finishes. Rehearsal can carry on using the private settings.
+
+The model bounds this interaction to one reader, one admitted operation and one possible launch retry.
+It assumes property callbacks return and a caller retries a refused launch. The `Monitor`, `Wait`,
+`Pin` and `Self` controls must reach different blocked participants. The [model checks](test_mailer_shutdown.py)
+also distinguish a launch failure from cleanup that started and failed. The
+[Mailer tests](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailerShutdownContractTest.java)
+observe actual monitor owners and worker construction. The [batch tests](../../modules/batch-module/src/test/java/org/simplejavamail/batch/BatchShutdownContractTest.java)
+share the check that each caller gets a separate future for one attempt.
 
 The progress dispatcher wakes on a new notification, acknowledgement or close. The default observer and a caller-runs
 executor can both leave interruption on that thread. The [dispatcher tests](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendProgressDispatcherTest.java)
 and [public send tests](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendProgressSmtpTest.java)
 check that delivery continues and a separate application executor retains its own interrupt flag.
 
+### Connection diagnostics
+
+Imagine that reading a Session setting starts a second connection test. The getter can
+already hold a monitor that another check needs. In [ProbeCapture](ProbeCapture.tla)
+the other check has the diagnostic lock. Asking for that lock inside the getter would
+strand both threads. `Wait` reproduces this order with the guard removed. `OverlapReach`
+requires the other reader to hold the lock at re-entry. Refusal lets the getter
+return and the other check finish. The ordinary check explores every order.
+The [Java replay](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ProbeCaptureRace.java)
+waits for the competing reader to block on the caller's settings, then checks that
+the reader still holds the exact diagnostic lock. Shortening that critical section
+must fail the ownership assertion even if the nested check still refuses. A child
+process can record the two reciprocal owners without depending on the cycle to unwind.
+A timeout alone supplies no evidence of a cycle.
+
+The same restriction applies when the getter runs during an offline preview, even
+if it asks B to check all routes and only a later route leads back to A. Refuse before
+B makes a connection. `InnerExit` drops protection when an inner copy ends. `Sticky`
+keeps it too long. `NestedReach` shows that an inner copy can fail, the outer getter
+can still refuse a check and a later check on the same thread can proceed.
+Only this witness restricts re-entry to after the copy. `InsideReach` exercises the inner
+call itself. `InsideGap` drops protection only while that call runs and restores it on return.
+A check solely at the end of the outer copy would miss the gap. `HeldReach` requires the other reader
+to own the lock before the inner call. Acquiring it after the refusal cannot establish that order.
+
+Suppose the executor reports rejection after running a check inline. The application still receives
+the result of the check it ran. If rejection wins before pickup, even a late worker holding a copy
+must leave the relay alone. The [startup model](ProbeStartup.tla) checks both orders.
+The [Java pickup contract](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailerPickupContractTest.java)
+also checks an executor that throws an `Error`. The caller receives the original error in either
+order. Count actual credential requests and connection checks to establish who won pickup.
+
+After pickup, the same model follows successful and failed local checks, credential requests,
+connection setup and the decision to visit a second route. It assumes admission succeeded.
+It separates the interrupt event from the current
+thread flag because a blocking supplier can clear the flag while passing on an interrupted wait.
+An ordinary credential refusal still allows the inspection to continue. The
+[Java replays](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ProbeStartupTest.java)
+observe credential calls, connection attempts and the outcome at the relevant boundaries.
+
+| Faulty control | Java observation |
+|---|---|
+| `Inline` | A completed check keeps its report even if the executor throws. |
+| `SkipToken` | Hold the supplier open until the executor throws. A successful return must still lead to a connection. `SupplyReach` checks this ordering. |
+| `LoseClaim`, `SkipReady` | Pause a worker just after pickup and make the executor throw. The worker must still own the check and open the first connection if healthy. |
+| `Invent`, `EarlyPeer` | An ordinary return leaves the flag clear. Never grant even temporary permission to inspect a peer before the routing decision. |
+| `InvalidWrite`, `ReadEntry` | A command needs a connection. A pending read can consume a signal visible at entry. The next command must stay unsent. |
+| `Rejected` | Running the saved task after rejection never requests credentials. |
+| `Premature`, `Discarded`, `Restart` | Rejection settles immediately, a discarded copy has no effects and a late executor failure cannot reactivate a completed check. |
+| `Revive`, `EarlyReport` | A saved task cannot erase a rejection. A running worker owns completion even when the executor throws. |
+| `InvalidContact`, `LocalToken` | Support discovery for an invalid draft needs no connection. An interrupted settings copy must not reach the credential supplier. |
+| `BypassCleanup`, `NoRestore` | Even a stop before the next write decision requires cleanup. The caller must regain the interrupt flag on exit. |
+| `Credentials` | An interruption while waiting for Session access prevents the token request. |
+| `Source` | Reading the fixed token can clear the flag left by the supplier lookup. Neither supplier should run. |
+| `Token` | An interrupted supplier wait prevents the next relay's credential request. |
+| `Connect` | Returning a token with the interrupt flag set leaves the listening socket untouched. |
+| `Invalid` | Provider discovery clears the flag after validation failed. The next relay receives no credential request. |
+| `Command` | After an interrupted EHLO, Angus can clear the flag while choosing a login mechanism. The first relay must see no AUTH. |
+| `Abandon` | A stopped setup still goes through cleanup. The Java test independently counts socket closes. |
+| `Settings` | A converter, locked value or inherited fallback can clear the previous read's flag. Observe the first socket and the following route separately. |
+| `Capture` | An interruption while taking the route snapshot survives the next setting lookup. |
+| `Address` | One successful validation returns with the flag set. The next can clear it. |
+| `Prepared` | An interruption while resolving local metadata or the sender prevents connection. |
+| `Support` | The provider lookup can return normally with the flag set. Neither relay should see a connection. |
+
+These local steps may repeat. The model lets a later call consume the thread flag
+independently of the inspection's record. Check both the first connection and permission
+to continue. `LocalReach` requires an uninterrupted run to reach both relays.
+`InvalidReach` lets the next route try an ordinary rejected draft.
+`LocalTokenReach` shows that a healthy preparation can lead to a credential request.
+The Java driver input for the route decision covers two model actions. `Decide` records
+permission to continue. `Exit` restores the flag and completes the caller's result.
+`CommandReach` requires a healthy first relay to see AUTH and the next route to request credentials.
+The [Java driver](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ProbeInterruptionContractTest.java)
+also checks the first EHLO, fallback HELO, STARTTLS and a login challenge response. It observes the
+commands on the relay independently of the connection report.
+
+The [Session tests](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ProbeSessionTest.java)
+also force paired reads in the managed adapter. A socket setting can stop the first
+connection. The next getter can clear that flag and throw before a transport exists.
+The interrupted caller must still skip the next relay. The same setup failure without
+the interrupt must leave that relay eligible. Reading a delivery option can also
+stop MAIL FROM on a connection that is already open.
+
+The [copy tests](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ProbeSettingsTest.java)
+also exercise an interrupt between inherited getters, between cloning and enumeration,
+while rebinding a managed factory and while replacing the write-timeout scheduler.
+`probe-prepared` checks the same history for both a sender lookup and an inherited read.
+Compare an ordinary failure with a failure that consumes a stop. Only the former permits
+the next visit. The validator control starts a fresh check as soon as the copy is complete.
+
+For `ReadEntry`, observe the flag before the greeting or challenge reply and let the read
+clear it. `ConsumedReach` checks that cleanup is still reachable without another command.
+The [factory tests](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ProbeFactoryInterruptionTest.java)
+count physical attempts on A separately from B. A replacement inside a provider call is possible
+when fallback is enabled. The model checks the next authorization by SJM.
+
+[ProbeSetup](ProbeSetup.tla) zooms in on one already admitted operation. A pending
+reply can trigger cleanup before the outer read returns. The test must distinguish
+a visible signal from a local decision to stop a new action, and a real refusal from
+a provider exception that merely translates that decision. `ReplacementReach` shows
+a provider replacing a socket after the signal was raised, before SJM observed it.
+Check the first request separately from the later routing decision. A refused login
+can leave a different relay eligible without ever authorizing CONNECT on the same proxy.
+
+If an application socket throws when asked whether it is closed, follow what happens
+next. `DisposalAttempt` checks which owner still had to try. `ReleaseEvidence` checks
+what the outcome tells us. `StatusReach` exercises the case where that close succeeds.
+`SecondaryReach` keeps a cleanup problem alongside an earlier refusal. A confirmed
+previous close (`PriorReach`) permits the owner to skip a redundant call. The Java
+tests let the physical socket throw both before and after releasing it. Only the test
+fixture can distinguish those outcomes. The report must acknowledge that uncertainty
+in either case.
+
+| Observation | Java check |
+| --- | --- |
+| The proxy receives login but never CONNECT after the caller stops. | [Proxy handoffs](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ProbeProxyInterruptionTest.java) and [socket callbacks](../../modules/authenticated-socks-module/src/test/java/org/simplejavamail/internal/authenticatedsockssupport/socks5client/SocksSocketProviderTest.java) |
+| The cleanup writer runs inside the read. The check remembers the signal. A local stop never becomes evidence of a TLS or login failure. | [Nested replies and setup](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ProbeReplyBoundaryTest.java) |
+| The relay refused a login before an interruption prevented a second credential lookup. | [Login replies](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ProbeAuthenticationReplyTest.java) |
+| QUIT fails inside the read of a malformed answer. The unanswered recipient stays unknown and the connection report shows the cleanup problem. | [Cleanup replies](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ProbeCleanupReplyTest.java) |
+| A throwing trust callback releases the TLS wrapper and keeps the first exception. | [Provider ownership](../../modules/angus-mail-provider-module/src/test/java/org/simplejavamail/internal/mailprovider/angus/AngusSslSocketFactoryTest.java) and [loopback checks and sends](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/SmtpSocketFactoryFallbackCharacterizationTest.java) |
+
+The two route models overlap at admission. In `ProbeStartup` the executor can report
+rejection just before the worker requests a token or just afterward. The worker keeps its
+turn in either case. Compare both orders with rejection before pickup. The handoff model
+assumes a worker has already picked up the task. Use the Java checks for the actual Session,
+credentials, protocol responses and [daemon leases](../../docs/concurrency/16-cli-daemon.md).
+
+An application has checked A and B successfully. The next relay is C. What happens if B closes
+before C's credential supplier runs? The answer depends on whether C has admitted the exchange.
+Before admission, skip C. Once C admits the exchange, let it finish and keep its answer.
+Now make B a member of A's cluster, with C configured as A's failover. Closing B alone
+leaves C available. The [route tests](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ProbeRouteClosure.java)
+hold the same reply in each case. `EarlyMemberReach` also covers B closing before admission.
+An earlier relay holds its reply until B closes, so either cluster order works.
+The caller keeps B's unsuccessful finding and C's successful one. `FalseStop`
+checks that a retired path alone cannot produce an interruption. `EarlyResult` checks
+that a successful destination cannot settle the aggregate before release. `DestinationPending`
+also keeps the individual result open through reset, close and the wait to return the destination.
+
+Hold B's QUIT open and ask one Mailer to close. Check which Mailer is closing, which
+command B still owes an answer to, and whether that Mailer's operations have drained.
+A close future alone can stay pending while a separate cleanup task runs. For a held
+destination the operation itself must still be outstanding.
+
+Now retire an owner, interrupt the caller or do both after the last visit. Sample the peer
+when it answers and again when the aggregate is published. `EraseRetired` and `EraseInterrupted`
+rewrite that final row. Only a stop or retirement before admission can justify skipping a peer.
+Likewise, a stop during RCPT, RSET, QUIT or scope return can give the same unsuccessful answer.
+The Java fixture records the actual trigger and compares it with the named schedule before
+publishing a replay marker. A shared schedule must be listed once for each wait it exercises.
+A listener publication and a connection check have separate drivers. Moving a schedule
+from one to the other must fail even if the global list stays complete.
+
+`captured` fixes whether the list contains a further destination before any callbacks run.
+`EveryFinding` requires a decision for that destination, even if it is skipped.
+`NoRetiredPeer` checks permission to contact it and `AllSucceeded` checks the combined
+outcome. `CheckPeer` represents admission and a successful exchange on an otherwise
+healthy peer. The detailed two-wait admission and post-admission checks apply at
+`Enter` for whichever destination is under test.
+
+The [probe handoff model](ProbeHandoff.tla) begins after the earlier findings. C's diagnostic lock
+can become available while the caller still has to wait to enter C's lifecycle. A check between
+those waits could let a retired route through. Returning C's scope can block again after QUIT.
+Even then, the caller can wait a second time to release A. Imagine the caller is interrupted
+at that last wait. Every relay can have succeeded while the overall inspection was interrupted.
+
+```mermaid
+flowchart LR
+    Lock[Wait for diagnostic lock] --> Scope[Wait for lifecycle monitor]
+    Scope --> Check{Interrupted or retired?}
+    Check -->|Yes| Skip[Skip login]
+    Check -->|No| Exchange[Check relay]
+    Exchange --> Cleanup[Reset if needed and close]
+    Cleanup --> Return[Return destination scope]
+    Return --> Record[Record destination result]
+    Record --> Finish[Release initiating scope]
+    Skip --> Finish
+    Finish --> Publish[Check interruption and report overall result]
+```
+
+[DeliveryRouteInspectionTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/DeliveryRouteInspectionTest.java)
+holds B's final reply until route capture has finished. It then blocks C's caller on the chosen monitor.
+[ReplayBarrier](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ReplayBarrier.java)
+checks the owner, monitor identity and blocking method. This distinguishes membership capture, admission
+and scope return even when they use the same monitor. Both connection and recipient checks must retain
+the earlier successes and skip C's login if permission expires before entry. The final-release
+test uses distinct Mailers so holding A's monitor cannot accidentally block C's return instead.
+Interrupt at B's own return to check that its successful replies survive while its result
+becomes unsuccessful. Move the interruption to A's final release and both rows stay successful.
+At admission, check which owner actually closed while the destination is blocked. On the wire,
+read the pending command immediately before interrupting. A label that moves with a callback
+cannot prove that RSET was pending.
+
+`SkipClose` checks that retiring a member before its recipient reply cannot let it skip disposal
+after reset. `BeforeResetReach` and the [member test](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ProbeRouteClosure.java)
+exercise this earlier order. A confirmed reset alone cannot discharge the close obligation.
+
+| Faulty control | What can go wrong | What to observe in Java |
+|---|---|---|
+| `Early`, `Retired` | Permission expires while waiting for the diagnostic lock. | Interrupt the caller or close A, B or C before releasing the lock. |
+| `AdmissionInterrupt`, `AdmissionRetired` | The caller passes the first lock, then loses permission during lifecycle admission. | Hold C's `MailSendOperations.enter` and repeat both events. |
+| `Drain` | The initiator can finish shutdown while the caller still owns A's scope. | A's logical drain stays pending until the caller skips the unavailable route and releases A. |
+| `Late`, `LostReply` | A final positive reply hides an interruption, or the interruption erases the reply. | The recipient answer survives, any later recipient stays unattempted and the check fails. |
+| `Reset`, `Close` | Successful cleanup hides an interruption. | The relay interrupts the caller before answering RSET or QUIT. |
+| `Forget` | Socket cleanup consumes the thread flag after a reply. | The destination keeps the reply and the inspection still reports interruption. |
+| `Peer` | The report says interrupted, yet the next relay receives the sample. | Count actual connections on an eligible second relay. `PeerReach` requires a connection on the uninterrupted path. |
+| `RetiredPeer`, `MissingPeer`, `Partial` | A closed path allows contact, loses a row or returns success. | `InitiatorReach` and `SharedReach` keep the earlier reply, a reason for skipping C and an unsuccessful inspection. |
+| `WrongOwner` | A former member closing unnecessarily disqualifies a healthy peer. | `MemberReach` requires all three findings and actual contact with C. |
+| `Return` | The provider finished but the caller was interrupted while releasing C. | Hold C's `MailSendOperations.finished` after QUIT. Both the destination and the overall inspection must report interruption. |
+| `Finish` | The aggregate missed an interruption while releasing A. | Hold A's `MailSendOperations.finished` after C returns. Keep every successful destination result and mark the overall inspection interrupted. |
+
+`ReplyReach` requires the accepted model to reach an interrupted exchange with its reply intact.
+`AdmittedReach` checks that closing B during C's exchange still permits a successful result.
+`DrainReach` checks that A can finish draining after the caller releases A but before it assembles
+the aggregate. The caller uses the detached findings and the interruption record for this execution.
+In [the two-relay replay](../../modules/simple-java-mail/src/test/resources/mail-execution/probe-stop-peer.json),
+`Consume` remembers the observed interruption and clears the simulated thread flag during cleanup.
+`CheckPeer` models the decision to contact an otherwise healthy next relay. The
+[Java driver](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ProbeInterruptionContractTest.java)
+observes the second socket independently of the first relay's report. It also checks the
+[uninterrupted case](../../modules/simple-java-mail/src/test/resources/mail-execution/probe-visit-peer.json).
+The [Java replays](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ProbeHandoffTest.java)
+read `isInterrupted()` from the last recipient report and the aggregate independently.
+They never need to infer an interrupted destination from warning text. The Java assertions
+also check the embedded connection separately. For instance, a completed login remains
+successful when a later reset is interrupted. Compare the
+[destination return](../../modules/simple-java-mail/src/test/resources/mail-execution/probe-return.json) and
+[initiator release](../../modules/simple-java-mail/src/test/resources/mail-execution/probe-finish.json)
+histories to see why an aggregate failure alone would miss a regression.
+Run `python tools/mail-execution/check.py --model ProbeStartup --model ProbeSetup --model ProbeHandoff` to explore the orders.
+Use `-Dtest=ProbeHandoffTest -Dexecution.scenario=probe-finish` for the initiating Mailer's final wait alone.
+To challenge that replay in a disposable build, pass `false` for the interruption flag in
+`SmtpProbeRequest.all`. The first three checkpoints should still show an accepted reply, confirmed
+reset and successful destination. Only the last checkpoint, `outcome`, should fail.
+
+Progress assumes earlier checks and credential suppliers return, the thread runs, the lifecycle monitor
+becomes available and the relay eventually answers. An application callback can request `closeAsync()`
+and return. Waiting inside that callback for its own inspection to drain would break this assumption.
+A separate Java test exercises the supported callback on a borrowed executor.
+
+[Route capture](../../docs/concurrency/10-connection-failover.md#inspecting-routes) can wait on pool publication
+before taking any diagnostic lock. Only `testConnection()` can need a pool lease. The caller holds the initiating
+lifetime throughout the inspection and at most one destination check lock. An async probe occupies an executor turn.
+The [lifecycle guide](../../docs/concurrency/02-mailer-lifecycle.md#closing-while-a-connection-check-is-running)
+explains why a credential callback cannot start a second synchronous check. `MailerConnectionTestLifecycleTest`
+and `RetryEntryScopeTest` exercise shutdown and nested calls.
+
+#### Checks from a pooled operation
+
+Imagine that a callback has the last connection. Which thread can give it back?
+The [pooled diagnostic model](PooledDiagnostic.tla) follows that borrower and one optional
+health check. It uses the active operation from [ExecutionDependencies](ExecutionDependencies.tla)
+and gives the health check a turn on the Mailer's diagnostic monitor. A probe only needs that
+turn. A health check can also need a pooled connection.
+
+| With the guard removed | What prevents the callback from returning |
+| --- | --- |
+| [Own connection](../../modules/simple-java-mail/src/test/resources/mail-execution/diagnostic-own-lease.json) · `Open → Request → TakeTurn` | The callback has the diagnostic turn. Its health check waits for its own connection. |
+| [Busy monitor](../../modules/simple-java-mail/src/test/resources/mail-execution/diagnostic-busy-turn.json) · `Open → Compete → Request` | A health check holds the turn while waiting for the connection. The callback's probe waits for that turn. |
+
+With only the lease guard in place, the following two cases must still expose the wait.
+Neither thread has borrowed a connection yet.
+
+| While opening a connection | What prevents the health check from finishing |
+| --- | --- |
+| [Last place](../../modules/simple-java-mail/src/test/resources/mail-execution/diagnostic-last-place.json) | Setup has reserved the last place. The health check holds the diagnostic turn and needs that place. |
+| [Spare place](../../modules/simple-java-mail/src/test/resources/mail-execution/diagnostic-spare-place.json) | The health check can reserve a second place but needs the first allocator to return. |
+
+Run `python tools/mail-execution/check.py --model PooledDiagnostic`. All four faulty versions must
+stall without a timeout. The [Java replays](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/PooledDiagnosticReplayTest.java)
+use the same arrival orders up to the request. With the guard enabled the callback can catch
+the refusal and the invoice can go through. The competing check can reuse the returned
+connection or finish opening its own. The original thread can run a fresh probe after
+handback. The [loopback test](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/PooledDiagnosticTest.java)
+checks actual connections and deliveries. If a regression blocks the callback, the test identifies the waiting thread
+and interrupts the pool claim to release the test threads.
+
+The two setup cases instead run in a [child JVM](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/PoolSetupDiagnostics.java).
+The socket factory waits for the competing health check to reach the relevant pool wait,
+then asks for a probe. A blocked allocator and the owner of the diagnostic lock identify
+the cycle. The test can terminate the child without depending on that cycle to unwind.
+Elapsed time alone cannot establish that the cycle occurred.
+
+For a [driver check](#verify-or-propose-scenarios) in a disposable build, remove only the
+physical callback guard. Both setup cases must diverge at the first observation,
+`nested=waiting`. Omitting the observation between address validations must instead let
+`probe-address` see `connection=started`. Omitting the check between credential lookups
+must let `probe-token-source` see `credentials=requested`. Restore each decision and
+require the original observations again.
+
+The other configurations check spare capacity, dedicated connections, separate workers and
+a switch with two overlapping leases. Clearing a single flag on the first return would allow
+a check too early. Keeping it after the last return would reject the next independent check.
+These cases assume the callback eventually returns after the refusal. They cannot establish
+progress for application code that waits on another worker's future.
+
+`LostLease` and `Drain` make the refusal itself damage the outer operation.
+`RefusalPreservesOwner` checks both the loan and admission at that transition.
+The [disposal regression](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/failover/PoolCallbackCloseTest.java)
+also calls a health check after a nested setup failed. The enclosing callback must still be protected.
+
+### Reviewing Java waits
+
+Use the [advisory report of changed Java paths and declarations](../../docs/DEVELOPMENT.md#reviewing-production-java-changes)
+to find decisions outside the inventory. Run `python -B tools/mail-execution/review_java.py --revision HEAD` for uncommitted changes or supply a reviewed revision or saved tree. An incomplete report lists unreadable paths and still shows the changes it could inspect. For each decision that authorizes work, follow Java calls in both directions. Look for an
+implicit monitor on a helper, a callback, an executor handoff or a resource returned by try-with-resources.
+For each place where the caller can still wait, ask what another participant can change before it resumes.
+
+- **A different outcome is possible.** Give the competing action room to occur. In
+  [ProbeHandoff](ProbeHandoff.tla), `Release → Interrupt → Enter` reaches the second wait.
+  A combined release and entry would exclude it. The [wait checker](wait_contracts.py) walks the
+  uninterrupted path and requires a separate interruption schedule at each wait through release
+  of the initiator. It checks retirement at both entry waits and again after admission.
+- **The same decision still applies.** Keep one modeled state and exercise each Java wait. A queued
+  [listener offer](PublicationReplay.tla) can wait on an executor, FIFO admission, alarm installation
+  or a pool recheck. Pause and close must each reach all four places while the callback is still unentered.
+
+When supplied with a Surefire report, the [checker](handoff_checks.py) uses the JDK's `javap`
+to compare monitor entries, synchronized methods
+and call order in selected probe and listener methods against the reviewed build. It cannot
+establish which monitor is still held at a callback. This comparison can flag a new
+helper or a moved check after a source digest has been updated. A difference asks for review. A compiler
+change can alter this order too. Examine the affected path and adjust the model, barriers and expected
+calls together where needed. The comparison does not infer what arbitrary callees do, cover every branch
+or discover all Java waits. The behavioral tests still need to reach the actual wait and observe the decision.
+
+For example, the compiler can put a call inside a lambda in a separate method. A new monitor in its
+callee can leave the enclosing call list unchanged. Start with the changed Java paths, including new
+files and initializers, even when the inventory reports no differences. Identify the last check,
+the next effect and any owner that can change the answer in between. An unchanged monitor entry
+also says nothing about which object was locked.
+
 ### Keeping the wait inventory current
 
 Each entry ties a wait to Java methods, its release path and either a replay or a checked Java boundary suite. The classpath check also requires fresh, passing reports for those boundary suites. Add a producer for each internal dependency, record the minimum edges in [the checker](wait_contracts.py) and mark an external leaf explicitly. Each source anchor must name a declaration in its reviewed file. Check the connected participants together when two producers depend on each other. The [source check](wait_contracts.py) covers the listed Java files, including helpers and lock scopes. A change to an unrelated method or comment in those files also requests review. New dependencies in unlisted files still need maintainer attention.
 
-After inspecting a change, update the affected contracts and their checks, then record the new SHA-256 shown by the command. It reads UTF-8 with line endings normalized to LF. CI also checks the five named artifact versions against the current Java replay classpath. A rebuilt snapshot with the same version requires separate inspection. These checks identify when to revisit the model. The replay and TLC results establish the evidence for the bounded cases.
+After inspecting a change, update the affected contracts and their checks, then record the new SHA-256 shown by the command. It reads UTF-8 with line endings normalized to LF. The report check also compares five named artifact versions with the current Java replay classpath. A rebuilt snapshot with the same version requires separate inspection. These checks identify when to revisit the model. The replay and TLC results establish the evidence for the bounded cases.
+
+## Checking the same promise across Java operations
+
+Start with a decision an application can observe. For example, can a task retained by a failing
+executor call the application later? Reuse the [controlled executor](../../modules/core-test-module/src/main/java/testutil/execution/PickupExecutor.java)
+to vary failure timing and type independently. Let each operation supply its own entry point,
+the callback that counts actual work, and its own result assertions. A retry already has an earlier
+refusal to preserve. A capacity callback can owe the Mailer a grant. A diagnostic owes no send receipt.
+
+When comparing checks, keep cases chosen independently of the test authors separate from examples
+used to develop the drivers. Freeze the inputs and expected effects before disclosing the cases.
+Score discovery first. Then try the supplied inputs against the unchanged assertions or history
+matcher. Report the first wrong effect, whether a valid neighbor still works, and any case the
+driver cannot express. A change to a fingerprint only requests review. A timeout alone cannot
+identify a deadlock. See [ADR 0047](../../docs/adr/0047-predictable-mail-execution.md#measuring-what-the-checks-detect).
+
+### Challenge a promise
+
+Start with [the caller's contract](../../docs/adr/0047-predictable-mail-execution.md#check-promises-independently).
+For example, after an executor refuses an inspection, nobody needs to run the saved task
+to tell the application about the refusal. Count any actual credential requests as well.
+
+1. Write down who can act, the point at which permission changes and the first visible
+   effect. Include a legal order in which the operation must proceed. If someone is
+   waiting, name the actor that can release them and the conditions required for progress.
+2. Record the ordinary assertions in [obligations.py](obligations.py) alongside the
+   decision, Java evidence and an example where applicable. Keep the ordinary
+   [input choices](expected_profiles.py) separate from the configuration under test.
+   A profile with the wrong number of workers can check every named assertion
+   without ever exercising the intended contention.
+   The [profile reader](tlc_profiles.py) runs [TlcProfiles.java](TlcProfiles.java) in source mode
+   against the same verified TLC jar. One process reads a batch. It distinguishes invariants
+   from temporal properties and compares typed scalar bindings, specifications, constraints
+   and deadlock settings. An operator substitution or unsupported exploration setting
+   requires review. Keep witness constraints out of ordinary profiles so they explore all orders.
+   The reader belongs to the tooling tests. It adds no dependency to the Java replays or library.
+   It cannot tell whether an assertion expresses the right behavior. Check the facts that
+   distinguish controls too. For example, `Command` remembers the stop but ignores it,
+   while `ReadEntry` loses it. Both end with the same write. In `PooledDiagnostic`,
+   inspect the lease and shutdown together to distinguish `LostLease` from `Drain`.
+   Check each wait's required examples independently before combining the lists.
+3. Keep the approved histories and existing tests fixed. Challenge a single decision
+   in an isolated copy, then restore it. Record the first wrong effect and confirm
+   that the legal neighbor still passes. Run the existing tests first, then supply
+   any missing schedule. Keep the two results distinct.
+4. Choose observations that can differ. The first socket and the next credential request
+   can both be absent. Interrupt after the first connection and before AUTH. Now the
+   socket observation must say `started` while the next request says `skipped`.
+   In the other direction, an ordinary token failure permits a second request
+   although the first connection never opened.
+5. Check progress beyond the first successful turn. Require evidence that a purported
+   competitor can actually enter. If only a released slot can wake a borrower, identify
+   how a release just before wait registration reaches that caller.
+
+For example, remove `NoLateCommand` from a disposable copy of
+[the ordinary profile](ProbeStartup-Progress.cfg) and run `python -B -m unittest test_check`
+from the tooling directory. The minimum check must name the missing rule even though
+the separate command control still fails as expected. Restore the rule and reorder
+the declarations. That change must pass.
 
 ## Extend the harness
 
-Add a typed trace mapping, an accepted model profile and a named schedule. If the trace came from a faulty configuration, keep only the inputs needed to reproduce the situation. For example, an unrelated caller that joins and withdraws can disappear from a listener trace. Reversing two competing FIFO arrivals changes the schedule and requires review. The [trace tests](test_registration.py) also check the closing edge of a real `Dispatch-Fixed` cycle. They recover an opportunity to make a new offer without prescribing which listener receives it.
+Add a typed trace mapping, an accepted model profile and a named schedule. For a new driver register its module, model and suite in [the inventory](replay-suites.json) and its local Java reader. List supporting modules in `check.DEPENDENCIES` so isolated checks and projections stage the same transitive dependencies. If the trace came from a faulty configuration, keep only the inputs needed to reproduce the situation. For example, an unrelated caller that joins and withdraws can disappear from a listener trace. Reversing two competing FIFO arrivals changes the schedule and requires review. The [trace tests](test_registration.py) also check the closing edge of a real `Dispatch-Fixed` cycle. They recover an opportunity to make a new offer without prescribing which listener receives it.
 
 Register the Java driver with its suite, supported configurations, actor roles and inputs. Propose and review fixtures outside the resource directory. Run the independent model and replay checks below. Keep the independent tests for provider effects and worker scheduling. A finite Java run cannot establish indefinite fairness.
 
 ## Check the harness itself
+
+Two controls can violate the same rule for different reasons. In `RetryWorkerJoin`, `Report` gives
+back the place before the worker leaves. `Lost` keeps it after both acknowledgements. The runner
+checks the expected violation. The Python suite also checks that the profiles differ and that the
+last action, outstanding obligations and release count distinguish the two mistakes. It allows
+other interleavings on the way there.
+
+For Java, the [minimum witness list](boundary_evidence.py) names the observations a passing
+boundary suite must contain. A filtered run is sufficient only if every required case and parameter
+variant still ran. The report checks verify identity, passing status and a shared run ID. They cannot
+tell whether a test body still asserts the right result. Exercise a deliberately wrong implementation
+when changing what a driver observes.
 
 Run the [focused suite](../../docs/TESTING.md#replay-capacity-scenarios) and the model checks separately. Run the [scenario comparison](#verify-or-propose-scenarios) when the model or the fixtures change. The [report check](check-replays.ps1) requires one passing case with the matching ID in the correct class for every manifest entry. Supply the same run ID to Maven and the check so stale reports cannot fill a gap.
 
@@ -463,6 +1134,8 @@ When changing a driver, reproduce a known defect in a disposable copy of the sam
 
 | Model and bounds | What to check | Java owners and replay cases |
 | --- | --- | --- |
+| [Pooled diagnostics](PooledDiagnostic.tla), one caller preparing a connection or holding up to two leases and one competing check | `Ownership`, `NoNestedWait`, `NoStaleRefusal`, `BorrowerReturns` and `ChecksFinish`. Refuse a nested check before it can wait for the monitor or pool. | [Four waits before and after handoff](#checks-from-a-pooled-operation) and [ownership through handback](../../docs/concurrency/06-pool-claims-and-leases.md#checking-while-borrowing). |
+| [Probe startup](ProbeStartup.tla), two destinations and a repeatable sequence of local calls | `NoLateCredentials`, `NoLateConnect`, `NoLateCommand`, `StopBeforePeer` and `PeerEligible`. Remember an interruption independently of the current thread flag. | [Java replays](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/ProbeStartupTest.java) check credential requests, connections and commands on the relay. |
 | [Admission](Admission.tla), one or two places, a callback, a direct reservation, a send and a retry | `Conservation`, `Fifo` and `RetirementReturnsGrants`. Look for an unowned or double-counted place, a bypassed waiter, or a stale grant surviving retirement. `EventuallyRetired` and `WaitingEnds` check progress. [Timer installation](AlarmInstallation.tla) reuses the same gate. `AlarmRejection` checks whether shutdown revoked a place during timer installation. | [MailSendAdmission](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailSendAdmission.java), [MailSendAdmissionTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendAdmissionTest.java) and [CapacityDispatchTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/CapacityDispatchTest.java) · `shutdownWhileArmingExpiryReportsMailerClosure`, `rejectedExpiryInstallationCannotHoldTheOnlyPlaceOrCallOutUnderTheGate` and `retirementAccountsForAnAcquiredGrantBeforeCallbackEntry`. |
 | [Listener and gate](DispatchAdmissionJoin.tla), two sources and one place | `BothOffered` and `BothAdmitted` distinguish recurring offers from actual FIFO admission. | `CapacityDispatcher.inspectAdmission` and `DispatchAdmissionJoinTest` · `join-dispatch-*` |
 | [Retry withdrawal](RetryStopJoin.tla), one parked retry and a busy reporter | `StillReportable` and `Drained` protect publication and shutdown when the alarm fails. | `MailSendOperation.reportUnstarted` and `RetryStopJoinTest` · `stop-alarm-*` |
@@ -473,7 +1146,7 @@ When changing a driver, reproduce a known defect in a disposable copy of the sam
 | [Resuming a listener](Dispatch.tla), one registration with two overlapping reads | `ResumeRechecks` and `EmptyNeedsWake` distinguish a resource failure from an application wait. | `CapacityRegistrationImpl.settle`, `CapacityHandler.resume` and the five `callbacks-resume-*` cases. |
 | [Pool check](PoolCheck.tla), a shared lookup and a final check with an intervening change or expiry | `RefreshAfterChange` preserves a newer signal through a failed or negative inspection. With room available, `WakeSurvivesExpiry` gives new work a fresh check while `ExpiryParksWithoutWake` prevents a pool signal alone from restarting an expired grant. `EnterWithValidPlace` forbids calling the handler with an expired grant. | [CapacityRegistrationImpl](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/CapacityRegistrationImpl.java) and [CapacityInvocation](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/CapacityInvocation.java) · `poolRecoveryRestartsAnUnreadOutboxAfterTheFinalCheckFails`, `aFullPoolKeepsDemandEvenWhenTheGrantExpiresDuringTheFinalCheck` and `aNewerWakeWinsIfTheGrantExpiresDuringThePoolRecheck`. |
 | [Send and retry](SendRetry.tla), initial turn plus two retries, A → B → C and an unrelated D | `CannotWaitOnSelf`, `TurnOwnership`, `WorkerHeldThroughCompletion`, `StaleReplyIsHarmless`, `StopAndReceipt`, `OneCleanupPerEntry`, `SubmissionSafety`, `SingleDecision` and `EventuallyDone`. A stale handoff cannot claim its successor. `AcceptedOutcome` keeps acceptance through a late stop and distinguishes clean release from a separate cleanup failure. | [MailSendOperation](../../modules/simple-java-mail/src/main/java/org/simplejavamail/mailer/internal/MailSendOperation.java), [MailSendRetrySchedulingTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/MailSendRetrySchedulingTest.java) and [MailSendRetrySmtpContractTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/retry/MailSendRetrySmtpContractTest.java) · `aRejectedRetryHandoffProtectsEveryRetainedMailerAgainstSelfWait`. [LateCancellationCleanupFailureTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/LateCancellationCleanupFailureTest.java) checks both cleanup results. |
-| [Worker failure](RetryWorkerJoin.tla), one worker and one queued place | `RetryPlace` requires an admitted retry to keep its place while reporting waits. | `MailSendExecutor.finishTurn` and `RetryWorkerJoinTest` · `join-retry-startup`, `join-retry-decline` and `join-retry-race`. |
+| [Worker failure](RetryWorkerJoin.tla), one worker and one queued place | `RetryPlace` keeps the place until the second acknowledgement. Reporting can finish before physical exit. | `MailSendReportFirstTest` and `RetryWorkerJoinTest` · `join-retry-startup`, `join-retry-decline` and `join-retry-race`. |
 | [Retry permits](RetryPermits.tla), three tickets and two permits | `Balanced` and `SameReady` require the counter and the ready queue to agree with the live tickets. | `MailSendRetryCoordinator.Ticket` and `RetryPermitTest` · `permits-early` and `permits-double`. |
 | [Attempt cleanup](AttemptCleanup.tla), two possible replies and two cleanup actions | `BothReleases`, `ReplayAuthorized`, `RefusalPrimary` and `HistoryIndependent` check that optional history cannot veto a safe retry and real cleanup failure stops it. | `MailSendRetryingSubmission` and `MailSendCleanupControlTest.recordingFailureStillRetiresTheAttempt`. |
 | [Retained scopes](RetainedScope.tla), one replacement and a draining participant | `RecheckGuarded` and `ReplacementReleased` check protection and cleanup during replacement. | `RoutedConnectionScope`, `RetryEntryScopeTest`, `RetainedScopeTest` and `BatchRetryJoinTest`. |
