@@ -8,6 +8,7 @@
 - Amendment: [ADR 0047](0047-predictable-mail-execution.md) (2026-12-16) strengthens selection between visits and protection of retained participants.
 - Amendment accepted 2026-12-21: [Failure evidence and retained ownership](#failure-evidence-and-retained-ownership) governs overlapping failures, pooled lease health, batch replacement and recheck ownership.
 - Amendment accepted 2026-12-23: [Recovery between batch emails](#recovery-between-batch-emails) keeps a working route while the preferred pool is busy. Implemented under [#989](https://github.com/bbottema/simple-java-mail/issues/989).
+- Amendment accepted 2026-12-31. [Concurrent connection evidence](#when-another-send-learns-something-new) applies to initial visits and later searches.
 - Tracking: [#755](https://github.com/bbottema/simple-java-mail/issues/755).
 
 ## Context and decision drivers
@@ -330,20 +331,50 @@ its provider and its factories; this correction adds no provider SPI and does no
 
 ### Inspection and offline preparation stay specific to the called Mailer
 
+These are the original single-target operations. The [December amendment](#inspecting-configured-delivery-routes)
+adds explicit route inspection and a check for a common envelope.
+
 | Call on Mailer A | Meaning with failover configured |
 | --- | --- |
 | Configuration accessors, including Session/server/operational/governance getters | A's configured values and resources; never whichever destination happened to be used most recently. |
 | `validate(email)` or `rehearse(email)` | Prepare using A's rules and Session without selecting an online route or preparing every alternative. |
-| `testConnection()` or `probeConnection(...)` | Inspect A's configured endpoint. A successful connection elsewhere cannot turn A's diagnostic into a success. |
+| `testConnection()` or a targeted probe | Inspect A's configured endpoint. A successful connection elsewhere cannot turn A's diagnostic into a success. |
 | Actual-send diagnostics | Report the selected submission destination and the agreed bounded attempt history for that logical send. |
 
 Do not repeatedly read attachments or render/sign an email for every destination merely because failover is configured. An unavailable
 or incompatible unused alternative must not make a primary-only rehearsal fail. Existing no-SMTP rehearsal and targeted-probe contracts
 remain intact; inspection does not predict which destination a future send will select.
 
-Calling B's rehearsal directly describes B as an independent Mailer. It is not an A-to-B route rehearsal: A's mandatory message locks
-additionally apply when A actually delegates to B. Reject known route conflicts during construction and message-dependent conflicts
-before submission. Document that distinction without adding an implicit all-routes rehearsal or route-inspection API in this feature.
+Calling B's rehearsal directly describes B as an independent Mailer. A's mandatory message locks additionally apply
+when A delegates to B. Reject known route conflicts during construction and message-dependent conflicts before submission.
+
+### Inspecting configured delivery routes
+
+Accepted 27 December 2026. Local inspection is implemented under [#1001](https://github.com/bbottema/simple-java-mail/issues/1001)
+and explicit network diagnostics under [#1002](https://github.com/bbottema/simple-java-mail/issues/1002).
+
+A primary Mailer can send an invoice to the customer and a mandatory archive. The failover Mailer can also add a copy
+for Operations. A dispatcher needs to see both possibilities before it decides how to spend a shared allowance.
+An administrator diagnosing the failover relay needs its own answer even while the primary works.
+
+Capture the configured cluster registrations and explicit failover stages reachable from the initiating Mailer.
+Include busy members and destinations awaiting recovery. Use the registration and its path through the configured
+relationships as the identity. Two accounts on the same host can prepare different envelopes. Inspecting the routes
+leaves the load balancer, pool occupancy and recovery history alone. A route that cannot be inspected, including a
+retired registration, contributes an explicit finding. Never substitute a later owner of the same Session.
+
+For Email input, start each route from the original Email. Apply the [ownership matrix](#ownership-matrix),
+including mandatory message locks along that path. This accounts for a copy that direct rehearsal on B could miss.
+Keep each result independent. The [common envelope](0014-send-time-rehearsal.md#preview-delivery-before-preparing-content)
+requires complete agreement on all delivery instructions, including sender choice and ordered recipient preferences.
+The [explicit diagnostic inputs](0020-dedicated-smtp-connection-diagnostics.md#the-input-determines-the-question)
+let an administrator test the same addresses on each relay.
+
+Membership, settings and server replies can change between checks. Only the actual send selects its destination.
+Reserving a connection while the application decides would occupy capacity and limit failover. Enforcing a previous
+snapshot would also turn a legitimate route-specific copy into a send failure. Applications that require consistent
+delivery must configure every eligible route accordingly. A snapshot neither pins a destination nor imposes a
+matching requirement on a later send.
 
 ## Decision
 
@@ -378,6 +409,24 @@ All stages still belong to one logical send. The initiating Mailer owns executio
 completion and the remaining overall deadline. Nested setup attempts share the operation's finite traversal budget. They cannot reset
 the deadline, revive stopped work, multiply independent retry loops or continue failover traversal after provider submission invocation has begun.
 Reject cyclic failover configurations clearly; explicit bounded connection retries are distinct from following a cycle.
+
+#### When another send learns something new
+
+**Accepted 31 December 2026.** During initial routing, judge each visit using the facts
+available when that visit makes its decision. If another stage uses the same cluster, apply
+that stage's own permissions to the failures and cached skips this pass observed. Do not
+rescan previously visited members for incidents that arrived after their decisions.
+
+Suppose A and B share a cluster. A allows continuing after a login refusal, but B would stop
+before trying C. This send finds A unreachable. While it tries B, a different send records
+a login refusal at A. If B is unreachable too, the first send may try C. A new search can
+see the refusal and stop. If the first send had already observed the refusal, B would have
+to honor it even if a concurrent connection had since succeeded.
+
+Revisiting every earlier member would make an in-flight decision depend on another send
+and would still leave a point after which new evidence cannot affect it. A retained batch
+has a [fresh decision between emails](#recovery-between-batch-emails). Keep that check and
+its existing rules for the proposed route.
 
 #### Ownership matrix
 

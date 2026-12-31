@@ -26,6 +26,11 @@ final class DestinationConnectionObserver implements PoolConnectionObserver {
 		return operations.isClosing();
 	}
 
+	/** A captured registration can protect its Session even before the Mailer owner is read. */
+	MailSendOperations operations() {
+		return operations;
+	}
+
 	/** @see PoolConnectionObserver#checkDeadlineSupport(Runnable) */
 	@Override
 	public void checkDeadlineSupport(final Runnable check) {

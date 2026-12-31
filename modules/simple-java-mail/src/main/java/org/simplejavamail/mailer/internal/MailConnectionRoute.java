@@ -23,6 +23,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 /** One finite connection-routing operation. It never calls another Mailer's public send API and never catches submission failures. */
 final class MailConnectionRoute<T extends RoutedConnectionScope> {
@@ -292,20 +294,11 @@ final class MailConnectionRoute<T extends RoutedConnectionScope> {
 					continue;
 				}
 				control.checkStopped();
-				final MailerImpl member = MailerImpl.selectedOwnerOrNull(candidate.getSession());
-				if (member == null) {
-					continue;
-				}
-				try (MailSendOperations.Scope scope = member == stage ? null : member.operations().tryOpenScope()) {
-					if ((member != stage && scope == null) || !candidate.isCurrent()) {
-						continue;
-					}
-					member.withinDelegatedExecution(() -> {
-						cached.includeIn(failures);
-						recordCachedSkip(member, cached);
-						return null;
-					});
-				}
+				withCurrentMember(stage, candidate, member -> {
+					cached.includeIn(failures);
+					recordCachedSkip(member, cached);
+					return null;
+				}, () -> null);
 			}
 		}
 	}
@@ -318,15 +311,34 @@ final class MailConnectionRoute<T extends RoutedConnectionScope> {
 			return visitCandidate(stage, selection, policy, failures);
 		}
 
-		// The stage is already admitted. A different member must first win admission against its own close.
-		final MailerImpl member = MailerImpl.selectedOwnerOrNull(selection.getSession());
-		try (MailSendOperations.Scope scope = member == null ? null : member.operations().tryOpenScope()) {
+		return withCurrentMember(stage, selection, member -> visitCandidate(member, selection, policy, failures), () -> {
 			// This member already won selection. Retirement now is a local capacity failure.
-			if (scope == null || !selection.isCurrent()) {
-				throw new MailerException(MailFailureKind.CAPACITY, "The selected SMTP destination closed before it could accept this send. "
-						+ "No email was submitted. Keep participating Mailers open until their sends have finished.", null);
+			throw new MailerException(MailFailureKind.CAPACITY, "The selected SMTP destination closed before it could accept this send. "
+					+ "No email was submitted. Keep participating Mailers open until their sends have finished.", null);
+		});
+	}
+
+	/** Even reading the owner can invoke application Properties. Protect the registration captured at selection first. */
+	@Nullable
+	private T withCurrentMember(final MailerImpl stage, final SelectedPoolTransport selection,
+			final Function<MailerImpl, T> visit, final Supplier<T> retired) {
+		final PoolConnectionObserver registration = selection.getConnectionObserver();
+		if (!(registration instanceof DestinationConnectionObserver)) {
+			return retired.get();
+		}
+		final MailSendOperations operations = ((DestinationConnectionObserver) registration).operations();
+		final boolean admitted = registration == stage.connectionObserver();
+		try (MailSendOperations.Scope scope = admitted ? null : operations.tryOpenScope()) {
+			if ((!admitted && scope == null) || !selection.isCurrent()) {
+				return retired.get();
 			}
-			return member.withinDelegatedExecution(() -> visitCandidate(member, selection, policy, failures));
+			return operations.withinOperation(() -> {
+				final MailerImpl member = MailerImpl.selectedOwnerOrNull(selection.getSession());
+				if (member == null || member.connectionObserver() != registration) {
+					return retired.get();
+				}
+				return visit.apply(member);
+			});
 		}
 	}
 

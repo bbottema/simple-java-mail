@@ -4,9 +4,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.mailer.config.FailoverPolicy;
+import org.simplejavamail.config.ConfigLoader;
+import org.simplejavamail.mailer.internal.ratelimit.FactorySendingLimits;
 
 import java.net.ConnectException;
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -21,6 +24,29 @@ class ConnectionRecoveryOwnershipTest {
 	private final FailoverPolicy policy = FailoverPolicy.builder().withPrimaryRecheckInterval(Duration.ofNanos(10))
 			.withPrimaryRecheckBackoff(2, Duration.ofNanos(100)).build();
 	private final ConnectionSetupFailure refused = new ConnectionSetupFailure(new ConnectException("fixture refusal"));
+
+	@Test
+	void onlyTheSameNamedDestinationInOneFactorySharesAnIncident() {
+		final var config = ConfigLoader.builder().withMap(Map.of(
+				"simplejavamail.mailers.orders.smtp.host", "localhost",
+				"simplejavamail.mailers.returns.smtp.host", "localhost")).load();
+		final var factory = new FactoryMailerRuntime(config, new FactorySendingLimits(), clock::get);
+		final var independent = new FactoryMailerRuntime(config, new FactorySendingLimits(), clock::get);
+
+		factory.named("orders").recovery.observeConnection().recordFailedConnection(refused);
+		assertThat(factory.named("orders").recovery.eligibility(policy).maySkip()).isTrue();
+		assertThat(factory.named("returns").recovery.eligibility(policy).isReady()).isTrue();
+		assertThat(independent.named("orders").recovery.eligibility(policy).isReady()).isTrue();
+
+		clock.set(10);
+		try (var owner = factory.named("orders").recovery.openVisit(policy);
+			 var competing = factory.named("orders").recovery.openVisit(policy);
+			 var unrelated = independent.named("orders").recovery.openVisit(policy)) {
+			assertThat(owner.shouldAttemptConnection()).isTrue();
+			assertThat(competing.shouldAttemptConnection()).isFalse();
+			assertThat(unrelated.shouldAttemptConnection()).isTrue();
+		}
+	}
 
 	@Test
 	void onlyTheWinnerCanObserveARecheckAndItCarriesNoSkipReason() {

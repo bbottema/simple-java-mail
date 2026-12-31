@@ -48,6 +48,51 @@ class ConnectionSetupAuthenticationFailureTest {
         assertThat(failure.allowsFailover(FailoverPolicy.builder().withFailoverOnAuthenticationFailure(true)
                 .withFailoverOnCertificateVerificationFailure(false).build())).isFalse();
         assertThat(failure.explanation()).isEqualTo("Certificate or server identity verification failed");
+        assertThat(failure.allowsFailover(FailoverPolicy.builder().withFailoverOnCertificateVerificationFailure(true)
+                .build())).isTrue();
+    }
+
+    @Test
+    void providerExceptionInspectionCannotEraseAnInterruption() {
+        final var provider = new MessagingException("interrupted during setup", new SocketException()) {
+            @Override
+            public Throwable getCause() {
+                Thread.interrupted();
+                return super.getCause();
+            }
+        };
+        try {
+            Thread.currentThread().interrupt();
+            final var failure = new ConnectionSetupFailure(provider);
+            assertThat(Thread.interrupted()).as("classification").isTrue();
+            Thread.currentThread().interrupt();
+            final boolean unresolved = failure.hasUnresolvedCleanup();
+            assertThat(Thread.interrupted()).as("checking cleanup").isTrue();
+            assertThat(unresolved).isFalse();
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    void combinedSetupEvidenceKeepsBothRestrictionsWhenLaterFailuresReplaceEitherCause() {
+        final var combined = new ConnectionSetupFailure(new AuthenticationFailedException("rejected",
+                new CertificateException("untrusted")));
+        final var history = new ConnectionSetupFailure.FailureHistory();
+        history.record(combined);
+        final var authentication = new ConnectionSetupFailure(new AuthenticationFailedException("another rejection"));
+        final var certificate = new ConnectionSetupFailure(new CertificateException("another verification failure"));
+        assertThat(history.containsKindOf(authentication)).isTrue();
+        assertThat(history.containsKindOf(certificate)).isTrue();
+        assertThat(history.blockingFailure(FailoverPolicy.builder().withFailoverOnAuthenticationFailure(true).build()))
+                .isSameAs(combined);
+        history.record(certificate);
+        assertThat(history.blockingFailure(FailoverPolicy.builder().withFailoverOnCertificateVerificationFailure(true).build()))
+                .isSameAs(combined);
+        history.record(authentication);
+        assertThat(history.containsKindOf(combined)).isTrue();
+        assertThat(history.blockingFailure(FailoverPolicy.builder().withFailoverOnAuthenticationFailure(true)
+                .withFailoverOnCertificateVerificationFailure(true).build())).isNull();
     }
 
     @Test

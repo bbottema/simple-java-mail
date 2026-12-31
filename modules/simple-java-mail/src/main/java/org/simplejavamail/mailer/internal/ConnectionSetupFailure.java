@@ -65,6 +65,8 @@ public final class ConnectionSetupFailure extends MailException {
 				return policy.isFailoverOnAuthenticationFailure();
 			case CERTIFICATE:
 				return policy.isFailoverOnCertificateVerificationFailure();
+			case AUTHENTICATION_AND_CERTIFICATE:
+				return policy.isFailoverOnAuthenticationFailure() && policy.isFailoverOnCertificateVerificationFailure();
 			default:
 				return false;
 		}
@@ -80,6 +82,7 @@ public final class ConnectionSetupFailure extends MailException {
 			case AVAILABILITY: return "Connection unavailable";
 			case AUTHENTICATION: return "The server rejected authentication";
 			case CERTIFICATE: return "Certificate or server identity verification failed";
+			case AUTHENTICATION_AND_CERTIFICATE: return "Authentication and certificate or server identity verification failed";
 			default: return "Connection setup failed without reliable failover evidence";
 		}
 	}
@@ -93,21 +96,41 @@ public final class ConnectionSetupFailure extends MailException {
 				observedOutageWrappers.add(current.getCause());
 			}
 		}
-		Kind result = Kind.UNKNOWN;
+		// One provider exception can carry independent restrictions across its cause and next-exception chain.
+		boolean authentication = false;
+		boolean certificate = false;
+		boolean unavailable = false;
 		for (Throwable current : causes) {
 			if (current instanceof CertificateException || current instanceof SSLPeerUnverifiedException) {
-				return Kind.CERTIFICATE;
-			}
-			if (current instanceof AuthenticationFailedException && !observedOutageWrappers.contains(current)) {
-				result = Kind.AUTHENTICATION;
-			} else if (result != Kind.AUTHENTICATION && (current instanceof SmtpAuthenticationAvailabilityException || isAvailabilityFailure(current))) {
-				result = Kind.AVAILABILITY;
+				certificate = true;
+			} else if (current instanceof AuthenticationFailedException && !observedOutageWrappers.contains(current)) {
+				authentication = true;
+			} else if (current instanceof SmtpAuthenticationAvailabilityException || isAvailabilityFailure(current)) {
+				unavailable = true;
 			}
 		}
-		return result;
+		if (certificate) {
+			return authentication ? Kind.AUTHENTICATION_AND_CERTIFICATE : Kind.CERTIFICATE;
+		}
+		if (authentication) {
+			return Kind.AUTHENTICATION;
+		}
+		return unavailable ? Kind.AVAILABILITY : Kind.UNKNOWN;
 	}
 
 	private static Set<Throwable> causalFailures(final Throwable failure) {
+		// Provider exceptions can run application code while we inspect setup or disposal.
+		final boolean interrupted = Thread.currentThread().isInterrupted();
+		try {
+			return collectCauses(failure);
+		} finally {
+			if (interrupted) {
+				Thread.currentThread().interrupt();
+			}
+		}
+	}
+
+	private static Set<Throwable> collectCauses(final Throwable failure) {
 		final Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
 		final ArrayDeque<Throwable> pending = new ArrayDeque<>();
 		pending.add(failure);
@@ -154,11 +177,22 @@ public final class ConnectionSetupFailure extends MailException {
 			if (failures == null) {
 				failures = new EnumMap<>(Kind.class);
 			}
-			failures.put(failure.connectionKind, failure);
+			if (failure.connectionKind == Kind.AUTHENTICATION_AND_CERTIFICATE) {
+				failures.put(Kind.AUTHENTICATION, failure);
+				failures.put(Kind.CERTIFICATE, failure);
+			} else {
+				failures.put(failure.connectionKind, failure);
+			}
 		}
 
 		boolean containsKindOf(final ConnectionSetupFailure failure) {
-			return failures != null && failures.containsKey(failure.connectionKind);
+			if (failures == null) {
+				return false;
+			}
+			if (failure.connectionKind == Kind.AUTHENTICATION_AND_CERTIFICATE) {
+				return failures.containsKey(Kind.AUTHENTICATION) && failures.containsKey(Kind.CERTIFICATE);
+			}
+			return failures.containsKey(failure.connectionKind);
 		}
 
 		void include(final FailureHistory earlier) {
@@ -196,6 +230,7 @@ public final class ConnectionSetupFailure extends MailException {
 		AVAILABILITY,
 		AUTHENTICATION,
 		CERTIFICATE,
+		AUTHENTICATION_AND_CERTIFICATE,
 		UNKNOWN
 	}
 }
