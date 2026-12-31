@@ -39,6 +39,35 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 class MailTransportAdapterResolverTest {
 
+    @ParameterizedTest
+    @ValueSource(strings = {"content", "recipient", "notification", "envelope"})
+    void anUndeclaredCapabilityFailureCannotStartSubmission(final String capability) throws Exception {
+        final IOException problem = new IOException();
+        final RecordingAdapter adapter = new RecordingAdapter(true) {
+            @lombok.SneakyThrows
+            private boolean supports(final String check) {
+                if (capability.equals(check)) { throw problem; }
+                return true;
+            }
+
+            @Override public boolean supportsContentRequirement(final ContentRequirement requirement) { return supports("content"); }
+            @Override public boolean supportsSendingToAcceptedRecipients() { return supports("recipient"); }
+            @Override public boolean supportsRequiredDeliveryStatusNotification() { return supports("notification"); }
+            @Override public boolean supportsDeliveryEnvelope(final DeliveryEnvelope envelope) { return supports("envelope"); }
+        };
+        final PreparedMail mail = preparedMail(DeliveryEnvelope.builder()
+                .withDeliveryStatusNotification(DeliveryStatusNotification.of(DeliveryStatusNotification.NotifyOption.FAILURE))
+                .withRecipientOptions(List.of()).withDeliveryStatusNotificationRequired(true)
+                .withSendingToAcceptedRecipients(true).build());
+        final var invocations = new AtomicInteger();
+        final var failure = catchThrowable(() -> MailTransportAdapterResolver.sendMessage(
+                new RecordingTransport(), mail, List.of(adapter), invocations::incrementAndGet));
+        assertThat(failure).isInstanceOf(MailException.class).hasCause(problem);
+        assertThat(((MailException) failure).getSubmissionReceipt()).isEmpty();
+        assertThat(invocations).hasValue(0);
+        assertThat(adapter.preparedMail).isNull();
+    }
+
     @Test
     void genericSubmissionPreservesAnUndeclaredCheckedCauseWithoutInventingAReceipt() throws Exception {
         final IOException lost = new IOException("no final reply");

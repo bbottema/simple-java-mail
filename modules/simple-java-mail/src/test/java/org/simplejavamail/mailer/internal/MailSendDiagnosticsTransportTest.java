@@ -314,6 +314,7 @@ class MailSendDiagnosticsTransportTest {
 			modules.when(ModuleLoader::loadBatchModule).thenReturn(batch);
 			try (Mailer selectedOwner = mailer(selectedSession, new ArrayList<>());
 				 Mailer mailer = mailer(session(new TransportState()), outcomes)) {
+				when(selection.getConnectionObserver()).thenReturn(((MailerImpl) selectedOwner).connectionObserver());
 				final Throwable callerFailure = sendFailure(mailer, email("release failure"), false);
 				final MailSendOutcome outcome = outcomes.get(0);
 				assertThat(outcome.getFailure()).containsSame(callerFailure);

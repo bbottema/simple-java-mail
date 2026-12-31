@@ -38,6 +38,8 @@ public final class RetryProviderTransport extends Transport {
         public MessagingException laterConnectionFailure;
         public Runnable laterInvocationAction;
         public Runnable duringAdapterSelection;
+        public Runnable duringCapture;
+        public Runnable duringClose;
     }
 
     public RetryProviderTransport(final Session session, final URLName url) {
@@ -78,6 +80,7 @@ public final class RetryProviderTransport extends Transport {
     @Override public void sendMessage(final Message message, final Address[] recipients) { throw new AssertionError("Use the adapter"); }
     @Override public synchronized void close() throws MessagingException {
         setConnected(false);
+        if (state.duringClose != null) { state.duringClose.run(); }
         if (state.failCleanup) { throw new MessagingException("fixture cleanup failed"); }
     }
 }

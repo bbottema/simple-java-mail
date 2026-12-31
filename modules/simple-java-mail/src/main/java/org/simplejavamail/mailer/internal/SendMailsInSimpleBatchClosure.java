@@ -15,7 +15,6 @@ import org.simplejavamail.api.mailer.spi.MailTransportResult;
 import org.simplejavamail.api.mailer.MailSendCleanupException;
 import org.simplejavamail.api.mailer.MailFailureKind;
 import org.simplejavamail.api.mailer.config.OperationalConfig;
-import org.simplejavamail.internal.util.MailTransportLifecycleResolver;
 import org.simplejavamail.internal.util.concurrent.MailSendControl;
 import org.simplejavamail.internal.telemetry.MailSendTelemetryBridge;
 import org.simplejavamail.mailer.internal.util.TransportConnectionHelper;
@@ -168,17 +167,17 @@ class SendMailsInSimpleBatchClosure implements Runnable {
 				}
 			}
 		} finally {
-			LOGGER.trace("closing transport");
+			MailSendReportingWarnings.traceTransportClose(LOGGER);
 		}
 	}
 
 	private MailSendControl.Registration registerAbortOrClose(final Transport transport) {
 		try {
-			return MailTransportLifecycleResolver.registerAbort(transport, control);
+			return TransportConnectionHelper.registerAbort(transport, control);
 		} catch (RuntimeException | Error failure) {
 			try {
 				transport.close();
-			} catch (MessagingException | RuntimeException | Error cleanupFailure) {
+			} catch (Throwable cleanupFailure) {
 				if (cleanupFailure != failure) failure.addSuppressed(cleanupFailure);
 			}
 			throw failure;
@@ -263,7 +262,11 @@ class SendMailsInSimpleBatchClosure implements Runnable {
 		final String emailId = currentEmail == null ? "simple batch" : ofNullable(currentEmail.getId())
 				.map(id -> format("ID: '%s'", id))
 				.orElse(format("Subject: '%s'", currentEmail.getSubject()));
-		LOGGER.trace("Failed to send email {}\n\t{}", emailId, errorMessage);
+		try {
+			LOGGER.trace("Failed to send email {}\n\t{}", emailId, errorMessage);
+		} catch (RuntimeException ignored) {
+			// A logging failure must not hide the original cause of a failed close.
+		}
 		return new MailerException(checkedFailureKind, format(errorMessage, emailId), cause);
 	}
 }

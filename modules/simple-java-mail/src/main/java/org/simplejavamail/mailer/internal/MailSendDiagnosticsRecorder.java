@@ -233,7 +233,9 @@ public final class MailSendDiagnosticsRecorder {
 				smtpHost = host == null || host.isBlank() ? null : host;
 				smtpPort = knownPort(endpoint.getPort());
 			}
-		} catch (RuntimeException unavailableEndpoint) {
+		} catch (Error failure) {
+			throw failure;
+		} catch (Throwable unavailableEndpoint) {
 			// Optional provider metadata must not turn a successful acquisition into a failed send.
 			smtpHost = null;
 			smtpPort = null;

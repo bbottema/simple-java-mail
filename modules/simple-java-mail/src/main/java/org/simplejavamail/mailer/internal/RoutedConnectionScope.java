@@ -144,8 +144,9 @@ abstract class RoutedConnectionScope implements AutoCloseable, MailSendOperation
 		try {
 			close();
 		} catch (MessagingException | RuntimeException | Error cleanupFailure) {
-			if (failure != cleanupFailure) {
-				failure.addSuppressed(cleanupFailure);
+			final Throwable secondary = cleanupCause(cleanupFailure);
+			if (failure != secondary) {
+				failure.addSuppressed(secondary);
 			}
 		}
 	}
@@ -201,7 +202,8 @@ abstract class RoutedConnectionScope implements AutoCloseable, MailSendOperation
 				connection.close();
 			}
 			return null;
-		} catch (MessagingException | RuntimeException | Error failure) {
+		} catch (Throwable failure) {
+			// A provider can escape the checked close contract. Return the allowance before propagating it.
 			return failure;
 		}
 	}
@@ -225,6 +227,22 @@ abstract class RoutedConnectionScope implements AutoCloseable, MailSendOperation
 		}
 		if (failure instanceof Error) {
 			throw (Error) failure;
+		}
+		if (failure != null) {
+			throw new UndeclaredCloseFailure(failure);
+		}
+	}
+
+	/** The shared scope reports its own failure. A per-email owner attaches the original cause to its receipt or refusal. */
+	static Throwable cleanupCause(final Throwable failure) {
+		return failure instanceof UndeclaredCloseFailure ? failure.getCause() : failure;
+	}
+
+	private static final class UndeclaredCloseFailure extends MailerException {
+		private static final long serialVersionUID = 1L;
+
+		private UndeclaredCloseFailure(final Throwable cause) {
+			super(MailFailureKind.CLEANUP, "The mail provider failed while closing its connection.", cause);
 		}
 	}
 }

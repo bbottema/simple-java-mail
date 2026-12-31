@@ -19,6 +19,7 @@ import org.simplejavamail.mailer.internal.MailerException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.ServiceLoader;
+import java.util.function.Supplier;
 
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
@@ -62,16 +63,40 @@ import static java.util.stream.Collectors.joining;
  */
 final class MailTransportAdapterResolver {
 
+    /** Discovery and capability checks precede provider entry, so even a checked exit supplies no SMTP facts. */
+    private static <T> T consult(final Supplier<T> lookup) {
+        try {
+            return lookup.get();
+        } catch (RuntimeException | Error failure) {
+            throw failure;
+        } catch (Throwable unexpected) {
+            throw new MailerException(MailFailureKind.PREPARATION,
+                    "The mail provider failed while selecting a submission path. No new submission was started.", unexpected);
+        }
+    }
+
+    private static Iterable<MailTransportAdapter> discoverAdapters() {
+        return consult(() -> MailProviderDiscovery.newProviders(MailTransportAdapter.class));
+    }
+
     @NotNull
     static PreparedMail prepareForRepeatedSubmission(final Transport transport, final PreparedMail original, final MimeMessage frozen)
             throws MessagingException {
-        return prepareForRepeatedSubmission(transport, original, frozen, MailProviderDiscovery.newProviders(MailTransportAdapter.class));
+        return prepareForRepeatedSubmission(transport, original, frozen, discoverAdapters());
     }
 
     static PreparedMail prepareForRepeatedSubmission(final Transport transport, final PreparedMail original, final MimeMessage frozen,
             final Iterable<MailTransportAdapter> availableAdapters) throws MessagingException {
         final MailTransportAdapter adapter = selectRepeatableAdapter(transport, original, availableAdapters);
-        final PreparedMail repeated = requireNonNull(adapter.prepareForRepeatedSubmission(transport, original, frozen), "repeatable prepared mail");
+        final PreparedMail repeated;
+        try {
+            repeated = requireNonNull(adapter.prepareForRepeatedSubmission(transport, original, frozen), "repeatable prepared mail");
+        } catch (MessagingException | RuntimeException | Error failure) {
+            throw failure;
+        } catch (Throwable unexpected) {
+            throw new MailerException(MailFailureKind.PREPARATION,
+                    "The mail provider failed while preparing repeatable content. No submission was started.", unexpected);
+        }
         return withAuthoritativeEnvelope(original, repeated);
     }
 
@@ -129,7 +154,7 @@ final class MailTransportAdapterResolver {
     /** Progress is optional provider evidence, never a compatibility requirement. */
     static MailTransportResult sendMessage(final Transport transport, final PreparedMail preparedMail, final Runnable beforeInvocation,
             @Nullable final MailTransportProgress progress) throws MessagingException {
-        return sendMessage(transport, preparedMail, MailProviderDiscovery.newProviders(MailTransportAdapter.class), beforeInvocation, progress);
+        return sendMessage(transport, preparedMail, discoverAdapters(), beforeInvocation, progress);
     }
 
     /**
@@ -174,13 +199,15 @@ final class MailTransportAdapterResolver {
     @NotNull
     private static List<MailTransportAdapter> findSupportingAdapters(@NotNull final Transport transport,
                                                                      @NotNull final Iterable<MailTransportAdapter> availableAdapters) {
-        final List<MailTransportAdapter> supportingAdapters = new ArrayList<>();
-        for (final MailTransportAdapter adapter : availableAdapters) {
-            if (adapter.supports(transport)) {
-                supportingAdapters.add(adapter);
+        return consult(() -> {
+            final List<MailTransportAdapter> supportingAdapters = new ArrayList<>();
+            for (final MailTransportAdapter adapter : availableAdapters) {
+                if (adapter.supports(transport)) {
+                    supportingAdapters.add(adapter);
+                }
             }
-        }
-        return supportingAdapters;
+            return supportingAdapters;
+        });
     }
 
     @NotNull
@@ -202,14 +229,14 @@ final class MailTransportAdapterResolver {
             throws MessagingException {
         requireSupportedContent(adapter, transport, preparedMail.getContentRequirement());
         requireRecipientRejectionSupport(adapter, preparedMail);
-        if (preparedMail.getDeliveryEnvelope().isDeliveryStatusNotificationRequired() && !adapter.supportsRequiredDeliveryStatusNotification()) {
+        if (preparedMail.getDeliveryEnvelope().isDeliveryStatusNotificationRequired() && !consult(adapter::supportsRequiredDeliveryStatusNotification)) {
             throw new MailTransportCompatibilityException("This send requires its delivery-notification settings to be honored, "
                     + "but the selected provider adapter does not support mandatory DSN requests. "
                     + "Use a provider adapter that supports this requirement, or remove the mandatory request, "
                     + "including any notification settings fixed by simplejavamail.locked.* properties. No message was submitted.",
                     preparedMail.getRecipients());
         }
-        if (!adapter.supportsDeliveryEnvelope(preparedMail.getDeliveryEnvelope())) {
+        if (!consult(() -> adapter.supportsDeliveryEnvelope(preparedMail.getDeliveryEnvelope()))) {
             throw new MailTransportCompatibilityException(adapter.getClass().getName()
                     + " cannot send the requested SMTP envelope options. Use a matching provider adapter that supports them, "
                     + "or remove the unsupported options (such as REQUIRETLS, a fixed ENVID or recipient-specific NOTIFY preferences).",
@@ -222,9 +249,10 @@ final class MailTransportAdapterResolver {
         } catch (RuntimeException | Error failure) {
             throw failure;
         } catch (Throwable unexpected) {
-            // A non-Java adapter can also propagate Jakarta Mail's ordinary checked failure.
+            // Some adapters throw the Jakarta Mail failure instead of returning it.
+            // Capture its recipient facts before the invocation and its telemetry finish.
             if (unexpected instanceof MessagingException) {
-                throw (MessagingException) unexpected;
+                return MailTransportResult.failed((MessagingException) unexpected, null);
             }
             throw new UndeclaredProviderFailure(unexpected);
         }
@@ -234,7 +262,7 @@ final class MailTransportAdapterResolver {
                                                 @NotNull final Transport transport,
                                                 @NotNull final ContentRequirement contentRequirement)
             throws MailTransportCompatibilityException {
-        if (!adapter.supportsContentRequirement(contentRequirement)) {
+        if (!consult(() -> adapter.supportsContentRequirement(contentRequirement))) {
             throw new MailTransportCompatibilityException(adapter.getClass().getName() + " supports "
                     + transport.getClass().getName() + " but cannot honor content requirement " + contentRequirement);
         }
@@ -243,7 +271,7 @@ final class MailTransportAdapterResolver {
     private static void requireRecipientRejectionSupport(final MailTransportAdapter adapter, final PreparedMail preparedMail)
             throws MailTransportCompatibilityException {
         final Boolean choice = preparedMail.getDeliveryEnvelope().getSendingToAcceptedRecipients();
-        if (choice != null && !adapter.supportsSendingToAcceptedRecipients()) {
+        if (choice != null && !consult(adapter::supportsSendingToAcceptedRecipients)) {
             throw new MailTransportCompatibilityException("This email asks to "
                     + (choice ? "continue sending to accepted recipients" : "withhold content for everyone")
                     + " when another recipient is rejected, but the selected provider adapter does not support that choice. "

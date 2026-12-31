@@ -224,6 +224,15 @@ class MailSendControlTest {
 
     @Test
     void closingRegistrationFencesAnAlreadyRunningAction() throws Exception {
+        checkRegistrationClose(false);
+    }
+
+    @Test
+    void interruptedCloseStillFencesTheRunningActionAndRestoresInterruption() throws Exception {
+        checkRegistrationClose(true);
+    }
+
+    private static void checkRegistrationClose(final boolean interrupt) throws Exception {
         final ScheduledExecutorService watcher = Executors.newSingleThreadScheduledExecutor();
         final CountDownLatch release = new CountDownLatch(1);
         try (MailSendControl control = new MailSendControl(null, watcher)) {
@@ -237,14 +246,20 @@ class MailSendControlTest {
             final Future<?> cancelling = watcher.submit(control::requestCancellation);
             assertThat(entered.await(2, SECONDS)).isTrue();
             retired.close();
-            final FutureTask<Void> closing = new FutureTask<>(registration::close, null);
+            final FutureTask<Boolean> closing = new FutureTask<>(() -> {
+                if (interrupt) {
+                    Thread.currentThread().interrupt();
+                }
+                registration.close();
+                return Thread.currentThread().isInterrupted();
+            });
             final Thread closingThread = new Thread(closing, "registration-closing-test");
             closingThread.start();
             try {
                 awaitRegistrationCloseWaiting(closingThread);
                 assertThat(closing).isNotDone();
                 release.countDown();
-                closing.get(2, SECONDS);
+                assertThat(closing.get(2, SECONDS)).isEqualTo(interrupt);
                 cancelling.get(2, SECONDS);
                 assertThat(retiredCalls).hasValue(0);
             } finally {

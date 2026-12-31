@@ -21,6 +21,7 @@ import java.util.Optional;
 import java.net.InetSocketAddress;
 import java.util.Properties;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /** Selects optional setup observation and connection-abort integration for the Mailer and its pool. Never connects a transport. */
 public final class MailTransportLifecycleResolver {
@@ -35,7 +36,9 @@ public final class MailTransportLifecycleResolver {
     public static ConnectionProgressRegistration observeConnectionSetup(final Transport transport, final MailTransportProgress progress) {
         try {
             return observeConnectionSetup(transport, progress, MailProviderDiscovery.newProviders(MailTransportLifecycleAdapter.class));
-        } catch (RuntimeException failure) {
+        } catch (Error failure) {
+            throw failure;
+        } catch (Throwable failure) {
             warnProgressFailure("discovery", failure);
             return null;
         }
@@ -59,7 +62,9 @@ public final class MailTransportLifecycleResolver {
                 }
             }
             return selected;
-        } catch (RuntimeException failure) {
+        } catch (Error failure) {
+            throw failure;
+        } catch (Throwable failure) {
             closeProgressRegistration(selected);
             warnProgressFailure("registration", failure);
             return null;
@@ -71,15 +76,21 @@ public final class MailTransportLifecycleResolver {
         if (registration != null) {
             try {
                 registration.close();
-            } catch (RuntimeException failure) {
+            } catch (Error failure) {
+                throw failure;
+            } catch (Throwable failure) {
                 warnProgressFailure("cleanup", failure);
             }
         }
     }
 
-    private static void warnProgressFailure(final String operation, final RuntimeException failure) {
+    private static void warnProgressFailure(final String operation, final Throwable failure) {
         // Provider exception messages can contain connection URLs or credentials. Keep only the exception class.
-        LOGGER.warn("Connection-progress {} failed ({}); leaving the connection result unchanged", operation, failure.getClass().getName());
+        try {
+            LOGGER.warn("Connection-progress {} failed ({}); leaving the connection result unchanged", operation, failure.getClass().getName());
+        } catch (RuntimeException ignored) {
+            // A warning about optional reporting cannot veto the connection either.
+        }
     }
 
     /** Configure only a Session just created by the Mailer, before any consumer can start using it. */
@@ -92,6 +103,28 @@ public final class MailTransportLifecycleResolver {
             // Building a Mailer for validation/rehearsal does not require a transport provider.
             return;
         }
+        configure(() -> {
+            final MailTransportLifecycleAdapter selected = adapterFor(provider);
+            if (selected != null) {
+                selected.configureOwnedSession(session, protocol);
+            }
+            return null;
+        });
+    }
+
+    /** Keep undeclared checked exits inside the existing Session configuration and rollback paths. */
+    private static <T> T configure(final Supplier<T> operation) {
+        try {
+            return operation.get();
+        } catch (RuntimeException | Error failure) {
+            throw failure;
+        } catch (Throwable failure) {
+            throw new ConfigurationFailure("The mail provider failed while configuring the Session.", failure);
+        }
+    }
+
+    @Nullable
+    private static MailTransportLifecycleAdapter adapterFor(final Provider provider) {
         MailTransportLifecycleAdapter selected = null;
         for (final MailTransportLifecycleAdapter candidate : MailProviderDiscovery.newProviders(MailTransportLifecycleAdapter.class)) {
             if (candidate.supportsProvider(provider)) {
@@ -101,9 +134,7 @@ public final class MailTransportLifecycleResolver {
                 selected = candidate;
             }
         }
-        if (selected != null) {
-            selected.configureOwnedSession(session, protocol);
-        }
+        return selected;
     }
 
     /** Carries an already-resolved anonymous route only through this owned Session's synchronous adapter initialization. */
@@ -146,17 +177,20 @@ public final class MailTransportLifecycleResolver {
 
     /** Uses the caller's provider registry with final property declarations, without temporarily modifying that Session. */
     public static boolean supportsDirectAuthenticatedSocks(final Session session, final Properties effectiveProperties) {
-        return authenticatedSocksConfiguration(session, effectiveProperties) != null;
+        return configure(() -> authenticatedSocksConfiguration(session, effectiveProperties) != null);
     }
 
     /** The route was selected during preflight; losing its capability is an error, never permission to retry another route. */
     public static void configureAuthenticatedSocks(final Session session, final AuthenticatedSocksSocketProvider provider) {
-        final AuthenticatedSocksSessionConfiguration capability = authenticatedSocksConfiguration(session, session.getProperties());
-        if (capability == null) {
-            throw new ConfigurationFailure("The selected SMTP provider no longer supports the authenticated SOCKS transport route. "
-                    + "Keep the Session's provider and Angus dependencies unchanged while building and using this Mailer.", null);
-        }
-        capability.configureAuthenticatedSocks(session, Optional.ofNullable(session.getProperty("mail.transport.protocol")).orElse("smtp"), provider);
+        configure(() -> {
+            final AuthenticatedSocksSessionConfiguration capability = authenticatedSocksConfiguration(session, session.getProperties());
+            if (capability == null) {
+                throw new ConfigurationFailure("The selected SMTP provider no longer supports the authenticated SOCKS transport route. "
+                        + "Keep the Session's provider and Angus dependencies unchanged while building and using this Mailer.", null);
+            }
+            capability.configureAuthenticatedSocks(session, Optional.ofNullable(session.getProperty("mail.transport.protocol")).orElse("smtp"), provider);
+            return null;
+        });
     }
 
     @Nullable
@@ -165,15 +199,7 @@ public final class MailTransportLifecycleResolver {
         if (provider == null) {
             return null;
         }
-        MailTransportLifecycleAdapter selected = null;
-        for (final MailTransportLifecycleAdapter candidate : MailProviderDiscovery.newProviders(MailTransportLifecycleAdapter.class)) {
-            if (candidate.supportsProvider(provider)) {
-                if (selected != null) {
-                    throw conflictingAdapters(provider.getClassName(), selected, candidate);
-                }
-                selected = candidate;
-            }
-        }
+        final MailTransportLifecycleAdapter selected = adapterFor(provider);
         if (selected instanceof AuthenticatedSocksSessionConfiguration) {
             final AuthenticatedSocksSessionConfiguration capability = (AuthenticatedSocksSessionConfiguration) selected;
             return capability.supportsDirectAuthenticatedSocks(provider) ? capability : null;
@@ -244,7 +270,18 @@ public final class MailTransportLifecycleResolver {
         if (control.isDeadlineEnabled() && !abort.isPresent()) {
             throw unsupportedTimeout(transport);
         }
-        return control.onStop(abort.orElse(() -> { }));
+        return control.onStop(() -> abort.ifPresent(MailTransportLifecycleResolver::runAbort));
+    }
+
+    private static void runAbort(final Runnable action) {
+        try {
+            action.run();
+        } catch (RuntimeException | Error failure) {
+            throw failure;
+        } catch (Throwable failure) {
+            // Like other broken stop actions, this must not strand the remaining registrations.
+            LOGGER.warn("Mail provider abort failed ({})", failure.getClass().getName());
+        }
     }
 
     /** Fail before connection establishment when a configured total deadline cannot abort this provider's I/O. */
@@ -253,7 +290,9 @@ public final class MailTransportLifecycleResolver {
             if (!findAbortAction(transport).isPresent()) {
                 throw unsupportedTimeout(transport);
             }
-        } catch (MessagingException failure) {
+        } catch (RuntimeException | Error failure) {
+            throw failure;
+        } catch (Throwable failure) {
             throw new ConfigurationFailure("Couldn't create or close the Session's transport while checking the total send timeout. "
                     + "Check the cause, your Jakarta Mail provider dependency, and the Session's mail.transport.protocol setting.", failure);
         }

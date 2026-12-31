@@ -91,7 +91,7 @@ final class ReadyMailSend extends RoutedConnectionScope implements MailSendRetry
 			close();
 		} catch (MessagingException | RuntimeException failure) {
 			throw new MailSendCleanupException("The email was submitted, but finishing its connection cleanup failed. "
-					+ "Check the cause and submission receipt before deciding whether to retry.", failure, receipt);
+					+ "Check the cause and submission receipt before deciding whether to retry.", cleanupCause(failure), receipt);
 		}
 		return receipt;
 	}

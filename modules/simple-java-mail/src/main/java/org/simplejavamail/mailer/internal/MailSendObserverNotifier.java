@@ -167,12 +167,16 @@ final class MailSendObserverNotifier {
         final MailSendResultObserver observer = choice.getResultObserver();
         final Runnable notification = () -> {
             try { observer.onMailSendCompleted(outcome); }
-            catch (RuntimeException failure) { LOGGER.warn("Mail send observer failed; ignoring observer exception", failure); }
+            catch (RuntimeException failure) {
+                MailSendReportingWarnings.observerFailure(LOGGER, "Mail send observer failed; ignoring observer exception", failure);
+            }
         };
         if (choice.getResultObserverExecutor() == null) { notification.run(); }
         else {
             try { choice.getResultObserverExecutor().execute(notification); }
-            catch (RuntimeException rejection) { LOGGER.warn("Mail send observer notification was not handed off; leaving the send result unchanged", rejection); }
+            catch (RuntimeException rejection) {
+                MailSendReportingWarnings.observerFailure(LOGGER, "Mail send observer notification was not handed off; leaving the send result unchanged", rejection);
+            }
         }
     }
 }

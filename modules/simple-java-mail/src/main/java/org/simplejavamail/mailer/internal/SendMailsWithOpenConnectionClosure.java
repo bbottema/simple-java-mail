@@ -17,7 +17,6 @@ import org.simplejavamail.api.mailer.MailSendException;
 import org.simplejavamail.api.mailer.MailFailureKind;
 import org.simplejavamail.api.mailer.OpenConnectionCallback;
 import org.simplejavamail.api.mailer.config.OperationalConfig;
-import org.simplejavamail.internal.util.MailTransportLifecycleResolver;
 import org.simplejavamail.internal.util.concurrent.MailSendControl;
 import org.simplejavamail.mailer.internal.util.AcquiredMailTransport;
 import org.simplejavamail.mailer.internal.util.TransportConnectionHelper;
@@ -203,7 +202,7 @@ class SendMailsWithOpenConnectionClosure<E extends Exception> implements Runnabl
 			try {
 				final Transport direct = session.getTransport();
 				transport = AcquiredMailTransport.borrowedForSending(session, direct);
-				try (MailSendControl.Registration ignored = MailTransportLifecycleResolver.registerAbort(direct, opening.control())) {
+				try (MailSendControl.Registration ignored = TransportConnectionHelper.registerAbort(direct, opening.control())) {
 					opening.control().checkStopped();
 					TransportConnectionHelper.connectTransport(direct, session);
 					opening.control().checkStopped();
@@ -221,9 +220,9 @@ class SendMailsWithOpenConnectionClosure<E extends Exception> implements Runnabl
 		}
 
 		try {
-			LOGGER.trace("closing transport");
+			MailSendReportingWarnings.traceTransportClose(LOGGER);
 			transport.close();
-		} catch (final MessagingException | RuntimeException | Error closeFailure) {
+		} catch (final Throwable closeFailure) {
 			if (operationFailure != null) {
 				if (operationFailure != closeFailure) {
 					operationFailure.addSuppressed(closeFailure);

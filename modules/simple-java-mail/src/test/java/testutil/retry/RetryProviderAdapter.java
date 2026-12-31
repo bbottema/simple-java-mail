@@ -41,6 +41,7 @@ public final class RetryProviderAdapter implements MailTransportAdapter {
         final RetryProviderTransport.State state = ((RetryProviderTransport) transport).state;
         if (!state.repeatable) { return MailTransportAdapter.super.prepareForRepeatedSubmission(transport, original, frozen); }
         state.captures.incrementAndGet();
+        if (state.duringCapture != null) { state.duringCapture.run(); }
         return PreparedMail.builder()
             .withMimeMessage(frozen)
             .withRecipients(original.getRecipients())

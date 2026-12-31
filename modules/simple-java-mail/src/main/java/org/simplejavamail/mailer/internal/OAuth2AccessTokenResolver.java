@@ -3,6 +3,7 @@ package org.simplejavamail.mailer.internal;
 import jakarta.mail.Session;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.simplejavamail.api.mailer.MailFailureKind;
 import org.simplejavamail.api.mailer.config.OAuth2AccessTokenProvider;
 import org.simplejavamail.api.mailer.config.TransportStrategy;
 
@@ -63,7 +64,14 @@ public final class OAuth2AccessTokenResolver {
 	/** Captures the current credential source without obtaining a token or changing caller-owned property storage. */
 	@Nullable
 	static Supplier<String> captureAccessTokenProvider(@NotNull Session session) {
+		return captureAccessTokenProvider(session, () -> { });
+	}
+
+	/** A supplied Session can run separate application callbacks for the provider and the fixed token. */
+	@Nullable
+	static Supplier<String> captureAccessTokenProvider(@NotNull final Session session, @NotNull final Runnable afterProviderLookup) {
 		final Object provider = session.getProperties().get(OAUTH2_TOKEN_PROVIDER_PROPERTY);
+		afterProviderLookup.run();
 		final String fixedToken = session.getProperties().getProperty(OAUTH2_TOKEN_PROPERTY);
 		if (provider != null && fixedToken != null) {
 			throw new MailerException(MailerException.CONFLICTING_OAUTH2_CREDENTIALS);
@@ -81,9 +89,11 @@ public final class OAuth2AccessTokenResolver {
 		final Object providedToken;
 		try {
 			providedToken = provider.get();
-		} catch (Exception e) {
+		} catch (Error failure) {
+			throw failure;
+		} catch (Throwable failure) {
 			// JVM providers can throw checked failures through Supplier. Keep the send's ordinary failure path.
-			throw new MailerException(MailerException.OAUTH2_TOKEN_PROVIDER_FAILED, e);
+			throw new MailerException(MailFailureKind.CONFIGURATION, MailerException.OAUTH2_TOKEN_PROVIDER_FAILED, failure);
 		}
 		if (!(providedToken instanceof String) || ((String) providedToken).trim().isEmpty()) {
 			throw new MailerException(MailerException.BLANK_OAUTH2_TOKEN_FROM_PROVIDER);

@@ -176,7 +176,11 @@ final class MailSendRetryingSubmission implements MailSendOperation.RetryingWork
 
 		@Override public MailSendOperation.RetryResult<MailSubmissionReceipt> finish(final boolean released) {
 			if (evidence.invocationCount() > 1) {
-				LOGGER.info("Automatic mail-send retry recovered after {} submission attempts.", evidence.invocationCount());
+				try {
+					LOGGER.info("Automatic mail-send retry recovered after {} submission attempts.", evidence.invocationCount());
+				} catch (RuntimeException ignored) {
+					// The provider accepted this submission and cleanup finished.
+				}
 			}
 			return MailSendOperation.RetryResult.completed(receipt);
 		}
@@ -235,7 +239,7 @@ final class MailSendRetryingSubmission implements MailSendOperation.RetryingWork
 				connection.releaseAttempt();
 			} catch (MessagingException | RuntimeException | Error failure) {
 				successful = false;
-				preserve(failure);
+				preserve(RoutedConnectionScope.cleanupCause(failure));
 			} finally {
 				try {
 					reservation.close();
@@ -290,10 +294,14 @@ final class MailSendRetryingSubmission implements MailSendOperation.RetryingWork
 	}
 
 	private void logRetry(final Duration delay) {
-		if (evidence.invocationCount() == 1) {
-			LOGGER.warn("Temporary SMTP refusal; retrying the same email after {} (at most {} attempts).", delay, policy.getMaximumAttempts());
-		} else {
-			LOGGER.debug("Temporary SMTP refusal on attempt {}; next retry after {}.", evidence.invocationCount(), delay);
+		try {
+			if (evidence.invocationCount() == 1) {
+				LOGGER.warn("Temporary SMTP refusal; retrying the same email after {} (at most {} attempts).", delay, policy.getMaximumAttempts());
+			} else {
+				LOGGER.debug("Temporary SMTP refusal on attempt {}; next retry after {}.", evidence.invocationCount(), delay);
+			}
+		} catch (RuntimeException ignored) {
+			// A logging failure cannot veto an authorized retry.
 		}
 	}
 
@@ -338,7 +346,7 @@ final class MailSendRetryingSubmission implements MailSendOperation.RetryingWork
 			connection.close();
 		} catch (MessagingException | RuntimeException failure) {
 			throw new MailSendCleanupException("Couldn't finish the retry-enabled send's connection cleanup. "
-					+ "Check the retained submission facts before retrying.", failure, evidence.receipt());
+					+ "Check the retained submission facts before retrying.", RoutedConnectionScope.cleanupCause(failure), evidence.receipt());
 		} finally {
 			if (replay != null) { replay.close(); replay = null; }
 			email = null;

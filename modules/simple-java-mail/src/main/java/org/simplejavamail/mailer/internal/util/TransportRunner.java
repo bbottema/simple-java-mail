@@ -1,13 +1,5 @@
 package org.simplejavamail.mailer.internal.util;
 
-import org.simplejavamail.mailer.internal.MailSubmissionReceiptImpl;
-
-import org.simplejavamail.api.mailer.MailRetryDisposition;
-
-import org.simplejavamail.api.mailer.MailSubmissionStatus;
-
-import java.util.Collections;
-
 import jakarta.mail.Address;
 import jakarta.mail.MessagingException;
 import jakarta.mail.NoSuchProviderException;
@@ -21,10 +13,12 @@ import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.internal.batchsupport.LifecycleDelegatingTransport;
 import org.simplejavamail.api.internal.batchsupport.SendingAllowance;
 import org.simplejavamail.api.mailer.MailFailureKind;
+import org.simplejavamail.api.mailer.MailRetryDisposition;
 import org.simplejavamail.api.mailer.MailSubmissionException;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
-import org.simplejavamail.api.mailer.config.OperationalConfig;
+import org.simplejavamail.api.mailer.MailSubmissionStatus;
 import org.simplejavamail.api.mailer.SmtpServerResponse;
+import org.simplejavamail.api.mailer.config.OperationalConfig;
 import org.simplejavamail.api.mailer.spi.MailTransportCompatibilityException;
 import org.simplejavamail.api.mailer.spi.MailTransportResult;
 import org.simplejavamail.api.mailer.spi.PreparedMail;
@@ -35,11 +29,13 @@ import org.simplejavamail.internal.util.concurrent.MailSendControl;
 import org.simplejavamail.mailer.internal.MailSendAttempt;
 import org.simplejavamail.mailer.internal.MailSendDiagnosticsRecorder;
 import org.simplejavamail.mailer.internal.MailSendProgressScope;
+import org.simplejavamail.mailer.internal.MailSubmissionReceiptImpl;
 import org.simplejavamail.mailer.internal.MailerException;
 import org.simplejavamail.mailer.internal.SessionBasedEmailToMimeMessageConverter;
 import org.slf4j.Logger;
 
 import java.time.Instant;
+import java.util.Collections;
 import java.util.UUID;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -89,7 +85,11 @@ public class TransportRunner {
 		try {
 			final MailSubmissionReceipt receipt = sendPreparedMessageOnTransport(transport, preparedMail, email.getId(), email.getSubject(),
 					control, attempt, allowance);
-			LOGGER.trace("...email sent");
+			try {
+				LOGGER.trace("...email sent");
+			} catch (RuntimeException ignored) {
+				// The caller still needs the receipt that the provider just returned.
+			}
 			return receipt;
 		} catch (final RuntimeException failure) {
 			throw attempt.translateSubmissionFailure(control, failure);
@@ -169,7 +169,7 @@ public class TransportRunner {
 		attempt.diagnostics().startSubmission();
 		enterSubmission(control, allowance, attempt, true);
 		try {
-			operationalConfig.getCustomMailer().sendMessage(operationalConfig, session, email, message);
+			invokeCustomSubmission(operationalConfig, session, email, message);
 			attempt.diagnostics().customSubmissionReturned();
 		} catch (RuntimeException failure) {
 			attempt.submissionFailed(failure);
@@ -177,6 +177,17 @@ public class TransportRunner {
 		} catch (Error failure) {
 			attempt.submissionFailed(failure);
 			throw failure;
+		}
+	}
+
+	private static void invokeCustomSubmission(final OperationalConfig config, final Session session, final Email email, final MimeMessage message) {
+		try {
+			config.getCustomMailer().sendMessage(config, session, email, message);
+		} catch (RuntimeException | Error failure) {
+			throw failure;
+		} catch (Throwable unexpected) {
+			throw new MailerException(MailFailureKind.SUBMISSION,
+					"The custom mailer failed without reporting a result. Check before sending this email again.", unexpected);
 		}
 	}
 

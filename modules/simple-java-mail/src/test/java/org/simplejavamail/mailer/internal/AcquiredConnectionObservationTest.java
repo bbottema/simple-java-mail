@@ -28,6 +28,61 @@ class AcquiredConnectionObservationTest {
 
 	@ParameterizedTest
 	@ValueSource(booleans = {false, true})
+	void eitherLeaseMayReturnFirstEvenWhenHandbackFails(final boolean originalFirst) throws Exception {
+		final Session session = Session.getInstance(new Properties());
+		final var selected = mock(SelectedPoolTransport.class);
+		when(selected.startBorrowing(any())).thenReturn(mock(SelectedPoolTransport.BorrowingBudget.class));
+		final var first = lease(session);
+		final var replacement = lease(session);
+		when(selected.acquireTransport(any(), any(), any())).thenReturn(first, replacement);
+		final var failure = new IllegalStateException("return failed");
+		final var failing = originalFirst ? first : replacement;
+		doAnswer(call -> {
+			assertThat(catchThrowable(MailSendOperations::rejectNestedConnectionCheck)).isInstanceOf(IllegalStateException.class);
+			throw failure;
+		}).when(failing).signalTransportUsed();
+		try (var control = new MailSendControl(null, mock(ScheduledExecutorService.class));
+			 var a = acquire(session, selected, control);
+			 var b = acquire(session, selected, control)) {
+			final var retiring = originalFirst ? a : b;
+			assertThat(catchThrowable(retiring::close)).isSameAs(failure);
+			retiring.close();
+			assertThat(catchThrowable(MailSendOperations::rejectNestedConnectionCheck)).isInstanceOf(IllegalStateException.class);
+		}
+		MailSendOperations.rejectNestedConnectionCheck();
+		verify(first).signalTransportUsed();
+		verify(replacement).signalTransportUsed();
+	}
+
+	@Test
+	void aFailedPickupGuardsCleanupAndLeavesTheCallerFreeToCheckAgain() throws Exception {
+		final Session session = Session.getInstance(new Properties());
+		final var selected = mock(SelectedPoolTransport.class);
+		final var resource = lease(session);
+		final var failure = new IllegalArgumentException("pickup failed");
+		when(selected.startBorrowing(any())).thenReturn(mock(SelectedPoolTransport.BorrowingBudget.class));
+		when(selected.acquireTransport(any(), any(), any())).thenReturn(resource);
+		when(resource.getTransport()).thenThrow(failure);
+		doAnswer(call -> {
+			assertThat(catchThrowable(MailSendOperations::rejectNestedConnectionCheck)).isInstanceOf(IllegalStateException.class);
+			return null;
+		}).when(resource).signalTransportFailed();
+		try (var control = new MailSendControl(null, mock(ScheduledExecutorService.class))) {
+			assertThat(catchThrowable(() -> acquire(session, selected, control))).isSameAs(failure);
+			assertThat(failure.getSuppressed()).isEmpty();
+		}
+		verify(resource).signalTransportFailed();
+		MailSendOperations.rejectNestedConnectionCheck();
+	}
+
+	private static AcquiredMailTransport acquire(final Session session, final SelectedPoolTransport selected,
+			final MailSendControl control) throws Exception {
+		return AcquiredMailTransport.acquire(session, selected, control, PoolConnectionObserver.NONE,
+				MailSendDiagnosticsRecorder.unobserved());
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
 	void cancelledHandoffDoesNotPublishRecoveryAndReleasesExactlyOnce(final boolean releaseFails) throws Exception {
 		final Session session = Session.getInstance(new Properties());
 		final SelectedPoolTransport selected = mock(SelectedPoolTransport.class);

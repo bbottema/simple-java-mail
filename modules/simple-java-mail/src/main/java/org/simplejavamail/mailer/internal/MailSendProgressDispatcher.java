@@ -64,7 +64,8 @@ final class MailSendProgressDispatcher implements AutoCloseable {
                 worker.start();
             } catch (RuntimeException unavailable) {
                 close();
-                LOGGER.warn("Mail send progress dispatcher could not start; sending continues without progress reporting", unavailable);
+                // The recorder reports this after leaving its monitor and any provider callback.
+                throw unavailable;
             }
         }
     }
@@ -95,7 +96,7 @@ final class MailSendProgressDispatcher implements AutoCloseable {
             else { executor.execute(notification); }
         } catch (RuntimeException rejection) {
             discardUnstartedNotification(notification);
-            LOGGER.warn("Mail send progress could not be handed off; sending continues unchanged", rejection);
+            MailSendReportingWarnings.observerFailure(LOGGER, "Mail send progress could not be handed off; sending continues unchanged", rejection);
         } finally {
             // Direct observers and executor handoffs run here on our own worker.
             // An interrupt they leave behind belongs to this notification.
@@ -119,8 +120,9 @@ final class MailSendProgressDispatcher implements AutoCloseable {
         final Delivery delivery = beginNotification(notification);
         if (delivery == null) { return; }
         try { delivery.targets[delivery.index].observer.onMailSendProgress(delivery.snapshot); }
-        catch (RuntimeException failure) { LOGGER.warn("Mail send progress observer failed; sending continues unchanged", failure); }
-        finally { acknowledge(notification, delivery); }
+        catch (RuntimeException failure) {
+            MailSendReportingWarnings.observerFailure(LOGGER, "Mail send progress observer failed; sending continues unchanged", failure);
+        } finally { acknowledge(notification, delivery); }
     }
 
     private synchronized void acknowledge(final Notification notification, @Nullable final Delivery delivery) {

@@ -63,6 +63,7 @@ import java.nio.file.Files;
 import java.util.regex.Pattern;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -624,6 +625,50 @@ class RetryProviderBoundaryContractTest {
             assertThat(outcomes.get(0).getFailure()).containsSame(failure);
             assertThat(outcomes.get(0).getDiagnostics().orElseThrow().getSubmissionHistory()).hasSize(1);
         }
+    }
+
+    @Test
+    void cancellingARetainedBatchDuringBackoffMarksTheRetryWaitAsFailed() throws Exception {
+        final var state = new RetryProviderTransport.State();
+        final var outcomes = new CopyOnWriteArrayList<MailSendOutcome>();
+        final var executor = Executors.newSingleThreadExecutor();
+        try (Mailer sender = mailerBuilder(state)
+                .withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(executor).build())
+                .withMailSendRetryPolicy(MailSendRetryPolicy.builder().withMaximumAttempts(2).withRetryDelay(Duration.ofHours(1)).build())
+                .withSendHandlers(MailSendHandlers.builder().withResultObserver(outcomes::add).build()).buildMailer()) {
+            final Thread worker = executor.submit(Thread::currentThread).get(5, SECONDS);
+            final var send = sender.async().sendMailsInSimpleBatch(List.of(email(), email()));
+            try {
+                awaitRetainedRetryWait(worker);
+            } finally {
+                send.requestCancellation();
+            }
+            final Throwable failure = send.getCompletion().handle((v, error) -> error).get(5, SECONDS);
+            assertThat(failure).isInstanceOf(MailSendCancelledException.class);
+            assertThat(state.invocations).hasValue(1);
+            assertThat(outcomes).hasSize(1);
+            final var outcome = outcomes.get(0);
+            final var receipt = outcome.getSubmissionReceipt().orElseThrow();
+            assertThat(outcome.getFailure()).containsSame(failure);
+            assertThat(receipt.getStatus()).isEqualTo(MailSubmissionStatus.REJECTED);
+            assertThat(((MailSendCancelledException) failure).getSubmissionReceipt()).containsSame(receipt);
+            assertThat(outcome.getDiagnostics().orElseThrow().getRetryWait().isFailureObservedHere()).isTrue();
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    // WAITING_TO_RETRY can be published before the worker enters the wait.
+    private static void awaitRetainedRetryWait(final Thread worker) throws InterruptedException {
+        final long limit = System.nanoTime() + SECONDS.toNanos(8);
+        while (System.nanoTime() - limit < 0) {
+            if (worker.getState() == Thread.State.TIMED_WAITING && Arrays.stream(worker.getStackTrace())
+                    .anyMatch(frame -> frame.getClassName().endsWith(".MailSendRetryWait"))) {
+                return;
+            }
+            Thread.sleep(1);
+        }
+        throw new AssertionError("The batch never reached its retry wait");
     }
 
     @ParameterizedTest

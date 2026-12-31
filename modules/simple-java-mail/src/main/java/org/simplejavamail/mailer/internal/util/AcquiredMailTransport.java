@@ -8,6 +8,7 @@ import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.internal.batchsupport.LifecycleDelegatingTransport;
 import org.simplejavamail.api.internal.batchsupport.PoolConnectionSetupException;
 import org.simplejavamail.api.internal.batchsupport.PoolConnectionObserver;
+import org.simplejavamail.api.internal.batchsupport.PoolLeaseScope;
 import org.simplejavamail.api.internal.batchsupport.SelectedPoolTransport;
 import org.simplejavamail.api.internal.batchsupport.SelectedPoolTransport.BorrowingBudget;
 import org.simplejavamail.api.internal.batchsupport.SendingAllowance;
@@ -16,7 +17,6 @@ import org.simplejavamail.api.mailer.MailSendCancelledException;
 import org.simplejavamail.api.mailer.MailSendTimeoutException;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
 import org.simplejavamail.api.mailer.spi.PreparedMail;
-import org.simplejavamail.internal.util.MailTransportLifecycleResolver;
 import org.simplejavamail.internal.util.concurrent.MailSendControl;
 import org.simplejavamail.mailer.internal.ConnectionSetupFailure;
 import org.simplejavamail.mailer.internal.MailerException;
@@ -84,6 +84,8 @@ public final class AcquiredMailTransport implements AutoCloseable {
 				return null;
 			}
 
+			// A successful handoff transfers this thread's responsibility to close(). A failed one returns it here.
+			PoolLeaseScope.acquired();
 			boolean handlesRead = false;
 			try {
 				final AcquiredMailTransport acquiredConnection = new AcquiredMailTransport(pooledLease.getSessionUsedToObtainTransport(),
@@ -119,6 +121,8 @@ public final class AcquiredMailTransport implements AutoCloseable {
 			}
 		} catch (RuntimeException | Error cleanupFailure) {
 			if (cleanupFailure != failure) { failure.addSuppressed(cleanupFailure); }
+		} finally {
+			PoolLeaseScope.returned();
 		}
 	}
 
@@ -135,6 +139,7 @@ public final class AcquiredMailTransport implements AutoCloseable {
 					@Override public void abandoned() { closeProgress(); }
 
 					private void closeProgress() {
+						observation.rememberInterruption();
 						if (progress != null) { progress.close(); }
 					}
 				};
@@ -148,20 +153,24 @@ public final class AcquiredMailTransport implements AutoCloseable {
 		ConnectionObservation observation = null;
 		MailSendControl.Registration abortRegistration = null;
 		try {
-			abortRegistration = MailTransportLifecycleResolver.registerAbort(transport, control);
+			abortRegistration = TransportConnectionHelper.registerAbort(transport, control);
 			control.checkStopped();
 			observation = new ConnectionObservation(observer.connectionStarting());
 			try (ConnectionProgressObservation ignored = ConnectionProgressObservation.start(transport, diagnostics, control)) {
-				TransportConnectionHelper.connectForSending(transport, session);
-				control.checkStopped();
-				observation.connected();
+				try {
+					TransportConnectionHelper.connectForSending(transport, session);
+					control.checkStopped();
+					observation.connected();
+				} finally {
+					observation.rememberInterruption();
+				}
 			}
 			return new AcquiredMailTransport(session, transport, null, abortRegistration);
 		} catch (RuntimeException | Error failure) {
 			try {
 				transport.close();
-			} catch (MessagingException | RuntimeException | Error cleanupFailure) {
-				failure.addSuppressed(cleanupFailure);
+			} catch (Throwable cleanupFailure) {
+				if (cleanupFailure != failure) { failure.addSuppressed(cleanupFailure); }
 			} finally {
 				if (abortRegistration != null) {
 					abortRegistration.close();
@@ -193,7 +202,7 @@ public final class AcquiredMailTransport implements AutoCloseable {
 
 	/** The opening control has retired. Bind this pinned email's own deadline to the same physical transport. */
 	public MailSendControl.Registration registerEmailAbort(final MailSendControl control) {
-		return pooledLease == null ? MailTransportLifecycleResolver.registerAbort(transport, control)
+		return pooledLease == null ? TransportConnectionHelper.registerAbort(transport, control)
 				: pooledLease.registerEmailAbort(control);
 	}
 
@@ -246,7 +255,9 @@ public final class AcquiredMailTransport implements AutoCloseable {
 				pooledLease.signalTransportUsed();
 			}
 		} finally {
-			if (abortRegistration != null) {
+			if (pooledLease != null) {
+				PoolLeaseScope.returned();
+			} else if (abortRegistration != null) {
 				abortRegistration.close();
 			}
 		}
@@ -269,6 +280,8 @@ public final class AcquiredMailTransport implements AutoCloseable {
 	private static final class ConnectionObservation {
 
 		private final PoolConnectionObserver.Attempt delegate;
+		private final Thread caller = Thread.currentThread();
+		private boolean interrupted;
 		@Nullable private volatile Throwable failure;
 		private boolean completed;
 
@@ -276,12 +289,26 @@ public final class AcquiredMailTransport implements AutoCloseable {
 			this.delegate = delegate;
 		}
 
+		/** A provider closing a failed transport can consume the acquiring thread's interrupt. */
+		void rememberInterruption() {
+			if (Thread.currentThread() == caller && caller.isInterrupted()) {
+				interrupted = true;
+			}
+		}
+
 		void connected() {
+			if (interrupted || caller.isInterrupted()) {
+				throw new MailerException(MailFailureKind.CONNECTION,
+						"Interrupted while obtaining an SMTP connection. No email was submitted.", null);
+			}
 			completed = true;
 			delegate.connected();
 		}
 
 		void finish(final MailSendControl control) {
+			if (interrupted) {
+				caller.interrupt();
+			}
 			if (completed) {
 				return;
 			}
