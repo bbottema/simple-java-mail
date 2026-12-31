@@ -24,6 +24,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -44,6 +45,7 @@ final class DaemonMailerRegistry implements MailerProvider {
 	private final Object shutdownGate = new Object();
 	private final Semaphore capacity;
 	private final long idleNanos;
+	private final LongSupplier nanoTime;
 	private final ScheduledExecutorService reaper;
 	private final AtomicBoolean closed = new AtomicBoolean();
 	private final AtomicInteger closeFailures = new AtomicInteger();
@@ -56,6 +58,11 @@ final class DaemonMailerRegistry implements MailerProvider {
 	}
 
 	DaemonMailerRegistry(final int maximumEntries, final Duration idleTimeout) {
+		this(maximumEntries, idleTimeout, System::nanoTime);
+	}
+
+	DaemonMailerRegistry(final int maximumEntries, final Duration idleTimeout, final LongSupplier nanoTime) {
+		this.nanoTime = nanoTime;
 		if (maximumEntries < 1 || maximumEntries > 256 || idleTimeout.isNegative()) {
 			throw new IllegalArgumentException("Invalid daemon Mailer registry limits");
 		}
@@ -112,7 +119,7 @@ final class DaemonMailerRegistry implements MailerProvider {
 					capacity.release();
 					throw shuttingDown();
 				}
-				final Entry registered = new Entry();
+				final Entry registered = new Entry(nanoTime);
 				ownedEntries.put(registered, profile);
 				entries.put(profile, registered);
 				return new EntryRegistration(registered, true);
@@ -127,7 +134,7 @@ final class DaemonMailerRegistry implements MailerProvider {
 		}
 		final Entry entry = registration.entry();
 		try {
-			entry.mailer.complete(Objects.requireNonNull(factory.get(), "Mailer factory returned null"));
+			entry.publish(Objects.requireNonNull(factory.get(), "Mailer factory returned null"));
 		} catch (Throwable failure) {
 			entry.mailer.completeExceptionally(failure);
 			if (entries.remove(profile, entry)) {
@@ -204,23 +211,29 @@ final class DaemonMailerRegistry implements MailerProvider {
 		if (idleNanos == 0) {
 			return;
 		}
-		final long cutoff = System.nanoTime() - idleNanos;
+		final long now = nanoTime.getAsLong();
 		for (final Map.Entry<CliMailerProfile, Entry> candidate : entries.entrySet()) {
-			if (candidate.getValue().lastUsedNanos < cutoff) {
-				retire(candidate.getKey(), candidate.getValue());
+			final Entry entry = candidate.getValue();
+			if (entry.retireIfExpired(now, idleNanos)) {
+				removeRetired(candidate.getKey(), entry);
 			}
 		}
 	}
 
 	private void retireOldestIdle() {
+		final long now = nanoTime.getAsLong();
 		entries.entrySet().stream()
-				.map(entry -> new EvictionCandidate(entry.getKey(), entry.getValue(), entry.getValue().lastUsedNanos))
-				.sorted(Comparator.comparingLong(EvictionCandidate::lastUsedNanos))
+				.map(entry -> new EvictionCandidate(entry.getKey(), entry.getValue(), entry.getValue().idleAge(now)))
+				.sorted(Comparator.comparingLong(EvictionCandidate::idleNanos).reversed())
 				.anyMatch(candidate -> retire(candidate.profile(), candidate.entry()));
 	}
 
 	private boolean retire(final CliMailerProfile profile, final Entry entry) {
-		if (entry.retire() && entries.remove(profile, entry)) {
+		return entry.retire() && removeRetired(profile, entry);
+	}
+
+	private boolean removeRetired(final CliMailerProfile profile, final Entry entry) {
+		if (entries.remove(profile, entry)) {
 			capacity.release();
 			closeWhenConstructed(entry);
 			return true;
@@ -348,7 +361,7 @@ final class DaemonMailerRegistry implements MailerProvider {
 			freezeForShutdown();
 		}
 		reaper.shutdownNow();
-		final long deadline = System.nanoTime() + drainTimeout.toNanos();
+		final long deadline = nanoTime.getAsLong() + drainTimeout.toNanos();
 		awaitActiveLeasesUntil(deadline);
 		forceRetireAllEntries();
 	}
@@ -365,7 +378,7 @@ final class DaemonMailerRegistry implements MailerProvider {
 	}
 
 	private boolean hasActiveLeasesBefore(final long deadline) {
-		return activeLeaseCount() > 0 && System.nanoTime() < deadline;
+		return activeLeaseCount() > 0 && nanoTime.getAsLong() - deadline < 0;
 	}
 
 	private void forceRetireAllEntries() {
@@ -378,7 +391,7 @@ final class DaemonMailerRegistry implements MailerProvider {
 	}
 
 	/** Freeze ordering before retirement checks; concurrent leases can update an entry's live timestamp. */
-	private record EvictionCandidate(CliMailerProfile profile, Entry entry, long lastUsedNanos) {
+	private record EvictionCandidate(CliMailerProfile profile, Entry entry, long idleNanos) {
 	}
 
 	/** Coordinates construction, leasing, retirement, and close-once state for one cached Mailer. */
@@ -390,14 +403,25 @@ final class DaemonMailerRegistry implements MailerProvider {
 		private int active;
 		private boolean retired;
 		private boolean closeStarted;
-		private volatile long lastUsedNanos = System.nanoTime();
+		private final LongSupplier nanoTime;
+		private volatile long lastUsedNanos;
+
+		private Entry(final LongSupplier nanoTime) {
+			this.nanoTime = nanoTime;
+		}
+
+		private void publish(final Mailer ready) {
+			// Start the idle interval before readers see success. A late close can run inline on completion.
+			lastUsedNanos = nanoTime.getAsLong();
+			mailer.complete(ready);
+		}
 
 		private synchronized boolean acquire() {
 			if (retired) {
 				return false;
 			}
 			active++;
-			lastUsedNanos = System.nanoTime();
+			lastUsedNanos = nanoTime.getAsLong();
 			return true;
 		}
 
@@ -408,7 +432,7 @@ final class DaemonMailerRegistry implements MailerProvider {
 			final Mailer ready = mailer.getNow(null);
 			if (ready == null) { return null; }
 			active++;
-			lastUsedNanos = System.nanoTime();
+			lastUsedNanos = nanoTime.getAsLong();
 			return ready;
 		}
 
@@ -417,11 +441,25 @@ final class DaemonMailerRegistry implements MailerProvider {
 				throw new IllegalStateException("Daemon Mailer lease released twice");
 			}
 			active--;
-			lastUsedNanos = System.nanoTime();
+			lastUsedNanos = nanoTime.getAsLong();
+		}
+
+		/** A busy or unfinished entry can become eligible later, after the entries already idle at this scan. */
+		private synchronized long idleAge(final long now) {
+			return canRetire() ? now - lastUsedNanos : Long.MIN_VALUE;
+		}
+
+		private synchronized boolean retireIfExpired(final long now, final long timeout) {
+			// Check readiness before reading the initial timestamp. The creator publishes without this lock.
+			return idleAge(now) > timeout && retire();
+		}
+
+		private boolean canRetire() {
+			return !retired && active == 0 && mailer.isDone() && !mailer.isCompletedExceptionally();
 		}
 
 		private synchronized boolean retire() {
-			if (retired || active != 0 || !mailer.isDone() || mailer.isCompletedExceptionally()) {
+			if (!canRetire()) {
 				return false;
 			}
 			retired = true;

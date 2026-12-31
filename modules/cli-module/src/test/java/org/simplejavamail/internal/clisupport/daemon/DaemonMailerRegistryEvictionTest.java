@@ -16,18 +16,81 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.Spliterator;
 import java.util.Spliterators;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 class DaemonMailerRegistryEvictionTest {
+
+    @Test
+    void capacityPrefersTheMailerAlreadyIdleWhenTheScanStarted() throws Exception {
+        final var now = new AtomicLong(100);
+        final var first = new DaemonMailerRegistryShutdownTest.CloseFixture();
+        final var peer = new DaemonMailerRegistryShutdownTest.CloseFixture();
+        final var incoming = new DaemonMailerRegistryShutdownTest.CloseFixture();
+        try (var registry = new DaemonMailerRegistry(2, Duration.ZERO, now::get);
+             var lease = registry.acquire(profile("first"), () -> first.mailer)) {
+            now.set(115);
+            register(registry, profile("peer"), peer.mailer);
+            now.set(120);
+            afterCandidateEnumeration(registry, lease::close);
+            register(registry, profile("incoming"), incoming.mailer);
+            assertThat(first.closeCalls).hasValue(0);
+            assertThat(peer.closeCalls).hasValue(1);
+            assertThat(registry.activeLeaseCount()).isZero();
+        }
+    }
+
+    @Test
+    void failedFactoryReturnsCapacityAfterCandidateEnumeration() throws Exception {
+        final var registry = new DaemonMailerRegistry(2, Duration.ZERO);
+        final var factory = Executors.newSingleThreadExecutor();
+        final var entered = new CountDownLatch(1);
+        final var release = new CompletableFuture<Void>();
+        final var failure = new IllegalStateException("factory unavailable");
+        final var peer = new DaemonMailerRegistryShutdownTest.CloseFixture();
+        final var incoming = new DaemonMailerRegistryShutdownTest.CloseFixture();
+        try {
+            final var pending = factory.submit(() -> registry.acquire(profile("building"), () -> {
+                entered.countDown();
+                release.join();
+                throw failure;
+            }));
+            assertThat(entered.await(5, SECONDS)).isTrue();
+            try (var held = registry.acquire(profile("peer"), () -> peer.mailer)) {
+                afterCandidateEnumeration(registry, () -> {
+                    release.complete(null);
+                    assertThat(assertThrows(ExecutionException.class, () -> pending.get(5, SECONDS)).getCause())
+                            .isSameAs(failure);
+                    assertThat(registry.entryCount()).isOne();
+                });
+                try (var admitted = registry.acquire(profile("incoming"), () -> incoming.mailer)) {
+                    assertThat(admitted.mailer()).isSameAs(incoming.mailer);
+                    assertThat(held.mailer()).isSameAs(peer.mailer);
+                    assertThat(registry.activeLeaseCount()).isEqualTo(2);
+                    assertThat(peer.closeCalls).hasValue(0);
+                }
+            }
+        } finally {
+            release.complete(null);
+            factory.shutdownNow();
+            registry.closeAfterExecutorDrainAsync().get(5, SECONDS);
+        }
+    }
 
     @Test
     void newlyLeasedOldestCandidateDoesNotHideAnotherIdleMailer() throws Exception {

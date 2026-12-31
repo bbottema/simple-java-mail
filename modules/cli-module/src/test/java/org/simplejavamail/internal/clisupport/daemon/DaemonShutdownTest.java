@@ -22,6 +22,30 @@ class DaemonShutdownTest {
     }
 
     @Test
+    void applicationGraceAndTotalDeadlineSurviveClockRollover() {
+        final long grace = DaemonShutdown.APPLICATION_GRACE.toNanos();
+        final long total = DaemonShutdown.TOTAL_TIMEOUT.toNanos();
+        final long start = Long.MAX_VALUE - grace / 2;
+        final var clock = new AtomicLong(start);
+        final var watchdogs = new ArrayList<Runnable>();
+        final var terminations = new AtomicInteger();
+        final var shutdown = DaemonShutdown.observing(DaemonShutdown.APPLICATION_GRACE, DaemonShutdown.TOTAL_TIMEOUT,
+                clock::get, watchdogs::add, terminations::incrementAndGet);
+        shutdown.begin();
+        for (long elapsed : new long[]{1, grace - 1, grace, grace + 1, total - 1, total, total + 1}) {
+            clock.set(start + elapsed);
+            shutdown.beginAuthenticatedStop();
+            shutdown.enterJvmShutdown();
+            assertThat(shutdown.applicationRemainingNanos()).as("grace at %s ns", elapsed).isEqualTo(Math.max(0, grace - elapsed));
+            assertThat(shutdown.remainingNanos()).as("total at %s ns", elapsed).isEqualTo(Math.max(0, total - elapsed));
+        }
+        assertThat(watchdogs).hasSize(1);
+        assertThat(terminations).hasValue(0);
+        watchdogs.get(0).run();
+        assertThat(terminations).hasValue(1);
+    }
+
+    @Test
     void firstStopOwnsBothBudgetsAndDuplicateStopsCannotResetTheWatchdog() {
         final AtomicLong clock = new AtomicLong(100);
         final List<Runnable> watchdogs = new ArrayList<>();

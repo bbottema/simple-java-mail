@@ -27,6 +27,24 @@ import static org.mockito.Mockito.verify;
 @Timeout(20)
 class DaemonExistingMailerLeaseTest {
     @Test
+    void repeatedReleaseCannotRetireAnotherLease() {
+        final var cached = new DaemonMailerRegistryShutdownTest.CloseFixture();
+        final CliMailerProfile profile = profile("shared");
+        try (var registry = new DaemonMailerRegistry(1, Duration.ZERO);
+             var first = registry.acquire(profile, () -> cached.mailer);
+             var peer = registry.tryAcquireExisting(profile).orElseThrow()) {
+            first.close();
+            first.close();
+            assertThat(registry.activeLeaseCount()).isOne();
+            assertThatThrownBy(() -> registry.acquire(profile("other"), () -> cached.mailer))
+                    .isInstanceOf(DaemonOverloadedException.class);
+            assertThat(peer.mailer()).isSameAs(cached.mailer);
+            assertThat(cached.closeCalls).hasValue(0);
+        }
+        assertThat(cached.closeCalls).hasValue(1);
+    }
+
+    @Test
     void missingProfilesDoNotCreateOrEvictSendingEntries() throws Exception {
         final Mailer cached = mock(Mailer.class);
         final CliMailerProfile profile = profile("cached");

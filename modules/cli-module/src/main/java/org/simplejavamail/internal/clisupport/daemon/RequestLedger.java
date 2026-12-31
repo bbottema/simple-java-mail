@@ -87,7 +87,7 @@ final class RequestLedger {
 
 	synchronized void completeIncomplete(final CliExecutionResult result) {
 		for (final Entry entry : entries.values()) {
-			if (entry.completedNanos == 0) {
+			if (!entry.completionRecorded) {
 				entry.result.complete(result);
 			}
 		}
@@ -96,6 +96,7 @@ final class RequestLedger {
 	private synchronized void retainCompletedResult(final Entry entry, final CliExecutionResult result,
 			final Throwable failure) {
 		entry.completedNanos = nanoTime.getAsLong();
+		entry.completionRecorded = true;
 		if (failure == null) {
 			entry.resultBytes = encodedLength(result.stdout()) + encodedLength(result.stderr());
 			retainedResultBytes += entry.resultBytes;
@@ -104,11 +105,11 @@ final class RequestLedger {
 	}
 
 	private void pruneExpiredEntries() {
-		final long cutoff = nanoTime.getAsLong() - RETENTION_NANOS;
+		final long now = nanoTime.getAsLong();
 		final Iterator<Entry> iterator = entries.values().iterator();
 		while (iterator.hasNext()) {
 			final Entry entry = iterator.next();
-			if (entry.completedNanos != 0 && entry.completedNanos < cutoff) {
+			if (entry.completedBefore(now, RETENTION_NANOS)) {
 				retainedResultBytes -= entry.resultBytes;
 				iterator.remove();
 			}
@@ -116,11 +117,11 @@ final class RequestLedger {
 	}
 
 	private void removeOldestTerminal() {
-		final long safeRemovalCutoff = nanoTime.getAsLong() - MINIMUM_TOMBSTONE_NANOS;
+		final long now = nanoTime.getAsLong();
 		final Iterator<Map.Entry<UUID, Entry>> iterator = entries.entrySet().iterator();
 		while (iterator.hasNext()) {
 			final Entry entry = iterator.next().getValue();
-			if (entry.completedNanos != 0 && entry.completedNanos < safeRemovalCutoff) {
+			if (entry.completedBefore(now, MINIMUM_TOMBSTONE_NANOS)) {
 				retainedResultBytes -= entry.resultBytes;
 				iterator.remove();
 				return;
@@ -133,7 +134,7 @@ final class RequestLedger {
 			return;
 		}
 		for (final Entry entry : entries.values()) {
-			if (entry.completedNanos != 0 && entry.resultBytes > 0) {
+			if (entry.resultBytes > 0) {
 				retainedResultBytes -= entry.resultBytes;
 				entry.resultBytes = 0;
 				entry.result = CompletableFuture.completedFuture(new CliExecutionResult(CliExitCode.DAEMON_AMBIGUOUS, "",
@@ -180,11 +181,17 @@ final class RequestLedger {
 	private static final class Entry {
 		private final byte[] digest;
 		private volatile CompletableFuture<CliExecutionResult> result = new CompletableFuture<>();
-		private volatile long completedNanos;
+		// The future can be done before its callback enters the ledger. Zero is also a valid clock reading.
+		private boolean completionRecorded;
+		private long completedNanos;
 		private long resultBytes;
 
 		private Entry(final byte[] digest) {
 			this.digest = digest;
+		}
+
+		private boolean completedBefore(final long now, final long retentionNanos) {
+			return completionRecorded && now - completedNanos > retentionNanos;
 		}
 	}
 }

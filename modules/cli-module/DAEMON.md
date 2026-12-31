@@ -1,6 +1,6 @@
 # Simple Java Mail CLI daemon
 
-The daemon is optional. Ordinary `sjm send`, `connect`, `probe`, and `validate` commands still run once in the current process. Sending and connection commands close their Mailer afterward; validation prepares the message without constructing sending resources. The CLI requires Java 17 or newer; the non-CLI libraries require Java 11 or newer.
+The daemon is optional. Ordinary `sjm send`, `connect`, `probe`, `probe-recipients` and `validate` commands run once in the current process. Sending and connection commands close their Mailer afterward. Validation prepares the message without constructing sending resources. The CLI requires Java 17 or newer. The non-CLI libraries require Java 11 or newer.
 
 ## Metadata and source builds
 
@@ -27,7 +27,7 @@ sjm send --daemon=off ...              # explicit one-shot
 sjm send --no-daemon ...               # alias for off
 ```
 
-The selector works the same way for `connect`, `probe`, and `validate`. Bare `--daemon` is the same as `-d`. Help and version output are always produced locally. There is no automatic one-shot fallback after a daemon request may have been accepted.
+The selector works the same way for `connect`, `probe`, `probe-recipients` and `validate`. Bare `--daemon` is the same as `-d`. Help and version output are always produced locally. There is no automatic one-shot fallback after a daemon request may have been accepted.
 
 Only actual help options request help. A value such as `--email:withSubject "How to use --help"` stays literal,
 keeps following options and honors the selected mode, including `--daemon=require`. Generated option help such as
@@ -61,7 +61,16 @@ You do not need an instance per SMTP account. One daemon keeps a bounded registr
 ```text
 sjm probe --mailer:withSMTPServer smtp.example.org 587 --mailer:withTransportStrategy SMTP_TLS
 sjm probe --daemon=require --authenticate  # credentials come from the daemon's configuration
+sjm probe-recipients --daemon=require --authenticate --sender returns@example.org --recipient buyer@example.org --recipient warehouse@example.org
 ```
+
+Use `probe-recipients` when login works and you want to check whether the relay allows a particular sender and recipients.
+Omit `--sender` if the provider can supply a return address. Each request uses only its own sample, without adding
+message templates or archive copies. The relay sees the addresses. The probe resets a usable transaction without uploading content.
+
+Add `--all-routes` to either command to check each configured cluster member and failover destination in turn.
+Choose addresses that every relay may see. The report identifies recipients by position. For large samples it shows
+up to 64 positions, prioritizing refusals and incomplete checks, and gives the number omitted.
 
 The daemon can reuse the same Mailer for probes with and without authentication, but each probe uses a fresh dedicated SMTP connection, not a pooled send transport. Reports are returned to the requesting client, including failed and unsupported reports. Exit code 0 means success, 3 means a failed or unsupported probe, and 2 means invalid arguments; daemon routing errors retain the codes below. Execution exceptions go to stderr. See the [CLI diagnostic examples](https://www.simplejavamail.org/cli.html#section-probe) for sample output and report interpretation.
 
@@ -200,7 +209,7 @@ An ambiguous result does not mean SMTP rejected the message. It means the client
 
 `sjm daemon run` is the portable contract. It stays in the foreground and handles authenticated stop plus JVM/operating-system shutdown through one drain path.
 
-The daemon is part of the CLI, not a separate application to install. After installing `sjm`, use `sjm send -d ...` to start or reuse it on demand. The same applies to `connect`, `probe`, and `validate`. Use `sjm daemon start` only when you explicitly want to start it before the first command.
+The CLI includes the daemon. After installing `sjm`, use `sjm send -d ...` to start or reuse it on demand. The same applies to `connect`, `probe`, `probe-recipients` and `validate`. Use `sjm daemon start` only when you explicitly want to start it before the first command.
 
 The standalone archive includes one optional, tested Linux convenience at `daemon/systemd/sjm-daemon.service`. It is not enabled during installation. Windows users do not need a Scheduled Task or Windows Service: on-demand acquisition launches a hidden per-user process.
 

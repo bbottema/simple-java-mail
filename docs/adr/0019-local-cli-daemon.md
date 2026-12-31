@@ -3,7 +3,8 @@
 - Status: Accepted, recorded retrospectively
 - Decision recorded: 2026-09-16; not the original decision date
 - Applies to: `codex/10.0.0`
-- Implementation status: Portable daemon implemented for unreleased 10.0.0; package-manager publication remains separate
+- Amendment accepted 2026-12-29: [Verify daemon coordination separately from mail execution](#verify-daemon-coordination-separately-from-mail-execution).
+- Implementation status: The portable daemon is implemented for unreleased 10.0.0. The [daemon coordination checks](../concurrency/16-cli-daemon.md) cover command admission, Mailer ownership and shutdown. Package-manager publication remains separate.
 
 ## Context
 
@@ -186,6 +187,35 @@ This CLI-only correction is tracked by [#488](https://github.com/bbottema/simple
 Mailer operation, configuration setting, CLI option or protocol change. [ADR 0016](0016-bounded-async-admission-and-shutdown.md) continues to
 own graceful Mailer closure; worker interruption and final process termination do not introduce physical send cancellation into that API.
 
+### Verify daemon coordination separately from mail execution
+
+Suppose a client disconnects while the daemon is sending an invoice. A second client presents the
+same request ID and content just as an operator asks the daemon to stop. The Mailer can send the
+invoice correctly and still have no way to tell whether the daemon submitted the command twice.
+The daemon owns that decision.
+
+Use the [execution verification approach](0047-predictable-mail-execution.md#13-check-observable-java-behavior-against-the-accepted-specification)
+in three bounded specifications. Check each owner and the points where shutdown depends on the other two.
+
+| Specification | What the daemon must preserve |
+| --- | --- |
+| `DaemonAdmission` | Separate the right to receive a reply from the right to execute a command. While the identity is retained, only the original request can submit work. A duplicate cannot change the result. Losing a reply cannot authorize another send. Stop refuses original requests still awaiting admission and lets accepted work drain. |
+| `DaemonMailerRegistry` | Coordinate construction and leasing per entry. Ordinary eviction must recheck eligibility. Removing an entry from lookup leaves the daemon responsible for pending construction and closing the resulting Mailer once, even if a replacement uses the same profile. |
+| `DaemonShutdown` | Stop admission, preserve accepted work and known results under the existing drain policy, and account for outstanding replies and Mailer cleanup before clean shutdown. Repeated stops share the original budget. Distinguish normal completion, standalone termination and an embedded daemon still holding the instance lock. |
+
+Keep the [Mailer side of the handoff](0047-predictable-mail-execution.md#where-the-cli-daemon-meets-the-mailer)
+under ADR 0047. A command can finish after its client leaves. An interrupted wait for `Mailer.close()`
+can end before cleanup finishes. Preserve those distinctions when joining the specifications.
+Use Java replays for observable decisions and real process tests for channels, operating-system
+locks, elapsed deadlines and process exit. The ledger remains bounded and in memory.
+
+Review synchronization against each owner's obligations. For a private executor submission or
+future completion under a daemon lock, establish what can run inline, what can re-enter and
+whether returning depends on work that needs the same lock. For a potentially blocking retirement,
+establish which other operations can still progress and how shutdown retains ownership.
+Keep an existing arrangement when that reasoning and the tests support it. Private visibility alone
+offers no guarantee. Do not extend an exception to application callbacks or Mailer decisions.
+
 ### Selector and message-value ownership (accepted 28 October 2026)
 
 Daemon routing preserves the command model's ownership of message values, including values shaped like mode or instance selectors.
@@ -251,6 +281,10 @@ is accepted under [#488](https://github.com/bbottema/simple-java-mail/issues/488
 Java 17 was selected for the CLI because it supplies the local IPC/process APIs and an LTS baseline with the relevant Windows Unix-domain-socket support. The later library baseline is Java 11. Older #488 comments describing Java 8 library compatibility or broader service packaging describe an earlier stage; the [development guide](../DEVELOPMENT.md#java-version) defines the current baseline, while [#708](https://github.com/bbottema/simple-java-mail/issues/708) retains the deferred package-publication scope.
 
 ## Alternatives and consequences
+
+Mailer tests alone cannot establish what happens to a duplicate request or a removed cache entry.
+Putting every daemon interaction into the send model would couple process management to each SMTP
+attempt. Dedicated models keep these decisions local at the cost of checking their handoffs explicitly.
 
 Keeping only one-shot commands remains supported but cannot amortize startup or retain pools. Making every invocation use a daemon would change script lifecycle expectations, hence explicit opt-in. Reusing one Mailer for all commands would mix incompatible transport/security policies; one daemon per profile would avoid that mixing but multiply processes. The bounded in-process registry is the accepted compromise. These profile alternatives are architectural comparisons; the preserved sources do not establish that each received a separate formal rejection.
 

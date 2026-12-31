@@ -6,26 +6,22 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
 import org.simplejavamail.internal.clisupport.CliExecutionResult;
 import org.simplejavamail.internal.clisupport.CliExitCode;
+import org.simplejavamail.internal.clisupport.daemon.DaemonServerFixture.PendingReply;
 
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
-import java.lang.reflect.Field;
-import java.net.SocketAddress;
-import java.nio.channels.SocketChannel;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -34,11 +30,11 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Function;
-import java.util.function.Predicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.simplejavamail.internal.clisupport.daemon.DaemonServerFixture.privateField;
+import static org.simplejavamail.internal.clisupport.daemon.DaemonServerFixture.value;
 
 /** Authenticated server admission stays separate from reply observers and retained application results. */
 @ResourceLock(Resources.SYSTEM_PROPERTIES)
@@ -49,11 +45,11 @@ class DaemonExecutionAdmissionTest {
     void duplicateAndChangedPayloadKeepOneExecutionAfterTheOriginalClientDisconnects() throws Exception {
         final AtomicInteger executions = new AtomicInteger();
         final CountDownLatch release = new CountDownLatch(1);
-        try (ServerFixture fixture = new ServerFixture(stateRoot, request -> {
+        try (DaemonServerFixture fixture = new DaemonServerFixture(stateRoot, request -> {
             executions.incrementAndGet();
             awaitRelease(release);
             return CliExecutionResult.success("original result", "");
-        }, release::countDown)) {
+        }, release::countDown, new RequestLedger(() -> Long.MIN_VALUE))) {
             final UUID id = UUID.randomUUID();
             final PendingReply original = fixture.execute(id, "original");
             fixture.awaitStatus(status -> value(status, "activeRequests") == 1);
@@ -72,6 +68,7 @@ class DaemonExecutionAdmissionTest {
                 assertThat(observed.category()).isEqualTo(CliExitCode.SUCCESS);
                 assertThat(observed.stdout()).isEqualTo("original result");
             }
+            fixture.awaitStatus(status -> value(status, "activeRequests") == 0);
             try (PendingReply replay = fixture.execute(id, "original")) {
                 assertThat(replay.await().stdout()).isEqualTo("original result");
             }
@@ -83,7 +80,7 @@ class DaemonExecutionAdmissionTest {
     void unexpectedReplyEnqueueRejectionRetiresOnlyNewOwnersAndReturnsEveryReservation() throws Exception {
         final AtomicInteger executions = new AtomicInteger();
         final CountDownLatch release = new CountDownLatch(1);
-        try (ServerFixture fixture = new ServerFixture(stateRoot, request -> {
+        try (DaemonServerFixture fixture = new DaemonServerFixture(stateRoot, request -> {
             executions.incrementAndGet();
             awaitRelease(release);
             return CliExecutionResult.success("accepted original", "");
@@ -128,10 +125,42 @@ class DaemonExecutionAdmissionTest {
     }
 
     @Test
+    void aFifthCommandCanQueueWhileAllFourApplicationWorkersAreBusy() throws Exception {
+        final var release = new CountDownLatch(1);
+        final var executions = new AtomicInteger();
+        try (var fixture = new DaemonServerFixture(stateRoot, request -> {
+            executions.incrementAndGet();
+            awaitRelease(release);
+            return CliExecutionResult.success(request.arguments().get(0), "");
+        }, release::countDown)) {
+            final List<PendingReply> active = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                active.add(fixture.execute(UUID.randomUUID(), "active-" + i));
+            }
+            fixture.awaitStatus(status -> value(status, "activeRequests") == 4 && executions.get() == 4);
+            try (var fifth = fixture.execute(UUID.randomUUID(), "fifth")) {
+                // A busy refusal completes the fifth result. Observe that decision too, without waiting for a timeout.
+                fixture.awaitStatus(status -> value(status, "queuedRequests") == 1 || value(status, "retainedResultBytes") > 0);
+                final int queued = value(fixture.status(), "queuedRequests");
+                assertThat(executions).hasValue(4);
+                release.countDown();
+                final var reply = fifth.await();
+                assertThat(reply.category()).isEqualTo(CliExitCode.SUCCESS);
+                assertThat(reply.stdout()).isEqualTo("fifth");
+                assertThat(queued).isOne();
+            }
+            for (PendingReply reply : active) {
+                assertThat(reply.await().category()).isEqualTo(CliExitCode.SUCCESS);
+            }
+            assertThat(executions).hasValue(5);
+        }
+    }
+
+    @Test
     void stopRefusesQueuedNewOwnersWithoutPoisoningQueuedOrCapacityRefusedDuplicates() throws Exception {
         final AtomicInteger executions = new AtomicInteger();
         final CountDownLatch release = new CountDownLatch(1);
-        try (ServerFixture fixture = new ServerFixture(stateRoot, request -> {
+        try (DaemonServerFixture fixture = new DaemonServerFixture(stateRoot, request -> {
             executions.incrementAndGet();
             awaitRelease(release);
             return CliExecutionResult.success(request.arguments().get(0), "");
@@ -182,7 +211,7 @@ class DaemonExecutionAdmissionTest {
     @Test
     void simultaneousStopAndAuthenticatedHandoffsKeepOneTerminalResultPerIdentity() throws Exception {
         final Map<UUID, AtomicInteger> executions = new ConcurrentHashMap<>();
-        try (ServerFixture fixture = new ServerFixture(stateRoot, request -> {
+        try (DaemonServerFixture fixture = new DaemonServerFixture(stateRoot, request -> {
             executions.computeIfAbsent(request.requestId(), ignored -> new AtomicInteger()).incrementAndGet();
             return CliExecutionResult.success(request.requestId().toString(), "");
         }, () -> { })) {
@@ -248,7 +277,7 @@ class DaemonExecutionAdmissionTest {
         final AtomicInteger originalExecutions = new AtomicInteger();
         final CountDownLatch release = new CountDownLatch(1);
         final RequestLedger ledger = new RequestLedger();
-        try (ServerFixture fixture = new ServerFixture(stateRoot, request -> {
+        try (DaemonServerFixture fixture = new DaemonServerFixture(stateRoot, request -> {
             final String command = request.arguments().get(0);
             if (command.equals("original")) { originalExecutions.incrementAndGet(); }
             if (command.startsWith("held-")) { awaitRelease(release); }
@@ -295,7 +324,7 @@ class DaemonExecutionAdmissionTest {
     @Test
     void shutdownFencesAnIncompleteResultEvenWhenTheApplicationExecutorTerminates() throws Exception {
         final CountDownLatch entered = new CountDownLatch(1);
-        try (ServerFixture fixture = new ServerFixture(stateRoot, request -> {
+        try (DaemonServerFixture fixture = new DaemonServerFixture(stateRoot, request -> {
             entered.countDown();
             throw new AssertionError("fixture application failure before a result is returned");
         }, () -> { })) {
@@ -317,7 +346,7 @@ class DaemonExecutionAdmissionTest {
     void futureFreshAuthenticatedFrameCannotExecuteAgainAfterAgedLedgerPressure() throws Exception {
         final AtomicLong nanoTime = new AtomicLong(1);
         final AtomicInteger originalExecutions = new AtomicInteger();
-        try (ServerFixture fixture = new ServerFixture(stateRoot, request -> {
+        try (DaemonServerFixture fixture = new DaemonServerFixture(stateRoot, request -> {
             if (request.arguments().equals(List.of("original"))) { originalExecutions.incrementAndGet(); }
             return CliExecutionResult.success(request.arguments().get(0), "");
         }, () -> { }, new RequestLedger(nanoTime::get))) {
@@ -352,7 +381,7 @@ class DaemonExecutionAdmissionTest {
     @Test
     void failedAuthenticationSessionAndFreshnessNeverReachApplicationAdmission() throws Exception {
         final AtomicInteger executions = new AtomicInteger();
-        try (ServerFixture fixture = new ServerFixture(stateRoot, request -> {
+        try (DaemonServerFixture fixture = new DaemonServerFixture(stateRoot, request -> {
             executions.incrementAndGet();
             return CliExecutionResult.success("valid", "");
         }, () -> { })) {
@@ -377,17 +406,6 @@ class DaemonExecutionAdmissionTest {
             }
             assertThat(executions).hasValue(1);
         }
-    }
-
-    private static int value(final String status, final String key) {
-        return status.lines().filter(line -> line.startsWith(key + "="))
-                .mapToInt(line -> Integer.parseInt(line.substring(key.length() + 1))).findFirst().orElse(-1);
-    }
-
-    private static <T> T privateField(final DaemonServer server, final String name, final Class<T> type) throws ReflectiveOperationException {
-        final Field field = DaemonServer.class.getDeclaredField(name);
-        field.setAccessible(true);
-        return type.cast(field.get(server));
     }
 
     private static void awaitAdmissionContenders(final Object gate) throws InterruptedException {
@@ -419,166 +437,5 @@ class DaemonExecutionAdmissionTest {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Application fixture was interrupted", interrupted);
         }
-    }
-
-    private static final class ServerFixture implements AutoCloseable {
-        private static final String INSTANCE = "execution-admission";
-        private static final List<String> PROPERTY_NAMES = List.of(DaemonPaths.STATE_DIRECTORY_PROPERTY,
-                DaemonPaths.FORCE_TCP_PROPERTY, "simplejavamail.cli.daemon.log-file", "log4j.configurationFile");
-        private final Map<String, String> savedProperties = new LinkedHashMap<>();
-        private final ExecutorService serverThread = Executors.newSingleThreadExecutor();
-        private final ConcurrentLinkedQueue<PendingReply> observers = new ConcurrentLinkedQueue<>();
-        private final Path workingDirectory;
-        private final Runnable releaseWork;
-        private final DaemonServer server;
-        private final Future<Integer> serverResult;
-        private DaemonDiscovery discovery;
-
-        private ServerFixture(final Path root, final Function<DaemonRequest, CliExecutionResult> commandExecutor,
-                final Runnable releaseWork) throws Exception {
-            this(root, commandExecutor, releaseWork, new RequestLedger());
-        }
-
-        private ServerFixture(final Path root, final Function<DaemonRequest, CliExecutionResult> commandExecutor,
-                final Runnable releaseWork, final RequestLedger ledger) throws Exception {
-            this.workingDirectory = root.toAbsolutePath().normalize();
-            this.releaseWork = releaseWork;
-            PROPERTY_NAMES.forEach(name -> savedProperties.put(name, System.getProperty(name)));
-            // A cold in-process logger must not retain a daemon file appender inside this fixture's temporary directory.
-            System.setProperty("log4j.configurationFile", DaemonExecutionAdmissionTest.class.getResource("/log4j2.xml").toExternalForm());
-            System.setProperty(DaemonPaths.STATE_DIRECTORY_PROPERTY, workingDirectory.toString());
-            System.setProperty(DaemonPaths.FORCE_TCP_PROPERTY, "true");
-            server = new DaemonServer(INSTANCE, commandExecutor, ledger);
-            serverResult = serverThread.submit(server::run);
-            try {
-                final DaemonStateStore stateStore = new DaemonStateStore(DaemonPaths.forInstance(INSTANCE));
-                final long limit = System.nanoTime() + Duration.ofSeconds(10).toNanos();
-                while (System.nanoTime() < limit) {
-                    if (serverResult.isDone()) { throw new IllegalStateException("Daemon startup returned " + serverResult.get()); }
-                    discovery = stateStore.read();
-                    if (discovery != null) {
-                        try (PendingReply ready = control(DaemonOperation.READY)) {
-                            if (ready.await().category() == CliExitCode.SUCCESS) { return; }
-                        }
-                    }
-                    Thread.sleep(10);
-                }
-                throw new IllegalStateException("Daemon fixture did not become ready");
-            } catch (Exception | Error failure) {
-                close();
-                throw failure;
-            }
-        }
-
-        private DaemonRequest request(final UUID id, final String argument) {
-            return new DaemonRequest(DaemonOperation.EXECUTE, discovery.sessionId(), id, Instant.now(), workingDirectory, List.of(argument));
-        }
-
-        private PendingReply execute(final UUID id, final String argument) throws IOException {
-            return open(request(id, argument), discovery.authenticationSecret());
-        }
-
-        private PendingReply control(final DaemonOperation operation) throws IOException {
-            return open(new DaemonRequest(operation, discovery.sessionId(), UUID.randomUUID(), Instant.now(), workingDirectory, List.of()),
-                    discovery.authenticationSecret());
-        }
-
-        private PendingReply open(final DaemonRequest request, final byte[] secret) throws IOException {
-            final SocketChannel channel = LocalDaemonTransport.connect(discovery.endpoint());
-            try (DaemonIoDeadline ignored = DaemonIoDeadline.after(channel, Duration.ofSeconds(5))) {
-                DaemonProtocol.writeRequest(channel, request, secret);
-                final PendingReply reply = new PendingReply(channel, discovery, request.requestId());
-                observers.add(reply);
-                return reply;
-            } catch (IOException | RuntimeException | Error failure) {
-                channel.close();
-                throw failure;
-            }
-        }
-
-        private PendingReply prepare(final DaemonRequest request) throws IOException {
-            final PendingReply reply = new PendingReply(LocalDaemonTransport.connect(discovery.endpoint()), discovery, request.requestId());
-            observers.add(reply);
-            return reply;
-        }
-
-        private void writePrepared(final PendingReply reply, final DaemonRequest request) throws IOException {
-            try (DaemonIoDeadline ignored = DaemonIoDeadline.after(reply.channel(), Duration.ofSeconds(5))) {
-                DaemonProtocol.writeRequest(reply.channel(), request, discovery.authenticationSecret());
-            }
-        }
-
-        private void awaitAcceptedChannels(final List<PendingReply> replies) throws Exception {
-            final Set<SocketAddress> expected = new HashSet<>();
-            for (PendingReply reply : replies) { expected.add(reply.channel().getLocalAddress()); }
-            final Set<?> tracked = privateField(server, "openConnections", Set.class);
-            final long limit = System.nanoTime() + Duration.ofSeconds(5).toNanos();
-            while (System.nanoTime() < limit) {
-                final Set<SocketAddress> accepted = new HashSet<>();
-                for (Object connection : tracked) {
-                    try { accepted.add(((SocketChannel) connection).getRemoteAddress()); }
-                    catch (IOException ignored) { /* Another completed control channel may retire during this snapshot. */ }
-                }
-                if (accepted.containsAll(expected)) { return; }
-                Thread.sleep(5);
-            }
-            throw new AssertionError("The daemon did not accept every prepared race channel");
-        }
-
-        private String status() throws IOException {
-            try (PendingReply reply = control(DaemonOperation.STATUS)) {
-                final DaemonResponse response = reply.await();
-                assertThat(response.category()).isEqualTo(CliExitCode.SUCCESS);
-                return response.stdout();
-            }
-        }
-
-        private void awaitStatus(final Predicate<String> condition) throws Exception {
-            final long limit = System.nanoTime() + Duration.ofSeconds(10).toNanos();
-            String last;
-            do {
-                last = status();
-                if (condition.test(last)) { return; }
-                Thread.sleep(10);
-            } while (System.nanoTime() < limit);
-            throw new AssertionError("Daemon did not reach the expected status:\n" + last);
-        }
-
-        private DaemonResponse stop() throws IOException {
-            try (PendingReply reply = control(DaemonOperation.STOP)) { return reply.await(); }
-        }
-
-        private int awaitStopped() throws Exception {
-            return serverResult.get(10, TimeUnit.SECONDS);
-        }
-
-        @Override public void close() throws Exception {
-            releaseWork.run();
-            try {
-                if (!serverResult.isDone() && discovery != null) {
-                    try { stop(); } catch (IOException ignored) { /* Cleanup still waits for or retires the owned server thread. */ }
-                }
-                serverResult.get(12, TimeUnit.SECONDS);
-            } finally {
-                for (PendingReply observer : observers) {
-                    try { observer.close(); } catch (IOException ignored) { /* Retire the other observers as well. */ }
-                }
-                serverThread.shutdownNow();
-                serverThread.awaitTermination(2, TimeUnit.SECONDS);
-                savedProperties.forEach((name, value) -> {
-                    if (value == null) { System.clearProperty(name); } else { System.setProperty(name, value); }
-                });
-            }
-        }
-    }
-
-    private record PendingReply(SocketChannel channel, DaemonDiscovery discovery, UUID requestId) implements AutoCloseable {
-        private DaemonResponse await() throws IOException {
-            try (DaemonIoDeadline ignored = DaemonIoDeadline.after(channel, Duration.ofSeconds(10))) {
-                return DaemonProtocol.readResponse(channel, discovery.sessionId(), requestId, discovery.authenticationSecret());
-            }
-        }
-
-        @Override public void close() throws IOException { channel.close(); }
     }
 }

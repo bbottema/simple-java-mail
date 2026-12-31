@@ -173,7 +173,7 @@ class DaemonMailerRegistryShutdownTest {
         try (MailerProvider.Lease ignored = registry.acquire(profile(name), () -> mailer)) { }
     }
 
-    private static CliMailerProfile profile(final String name) {
+    static CliMailerProfile profile(final String name) {
         final Properties properties = new Properties();
         properties.setProperty(ConfigLoader.Property.SMTP_HOST.key(), "smtp-" + name + ".example.test");
         return CliMailerProfile.create(ConfigLoader.builder().withProperties(properties).load(), List.of(), new byte[32]);
@@ -185,12 +185,12 @@ class DaemonMailerRegistryShutdownTest {
     }
 
     /** Models only Mailer ownership and its detached cleanup observation, without a JVM instrumentation agent. */
-    private static final class CloseFixture {
-        private final AtomicInteger closeCalls = new AtomicInteger();
-        private final AtomicInteger asyncCalls = new AtomicInteger();
-        private Callable<Void> closeAction = () -> null;
-        private CompletableFuture<Void> cleanup = CompletableFuture.completedFuture(null);
-        private final Mailer mailer = (Mailer) Proxy.newProxyInstance(Mailer.class.getClassLoader(), new Class<?>[]{Mailer.class},
+    static final class CloseFixture {
+        final AtomicInteger closeCalls = new AtomicInteger();
+        final AtomicInteger asyncCalls = new AtomicInteger();
+        Callable<Void> closeAction = () -> null;
+        CompletableFuture<Void> cleanup = CompletableFuture.completedFuture(null);
+        final Mailer mailer = (Mailer) Proxy.newProxyInstance(Mailer.class.getClassLoader(), new Class<?>[]{Mailer.class},
                 (proxy, method, arguments) -> {
                     return switch (method.getName()) {
                         case "close" -> { closeCalls.incrementAndGet(); yield closeAction.call(); }
