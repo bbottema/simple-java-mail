@@ -12,7 +12,14 @@ Use Python 3.10 or later and Java 17 on the path. From the repository root run
 python tools/mail-execution/check.py
 ```
 
-The first run downloads the [TLA+ tools 1.8.0 release](https://github.com/tlaplus/tlaplus/releases/tag/v1.8.0) to `~/.cache/simple-java-mail/tlc/1.8.0/`. The runner checks its SHA-256 digest every time. For an offline run, point `--jar` at a copy of that release. Each check gets an isolated temporary directory, one worker and a 512 MiB heap. The JAR and models stay outside the Java library and Maven lifecycle.
+The first run caches the [December 16 build of TLA+ tools 1.8.0](https://github.com/tlaplus/tlaplus/tree/7c00e6c4f31e587b17fdd8a9a619ddd150d2bd6e)
+in `~/.cache/simple-java-mail/tlc/1.8.0/`. Upstream replaces the download under the same release number.
+The runner therefore reads just `extension/tools/tla2tools.jar` from the project's
+[dated editor package](https://open-vsx.org/extension/tlaplus/vscode-ide/2026.12.160236).
+It checks the JAR against the [pinned SHA-256](check.py) before caching it and on every use. You need
+no editor or extension. For an offline run, point `--jar` at a copy of that exact JAR.
+
+Each check gets an isolated temporary directory, one worker and a 512 MiB heap. The JAR and models stay outside the Java library and Maven lifecycle.
 
 For a short run or to check the runner itself, use the commands below. The runner tests include small model checks with the pinned JAR.
 

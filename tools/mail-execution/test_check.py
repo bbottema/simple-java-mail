@@ -1,6 +1,9 @@
 """A broken specification must never count as a successful negative control."""
+import hashlib
+import io
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -32,6 +35,39 @@ def check_distinct_controls(profiles):
         if key in seen:
             raise ValueError(f"{seen[key]} and {name} exercise the same control")
         seen[key] = name
+
+
+class PinnedCheckerTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.home = Path(temporary.name)
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as package:
+            package.writestr("extension/tools/tla2tools.jar", b"expected")
+            package.writestr("extension/unused.js", b"unrelated")
+        archive.seek(0)
+        self.archive = archive
+
+    def test_a_fresh_install_caches_only_the_verified_jar(self):
+        with patch.object(Path, "home", return_value=self.home), \
+                patch.object(check.urllib.request, "urlopen", return_value=self.archive) as fetch, \
+                patch.object(check, "SHA256", hashlib.sha256(b"expected").hexdigest()):
+            jar = check.checker(None)
+            self.assertEqual(b"expected", jar.read_bytes())
+            self.assertEqual(jar, check.checker(None))
+            self.assertEqual([jar], [path for path in self.home.rglob("*") if path.is_file()])
+            fetch.assert_called_once()
+            jar.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                check.checker(None)
+
+    def test_a_different_jar_never_enters_the_cache(self):
+        with patch.object(Path, "home", return_value=self.home), \
+                patch.object(check.urllib.request, "urlopen", return_value=self.archive):
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                check.checker(None)
+            self.assertFalse(any(self.home.rglob("*.jar")))
 
 
 class CheckerContract(unittest.TestCase):

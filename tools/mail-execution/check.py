@@ -9,13 +9,16 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+import zipfile
 
 from execution_trace import decode, parse_json
 from scenario_model import run_tlc
 
 ROOT = Path(__file__).resolve().parent
 VERSION = "1.8.0"
-RELEASE = f"https://github.com/tlaplus/tlaplus/releases/download/v{VERSION}/tla2tools.jar"
+# Upstream replaces the v1.8.0 download. Its dated editor package retains the exact 7c00e6c build.
+PACKAGE = ("https://open-vsx.org/api/tlaplus/vscode-ide/2026.12.160236/file/"
+           "tlaplus.vscode-ide-2026.12.160236.vsix")
 SHA256 = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
 # Explicit list so that deleting a model or accidentally skipping a control fails the job.
@@ -994,7 +997,7 @@ EXPLAIN = {
 
 def verify(path):
     if hashlib.sha256(path.read_bytes()).hexdigest() != SHA256:
-        raise ValueError(f"{path} does not match the TLA+ {VERSION} release")
+        raise ValueError(f"{path} does not match the pinned TLA+ {VERSION} build ({SHA256})")
 
 
 def checker(supplied):
@@ -1006,8 +1009,12 @@ def checker(supplied):
         jar.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=jar.parent) as tmp:
             candidate = Path(tmp) / jar.name
-            with urllib.request.urlopen(RELEASE, timeout=60) as response, candidate.open("wb") as target:
+            archive = Path(tmp) / "tools.vsix"
+            with urllib.request.urlopen(PACKAGE, timeout=60) as response, archive.open("wb") as target:
                 shutil.copyfileobj(response, target)
+            with zipfile.ZipFile(archive) as package:
+                with package.open("extension/tools/tla2tools.jar") as source, candidate.open("wb") as target:
+                    shutil.copyfileobj(source, target)
             verify(candidate)
             candidate.replace(jar)
     verify(jar)

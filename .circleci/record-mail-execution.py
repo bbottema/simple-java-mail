@@ -231,10 +231,12 @@ class Job:
             tools["maven"] = version.splitlines()[0]
 
     def specification(self):
-        from check import CHECKS, VERSION, SHA256
+        from check import CHECKS, VERSION, SHA256, checker
         from scenarios import cases
 
         self.result["tools"]["tlc"] = {"version": VERSION, "sha256": SHA256}
+        # Fetch once before the tooling tests so an unavailable download produces a single failure.
+        checker(None)
         command = [*PYTHON, str(TOOLS / "check.py")]
         if self.mode == "models":
             for label, directory in (("runner-tests", ".circleci"), ("tooling-tests", str(TOOLS))):
