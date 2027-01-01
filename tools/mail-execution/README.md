@@ -21,13 +21,22 @@ python tools/mail-execution/check.py --model Admission --model Dispatch
 python -m unittest discover -s tools/mail-execution -p "test_*.py"
 ```
 
-The [workflow](../../.github/workflows/mail-execution.yml) defines three independent checks. GitHub Actions is disabled in this repository, so a push alone does not run them.
+To check a branch for drift, [start the CircleCI workflow on demand](../../docs/TESTING.md#replay-capacity-scenarios)
+with `run-mail-execution: true`. The [three jobs](../../.circleci/config.yml) run independently on the same
+commit. Ordinary pushes leave them off. GitHub Actions is disabled.
 
 1. Run the model checker above to check the rules and reproduce known mistakes in deliberately faulty models.
 2. [Compare the saved scenarios with the model](#verify-or-propose-scenarios) to check which answers are allowed.
 3. [Replay the scenarios in Java](#replay-a-scenario-in-java) to see whether the Mailer or CLI daemon gives one of those answers. The JUnit replays also run with the regular Maven tests.
 
-For TLC reports, look in `tools/mail-execution/target/` or set `--reports`. The runner exits unsuccessfully on missing or unexpected configurations, an incomplete check, an unexpected violation or a control that no longer finds the intended example.
+For TLC reports, look in `tools/mail-execution/target/` or set `--reports`. In CircleCI, open the job's
+`result.json` and `tlc.zip` artifacts. The runner exits unsuccessfully on missing or unexpected configurations,
+an incomplete check, an unexpected violation or a control that no longer finds the intended example.
+
+When changing the [CI runner](../../.circleci/record-mail-execution.py), run
+`python -B -m unittest discover -s .circleci -p "test_record_mail_execution.py"` from the repository root.
+The CI jobs use Linux and JDK 17. The tooling tests and Java report checks also need PowerShell 7.
+The CI runner treats an empty or skipped tooling suite as incomplete.
 
 ## Read the result
 

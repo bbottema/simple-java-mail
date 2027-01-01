@@ -433,6 +433,17 @@ For 10.0.0, freeze the API and behavior first. Finish the OpenRewrite recipes an
 candidate artifacts. Complete the migration guide and make the tooling and instructions available before approving publication.
 The release-readiness checklist tracks this step. [OpenRewrite #766](https://github.com/bbottema/simple-java-mail/issues/766) · [Readiness #767](https://github.com/bbottema/simple-java-mail/issues/767)
 
+For **10.0.0 only**, [request the mail execution checks in CircleCI](TESTING.md#replay-capacity-scenarios)
+on the final candidate. Before approving publication, check off the item in [#767](https://github.com/bbottema/simple-java-mail/issues/767)
+once all three jobs pass in one workflow. Compare the checkout revision with the commit selected for
+publication, before the release orb changes the version and creates the tag. A fast-forward to that
+same commit can reuse the run. Repeat it if the commit changes or a snapshot resolves to a different
+provider build. The Java job records the Angus JAR's SHA-256 in `result.json`.
+
+The maintainer makes this one-time check manually. CircleCI's approval dependencies stay unchanged.
+After 10.0.0, request the workflow whenever you want to check for drift. Hotfixes and dependency
+updates have no recurring mail execution requirement.
+
 Before release:
 
 1. Perform the defensive Dependabot sweep below against the current `develop` branch.

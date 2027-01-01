@@ -54,9 +54,28 @@ Repeat a completed check if relevant sources, tests, build inputs, dependency ar
 
 ## Replay capacity scenarios
 
-Maven runs the Java replays as JUnit tests. The [model checks](../tools/mail-execution/README.md#run-the-checks) and [scenario comparison](../tools/mail-execution/README.md#verify-or-propose-scenarios) run separately. Ordinary pushes to `codex/10.0.0` do not run the [mail execution workflow](../.github/workflows/mail-execution.yml).
+Maven runs the Java replays as JUnit tests. Use the [CircleCI workflow](../.circleci/config.yml) when
+you want to check whether the implementation, the reviewed histories and the models still agree.
+In [CircleCI](https://app.circleci.com/pipelines/github/bbottema/simple-java-mail), select **Trigger Pipeline**,
+choose the branch and add the boolean parameter `run-mail-execution` with value `true`. Leave the other
+parameters at their defaults. This runs three jobs in parallel on the selected commit. On `master`
+this request runs the checks alone, without starting publication. The parameter defaults to `false`.
+Regular pushes and the existing root and SMTP options keep their usual behavior. GitHub Actions stays disabled.
 
-For the combined check, select the [reviewed replay suites](../tools/mail-execution/README.md#replay-a-scenario-in-java)
+Open the **mail-execution** workflow. Each job's **Artifacts** tab has a `result.json` with the checkout
+commit, tool versions, commands, durations and links back to CircleCI. Start with the failed step.
+
+| Job | What to inspect | How to narrow it down locally |
+| --- | --- | --- |
+| `mail-execution-models` | Runner and tooling tests, then [ordinary rules and deliberate faults](../tools/mail-execution/README.md#read-the-result). Open `models.log` and the matching TLC log in `tlc.zip`. | Run `python tools/mail-execution/check.py --model SendRetry` for a retry failure. For a missing rule, check the ordinary configuration even if its faulty counterpart still fails as expected. |
+| `mail-execution-scenarios` | `scenarios.log` identifies the [difference in the permitted histories](../tools/mail-execution/README.md#verify-or-propose-scenarios). The generated inputs and traces are in `tlc.zip`. | Run `python tools/mail-execution/check.py --verify-scenarios`. Compare the named fixture with the model before considering a change. Verification leaves the reviewed files alone. |
+| `mail-execution-java` | Check the Tests tab, `maven.log`, `replays.log` and `boundaries.log`. The two report checks share the Maven run ID. The summary identifies the resolved Angus JAR by filename and SHA-256. | Use the selection below or reproduce one scenario by its suite and ID. Use Linux for the signal test. |
+
+Use the three successful jobs from **one workflow**. A cancelled or incomplete job leaves the check
+open. For the one-time 10.0.0 release check, see [Release](MAINTAINER_WORKFLOW.md#10-release).
+These jobs leave the full Maven build, compatibility matrix and server checks to their own pipelines.
+
+For the combined Java check, select the [reviewed replay suites](../tools/mail-execution/README.md#replay-a-scenario-in-java)
 and the ordinary tests that guard the decisions between them. The CLI has its own test classes, fixtures
 and Surefire reports. Use PowerShell 7 from the repository root. Both report checks need the same fresh
 run ID. The dependency check uses the classpath recorded by the main-module test.
