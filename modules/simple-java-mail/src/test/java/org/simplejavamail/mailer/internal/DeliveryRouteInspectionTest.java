@@ -470,9 +470,15 @@ class DeliveryRouteInspectionTest {
         final var executor = mock(ExecutorService.class);
         final var pickedUp = new CountDownLatch(1);
         final var resume = new CountDownLatch(1);
+        final var interrupted = new CompletableFuture<Boolean>();
         final var worker = Executors.newSingleThreadExecutor();
         doAnswer(call -> {
-            worker.execute(call.getArgument(0));
+            final Runnable task = call.getArgument(0);
+            worker.execute(() -> {
+                task.run();
+                // A thread waiting on the future can run a completion action. Sample the worker itself.
+                interrupted.complete(Thread.currentThread().isInterrupted());
+            });
             ReplayBarrier.await(pickedUp, "worker pickup");
             throw new RejectedExecutionException("late failure");
         }).when(executor).execute(any(Runnable.class));
@@ -497,11 +503,9 @@ class DeliveryRouteInspectionTest {
                      .withFailoverMailer(second, FailoverPolicy.builder().build()).buildMailer()) {
             final var probe = first.async().probe().allRoutes();
             final CompletableFuture<? extends MailRouteReport<?>> future;
-            final var interrupted = new CompletableFuture<Boolean>();
             try {
                 future = recipients ? probe.recipients(draft) : probe.connection();
                 assertThat(future).isNotDone();
-                future.whenComplete((result, failure) -> interrupted.complete(Thread.currentThread().isInterrupted()));
             } finally {
                 resume.countDown();
             }

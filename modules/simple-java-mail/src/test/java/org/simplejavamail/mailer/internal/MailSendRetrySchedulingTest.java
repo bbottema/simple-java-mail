@@ -594,13 +594,12 @@ class MailSendRetrySchedulingTest {
         final CountDownLatch armed = new CountDownLatch(1);
         final MailSendOperation<String> retry = owner.begin(unused -> { }, failure -> { });
         try {
-            final var freeWorker = new CountDownLatch(1);
-            final var blocker = owner.begin(unused -> { }, failure -> { reporting.countDown(); await(release); });
-            executor.execute(() -> await(freeWorker));
-            blocker.schedule(() -> null);
-            blocker.handle().requestCancellation();
-            freeWorker.countDown();
-            assertThat(reporting.await(3, SECONDS)).isTrue();
+            // Block only the reporter. A second send could still occupy the worker when we queue the barrier.
+            owner.completeUnstarted(null, () -> {
+                reporting.countDown();
+                awaitExplicitRelease(release);
+            });
+            ReplayBarrier.await(reporting, "reporter busy");
             final var receipt = mock(MailSubmissionReceipt.class);
             final var refusal = new MailSubmissionException("temporary refusal", new MessagingException("451"), receipt);
             retry.schedule(() -> retry.executeRetrying(new StandaloneRetry<>() {
@@ -612,19 +611,16 @@ class MailSendRetrySchedulingTest {
                 @Override public void resumed() { }
                 @Override public void close() { }
             }));
-            // The same worker can take this task only after the refusal has parked.
+            // The same worker can take this task only after the retry has installed its timer.
             executor.execute(armed::countDown);
-            assertThat(armed.await(3, SECONDS)).isTrue();
+            ReplayBarrier.await(armed, "retry timer installed");
             assertThat(timers.getQueue()).hasSize(1);
             alarm.get().run();
-            final long until = System.nanoTime() + SECONDS.toNanos(3);
-            while (!timers.getQueue().isEmpty() && System.nanoTime() < until) {
-                Thread.sleep(1);
-            }
-            assertThat(owner.timers().getQueue()).isEmpty();
+            ReplayBarrier.awaitState(() -> timers.getQueue().isEmpty(), "rejected retry withdrew its alarm");
             assertThat(executor.snapshot().getPendingCompletionCount()).isZero();
             assertThatThrownBy(() -> owner.reserveRetry(retry, Duration.ofHours(1))).hasMessageContaining("waiting capacity");
             retry.handle().requestCancellation();
+            assertThat(retry.handle().getCompletion()).isNotDone();
             release.countDown();
             assertThat(retry.handle().getCompletion().handle((v, failure) -> failure).get(3, SECONDS)).isSameAs(refusal);
             assertThat(refusal.getSuppressed()).singleElement().satisfies(reason ->
