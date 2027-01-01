@@ -11,6 +11,9 @@ parameters:
   run-smtp-conformance:
     type: boolean
     default: false
+  run-mail-execution:
+    type: boolean
+    default: false
 
 orbs:
   github-maven-deploy: github-maven-deploy/github-maven-deploy@1.3.2
@@ -37,6 +40,64 @@ mvn-deploy-command: &mvn-deploy-command
   context: RELEASE_PROFILE_BBOTTEMA
 
 jobs:
+  mail-execution:
+    parameters:
+      check:
+        type: enum
+        enum: [models, scenarios, java]
+      size:
+        type: enum
+        enum: [medium, large]
+        default: medium
+    machine:
+      image: ubuntu-2204:2026.05.1
+    resource_class: << parameters.size >>
+    steps:
+      - checkout
+      - run:
+          name: Prepare the mail execution tools
+          command: |
+            packages=(openjdk-17-jdk-headless python3 git)
+            if [ "<< parameters.check >>" != scenarios ] && ! command -v pwsh >/dev/null; then
+              curl -fsSL --retry 3 https://packages.microsoft.com/config/ubuntu/22.04/packages-microsoft-prod.deb -o /tmp/microsoft.deb
+              sudo dpkg -i /tmp/microsoft.deb
+              packages+=(powershell)
+            fi
+            sudo apt-get update
+            sudo apt-get install -y "${packages[@]}"
+            echo 'export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64' >> "$BASH_ENV"
+            echo 'export PATH=$JAVA_HOME/bin:$PATH' >> "$BASH_ENV"
+            if [ "<< parameters.check >>" = java ]; then
+              curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.11/apache-maven-3.9.11-bin.tar.gz -o /tmp/maven.tar.gz
+              echo 'bcfe4fe305c962ace56ac7b5fc7a08b87d5abd8b7e89027ab251069faebee516b0ded8961445d6d91ec1985dfe30f8153268843c89aa392733d1a3ec956c9978  /tmp/maven.tar.gz' | sha512sum -c -
+              tar -C /tmp -xzf /tmp/maven.tar.gz
+              echo 'export PATH=/tmp/apache-maven-3.9.11/bin:$PATH' >> "$BASH_ENV"
+            fi
+      - run:
+          name: Verify mail execution (<< parameters.check >>)
+          command: python3 -B .circleci/record-mail-execution.py << parameters.check >>
+          no_output_timeout: 40m
+      - run:
+          name: Record an incomplete job if setup failed before verification
+          when: always
+          command: |
+            directory=target/mail-execution/<< parameters.check >>
+            mkdir -p "$directory"
+            if [ ! -s "$directory/result.json" ]; then
+              printf '{"status":"incomplete","check":"%s","revision":"%s","job":"%s","workflow":"https://app.circleci.com/pipelines/workflows/%s","error":"Check setup and checkout steps"}\n' \
+                '<< parameters.check >>' "$CIRCLE_SHA1" "$CIRCLE_BUILD_URL" "$CIRCLE_WORKFLOW_ID" > "$directory/result.json"
+              exit 1
+            fi
+      - when:
+          condition:
+            equal: [java, << parameters.check >>]
+          steps:
+            - store_test_results:
+                path: target/mail-execution/java/junit
+      - store_artifacts:
+          path: target/mail-execution/<< parameters.check >>
+          destination: mail-execution/<< parameters.check >>
+
   root-verification:
     machine:
       image: ubuntu-2204:2026.05.1
@@ -111,6 +172,20 @@ jobs:
             - ~/.m2/repository
 
 workflows:
+  mail-execution:
+    when: << pipeline.parameters.run-mail-execution >>
+    jobs:
+      - mail-execution:
+          name: mail-execution-models
+          check: models
+      - mail-execution:
+          name: mail-execution-scenarios
+          check: scenarios
+      - mail-execution:
+          name: mail-execution-java
+          check: java
+          size: large
+
   root-verification-measurement:
     when:
       and:
@@ -123,7 +198,9 @@ workflows:
 
   workflow:
     when:
-      equal: [master, << pipeline.git.branch >>]
+      and:
+        - equal: [master, << pipeline.git.branch >>]
+        - not: << pipeline.parameters.run-mail-execution >>
     jobs:
       - smtp-conformance
       - github-maven-deploy/build-and-test:
