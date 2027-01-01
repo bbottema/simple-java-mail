@@ -77,6 +77,27 @@ def angus_identity(report):
     return {"file": jar.name, "sha256": hashlib.sha256(jar.read_bytes()).hexdigest()}
 
 
+def case_name(case):
+    name = case.get("name", "")
+    method = re.match(r"\w+", name)
+    index = re.search(r"\[\d+\]$", name)
+    return (method[0] if method else "case") + (index[0] if index else "")
+
+
+def report_failure(row, case, suite):
+    # Keep a navigation hint for the maintainer, never the assertion values or the provider's reply.
+    tag = "error" if case.find("error") is not None else "failure"
+    failure = ET.SubElement(row, tag)
+    source = re.escape(suite) + r"\.java"
+    for problem in case:
+        if problem.tag in ("failure", "error", "flakyFailure", "flakyError", "rerunFailure", "rerunError"):
+            location = re.search(rf"\(({source}:\d+)\)", problem.text or "")
+            if location:
+                failure.set("message", location[1])
+                break
+    return tag
+
+
 def sanitized_report(suite, destination):
     """Keep method names, timings and outcomes. Omit JVM properties, parameters, messages and output."""
     from wait_contracts import passed_or_unavailable
@@ -88,17 +109,13 @@ def sanitized_report(suite, destination):
     valid = True
     for case in suite.findall("testcase"):
         counts["tests"] += 1
-        method = re.match(r"\w+", case.get("name", ""))
-        row = ET.SubElement(result, "testcase", classname=identity, time=case.get("time", "0"),
-                            name=method[0] if method else "case")
+        row = ET.SubElement(result, "testcase", classname=identity, time=case.get("time", "0"), name=case_name(case))
         passed = passed_or_unavailable(name, case)
         if case.find("skipped") is not None:
             counts["skipped"] += 1
             ET.SubElement(row, "skipped")
         elif not passed:
-            tag = "error" if case.find("error") is not None else "failure"
-            counts[tag + "s"] += 1
-            ET.SubElement(row, tag)
+            counts[report_failure(row, case, name) + "s"] += 1
         valid = valid and passed and case.get("classname") == identity
     for key, value in counts.items():
         result.set(key, str(value))
@@ -270,6 +287,7 @@ class Job:
                 self.result["junit"] = collect_reports(Path("modules"), self.output / "junit", selected, run_id)
             except (ValueError, OSError) as error:
                 self.result["reportError"] = str(error)
+                print(error, file=sys.stderr)
         require("junit" in self.result, self.result.get("reportError"))
         self.result["executions"] = check_executions(log)
         self.result["angus"] = angus_identity(DEPENDENCIES)

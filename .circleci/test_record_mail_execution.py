@@ -116,6 +116,21 @@ class ReportTest(unittest.TestCase):
         self.assertNotIn("sensitive", xml.read_text(encoding="utf-8"))
         self.assertEqual("checksLoading", ET.parse(xml).find("testcase").get("name"))
 
+    def test_the_failing_invocation_and_test_line_survive_without_the_exception_text(self):
+        self.report(outcome=f'<failure message="sensitive">sensitive\n'
+                            f'  at {self.suite}.checksLoading(ModuleLoaderTest.java:82)\n'
+                            f'  at other.App.run(App.java:20)</failure>')
+        raw, = self.folder.glob("*.xml")
+        raw.write_text(raw.read_text().replace('name="checksLoading"', 'name="checksLoading(String)[4]"'))
+        with self.assertRaisesRegex(ValueError, "ModuleLoaderTest"):
+            self.collect()
+        xml, = self.output.glob("*.xml")
+        case = ET.parse(xml).find("testcase")
+        self.assertEqual("checksLoading[4]", case.get("name"))
+        self.assertEqual("ModuleLoaderTest.java:82", case.find("failure").get("message"))
+        self.assertNotIn("sensitive", xml.read_text())
+        self.assertNotIn("App.java", xml.read_text())
+
     def test_snapshot_identity_is_taken_from_the_actual_jar(self):
         jar = self.root / "angus-mail-2.1.0-SNAPSHOT.jar"
         jar.write_bytes(b"first")
