@@ -16,6 +16,10 @@ Optional submission history has no vote in that decision. If a step or its delay
 
 ## Owners and boundaries
 
+The selected destination keeps its [approved relay keys](../adr/0048-tls-public-key-pinning.md) throughout a retry.
+A replacement connection must pass its own handshake. Sending new work to a replacement Mailer does not change
+the policy of an admitted operation while the original Mailer drains.
+
 | Owner | State and responsibility |
 | --- | --- |
 | `MailSendRetryingSubmission` | Owns the frozen replay and determines whether another attempt is safe. Its connection identifies the participating Mailers. No reselection or second application of templates. |

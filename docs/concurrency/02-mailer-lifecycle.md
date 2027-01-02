@@ -20,6 +20,18 @@ Each Mailer has one `MailSendOperations` owner. It counts all active operations 
 
 The Mailer's built-in send, deadline, control-completion, retry, capacity and shutdown workers start with the provider class loader captured at construction. Skipping inheritable thread-local hooks keeps application code out of worker creation. A retained public send handle releases its stop action at cancellation or completion, so that reference cannot keep the scheduler and Mailer alive.
 
+## Construction can end before there is a Mailer to close
+
+If an owned executor already exists when reading another setting fails, the construction
+attempt shuts it down. An application executor stays with its caller. This also applies when
+tests inject completed configuration directly. The four consumers use a compile-time fixture
+so a constructor change reaches the compiler before a lifecycle assertion runs.
+
+When construction reaches a [private route](06-pool-claims-and-leases.md#session-ownership-before-registration),
+only registrations whose activation began can owe a pool drain. Finish that drain before
+restoring the borrowed Session. A competing builder must still see the original owner while
+restoration runs. Keep ownership protected if shutdown or restoration fails.
+
 ## States are derived, not an enum
 
 The built-in gate publishes closure to new callers. A Mailer borrowing an executor reads its own `closing` flag instead. When `closing` is set and `active` reaches zero, `claimCleanup` sets `cleanupStarted` once. The winner signals shutdown to the private workers and completes `drained`. The Mailer still has to finish its own cleanup before `closeAsync()` completes.
@@ -417,6 +429,10 @@ code. Calling `get()` or `join()` inside that same callback can recreate the wai
 submission, application batch bodies and disconnected registration checks keep their existing rules outside
 [physical pool work](06-pool-claims-and-leases.md#who-runs-physical-pool-work). An ordinary worker still checks
 the operations it owns and the workers its target needs.
+
+A Session property getter can run on a worker that already holds the last pool place. If that
+getter needs another email sent, hand the request to independent code and return. Waiting there
+for the send, or joining the shutdown just requested, can make the worker wait for itself.
 
 ## What counts as active
 

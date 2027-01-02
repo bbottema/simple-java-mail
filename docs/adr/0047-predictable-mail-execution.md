@@ -154,6 +154,39 @@ Check the decision when the request occurs. A later successful shutdown cannot e
 to wait at that earlier point. For an overlap such as cancellation before disposal, require a trace that reaches
 both events in the claimed order. Check acceptance and lease health independently at the next borrow.
 
+#### Background demand and permission
+
+Accepted on 1 January 2027. [Generic Object Pool checks replenishment demand](0015-execution-views-and-transport-pooling.md#check-demand-before-background-permission-accepted-1-january-2027)
+before calling application code. The demand observation, callback return and capacity reservation
+are separate steps. A foreground claimant or shutdown can change the answer between them.
+
+Keep application permission outside capacity bookkeeping locks. After it returns, recheck whether
+the pool still needs a resource and may reserve it. Preserve the final permission check before
+allocation and the obligation to retire an unused reservation. No lack of demand can erase an
+already entered callback from shutdown accounting.
+
+The verification must distinguish an idle pool, a due replenishment, demand disappearing during
+the callback, permission being withdrawn, and retirement at each handoff. Require legal progress
+as well as rejection. Observe actual callback entry, allocation and reservation release so a
+test that only inspects the final pool size cannot stand in for these guarantees.
+
+[CoreDemand](../../tools/mail-execution/CoreDemand.tla) separates those steps. The Java replay holds each
+callback across shutdown and checks that the Session can be claimed again only after the owner has drained.
+[PinRoute](../../tools/mail-execution/PinRoute.tla) keeps the first setup verdict separate from the reported
+failure. The route decision must preserve that verdict and wait for cleanup before another relay can start.
+See [ADR 0048](0048-tls-public-key-pinning.md#require-compatible-socket-factory-fallback).
+
+Check the observable effect independently of the variable used to permit it. The first permission
+call has no reservation. The second holds one. A completed route must name exactly one decision,
+and a switch requires completed local cleanup. The peer seeing a socket close cannot prove that
+the local close returned. [RouteActivation](../../tools/mail-execution/RouteActivation.tla) separates
+the same obligations during construction, registration and rollback.
+
+A custom Session getter can be called by the worker holding the pool's last place. A synchronous
+send that needs that place would wait for its own callback. Signal independent work and return.
+Call `closeAsync()` to request shutdown there and observe completion elsewhere. The existing
+refusals for blocking close and live diagnostics still apply.
+
 #### Keep a callback from losing another owner's work
 
 The thread launching standalone cleanup may run application code during thread creation. Until launch returns,

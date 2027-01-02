@@ -42,6 +42,44 @@ Keep that recognized subtype: a generic SSL decorator can otherwise bypass Angus
 perform an early handshake or replace the returned socket. The socket-to-factory association is removed at the trust check and uses weak keys
 for failed handshakes. Run the original trust callback outside the bookkeeping monitor; a missing association must never authorize a socket.
 
+## Checking the relay key
+
+For a supplied Session, the [pinning](../adr/0048-tls-public-key-pinning.md) preflight uses detached
+settings and the proposed provider. After claiming the Session, recheck its original settings, apply the
+hooks and verify the actual provider before registration. A failed installation restores the original slots.
+For an owned Session, initialize the managed transport first and install the verifier on that final path.
+A successful close removes borrowed Session hooks only after physical work has retired.
+
+The Angus adapter checks verifier support once using an in-memory TLS upgrade with no network traffic.
+The native Angus TLS factory keeps its identity so Angus can reuse its own key and trust managers on
+the engine path. Factory decorators preserve the trust callbacks of subclasses. Connection and recipient
+probes follow the sender’s duplex capability. A change to the managed transport’s PIPELINING opt-in
+must keep these three paths aligned.
+
+Angus checks the negotiated leaf key during setup, before SMTP login. The same decision applies to a new socket,
+an engine and a resumed session. A supplied verifier gets one veto. An unreadable key stops setup without producing
+evidence of a mismatch. A client certificate may have been exchanged by then. No extra connection or worker is needed.
+
+Both probes compare the completed private copy with the sending Session before connecting. A lost
+protocol or cipher restriction could let a diagnostic succeed where the send fails, even without pins.
+Capture the provider, protocol, effective host and numeric port before cloning. A class selector
+can return a provider registered for a different protocol. Decline that pairing before adapter
+selection so an SMTPS inspection cannot quietly switch to the SMTP host or port. A protocol host
+can mask the shared `mail.host`. If the clone is the original object, stop before a write.
+Compare inherited strings through the provider’s lookup and compare opaque objects by identity.
+
+Check at adapter entry and again after the managed transport and diagnostic hooks are ready.
+Each wrapper must replace the expected object. The last check lets legitimate wrappers through
+while detecting a setter that changed another setting. A changed copy stops at SETUP before
+credentials or socket work. Report the originally configured destination even when the rejected
+copy contains a different endpoint. A failure from an opaque adapter after commands might have started
+still leaves the recipient outcome uncertain.
+
+The probe records interruptions around the certificate and key
+callbacks, even when a later callback clears the flag. Required verification runs independently of optional metadata.
+The existing [setup and handoff models](../../tools/mail-execution/README.md#connection-diagnostics) cover those callback
+orders. The Java regressions also check that the verifier survives a copy and that a rejected key stops login.
+
 ## Dedicated connection checks
 
 A check borrows the application's factory choice. It creates private SJM decorators for its own
@@ -62,7 +100,10 @@ the decorator disposes through the TLS wrapper outside the association lock. Thi
 implicit TLS, where the transport may have no socket reference yet. Observe before cleanup,
 preserve the original failure and suppress a distinct close error.
 
-With explicit socket-factory fallback, Angus can try a replacement socket on the same relay inside
+With implicit TLS and an applicable custom factory, [pinning rules out a retry that can hide a rejection](../adr/0048-tls-public-key-pinning.md#require-compatible-socket-factory-fallback).
+An ordinary STARTTLS upgrade follows factory selection. A direct authenticated SOCKS transport owns setup once invoked.
+
+For configurations that allow explicit socket-factory fallback, Angus can try a replacement socket on the same relay inside
 the current call. A [probe](02-mailer-lifecycle.md) stops at SJM's next handoff. A pending reply
 and required cleanup can still finish. This leaves the cancellation rules for sends unchanged.
 

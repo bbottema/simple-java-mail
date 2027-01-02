@@ -191,6 +191,11 @@ On `EmailTemplateOptions.Builder`, repeated `dontApplyDefaultValueFor(...)` and 
 
 Calendar method and text form one template value. Excluding either `CALENDAR_METHOD` or `CALENDAR_TEXT` skips that source's whole calendar while retaining the Email's own calendar; calendar transfer encoding stays independent.
 
+If you control the SMTP relay, you can [approve its current and replacement public keys](https://www.simplejavamail.org/security.html#section-relay-key-pinning) during a rotation.
+Use `TlsConfig.builder().withServerPublicKeyPins(currentPin, nextPin).build()` with mandatory TLS.
+If you supply an SMTPS Session with a custom socket factory, set `mail.smtps.socketFactory.fallback=false` so a retry cannot hide a rejected key.
+The [connection probe](https://www.simplejavamail.org/debugging.html#section-relay-key-check) shows which key answered and whether it matched.
+
 ### Spring Boot
 
 Spring Boot 2.7 and 3.x applications can add the dedicated starter. It brings in `spring-module`, discovers the integration automatically, and creates

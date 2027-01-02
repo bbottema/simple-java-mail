@@ -110,13 +110,42 @@ the core size in the background subject to the destination checks below.
 
 ### Background setup has its own prerequisites
 
-`DestinationConnectionObserver.isBackgroundConnectionAllowed()` combines recovery eligibility with the destination's ability to set up a connection independently. Refusal defers allocation before capacity reservation; it is not a failed SMTP attempt. A foreground claim remains available and starts its required resources normally.
+`PinnedConnection` belongs to one registration. When a destination requires [relay keys](../adr/0048-tls-public-key-pinning.md),
+the allocator checks that the Session still has its required verifier and TLS settings inside the existing pool callback scope.
+If a caller has changed them, maintenance defers replenishment. A foreground operation explains the conflict.
+The [provider checks the key](07-angus-transport-abort.md#checking-the-relay-key) on every new physical connection.
+Borrowing a healthy lease reuses that decision. Keep Session settings stable while the Mailer owns them.
+
+[Generic Object Pool owns the demand check](../adr/0015-execution-views-and-transport-pooling.md#check-demand-before-background-permission-accepted-1-january-2027).
+A zero core size or enough existing and pending allocations leave the permission callback idle.
+The worker releases the claim lock before calling application code. A borrower can fill the gap while the
+callback runs. The worker checks demand and shutdown again before reserving, then asks permission once more
+and checks shutdown before allocating. It returns an unused reservation even if the callback throws.
+Shutdown accounts for a worker inside either callback, including the first one before a reservation exists.
+[CoreDemand](../../tools/mail-execution/CoreDemand.tla) covers one maintenance pass and a competing claim.
+Its shutdown replays hold each permission callback until the batch module returns the pool’s
+pending retirement future. The Mailer can request shutdown before its cleanup thread reaches
+the pool, so the Mailer’s pending close alone cannot establish that overlap.
+
+`DestinationConnectionObserver.isBackgroundConnectionAllowed()` combines recovery eligibility with the destination's ability to set up a connection independently. A first refusal prevents reservation. A final refusal gives the reservation back. Neither creates an SMTP failure. A foreground claim remains available and starts its required resources normally.
 
 Authenticated SOCKS keeps foreground-only acquisition, including after removal of the local bridge. A pool's configured core size does not make Mailer construction start proxy authentication or invoke application factories. Healthy pooled connections remain reusable. Anonymous SOCKS and direct SMTP keep normal background allocation, subject to recovery backoff. Logging-only and CustomMailer modes start no background SMTP connections.
 
 The [authenticated SOCKS transport](../adr/0043-direct-authenticated-socks-sockets.md) owns its upstream socket directly. Existing custom-factory, supplied-Session, shutdown and recovery boundaries still apply; no proxy listener counter or forwarding lifetime participates in pool release.
 
 ## Session ownership before registration
+
+If A builds private B and C, the attempt reserves their allowances and finishes each Session before
+registering any pool. Each node captures its OAuth source without asking for a token.
+The batch module resolves pool settings and rules out a second owner of the connections.
+For example, B selecting the provider’s own pool cannot start C’s warmup.
+
+Registration still runs C, B, A. An existing cluster may have changed since preparation.
+Recheck its members and deadline support at activation. A provider check runs outside the
+registry lock, then registration checks membership again. Even a partially published member
+can need retirement. If A fails to start, C may already have connected. Retire the attempted
+registrations before restoring the original Session and releasing ownership.
+[RouteActivation](../../tools/mail-execution/RouteActivation.tla) models the two-node case.
 
 Pool selection returns the selected Session, and `selectedOwner()` reads the Mailer owner from its Properties. If construction could replace that owner, a pooled send through the first Mailer could use the second Mailer's templates and validator. Each live Mailer therefore needs exclusive ownership of the Properties, even when two distinct Sessions share them.
 

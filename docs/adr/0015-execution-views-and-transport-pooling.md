@@ -83,6 +83,13 @@ A connection can be created before the first send and disposed of after its last
 belongs to the exact pool registration, including the time between removal from selection and final disposal. The send
 owns its lease and keeps its participating Mailers alive through required cleanup. A later borrower acquires its own rights.
 
+[Relay key rotation](0048-tls-public-key-pinning.md#rotate-keys-by-replacing-the-mailer) uses this same lifetime.
+Each new TLS connection uses the registration's captured pins, including during background allocation and retirement.
+
+[Route preparation](0039-explicit-configuration-resolution.md#complete-session-application-and-route-reservations-accepted-7-november-2026)
+precedes registration. A private route keeps its existing child-first registration order so the first
+member still determines shared pool settings. Registration can start a worker before the next pool starts.
+
 Generic Object Pool owns maintenance, allocation and disposal. Both workers must start successfully before eager allocation
 can begin. A failed launch releases any worker already started. Once shutdown is visible, the pool owes callers a completion
 with a live producer through the final disposal. A failure to create another thread cannot strand cleanup. Clustered Object
@@ -110,6 +117,27 @@ The [connection-check rule](0016-bounded-async-admission-and-shutdown.md#connect
 applies while a Mailer or standalone batch operation holds a pooled connection on its executing
 thread. Keep it separate from the physical callback rule above. Ordinary use of a healthy lease
 does not acquire the physical pool worker's shutdown restrictions.
+
+### Check demand before background permission (accepted 1 January 2027)
+
+Generic Object Pool owns whether another resource is needed to maintain its configured core size.
+Check the allocated and pending counts before asking the application for permission to replenish.
+A pool that already meets its core size, including a core size of zero, does not invoke that callback
+merely because a maintenance poll ran. Expiration, disposal and foreground claims retain their lifetimes.
+
+Release the capacity bookkeeping lock before invoking the callback. Another claimant can fill the gap
+or shutdown can begin during that call, so recheck demand and shutdown before reserving capacity.
+Keep the final permission check before allocation. A refusal releases any reservation it owns.
+An already entered callback remains part of pool shutdown even if the demand disappears while it runs.
+
+SJM owns recovery eligibility and the selected destination's connection requirements, including its
+captured relay key policy. These checks remain before actual setup. The Mailer does not duplicate
+the upstream capacity counters or infer shared-cluster demand from its own builder settings.
+The first registration continues to own cluster sizing, and each concrete pool enforces that sizing.
+This uses the existing maintenance workers and adds no public tuning option.
+
+Verify the [decision and callback boundaries](0047-predictable-mail-execution.md#background-demand-and-permission)
+with both a waiting foreground claimant and a retiring registration.
 
 ### Explicit executor tuning (accepted 19 October 2026)
 

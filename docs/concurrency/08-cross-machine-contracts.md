@@ -4,6 +4,19 @@
 
 Use the [execution hierarchy](README.md#execution-hierarchy) to follow one operation. Switch to the [resource ownership graph](README.md#resource-ownership-graph) when another caller can use the same place, connection or recovery history. At that boundary, identify the object both parties mean and the event that changes what a third caller can observe.
 
+## When can a private pool start?
+
+An invalid primary must stop its private failover Mailer from warming up. A primary whose pool
+fails to start after configuration passed has a different obligation. Its child may already have
+connected and must drain. The [construction model](../../tools/mail-execution/RouteActivation.tla)
+distinguishes preparation, registration, warmup, retirement and Session reuse. In Java,
+[the construction tests](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/SessionApplicationContractTest.java)
+hold a real greeting or the return from a child's shutdown to distinguish these orders.
+During the drain, check both facts independently. The primary still owns its Session and
+its provisional settings are still applied. Holding ownership alone could conceal early
+restoration. A successful build also requires the last local registration check and both
+members to have started successfully.
+
 ## One turn, two acknowledgements
 
 Suppose a retry has won the last place and its worker fails to start. The send owes the application a result, and the executor still has to retire the task. The reporting thread could be busy with an earlier cancellation. Which event lets a competing dispatcher reserve the place?

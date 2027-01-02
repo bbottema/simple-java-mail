@@ -38,6 +38,15 @@ inventories and these three main test resources:
 - `configuration-extra-api-routes.tsv`: source/factory roots and additional reachable setup interfaces, value builders, `toBuilder()`/state-carrying copy factories and conversion boundaries.
 - `configuration-contract-obligations.tsv`: logical fields, rules, adapter/case witnesses, mandatory regression methods and full-reactor integration contracts.
 
+For a named relay pin, exercise both ordinary and locked dotted declarations. Check which source
+actually won in Spring and Boot. Cover a blank, two dotted keys that Boot treats as aliases
+in the same file, and a higher-priority source that supplies another Mailer’s value. Check that
+two independent choices can share a JSON document or reuse a YAML anchor. The source location
+alone cannot identify a declaration. For CLI options, exercise a missing space in an optional
+argument and a valid literal in a required argument.
+Keep these framework-specific examples in the full selection. The underlying Session and
+construction checks also belong to the library selection.
+
 Their combined fingerprint binds witnesses to one inventory version. Runtime discovery independently checks public setup membership, source-property classification, both raw-alias access and grammar classifications, and generated CLI option membership. CLI options additionally have a frozen option/signature fixture in the CLI tests. Passing tests never define the denominator.
 
 ## Extend the contract

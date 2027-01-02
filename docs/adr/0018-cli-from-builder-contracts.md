@@ -62,6 +62,17 @@ expansion and local/daemon routing under their existing boundaries, and do not e
 No public option, additional parser or metadata format is introduced. [#734](https://github.com/bbottema/simple-java-mail/issues/734) tracks
 this correction for unreleased 10.0.0.
 
+An unmatched option can contain the entire value. For a relay pin list supplied using the unsupported
+equals spelling, show the supported space-separated form and omit the value. Apply the same rule
+after argument-file expansion and in a daemon request. Preserve the normal argument error exit code.
+
+A server option can still be waiting for an optional username or password when the operator
+types `--mailer:withServerPublicKeyPins=…`. Reject that exact prefix in any optional Mailer
+argument before conversion or builder execution. Otherwise a command could connect without
+its requested pins. Use Picocli's assignments and the generated optionality of the argument.
+Keep required values and Email content literal. Leave fingerprint values out of parse errors,
+including an unmatched second fingerprint. The supported form takes one quoted list after a space.
+
 ### Daemon selector spellings inside values (accepted 28 October 2026)
 
 Tokens consumed as builder-option values remain literal even when they spell a daemon mode or instance selector. Genuine selectors retain

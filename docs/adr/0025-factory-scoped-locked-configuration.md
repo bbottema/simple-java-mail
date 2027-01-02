@@ -270,6 +270,7 @@ The following records retain their existing unlocked behavior. This ADR adds an 
 | [0029: SMTP submission failover](0029-smtp-submission-failover.md) | The accepted addendum above defines lock ownership during delegated sends; ADR 0029 supplies the route-specific matrices, boundaries and implementation obligations. The #755 implementation is accepted for unreleased 10.0.0. |
 | [0030: Safe mail-send retries](0030-safe-bounded-mail-send-retries.md) | The local #756 candidate retains applicable locks across stable same-destination replay and reuses locked counterparts for policy settings. Retry is not an escape around a conflict; verification is complete; production-only review remains pending. |
 | [0034: Optional OpenTelemetry](0034-optional-opentelemetry-integration.md) | Lock activation and endpoint-reporting permission separately. Allow equal choices and reject conflicts through reset/clear. A local activation lock does not install an SDK or guarantee export. |
+| [0048: Relay public-key pinning](0048-tls-public-key-pinning.md#keep-the-pin-lock-independent-of-trust-and-hostname-locks) | Lock the approved key set independently of certificate trust and hostname verification. A custom TLS factory is compatible with a pin lock when the provider can still enforce the pins and all other applicable locks. |
 
 ## Implementation status and verification obligations
 

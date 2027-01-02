@@ -55,6 +55,27 @@ Operational SIZE enforcement never consumes these bounded snapshots. It scans th
 
 `AngusProbeTlsObserver` retains an application-supplied verifier object's veto and leaves a verifier configured by class name untouched; it can report unavailable metadata rather than duplicate private class-loading behavior. TLS protocol, cipher, peer identities, and configured identity checking are separate facts, not an independent verified-trust verdict.
 
+[ADR 0048](0048-tls-public-key-pinning.md#report-the-observed-key-and-the-pin-check-separately) extends this distinction
+to the relay's observed public key and the outcome of an applicable pin check. Optional diagnostic details can be
+absent. A connection that requires pinning must pass the check before SMTP authentication or submission.
+Both connection and recipient probes must retain the selected sending provider's effective TLS policy,
+including when no pins apply. Check the completed private copy before opening a socket. Preserve the
+protocol and cipher restrictions, TLS mode, verifier, provider factories, channel and proxy selection.
+A changed policy yields a SETUP failure. Every recipient remains unattempted. A deliberate choice to
+skip SMTP login or suppress debugging is still valid.
+
+Preserve a supplied Properties implementation's lookup and write behavior. Check the effective
+host (including the mail-wide fallback), numeric port and selected provider before handing the
+copy to an adapter. A provider selected by class must be a transport registered for the declared
+protocol. Otherwise return an unsupported SETUP report before any visit. A refused copy still
+reports the destination configured on the sending Session. The managed adapter
+checks again after its final setup writes and transport construction. At this boundary its own
+diagnostic wrappers must be installed and must still represent the original settings. Perform
+this check before requesting credentials or opening a socket. A local refusal leaves each
+recipient unattempted. A provider failure after commands may have begun retains the existing
+uncertainty rule. The guarantee covers setup under the library's control. Ordinary sends keep their existing settings. A confirmed mismatch survives missing optional certificate or cipher information.
+An interruption stops further optional reads. It cannot cancel mandatory checks or cleanup already owed.
+
 Third-party adapters own secret filtering before constructing the report: escaping text alone does not make raw exceptions or AUTH replies safe. A successful connection may omit unavailable EHLO/TLS details instead of fabricating empty snapshots. The public fixture verifies `META-INF/services` and JPMS `provides` discovery with Angus absent and is not part of published artifacts.
 
 ## Provider-visible endpoint ports (accepted 1 November 2026)

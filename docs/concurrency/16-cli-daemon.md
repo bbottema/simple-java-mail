@@ -85,6 +85,11 @@ and STOP is acknowledged, then checks both replies and the final exit.
 
 ## Which Mailer still belongs to the daemon
 
+Before acquiring a Mailer, check Picocli’s assignments after argument-file expansion. The
+[pin option](../adr/0018-cli-from-builder-contracts.md) with an equals sign can otherwise
+become an optional username. A malformed request gets an argument error without a lease
+or a new profile. A later valid request still follows the normal lookup.
+
 On a cache miss, `registerEntry` rechecks the profile, reserves capacity, records ownership and
 publishes one construction future. Other ordinary callers can join it. `tryAcquireExisting` returns
 a miss immediately if construction is pending. A lease increments the entry's active count. Each lease

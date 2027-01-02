@@ -233,6 +233,16 @@ and final initialization succeed. Failure retires owned resources and releases o
 established rules and compatible concurrent successes. Unresolved cleanup retains dependent reservations and the Session claim.
 Borrowed Mailers retain their own lifetime. Registry locks cover bookkeeping, never resource initialization or application code.
 
+A configuration rejection anywhere in a private route must precede registration of every new pool.
+Complete the real Session settings, provider checks, locks and observer setup on all owned Mailers first.
+Prepare the batch module's registration inputs at that point, including the lazy credential source.
+The module checks static pool compatibility before activation. Membership and deadline support
+remain live checks because another participant can join or leave in the meantime.
+Then register from the deepest child back to the primary, preserving cluster ownership. A runtime
+startup failure can follow a successful child warmup. Retire each attempted registration, including
+a partially started one, before restoring a supplied Session. Preserve the first failure and attach
+cleanup failures to it, even when application code throws an undeclared checked exception.
+
 This refines the unreleased construction work from #867/#755 while keeping configuration precedence, locks, optional-feature eligibility,
 native Session/provider identity and successful-shutdown contracts. Known configuration incompatibility precedes Session application;
 complete cleanup still handles later resource failures. [ADR 0015](0015-execution-views-and-transport-pooling.md) owns Session exclusivity

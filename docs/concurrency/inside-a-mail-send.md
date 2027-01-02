@@ -107,6 +107,8 @@ Compare dimensions and visually check the optimized lettering and diagram agains
 
 Use the concurrency guides for the mechanics within the five responsibility rings.
 
+- [Relay key verification](07-angus-transport-abort.md#checking-the-relay-key) runs during physical TLS setup.
+  The existing connection and provider rings already show its owners and lifetime. It adds no queue, lease or worker.
 - Ordinary sends wait for allowance before acquiring a connection. A retained scope already owns its connection during per-email waits. [Sending limits](09-sending-limits.md)
 - A local MIME or envelope mismatch produces a preparation failure without a receipt. Reused confidential source material is checked at the final output boundary, where outer encryption can protect it. [Provider entry](01-send-operation.md#local-preparation-and-provider-entry) · [Confidential content at final output](../adr/0008-minimal-mime-structures-and-protection-order.md#confidential-content-at-final-output-accepted-10-november-2026)
 - Retry coordination owns pending work in the execution layer. A previous refusal receipt stays with the attempt until another provider invocation begins. [Retry ownership and receipt propagation](11-mail-send-retries.md#intermediate-versus-terminal-failure)

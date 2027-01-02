@@ -65,6 +65,13 @@ public final class SmtpConnectionProbeDemoApp extends DemoAppBase {
 
     private static void printReport(final SmtpConnectionReport report) {
         System.out.println(report);
+        report.getTlsDetails().ifPresent(tls -> {
+            if (tls.getServerPublicKeyPin() != null) {
+                System.out.println("Key observed on this connection only: " + tls.getServerPublicKeyPin());
+                System.out.println("Check against this Mailer's approved keys: " + tls.getPublicKeyPinningStatus());
+                System.out.println("Confirm new keys independently with your relay operator before approving them.");
+            }
+        });
         report.getEffectiveCapabilities().ifPresent(capabilities -> {
             System.out.println("DSN advertised: " + capabilities.supports("DSN"));
             final Long maximum = capabilities.getMaximumMessageSize();

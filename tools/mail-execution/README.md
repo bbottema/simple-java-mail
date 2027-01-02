@@ -1057,7 +1057,48 @@ files and initializers, even when the inventory reports no differences. Identify
 the next effect and any owner that can change the answer in between. An unchanged monitor entry
 also says nothing about which object was locked.
 
-### Keeping the wait inventory current
+### Checking relay setup and background demand
+
+Ask two independent questions when a connection fails. Was it safe to leave the first relay? Has its
+owner actually returned the resources? [PinRoute](PinRoute.tla) checks the first verdict against
+the provider input and the permission against the caller's choice. Keep both steady through
+cleanup. Comparing two recorded verdicts alone would miss the same mistake in both. A factory retry that could erase a key
+rejection fails preflight. The witnesses also require a strict stop, an authorized switch and an
+ordinary outage. [PinRouteTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/PinRouteTest.java)
+replays seven schedules with pooling, a scoped connection and direct sends. A real 421 reply
+in the loopback fixture allows a switch. An unclassified provider exception stops both callers
+before any login or submission. The replay holds A's local close and independently records
+whether B started before that close returned. Each Surefire index must identify its own
+manifest entry even when two schedules have identical observations.
+
+[RouteActivation](RouteActivation.tla) asks when a child pool can start. Rejecting a parent's
+configuration must prevent registration. If the parent's pool fails later, an already warm
+child has to drain before the first restoration write, and restoration precedes release.
+Check the provisional property while drain is blocked. A second owner being refused alone would
+miss an early write. Also require the final registration check and a fully activated route for
+a successful build. The Java construction tests exercise an invalid middle destination too.
+
+[CoreDemand](CoreDemand.tla) covers one worker pass and one competing foreground allocation. In
+[CoreDemandTest](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/CoreDemandTest.java)
+an application Session blocks the first or final permission check, tries a synchronous close and a
+live inspection, and allows shutdown to finish only after the callback returns. The allocator’s own
+tests count permission calls, foreground claims and allocations. The SJM replay checks ownership
+through Session reuse and checks the only pool place while each callback is held. The initial
+call leaves that place available. The final call holds it. The model checks actual reservation
+and publication against the preceding demand, permission and shutdown state. It also checks
+entry into both callbacks. In the Java replay, hold the callback until the pool has acknowledged
+the shutdown request and its retirement future is still pending. Calling `Mailer.closeAsync()` alone
+would let the callback return before the cleanup thread even reached the pool. Check the original
+Session owner during this wait, then verify reuse after drain. A foreground allocation can publish its own place without worker permission.
+A worker cannot discard that claim or finish it on the borrower's behalf. If shutdown wins
+after reservation, skip the final callback. If it has already entered, drain through return.
+The allocation and disposal tests in Generic Object Pool observe these effects directly.
+
+Run `python -B tools/mail-execution/check.py --model RouteActivation --model PinRoute --model CoreDemand` for these models.
+The [Java evidence check](../../docs/TESTING.md#replay-capacity-scenarios) also requires provider rollback,
+warmup, key rotation, refusal before a retry and the daemon’s authenticated lease under changed pins.
+
+## Keeping the wait inventory current
 
 Each entry ties a wait to Java methods, its release path and either a replay or a checked Java boundary suite. The classpath check also requires fresh, passing reports for those boundary suites. Add a producer for each internal dependency, record the minimum edges in [the checker](wait_contracts.py) and mark an external leaf explicitly. Each source anchor must name a declaration in its reviewed file. Check the connected participants together when two producers depend on each other. The [source check](wait_contracts.py) covers the listed Java files, including helpers and lock scopes. A change to an unrelated method or comment in those files also requests review. New dependencies in unlisted files still need maintainer attention.
 

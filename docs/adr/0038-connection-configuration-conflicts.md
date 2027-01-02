@@ -125,6 +125,10 @@ Collect declarations and resolve policy before changing a supplied Session or al
 
 Construction errors identify the logical setting, originating property/setter names and available source labels, using existing escaping and secret-redaction rules. Getters remain passive. Do not expose a new public effective-resolution report; [ADR 0004](0004-configuration-provenance-diagnostics.md) remains a report of captured factory inputs.
 
+For [relay pinning](0048-tls-public-key-pinning.md), identify the destination's complete property
+name when a named Mailer enables incompatible socket fallback. Attribute a trust exception to the
+setting that enabled it. A lock disabling wildcard trust can coexist with a separate host list.
+
 ## Alternatives and precedent
 
 - **Always prefer convenience APIs:** simple to compose, but can conceal deployment configuration. It remains an explicit opt-in policy.

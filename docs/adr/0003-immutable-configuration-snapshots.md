@@ -41,6 +41,12 @@ parser representation and redaction. See [the implementation ledger](https://git
 
 Use an ordered, instance-based `ConfigLoader` to sample configured sources and produce a detached `SimpleJavaMailConfig`. Sources are ordered from lower to higher priority; later non-blank values win, and only winning scalar values are parsed through the central `PropertySchema`. Apply the same ordering to scalar properties, extra Jakarta Mail properties and pool-cluster configuration; the loader resolves wildcard entries and parses cluster fields separately. Caller-supplied sources are strict by default; whole-process environment/system sources ignore unrelated names.
 
+An SMTP [public key pin list](0048-tls-public-key-pinning.md) is the exception to blank inheritance.
+Preserve a blank declaration in precedence order and reject it if it wins. A missing deployment value
+must never silently remove the requirement. Named Mailers use literal dotted names, including under
+`simplejavamail.locked.`. Reject an unresolved named pin variable at startup and identify its source
+without showing the list. Fixed properties keep their usual uppercase environment spelling.
+
 Pass the snapshot to `SimpleJavaMail.withConfig(...)`. That factory supplies fresh builders and a configured converter while retaining one configuration identity. Propagate the captured configuration through Email governance, Mailers, Sessions and optional modules instead of reopening a global loader in each consumer. Explicit builder values override captured defaults.
 
 A supplied Java `Properties` source includes its inherited string defaults. Sample those defaults at load time, let direct entries win within

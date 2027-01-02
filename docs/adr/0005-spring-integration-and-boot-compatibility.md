@@ -19,6 +19,15 @@ Put auto-configuration in `spring-module`; publish `simple-java-mail-spring-boot
 
 Both entry points delegate to `SimpleJavaMailSpringBeanFactory`. It loads one context-local immutable snapshot, creates the configured `SimpleJavaMail` factory and builds the default Mailer. `SpringEnvironmentConfigSource` owns property mapping, compatibility aliases and wildcard discovery. Resolve Spring values through `Environment`; do not append a second raw system/environment overlay that could defeat application profiles or placeholders.
 
+For [named relay pins](0048-tls-public-key-pinning.md), first discover the exact dotted property
+in the enumerable sources. Then let Spring resolve its value, including any higher-priority alias or
+placeholder. An uppercase variable alone does not establish a Mailer name. Reject unresolved or
+ambiguous declarations with a dotted example. Boot can resolve two dotted names through
+one property, even within a single file. Reject that ambiguity too. When Spring resolves
+each name independently, retain both choices and their actual sources. A shared origin
+such as one JSON document or a YAML anchor does not imply a shared property. Keep the
+environment and metadata model independent.
+
 Apply `@ConditionalOnMissingBean` separately to `SimpleJavaMailConfig`, `SimpleJavaMail` and `Mailer`. Replacing an earlier layer feeds subsequent defaults; replacing only Mailer leaves the other injectable defaults available. Resolve an application `OAuth2AccessTokenProvider` when building the default Mailer. Declare `close` on that default bean's lifecycle. Application replacement beans retain their own lifecycle declarations; Spring may independently infer a close method on a user bean.
 
 Compile production integration against Boot 2.7 APIs with Java 11 bytecode. Keep Boot, Spring and SLF4J dependencies provided, allowing the consuming application's parent/BOM to select its runtime generation. Verify compatibility through a matrix of Boot/Spring/JDK combinations instead of exporting a Maven version range or scattering runtime generation checks.

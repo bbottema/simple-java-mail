@@ -173,6 +173,18 @@ For a malformed reply, login or TLS stop, run `ProbeReplyBoundaryTest`. Pair a l
 refusal and a close that consumes the signal. Exercise the second destination's own return separately
 from the initiating return. Check peer closure and actual socket state before fixture disposal.
 
+For private route setup, run the [three focused models](../tools/mail-execution/README.md)
+`RouteActivation`, `CoreDemand` and `PinRoute` with the current replay and boundary selections.
+Include `SessionApplicationContractTest` and `BatchSupportTest` for preparation and rollback.
+Constructor changes also affect `MailerImplTest`, `MailerLifecycleTest`, `ReusedSessionOAuth2ProviderTest`
+and `SessionConstructionContractTest`. Use `ProbeSettingsDecorationTest` for changes made during
+adapter setup. Pair it with `ProbeSessionTest` and try both matching and crossed class selectors
+for SMTP and SMTPS. Check which fixture saw a connection and which endpoint the report names.
+For provider changes exercise both kinds of probe with pins on and off, a faithful copy and a
+changed copy, and the third-party consumer on the classpath and module path.
+For source resolution, add `SpringEnvironmentConfigSourceTest`, `SimpleJavaMailSpringTlsConfigurationTest`,
+`SimpleJavaMailPlainSpringRuntimeIsolationTest`, `CliTlsConfigurationTest` and `CliHelpOptionValuesTest`.
+
 The harness tests use the pinned TLC parser to check effective profiles. They need a JDK on
 the path. Listing Java suites and running ordinary JUnit replays do not invoke that parser.
 

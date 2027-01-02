@@ -40,6 +40,23 @@ An ineligible policy does not gain permission from a permissive caller. While th
 
 ## Choosing the next member after a failed visit
 
+A confirmed [relay key mismatch](../adr/0048-tls-public-key-pinning.md) follows the same permission as a
+certificate or hostname failure. Only the selected destination checks its pins. The next destination can have a
+different set or none at all. Missing provider support, unavailable key material and configuration conflicts
+cannot establish a mismatch. Recovery retains the existing failure category and no fingerprint.
+A cached refusal is evaluated against each caller’s own permissions. The [route model](../../tools/mail-execution/PinRoute.tla)
+separates setup, disposal and continuation. A socket retry that could bury a key rejection under a later
+connection outage must be rejected during construction. A genuine outage can still lead to another relay.
+
+The [Java replay](../../modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/PinRouteTest.java)
+holds A's local close and records B's first transport lookup independently. It covers both certificate
+permissions for a genuine outage, a refused key and an unclassified setup failure. The last
+one always stops. Permission to leave after a certificate failure cannot classify an unknown
+failure. The model checks what came in before disposal as well as what reaches the next routing
+decision. Incomplete disposal stops continuation.
+[Private route startup](06-pool-claims-and-leases.md#session-ownership-before-registration) has its own
+rollback boundary before any send can begin.
+
 Suppose A, B and C have room when A starts connecting. Another send takes B's last place. A replies with a temporary
 `421`. Once cleanup finishes, C can serve this send immediately. Waiting for B just because it came second in the first
 list would waste the available connection. If both B and C are now busy, wait for either original registration to gain room.

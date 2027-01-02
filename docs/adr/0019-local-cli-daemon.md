@@ -231,10 +231,18 @@ their supported fields and locked counterparts. The normal loader owns property-
 smaller independently selected catalog. Retain ordinary source precedence, validation and locks, and carry settings through the existing
 child environment without putting secrets on its command line or configuration into discovery state.
 
-The 1 November 2026 follow-up under [#488](https://github.com/bbottema/simple-java-mail/issues/488) includes value semantics: a blank JVM
-entry cannot erase a winning environment setting or lock, and a supported typed direct entry remains authoritative over inherited String
-defaults. Invalid values retain normal loader rejection instead of disappearing or becoming valid through arbitrary object rendering.
+The 1 November 2026 follow-up under [#488](https://github.com/bbottema/simple-java-mail/issues/488) includes value semantics. Ordinary blank JVM entries leave existing environment settings and locks in place.
+A supported typed direct entry remains authoritative over inherited String defaults. Invalid values retain normal loader rejection instead of disappearing or becoming valid through arbitrary object rendering.
 Transfer preserves schema interpretation and lower-source locks without executing application `toString()` methods for opaque values.
+
+[Relay key lists](0048-tls-public-key-pinning.md) retain the loader's
+exception for blanks. The child must resolve a blank declaration at its original priority and reject it if it wins.
+Encode typed sets as semicolon-separated fingerprints. Reuse an authenticated connection only for the same
+effective key policy, including all referenced destinations and locks.
+
+Check unresolved named pin spellings before starting a new daemon. At that boundary the client
+can still identify a setting and show the dotted form without revealing the pin list. A client
+reusing an existing daemon continues to use that daemon's captured configuration.
 
 The daemon captures defaults once at startup under [ADR 0003](0003-immutable-configuration-snapshots.md). Later clients' JVM properties do
 not reconfigure a running instance, and acquire reuses that instance. Restart captures the complete desired configuration supplied by the

@@ -197,6 +197,15 @@ use after a certificate-verification failure. Both are disabled by default. Enab
 `withFailoverOnAuthenticationFailure` and `withFailoverOnCertificateVerificationFailure`, with corresponding
 `simplejavamail.failover.onauthenticationfailure` and `simplejavamail.failover.oncertificateverificationfailure` properties.
 
+A [confirmed relay key mismatch](0048-tls-public-key-pinning.md#apply-each-destinations-pins-and-the-existing-certificate-failure-policy)
+uses the certificate-verification permission. Each destination enforces its own pins. An unsupported pinning
+requirement or configuration conflict stops routing.
+
+The [pinning construction rule](0048-tls-public-key-pinning.md#require-compatible-socket-factory-fallback)
+rejects provider/factory combinations that can discard a TLS rejection during an internal retry.
+An internal retry's later connection outage must not replace the permission required by the original
+verification failure. The construction refusal itself cannot authorize failover.
+
 The maintainer accepted the same authentication permission for known SOCKS proxy credential rejection on 2026-11-02. The direct SOCKS
 connection preserves that rejection as typed authentication evidence through provider and pool wrappers. The existing setting remains
 disabled by default; permitting certificate-verification failover does not permit a proxy login rejection. Preserve this distinction in
@@ -583,6 +592,12 @@ its private descendants and final initialization succeed. Rollback must not leav
 a child constructor returned first. Existing registrations and compatible concurrent successes keep their rules and history; borrowed
 Mailers are untouched. Unresolved resource retirement retains dependent reservations. See
 [ADR 0039](0039-explicit-configuration-resolution.md#complete-session-application-and-route-reservations-accepted-7-november-2026).
+
+Failover configuration can depend on the final provider. Include those checks in the whole-route
+preparation described in [ADR 0039](0039-explicit-configuration-resolution.md#complete-session-application-and-route-reservations-accepted-7-november-2026).
+For A → B → C, no new pool starts if B's setup is invalid. With three valid configurations, C can
+warm up while B or A starts. If startup fails, drain this attempt's resources. Existing members
+of a shared cluster and Mailers supplied by the application keep running.
 
 ### Accepted cross-factory failover use
 
