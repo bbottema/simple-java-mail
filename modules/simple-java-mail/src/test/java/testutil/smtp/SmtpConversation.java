@@ -7,6 +7,7 @@ import java.io.PrintWriter;
 import java.net.Socket;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,14 +50,26 @@ public final class SmtpConversation implements AutoCloseable {
     }
 
     public void upgradeToTls() throws Exception {
-        final SSLSocket encrypted = (SSLSocket) tlsContext(testKeyStore()).getSocketFactory()
+        upgradeToTls(tlsContext(testKeyStore()));
+    }
+
+    /** A rotation test can present a different server certificate while keeping the same SMTP conversation. */
+    public void upgradeToTls(final SSLContext context) throws Exception {
+        upgradeToTls(context, false);
+    }
+
+    /** Request a client certificate only for the mutual TLS cases. */
+    public javax.net.ssl.SSLSession upgradeToTls(final SSLContext context, final boolean requireClientCertificate) throws Exception {
+        final SSLSocket encrypted = (SSLSocket) context.getSocketFactory()
                 .createSocket(socket, "localhost", socket.getPort(), true);
         socket = encrypted;
         encrypted.setUseClientMode(false);
+        encrypted.setNeedClientAuth(requireClientCertificate);
         // TLS 1.2 makes rejection visible during this fixture's handshake instead of a later application read.
         encrypted.setEnabledProtocols(new String[]{"TLSv1.2"});
         encrypted.startHandshake();
         useCurrentSocketStreams();
+        return encrypted.getSession();
     }
 
     public void authenticate() throws IOException {

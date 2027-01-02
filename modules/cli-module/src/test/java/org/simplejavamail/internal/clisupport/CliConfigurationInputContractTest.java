@@ -226,7 +226,12 @@ class CliConfigurationInputContractTest {
             else if (type == MimeMessage.class) { token = files.eml.toString(); value = "mime"; }
             else if (type == DataSource.class) { token = files.text.toString(); value = "data"; }
             else if (type == byte[].class) { token = files.eml.toString(); value = EML; }
-            else if (type == String[].class) {
+            else if (type == String[].class && method.equals("withServerPublicKeyPins")) {
+                String first = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+                String next = "sha256/PbY9nxBE0ZWy589mZrWaQyVVpWCiu5hDuCPXSiKZIgk=";
+                token = next + ";" + first;
+                value = new String[] {first, next};
+            } else if (type == String[].class) {
                 token = method.equals("trustingSSLHosts") ? "relay.example.test" : "alpha@example.test,beta@example.test";
                 value = CliEmailRecipientBuilder.class.isAssignableFrom(option.getSourceMethod().getDeclaringClass())
                         ? new String[] {token} : method.equals("trustingSSLHosts") ? new String[] {token} : new String[] {"alpha@example.test", "beta@example.test"};

@@ -36,8 +36,8 @@ class CliHelpOptionValuesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"--mailer:async", "--mailer:async=false", "--mailer:async--help"})
-    void retiredOptionSpellingsRemainLiteralMessageValues(final String value) {
+    @ValueSource(strings = {"--mailer:async", "--mailer:async=false", "--mailer:async--help", "--mailer:withServerPublicKeyPins=literal"})
+    void optionSpellingsRemainLiteralMessageValues(final String value) {
         final Email email = send("--email:withSubject", value, "--email:withPlainText", value,
                 "--email:withHeader", "X-Example", value, "--email:withHeader", "X-Example", "retained");
 

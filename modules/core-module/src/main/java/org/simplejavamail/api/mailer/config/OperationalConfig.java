@@ -9,6 +9,7 @@ import org.simplejavamail.api.mailer.MailerRegularBuilder;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
@@ -192,6 +193,13 @@ public interface OperationalConfig {
 	 */
 	@NotNull
 	List<String> getSslHostsToTrust();
+
+	/**
+	 * @return The immutable pins configured for this destination, empty when pinning is disabled.
+	 * @see TlsConfig.Builder#withServerPublicKeyPins(String...)
+	 */
+	@NotNull
+	Set<String> getServerPublicKeyPins();
 
 	/**
 	 * @see org.simplejavamail.api.mailer.config.TlsConfig.Builder#trustingAllHosts(boolean)

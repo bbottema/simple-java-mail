@@ -42,14 +42,25 @@ def report_for(suite, names=("unrelated",), selection=None):
 
 def complete_report(suite):
     report = report_for(suite, sorted(required_cases(suite)), selection=suite)
-    for name, case in cases().items():
-        if case.profile.suite == suite:
-            test = ET.SubElement(report, "testcase", name="replay-" + name, classname=qualified_class(suite))
-            ET.SubElement(test, "system-out").text = "SJM-REPLAY " + name + "\n"
+    names = sorted(name for name, case in cases().items() if case.profile.suite == suite)
+    for index, name in enumerate(names, 1):
+        test = ET.SubElement(report, "testcase", name=f"replay(ExecutionScenario)[{index}]", classname=qualified_class(suite))
+        ET.SubElement(test, "system-out").text = "SJM-REPLAY " + name + "\n"
     return report
 
 
 class BoundaryReportTest(unittest.TestCase):
+    def test_strict_and_permitted_unknown_replays_are_not_interchangeable(self):
+        suite = "PinRouteTest"
+        report = complete_report(suite)
+        wait_contracts.verify_boundary_report(suite, report, "current")
+        first, last = report.findall("testcase/system-out")[-2:]
+        self.assertIn("pin-route-unknown-permitted", last.text)
+        first.text, last.text = last.text, first.text
+        with self.assertRaisesRegex(ValueError, "marker"):
+            wait_contracts.verify_boundary_report(suite, report, "current")
+
+
     def test_dependency_classpath_comes_from_one_current_complete_replay_report(self):
         report = complete_report("ExecutionDependenciesTest")
         properties = report.find("properties")

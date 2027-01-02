@@ -45,6 +45,40 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 class BatchSupportTest {
 
 	@Test
+	void preparationRejectsBothProviderPoolSelectorsBeforePublishingAnyResource() {
+		final BatchSupport batch = new BatchSupport();
+		final OperationalConfig config = operationalConfig(0, 1, 100, 5000, LoadBalancingStrategy.ROUND_ROBIN);
+		for (String key : java.util.List.of("mail.transport.protocol", "mail.transport.protocol.rfc822")) {
+			final Session selected = session();
+			selected.getProperties().setProperty(key, "smtppool");
+			assertThatThrownBy(() -> batch.prepareRegistration(config, UUID.randomUUID(), selected,
+					mock(SendingAllowance.class), PoolConnectionObserver.NONE, null))
+					.isInstanceOf(BatchTransportException.class).hasMessageContaining("smtppool");
+			assertThat(batch).extracting("batchTransportEngine", "smtpConnectionPool").containsOnlyNulls();
+		}
+	}
+
+	@Test
+	void activationUsesCapturedPoolSettingsAndLeavesTheTokenSupplierLazy() throws Exception {
+		final BatchSupport batch = new BatchSupport();
+		final OperationalConfig config = operationalConfig(0, 1, 100, 5000, LoadBalancingStrategy.ROUND_ROBIN);
+		final Session owner = session();
+		final UUID cluster = UUID.randomUUID();
+		final AtomicInteger calls = new AtomicInteger();
+		final var registration = batch.prepareRegistration(config, cluster, owner, mock(SendingAllowance.class),
+				PoolConnectionObserver.NONE, () -> "token-" + calls.incrementAndGet());
+		assertThat(batch).extracting("batchTransportEngine", "smtpConnectionPool").containsOnlyNulls();
+		when(config.getConnectionPoolCoreSize()).thenThrow(new AssertionError("Re-read the original configuration"));
+		try {
+			registration.activate();
+			assertThat(batch.poolMembers(cluster)).containsOnlyKeys(owner);
+			assertThat(calls).hasValue(0);
+		} finally {
+			batch.shutdownConnectionPools(owner).get(5, SECONDS);
+		}
+	}
+
+	@Test
 	void retiringBetweenSelectionAndBindingIsACapacityFailure() throws Exception {
 		final BatchSupport batch = new BatchSupport();
 		final Session session = session();

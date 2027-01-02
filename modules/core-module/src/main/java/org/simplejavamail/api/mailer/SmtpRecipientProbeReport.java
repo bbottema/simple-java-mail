@@ -136,6 +136,7 @@ public final class SmtpRecipientProbeReport implements Serializable {
         if (getFailureDescription() != null) {
             output.append("\nProblem: ").append(getFailureDescription());
         }
+        connectionReport.getTlsDetails().ifPresent(tls -> output.append("\nTLS details: ").append(tls));
         if (connectionReport.getFailurePhase() != null) {
             output.append("\nConnection failure at ").append(connectionReport.getFailurePhase());
         }

@@ -9,6 +9,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class PropertyDiagnosticTextTest {
     @Test
+    void rawSessionPinDeclarationsAreRedactedAtEveryScope() {
+        for (String scope : new String[]{"", "locked.", "mailers.east.", "locked.mailers.east."}) {
+            final Properties properties = new Properties();
+            final String key = "simplejavamail." + scope + "smtp.tls.publickeypins";
+            properties.setProperty(key, "private-deployment-data");
+            assertThat(PropertyDiagnosticText.render(properties)).contains(key + "=<redacted>").doesNotContain("private-deployment-data");
+        }
+    }
+
+    @Test
     void opaqueEntriesAreInertAndDoNotHideOrdinaryEscapingOrSecretRedaction() {
         final AtomicInteger renders = new AtomicInteger();
         final AtomicInteger hashes = new AtomicInteger();

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "pin-route-incompatible",
+  "model": "PinRoute",
+  "variant": "correct",
+  "bounds": {"relays": 2},
+  "constants": {"Fault": "none"},
+  "source": "PinRoute-Progress",
+  "guarantee": "Preflight",
+  "driver": "pin-route",
+  "suite": "PinRouteTest",
+  "actors": ["sender", "A", "B"],
+  "cycle": "none",
+  "coverage": ["implicit", "fallback"],
+  "inputs": ["incompatible"],
+  "checkpoints": ["build"],
+  "histories": [
+    ["rejected"]
+  ]
+}

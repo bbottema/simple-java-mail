@@ -170,7 +170,11 @@ public class SessionBasedEmailToMimeMessageConverter {
     }
 
     static void removeSendingContext(final Properties properties) {
-        properties.remove(MIMEMESSAGE_CONVERTER_KEY);
+        final Object context = properties.remove(MIMEMESSAGE_CONVERTER_KEY);
+        if (context instanceof SessionBasedEmailToMimeMessageConverter) {
+            final LockedSmtpConfiguration destination = ((SessionBasedEmailToMimeMessageConverter) context).lockedSmtpConfiguration;
+            if (destination != null) { destination.detachPinning(properties); }
+        }
     }
 
     @NotNull

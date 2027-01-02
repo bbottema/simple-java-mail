@@ -48,7 +48,8 @@ class BoundaryModulesTest(unittest.TestCase):
             "rejectedRetryKeepsItsPlaceWhenWorkerExitsBeforeReporting"
         }.issubset(required_cases("MailSendRetryHandoffTest")))
         self.assertNotIn("MixedListenerReplayTest", library)
-        daemon = {"DaemonExecutionAdmissionTest", "RequestLedgerTest", "DaemonControlSaturationProcessTest",
+        daemon = {"CliTlsConfigurationTest", "DaemonStartupConfigurationProcessTest", "CliSelectedMailerProfileTest", "DaemonProcessLauncherTest",
+                  "DaemonExecutionAdmissionTest", "RequestLedgerTest", "DaemonControlSaturationProcessTest",
                   "DaemonMailerRegistryTest", "DaemonExistingMailerLeaseTest", "DaemonMailerRegistryEvictionTest",
                   "DaemonMailerRegistryShutdownTest", "DaemonShutdownTest", "DaemonBoundedShutdownProcessTest",
                   "DaemonShutdownNetworkTest", "DaemonShutdownRelayTest"}

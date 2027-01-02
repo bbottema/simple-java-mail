@@ -12,7 +12,10 @@ import org.simplejavamail.api.email.ExactEmailBuilder;
 import org.simplejavamail.api.email.Recipient;
 import org.simplejavamail.api.internal.clisupport.CliEmailHelperBuilder;
 import org.simplejavamail.api.internal.clisupport.CliEmailRecipientBuilder;
+import org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder;
+import org.simplejavamail.internal.config.ServerPublicKeyPins;
 import org.simplejavamail.api.internal.clisupport.model.Cli;
+import org.simplejavamail.api.internal.clisupport.model.CliBuilderApiType;
 import org.simplejavamail.api.internal.clisupport.model.CliCommandType;
 import org.simplejavamail.api.internal.clisupport.model.CliDeclaredOptionSpec;
 import org.simplejavamail.api.internal.clisupport.model.CliReceivedCommand;
@@ -55,6 +58,21 @@ class CliCommandLineConsumer {
         return consumeCommandLineInput(providedCommand, declaredOptions, null);
     }
 
+    /** Picocli can consume an unknown option as an optional username or password. Check ownership before converting any values. */
+    private static void rejectMisplacedPinOptions(CliOptionOccurrences occurrences, Map<String, CliDeclaredOptionSpec> options) {
+        for (var occurrence : occurrences.occurrences()) {
+            var option = options.get(occurrence.optionName());
+            if (!option.applicableToRootCommand(List.of(CliBuilderApiType.MAILER))) { continue; }
+            var parameters = option.getPossibleOptionValues();
+            var arguments = occurrence.arguments();
+            for (int i = 0; i < Math.min(arguments.size(), parameters.size()); i++) {
+                if (!parameters.get(i).isRequired() && arguments.get(i).startsWith(CliSupport.PINS_WITH_EQUALS)) {
+                    throw CliSupport.invalidPinArguments();
+                }
+            }
+        }
+    }
+
     static CliReceivedCommand consumeCommandLineInput(ParseResult providedCommand, Iterable<CliDeclaredOptionSpec> declaredOptions,
             final SimpleJavaMail factory) {
         assumeTrue(providedCommand.hasSubcommand(), "Command was empty, expected one of: " + Arrays.toString(CliCommandType.values()));
@@ -68,6 +86,7 @@ class CliCommandLineConsumer {
             declaredOptionsByName.put(declaredOption.getName(), declaredOption);
         }
         final CliOptionOccurrences occurrences = (CliOptionOccurrences) mailCommand.commandSpec().userObject();
+        rejectMisplacedPinOptions(occurrences, declaredOptionsByName);
     
 		LOGGER.debug("processing mail command: {}", matchedCommand);
 		
@@ -162,6 +181,9 @@ class CliCommandLineConsumer {
     private static Object parseStringInput(@NotNull String stringValue, @NotNull Class<?> targetType,
             final SimpleJavaMail factory, final Method owner) {
 		if (targetType == String[].class) {
+			if (owner.getDeclaringClass() == CliMailerConfigurationBuilder.class && owner.getName().equals("withServerPublicKeyPins")) {
+				return ServerPublicKeyPins.parse(stringValue).stream().sorted().toArray(String[]::new);
+			}
 			return MiscUtil.extractEmailAddresses(stringValue);
 		}
 		try {

@@ -1,8 +1,8 @@
 package org.simplejavamail.config;
 
-import org.simplejavamail.config.ConfigKeys;
-
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 
 import java.time.Duration;
@@ -14,6 +14,31 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.simplejavamail.config.ConfigLoader.Property.*;
 
 class NamedMailerConfigTest {
+
+    @ParameterizedTest
+    @ValueSource(strings = {"MAILERS_EAST", "LOCKED_MAILERS_EAST", "MAILERS_MY_EAST", "MAILERS_MY-EAST"})
+    void rejectsUnresolvedNamedPinEnvironmentKeys(String suffix) {
+        String key = "SIMPLEJAVAMAIL_" + suffix + "_SMTP_TLS_PUBLICKEYPINS";
+        assertThatThrownBy(() -> ConfigLoader.builder().withEnvironmentVariables(Map.of(key, "private-list")).load())
+                .hasMessageContaining("environment variables").hasMessageContaining(key)
+                .hasMessageContaining("mailers.<name>.smtp.tls.publickeypins").hasMessageNotContaining("private-list");
+    }
+
+    @Test
+    void dottedNamesStayDistinctFromEachOtherAndRootEnvironmentPins() {
+        String current = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+        String next = "sha256/PbY9nxBE0ZWy589mZrWaQyVVpWCiu5hDuCPXSiKZIgk=";
+        var config = ConfigLoader.builder().withEnvironmentVariables(Map.of(
+                "SIMPLEJAVAMAIL_SMTP_TLS_PUBLICKEYPINS", current,
+                "SIMPLEJAVAMAIL_MAILERS_EAST_PRIVATE_SMTP_HOST", "ignored",
+                "simplejavamail.mailers.east-west.smtp.tls.publickeypins", next,
+                "simplejavamail.locked.mailers.east_west.smtp.tls.publickeypins", current)).load();
+        var definitions = config.get(ConfigKeys.NAMED_MAILERS);
+        assertThat(definitions).containsOnlyKeys("east-west", "east_west");
+        assertThat(definitions.get("east-west").get(ConfigKeys.SMTP_TLS_PUBLIC_KEY_PINS)).containsOnly(next);
+        assertThat(definitions.get("east_west").get(ConfigKeys.SMTP_TLS_PUBLIC_KEY_PINS)).containsOnly(current);
+        assertThat(config.get(ConfigKeys.SMTP_TLS_PUBLIC_KEY_PINS)).containsOnly(current);
+    }
 
 	@Test
 	void definitionsAreIndependentTypedImmutableAndKeepEachLeafsProvenance() {

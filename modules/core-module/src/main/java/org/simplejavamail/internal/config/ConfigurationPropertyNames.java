@@ -9,6 +9,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static java.util.regex.Pattern.compile;
+import static org.simplejavamail.internal.util.StringUtil.escapeControlCharacters;
 
 /** Internal property-name grammar shared by source loading and process-boundary adapters. */
 @ApiStatus.Internal
@@ -31,6 +32,47 @@ public final class ConfigurationPropertyNames {
 			return normalized.matches("simplejavamail_(?:locked_)?(?:mailers_[a-z0-9_]+_)?proxy_socks5bridge_port");
 		}
 		return normalized.matches("simplejavamail\\.(?:locked\\.)?(?:mailers\\.[^.]+\\.)?proxy\\.socks5bridge\\.port");
+	}
+
+	private static final Pattern NAMED_PIN_VARIABLE = compile(
+			"(?i)^simplejavamail_(?:locked_)?mailers_[a-z0-9_-]+_smtp_tls_publickeypins$");
+
+	/** Unlike a fixed property, a named Mailer needs its literal name before a source can resolve aliases. */
+	public static boolean isNamedPinVariable(@Nullable final String name) {
+		return name != null && NAMED_PIN_VARIABLE.matcher(name).matches();
+	}
+
+	/** Check the external names before a loader or a daemon can filter out unsupported spellings. */
+	public static void checkNamedPinVariables(final Iterable<String> names, final String source) {
+		for (String key : names) {
+			if (isNamedPinVariable(key)) { throw unresolvedNamedPin(key, source); }
+		}
+	}
+
+	/** Only the rejected declaration's name and source may cross the CLI process boundary. */
+	public static final class UnresolvedNamedPin extends IllegalArgumentException {
+		private static final long serialVersionUID = 1L;
+
+		private UnresolvedNamedPin(final String message) {
+			super(message);
+		}
+	}
+
+	public static UnresolvedNamedPin unresolvedNamedPin(final String key, final String source) {
+		final String prefix = key.toLowerCase(Locale.ROOT).startsWith("simplejavamail_locked_")
+				? "simplejavamail.locked.mailers." : "simplejavamail.mailers.";
+		return new UnresolvedNamedPin("Cannot determine the Mailer name in " + escapeControlCharacters(key) + " from "
+				+ escapeControlCharacters(source)
+				+ ". Declare " + prefix + "<name>.smtp.tls.publickeypins using the exact Mailer name. "
+				+ "For example, in Spring properties use " + prefix + "east.smtp.tls.publickeypins=${EAST_PINS} "
+				+ "and supply the pins in EAST_PINS.");
+	}
+
+	/** A blank pin declaration must not silently turn off a required check. Validate the winning input. */
+	public static boolean isPinDeclaration(final String key) {
+		final String ordinary = ConfigurationLocks.ordinaryName(key);
+		final Matcher named = NAMED_MAILER_PROPERTY_PATTERN.matcher(ordinary);
+		return Property.SMTP_TLS_PUBLIC_KEY_PINS.key().equals(named.matches() ? "simplejavamail." + named.group("tail") : ordinary);
 	}
 
 	private ConfigurationPropertyNames() {

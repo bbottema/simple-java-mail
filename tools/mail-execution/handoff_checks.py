@@ -15,6 +15,70 @@ INTERNAL = PACKAGE.replace(".", "/")
 # Keep monitor entries and calls in bytecode order. javac emits a second
 # Scope.close for the exceptional path. Both paths must release the scope.
 DECISIONS = {
+    # Release the recovery monitor before consulting an application's Session. Both returns
+    # from that check must retire the worker's callback scope before shutdown can finish.
+    "DestinationConnectionObserver.isBackgroundConnectionAllowed": (
+        "ConnectionRecovery.allowsBackgroundConnections java/util/function/BooleanSupplier.getAsBoolean"),
+    "PinnedConnection.allowsBackgroundSetup": (
+        "org/simplejavamail/api/internal/batchsupport/PoolCallbackScope.enter verify "
+        "org/simplejavamail/api/internal/batchsupport/PoolCallbackScope.close "
+        "org/simplejavamail/api/internal/batchsupport/PoolCallbackScope.close"),
+    "ProbeSessionSettings.verifyDestination": (
+        'SmtpProbeRequest$Interruption.read java/lang/String.equals changed SmtpProbeRequest$Interruption.read '
+        'java/lang/String.equals changed jakarta/mail/Session.getProvider SmtpProbeRequest$Interruption.observe changed '
+        'SmtpProbeRequest$Interruption.observe java/util/Objects.requireNonNull SmtpProbeRequest$Interruption.read '
+        'java/util/Objects.requireNonNull SmtpProbeRequest$Interruption.read java/lang/String.equals '
+        'java/util/Objects.requireNonNull SmtpProbeRequest$Interruption.read java/lang/String.equals changed '
+        'java/util/Objects.requireNonNull org/simplejavamail/internal/util/SmtpProbeReports.configuredHost '
+        'java/lang/String.equals changed java/util/Objects.requireNonNull '
+        'org/simplejavamail/internal/util/SmtpProbeReports.configuredPort changed'),
+    "ProbeSessionSettings.requireSameSetting": (
+        'java/util/Objects.requireNonNull ConnectionPropertyValues.visibleValue java/lang/Object.equals java/lang/String.endsWith '
+        'ConnectionPropertyValues.integerValue ConnectionPropertyValues.integerValue java/lang/Integer.equals changed'),
+    "ProbeSessionSettings.captureSettings": (
+        'SmtpProbeRequest$Interruption.read java/util/Map.put SmtpProbeRequest$Interruption.read java/util/Map.put '
+        'java/util/Objects.requireNonNull ConnectionPropertyValues.visibleValue java/util/Map.put'),
+    "ProbeSessionSettings.verify": (
+        'verifyDestination jakarta/mail/Session.getProperties java/util/Objects.requireNonNull '
+        'PinnedConnection.verifyTlsSettings java/util/Map.get changed java/util/Map.forEach java/util/Map.forEach '
+        'java/util/Map.forEach'),
+    "SmtpConnectionProbe.prepareConnector": (
+        'org/simplejavamail/api/mailer/config/OperationalConfig.getServerPublicKeyPins java/util/Set.isEmpty '
+        'ProbeSessionSettings."<init>" checkInterrupted jakarta/mail/Session.getProperties '
+        'SmtpProbeRequest$Interruption.read java/lang/IllegalArgumentException."<init>" checkInterrupted '
+        'java/util/Objects.requireNonNull SmtpProbeRequest$Interruption.read checkInterrupted '
+        'java/util/function/BiConsumer.accept java/lang/Boolean.toString java/util/function/BiConsumer.accept '
+        'java/util/function/BiConsumer.accept java/util/function/BiConsumer.accept java/util/function/BiConsumer.accept '
+        'java/util/function/BiConsumer.accept java/util/function/BiConsumer.accept '
+        'SmtpConnectionProbe$ProbeAuthenticator."<init>" jakarta/mail/Session.getInstance checkInterrupted '
+        'jakarta/mail/Session.addProvider checkInterrupted jakarta/mail/Session.setProvider checkInterrupted '
+        'SmtpConnectionProbe$ProbeConnector."<init>" SmtpConnectionProbe$ProbeConnector.verifySetup'),
+    "SmtpConnectionProbe$ProbeConnector.verifySetup": (
+        'ProbeSessionSettings.verify SmtpConnectionProbe.checkInterrupted'),
+    # No registration before preparation. Rollback must retire active resources before restoring the Session.
+    "MailerImpl.construct": (
+        "MailerImpl$ConstructionAttempt.reserve constructNode MailerImpl$ConstructionAttempt.activatePools failoverMailer "
+        "definition ConnectionRecovery.enableCoordinatedFailover failoverMailer MailerImpl$ConstructionAttempt.commit "
+        "MailerImpl$ConstructionAttempt.abort"),
+    "MailerImpl$ConstructionAttempt.activatePools": (
+        "java/util/List.size java/util/List.get org/simplejavamail/internal/modules/BatchModule$PreparedRegistration.activate"),
+    "MailerImpl$ConstructionAttempt.rollback": (
+        "MailerImpl$ConstructionAllowance.retireResources SessionConfigurationChanges$Applied.restore MailerImpl.releaseSessionOwnership "
+        "MailerImpl.suppress ratelimit/FactorySendingLimits$Reservation.abort MailerImpl.suppress"),
+    "MailerImpl.preparePoolRegistration": (
+        'OAuth2AccessTokenResolver.captureAccessTokenProvider poolModule '
+        'org/simplejavamail/api/mailer/config/OperationalConfig.getClusterKey '
+        'org/simplejavamail/internal/modules/BatchModule.prepareRegistration java/util/Objects.requireNonNull'),
+    "MailerImpl$ConstructionAllowance.standalone": (
+        'MailerImpl$ConstructionAttempt."<init>" '
+        'org/simplejavamail/api/mailer/config/OperationalConfig.isExecutorServiceIsUserProvided '
+        'org/simplejavamail/api/mailer/config/OperationalConfig.getExecutorService '
+        'ratelimit/FactorySendingLimits."<init>" org/simplejavamail/api/mailer/config/OperationalConfig.getRateLimitGroup '
+        'org/simplejavamail/api/mailer/config/OperationalConfig.getMessageRateLimit '
+        'org/simplejavamail/api/mailer/config/OperationalConfig.getRecipientRateLimit '
+        'org/simplejavamail/api/mailer/config/OperationalConfig.isRateLimitBurstsAllowed '
+        'ratelimit/FactorySendingLimits.reserve "<init>" java/util/List.add MailerImpl.constructionFailure '
+        'java/util/concurrent/ExecutorService.shutdown MailerImpl.suppress MailerImpl.propagate'),
     "MailSendExecutor.submitConnectionCheck": (
         'MailSendExecutor$PendingCheck."<init>" MailSendExecutor$ConnectionCheck."<init>" '
         'java/util/concurrent/ExecutorService.execute MailSendExecutor$ConnectionCheck.claim'),

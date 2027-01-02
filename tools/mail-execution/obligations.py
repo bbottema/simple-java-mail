@@ -224,6 +224,14 @@ PROMISES = (
             "PoolSafe WorkerTerminated NoSpuriousRefusal ReverseContract CallerHasReturned",
             "RequestContract Settled RefusalKeepsEntry ReverseWait WorkBeforeShutdown",
             "PoolCallbackCloseTest"),
+    Promise("0048 relay verdict", "PinRoute", "Progress",
+            "Preflight OriginalEvidence Returned KeyPermission Available Answered DecisionMatches PolicySelection ReceivedVerdict", "KeepVerdict Terminates", "PinRouteTest", "pin-route-strict"),
+    Promise("0015 background demand", "CoreDemand", "Progress",
+            "ReservationReturned CallbackReturned",
+            "OnlyNeeded AskWhenNeeded AskBeforeCommit RoomRemains FirstPermission FinalPermission ReserveWhenNeeded PublishWhenAllowed PreserveClaim ForegroundPublication FinalEntry Retires", "CoreDemandTest", "core-demand-close"),
+    Promise("0039 whole-route activation", "RouteActivation", "Progress",
+            "PreparedBeforeRegistration RetireBeforeRelease Exclusive FailedRestoration RetireBeforeRestore BuiltRoute",
+            "Completes", "SessionApplicationContractTest"),
     Promise("0015 initializer ownership", "PoolRegistration", "Safe",
             "OneInitializer OnlyCurrent OpeningDelivered OnlyCurrentReady CurrentSubscription CurrentPublication",
             "ReplacementSurvives Settles",
@@ -302,7 +310,7 @@ POOL_CONTROLS = {
     "ReserveWait": ("reserved", "leaseOnly"), "AllocatorWait": ("allocator", "leaseOnly"),
     "LostLease": ("own", "loseLease"), "Drain": ("own", "drain"),
 }
-DIAGNOSTICS = {"ProbeSetup", "ProbeStartup", "ProbeHandoff", "ProbeCapture", "PooledDiagnostic"}
+DIAGNOSTICS = {"RouteActivation", "CoreDemand", "PinRoute", "ProbeSetup", "ProbeStartup", "ProbeHandoff", "ProbeCapture", "PooledDiagnostic"}
 
 # Most fault names are the profile suffix with a lower-case initial. Review the
 # exceptions explicitly. Two controls can fail the same rule for different reasons.
@@ -317,6 +325,9 @@ FAULTS = {
 CAPTURE_FAULTS = {"InsideGap": "gap", "InnerExit": "inner", "Sticky": "sticky"}
 WITNESS_LIMITS = {"ProbeCapture-NestedReach": {"AfterCopy"}, "ProbeCapture-OverlapReach": {"Overlap"}}
 CONTROL_PROPERTIES = {
+    "OnlyNeeded", "AskWhenNeeded", "AskBeforeCommit",
+    "RoomRemains", "FirstPermission", "FinalPermission", "ReserveWhenNeeded", "PublishWhenAllowed",
+    "NoReplenishment", "PreserveClaim", "ForegroundPublication", "FinalEntry", "KeepVerdict", "NoClaimReturn",
     "NoReplacement", "NoHeldReentry", "CleanupBeforeDecision", "NoSetupEscape", "NoInvalidIO", "NoLatePickupConnect",
     "NoLocalTokenRequest", "ClaimPreserved", "TerminalStable", "PublishedOnce", "HealthyConnect", "NoRejectedSupply",
     "BorrowerReturns", "RefusalPreservesOwner",
@@ -363,7 +374,7 @@ def verify_inputs(name, profile):
     if model in DIAGNOSTICS:
         specification = "Check" if model == "PooledDiagnostic" else "Run"
         expected = diagnostic_constants(model, suffix)
-        deadlock = model in {"ProbeSetup", "ProbeStartup", "ProbeHandoff"}
+        deadlock = model in {"RouteActivation", "CoreDemand", "PinRoute", "ProbeSetup", "ProbeStartup", "ProbeHandoff"}
     else:
         require(name in ORDINARY, f"{name}: no ordinary inputs registered")
         specification, expected, deadlock = ORDINARY[name]

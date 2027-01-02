@@ -113,7 +113,11 @@ public final class ConfigurationLocks {
 	}
 
 	private String fullLockedPropertyName(final String ordinaryPropertyName) {
-		final String propertyTail = ordinaryPropertyName.substring("simplejavamail.".length());
-		return escapeControlCharacters(lockedName(displayPropertyPrefix + propertyTail));
+		return lockedName(fullPropertyName(ordinaryPropertyName));
+	}
+
+	/** Display the original named definition even when diagnosing an ordinary, unlocked choice. */
+	public String fullPropertyName(final String ordinaryPropertyName) {
+		return escapeControlCharacters(displayPropertyPrefix + ordinaryPropertyName.substring("simplejavamail.".length()));
 	}
 }

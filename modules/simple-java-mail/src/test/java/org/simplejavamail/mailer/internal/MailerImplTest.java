@@ -44,7 +44,7 @@ import static org.simplejavamail.config.ConfigLoader.Property.DKIM_SELECTOR;
 import static org.simplejavamail.config.ConfigLoader.Property.DKIM_SIGNING_DOMAIN;
 import static org.simplejavamail.mailer.internal.EmailGovernanceImpl.NO_GOVERNANCE;
 import static org.simplejavamail.util.TestDataHelper.loadPkcs12KeyStore;
-import static testutil.EmailHelper.createDummyOperationalConfig;
+import static org.simplejavamail.mailer.internal.OperationalConfigFixture.createDummyOperationalConfig;
 
 public class MailerImplTest {
 	

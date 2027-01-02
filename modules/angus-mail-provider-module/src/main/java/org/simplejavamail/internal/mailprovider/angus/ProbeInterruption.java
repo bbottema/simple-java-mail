@@ -2,10 +2,13 @@ package org.simplejavamail.internal.mailprovider.angus;
 
 import org.simplejavamail.api.internal.authenticatedsockssupport.common.AuthenticatedSocksSocketProvider.ProbeControl;
 import org.simplejavamail.api.mailer.spi.SmtpConnectionProbeAdapter.Connector;
+import org.simplejavamail.internal.util.ProbeSessionSetup;
 
 import java.io.IOException;
 import java.net.Socket;
+import java.util.Properties;
 import java.util.concurrent.CancellationException;
+import java.util.function.Supplier;
 
 /** A settings callback can interrupt setup even when the probe never finishes constructing its transport. */
 final class ProbeInterruption implements ProbeControl, AutoCloseable {
@@ -53,6 +56,15 @@ final class ProbeInterruption implements ProbeControl, AutoCloseable {
         }
     }
 
+    /** Required verification remembers an interrupt even when the next provider access consumes the flag. */
+    <T> T readKey(final Supplier<T> lookup) {
+        return read(lookup::get);
+    }
+
+    <T> T readOptionalKey(final Supplier<T> lookup) {
+        return readWhileActive(lookup::get);
+    }
+
     /** Optional details can stop between callbacks. Required verification and cleanup must still run. */
     <T, E extends Exception> T readWhileActive(final Callback<T, E> lookup) throws E {
         if (observe()) {
@@ -61,11 +73,21 @@ final class ProbeInterruption implements ProbeControl, AutoCloseable {
         return read(lookup);
     }
 
-    void write(final Runnable change) {
-        read(() -> {
-            change.run();
-            return null;
-        });
+    /** The managed probe and the Mailer agree on each intentional substitution before the write. */
+    void replace(final Properties properties, final String key, final Object original, final Object replacement) {
+        if (connector instanceof ProbeSessionSetup) {
+            ((ProbeSessionSetup) connector).replacing(key, original, replacement);
+        }
+        read(() -> properties.put(key, replacement));
+        if (read(() -> properties.get(key)) != replacement) {
+            throw new IllegalStateException("The private probe Session could not install its diagnostic settings.");
+        }
+    }
+
+    void verifySetup() {
+        if (connector instanceof ProbeSessionSetup) {
+            ((ProbeSessionSetup) connector).verifySetup();
+        }
     }
 
     @Override public void requireActiveSetup() {

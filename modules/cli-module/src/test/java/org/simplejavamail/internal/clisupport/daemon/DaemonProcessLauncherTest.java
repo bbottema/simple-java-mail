@@ -16,6 +16,21 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class DaemonProcessLauncherTest {
 	@Test
+	void typedPinsCrossStartupAsAListAndLowerLocksStayEffective() {
+		final String first = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+		final String second = "sha256/PbY9nxBE0ZWy589mZrWaQyVVpWCiu5hDuCPXSiKZIgk=";
+		final String named = "simplejavamail.locked.mailers.east.smtp.tls.publickeypins";
+		final Properties properties = new Properties();
+		properties.put("simplejavamail.smtp.tls.publickeypins", java.util.Set.of(first));
+		properties.put(named, new java.util.LinkedHashSet<>(java.util.List.of(first, second)));
+		final Map<String, String> environment = new HashMap<>(Map.of("SIMPLEJAVAMAIL_LOCKED_SMTP_TLS_PUBLICKEYPINS", second));
+		DaemonProcessLauncher.copyConfigurationSystemProperties(environment, properties);
+		assertThat(environment).containsEntry(named, first + ";" + second)
+				.containsEntry("SIMPLEJAVAMAIL_LOCKED_SMTP_TLS_PUBLICKEYPINS", second)
+				.doesNotContainKey("SIMPLEJAVAMAIL_SMTP_TLS_PUBLICKEYPINS");
+	}
+
+	@Test
 	void blankJvmValuesRetainEnvironmentChoicesAndLocks() {
 		final Properties properties = new Properties();
 		properties.setProperty("simplejavamail.transport.mode.logging.only", "");

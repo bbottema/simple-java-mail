@@ -7,10 +7,11 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Optional;
+import java.util.Properties;
+import java.util.Set;
 
 /**
- * Lets a provider observe connection setup or stop network I/O without waiting for the transport's send monitor.
- * These capabilities are independent: a provider can support progress, aborting, both or neither.
+ * A provider can check relay keys, observe connection setup or stop network I/O independently.
  * <p>
  * Unlike {@link MailTransportAdapter}, this adapter is consulted before connecting. Implementations are discovered through ServiceLoader.
  * Registrations are cached per thread-context class loader, but each lookup invokes the registered constructor or provider factory again.
@@ -20,6 +21,25 @@ public interface MailTransportLifecycleAdapter {
 
     /** @return Whether this adapter can configure the selected provider on a newly created, library-owned Session. */
     boolean supportsProvider(@NotNull Provider provider);
+
+    /**
+     * Can this transport check the relay's key on every TLS connection before SMTP login?
+     * If so, install the check in the detached settings and return true. Otherwise leave them alone and return false.
+     * <p>
+     * The settings describe the selected protocol's hostname verifier, socket factories, fallback
+     * and implicit TLS settings. Reject a retry that could hide a failed check.
+     * Install a thread-safe {@code mail.<protocol>.ssl.hostnameverifier} that preserves an existing verifier's veto.
+     * You may decorate the socket factories to require an actual TLS socket.
+     * Keep certificate and hostname checks in place. Only a confirmed mismatch counts as a certificate failure.
+     * <p>
+     * This hook runs before either a caller-supplied or a library-owned Session can connect. Do no network
+     * work here. The Mailer applies the resulting settings for the lifetime of this destination.
+     * @see org.simplejavamail.api.mailer.config.TlsConfig.Builder#withServerPublicKeyPins(String...)
+     */
+    default boolean configureServerPublicKeyPinning(@NotNull Provider provider, @NotNull Set<String> pins,
+            @NotNull Properties settings) {
+        return false;
+    }
 
     /**
      * Initializes provider-specific encoding, protocol hooks and optional connection tracking before a library-owned Session is published or pooled.

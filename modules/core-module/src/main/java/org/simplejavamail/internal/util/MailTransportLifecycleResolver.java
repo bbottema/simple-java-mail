@@ -17,6 +17,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.simplejavamail.internal.util.concurrent.MailSendControl;
 
+import java.util.Set;
 import java.util.Optional;
 import java.net.InetSocketAddress;
 import java.util.Properties;
@@ -205,6 +206,65 @@ public final class MailTransportLifecycleResolver {
             return capability.supportsDirectAuthenticatedSocks(provider) ? capability : null;
         }
         return null;
+    }
+
+    /** Provider-specific TLS decisions. A configured engine need not be active on every transport. */
+    public interface TlsSetup {
+        boolean canUseEngine(Provider provider, Properties settings);
+        void verifyPinningRoute(Provider provider, Properties settings, boolean authenticatedProxy);
+    }
+
+    /** Unknown implementations cannot establish that the application's engine is inactive. */
+    public static boolean canUseTlsEngine(final Session session, final Properties effective) {
+        return configure(() -> {
+            final Provider provider = selectedProvider(session, effective);
+            final MailTransportLifecycleAdapter adapter = provider == null ? null : adapterFor(provider);
+            return !(adapter instanceof TlsSetup) || ((TlsSetup) adapter).canUseEngine(provider, effective);
+        });
+    }
+
+    /** Check the effective provider before editing even one property on a caller's Session. */
+    public static String configureServerPublicKeyPinning(final Session session, final Properties effective,
+            final Set<String> pins, final Properties settings, final boolean authenticatedProxy) {
+        // Discovery and capability checks also invoke provider code. Their failures must reach construction rollback.
+        return configure(() -> {
+            final Provider provider = selectedProvider(session, effective);
+            final MailTransportLifecycleAdapter adapter = provider == null ? null : adapterFor(provider);
+            if (adapter instanceof TlsSetup) {
+                ((TlsSetup) adapter).verifyPinningRoute(provider, settings, authenticatedProxy);
+            }
+            if (adapter == null || !adapter.configureServerPublicKeyPinning(provider, pins, settings)) {
+                throw new IllegalArgumentException("The selected SMTP provider cannot enforce server public key pins before login. "
+                        + "Use a provider and lifecycle adapter that support pinning, such as the bundled Angus adapter.");
+            }
+            return provider.getClassName();
+        });
+    }
+
+    /** A provider can still run application code when we recheck the selected class after Session writes. */
+    public static String configuredProviderClass(final Session session, final String protocol) {
+        return configure(() -> {
+            try {
+                return session.getProvider(protocol).getClassName();
+            } catch (NoSuchProviderException unavailable) {
+                throw new IllegalArgumentException("Server public key pinning requires an SMTP provider for " + protocol + ".", unavailable);
+            }
+        });
+    }
+
+    /** Carries the exact provider property so the Mailer can describe a conflicting deployment lock. */
+    public static final class IncompatibleSocketFallback extends IllegalArgumentException {
+        private static final long serialVersionUID = 1L;
+        private final String propertyName;
+
+        public IncompatibleSocketFallback(final String propertyName, final boolean omitted) {
+            super("A second attempt through another socket factory can hide a rejected relay key. "
+                    + (omitted ? "This Session uses the provider default. " : "Your connection settings enable that retry. ")
+                    + "Set " + propertyName + " to false before building this Mailer.");
+            this.propertyName = propertyName;
+        }
+
+        public String getPropertyName() { return propertyName; }
     }
 
     @Nullable

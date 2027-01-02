@@ -6,8 +6,8 @@ import java.util.Map;
  * Supplies one named set of raw Simple Java Mail configuration values to {@link ConfigLoader}.
  * <p>
  * A loader asks each source for its values once per {@link ConfigLoader#load()} call and immediately detaches the returned map. Sources are applied in
- * registration order and a later non-blank value wins. Implementations may therefore return a fresh view on every call when configuration is expected to
- * change between loads.
+ * registration order. A later blank value normally leaves an earlier setting in place. A blank SMTP public key pin list can mean a missing
+ * deployment value, so the loader rejects it if it wins. A source may return a fresh view when settings change between loads.
  */
 public interface ConfigSource {
 

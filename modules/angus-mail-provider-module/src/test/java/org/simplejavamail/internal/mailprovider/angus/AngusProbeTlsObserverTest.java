@@ -6,11 +6,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.mailer.SmtpConnectionReport;
+import org.simplejavamail.api.mailer.PublicKeyPinningStatus;
 
 import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSession;
 import javax.security.auth.x500.X500Principal;
+import java.security.PublicKey;
 import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
@@ -26,6 +28,117 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class AngusProbeTlsObserverTest {
+
+    @ParameterizedTest
+    @ValueSource(strings = {"peer", "key", "format", "encoded"})
+    void interruptionAtAnOptionalKeyReadStopsBeforeTheNextProviderCallback(String stage) throws Exception {
+        var tls = tlsSession(1);
+        var chain = tls.getPeerCertificates();
+        var leaf = (X509Certificate) chain[0];
+        var key = mock(PublicKey.class);
+        when(tls.getPeerCertificates()).thenAnswer(call -> stopAt(stage, "peer", chain));
+        when(leaf.getPublicKey()).thenAnswer(call -> stopAt(stage, "key", key));
+        when(key.getFormat()).thenAnswer(call -> stopAt(stage, "format", "X.509"));
+        when(key.getEncoded()).thenAnswer(call -> stopAt(stage, "encoded", new byte[]{1, 2, 3}));
+        var session = Session.getInstance(new Properties());
+        var observer = new AngusProbeTlsObserver(session, "smtp");
+        try {
+            assertThat(verifyHostname(session, tls)).isTrue();
+            assertThat(observer.getDetails()).isNull();
+        } finally {
+            Thread.interrupted();
+        }
+        if ("peer".equals(stage)) { verify(leaf, never()).getPublicKey(); }
+        if ("key".equals(stage)) { verify(key, never()).getFormat(); }
+        if ("format".equals(stage)) { verify(key, never()).getEncoded(); }
+        verify(leaf, never()).getSubjectX500Principal();
+    }
+
+    private static <T> T stopAt(String stage, String current, T value) {
+        if (stage.equals(current)) { Thread.currentThread().interrupt(); }
+        return value;
+    }
+
+    @Test
+    void missingCipherDoesNotReclassifyAMismatchOrLeakItToANewAttempt() throws Exception {
+        var tls = tlsSession(1);
+        var leaf = (X509Certificate) tls.getPeerCertificates()[0];
+        var key = mock(PublicKey.class);
+        when(leaf.getPublicKey()).thenReturn(key);
+        when(key.getFormat()).thenReturn("X.509");
+        when(key.getEncoded()).thenReturn(new byte[]{1, 2, 3});
+        when(tls.getCipherSuite()).thenThrow(new IllegalStateException("unknown cipher"));
+        var session = pinnedSession();
+        var observer = new AngusProbeTlsObserver(session, "smtp");
+        assertThatThrownBy(() -> verifyHostname(session, tls)).hasRootCauseInstanceOf(SSLPeerUnverifiedException.class);
+        assertThat(observer.getDetails()).isNull();
+        assertThat(observer.keyMismatch()).isTrue();
+        assertThat(observer.getWarnings()).isNotEmpty();
+        observer.reset();
+        assertThat(observer.keyMismatch()).isFalse();
+        assertThat(observer.getWarnings()).isEmpty();
+    }
+
+    @Test
+    void missingNamesCannotEraseTheKeyVerdict() throws Exception {
+        var tls = tlsSession(1);
+        var leaf = (X509Certificate) tls.getPeerCertificates()[0];
+        var key = mock(PublicKey.class);
+        when(leaf.getPublicKey()).thenReturn(key);
+        when(key.getFormat()).thenReturn("X.509");
+        when(key.getEncoded()).thenReturn(new byte[]{1, 2, 3});
+        when(leaf.getSubjectAlternativeNames()).thenThrow(new java.security.cert.CertificateParsingException());
+        var session = pinnedSession();
+        var observer = new AngusProbeTlsObserver(session, "smtp");
+        assertThatThrownBy(() -> verifyHostname(session, tls)).hasRootCauseInstanceOf(SSLPeerUnverifiedException.class);
+        assertThat(observer.getDetails().getPublicKeyPinningStatus()).isEqualTo(PublicKeyPinningStatus.MISMATCHED);
+        assertThat(observer.getDetails().getServerPublicKeyPin()).startsWith("sha256/");
+        assertThat(observer.getWarnings()).isNotEmpty();
+    }
+
+    @Test
+    void missingKeyCannotAuthorizeAnUploadOrCertificateFailover() throws Exception {
+        var tls = tlsSession(1);
+        var session = pinnedSession();
+        var observer = new AngusProbeTlsObserver(session, "smtp");
+        assertThatThrownBy(() -> verifyHostname(session, tls)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("public key").hasNoCause();
+        assertThat(observer.getDetails().getPublicKeyPinningStatus()).isEqualTo(PublicKeyPinningStatus.UNAVAILABLE);
+        assertThat(observer.getDetails().getServerPublicKeyPin()).isNull();
+    }
+
+    @Test
+    void stopDuringTheKeyReadSurvivesAProviderClearingTheFlag() throws Exception {
+        var tls = tlsSession(1);
+        var session = pinnedSession();
+        var stop = new ProbeInterruption();
+        var observer = new AngusProbeTlsObserver(session, "smtp", stop);
+        var key = mock(PublicKey.class);
+        var certificate = (X509Certificate) tls.getPeerCertificates()[0];
+        when(certificate.getPublicKey()).thenAnswer(call -> {
+            Thread.currentThread().interrupt();
+            return key;
+        });
+        when(key.getFormat()).thenAnswer(call -> {
+            Thread.interrupted();
+            return "X.509";
+        });
+        when(key.getEncoded()).thenReturn(new byte[]{1, 2, 3});
+        try {
+            assertThatThrownBy(() -> verifyHostname(session, tls)).hasRootCauseInstanceOf(SSLPeerUnverifiedException.class);
+            assertThat(stop.observe()).isTrue();
+            assertThat(observer.getDetails()).isNull();
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    private static Session pinnedSession() {
+        var session = Session.getInstance(new Properties());
+        var pins = java.util.Set.of("sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+        session.getProperties().put("mail.smtp.ssl.hostnameverifier", new AngusServerPublicKeyVerifier(pins, null));
+        return session;
+    }
     @ParameterizedTest
     @ValueSource(strings = {"certificates", "protocol", "cipher", "failed"})
     void metadataCannotEraseAnInterruptionOrChangeTheVerifierDecision(final String stage) throws Exception {
@@ -134,7 +247,7 @@ class AngusProbeTlsObserverTest {
         when(tlsSession.getPeerCertificates()).thenThrow(new SSLPeerUnverifiedException("No peer certificate available"));
         assertThat(verifyHostname(session, tlsSession)).isTrue();
         assertThat(observer.getDetails()).isNull();
-        assertThat(observer.getWarnings()).isEmpty();
+        assertThat(observer.getWarnings()).containsExactly("Some TLS details were unavailable during this connection check.");
     }
 
     @Test

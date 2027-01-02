@@ -17,7 +17,7 @@ public class PropertyDiagnosticText {
 
     private static final String[] SENSITIVE_PROPERTY_MARKERS = {
             "password", "passwd", "passphrase", "pwd", "secret", "token", "bearer", "credential", "authorization",
-            "privatekey", "accesskey", "apikey", "keystore", "certificate", "cert"
+            "publickeypins", "privatekey", "accesskey", "apikey", "keystore", "certificate", "cert"
     };
 
     public static boolean isSensitiveName(final String propertyName) {

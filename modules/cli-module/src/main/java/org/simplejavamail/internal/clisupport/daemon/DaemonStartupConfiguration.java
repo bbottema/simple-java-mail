@@ -6,6 +6,7 @@ import org.simplejavamail.config.ConfigLoader.Property;
 import org.simplejavamail.internal.config.ConfigurationLocks;
 import org.simplejavamail.internal.config.ConfigurationPropertyNames;
 import org.simplejavamail.internal.config.ConfigurationSnapshot;
+import org.simplejavamail.internal.config.ServerPublicKeyPins;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -22,6 +23,8 @@ final class DaemonStartupConfiguration {
 	private DaemonStartupConfiguration() { }
 
 	static void copySystemProperties(final Map<String, String> environment, final Properties properties) {
+		// Once the daemon starts the client sees only its readiness. Explain invalid names here.
+		ConfigurationPropertyNames.checkNamedPinVariables(environment.keySet(), "environment variables");
 		final Map<String, Object> declarations = captureDeclarations(properties);
 		final boolean hasTypedValues = declarations.values().stream().anyMatch(value -> !(value instanceof String));
 		final Map<String, Object> resolved = hasTypedValues ? resolveTypedValues(environment, declarations) : Map.of();
@@ -31,7 +34,7 @@ final class DaemonStartupConfiguration {
 				transferred.put(environmentName(name), text);
 			} else if (resolved.containsKey(name)) {
 				// A lower-source lock can suppress an ordinary declaration. Do not revive it merely to cross the process boundary.
-				transferred.put(environmentName(name), encodeResolvedValue(resolved.get(name)));
+				transferred.put(environmentName(name), encodeResolvedValue(name, resolved.get(name)));
 			}
 		});
 		environment.putAll(transferred);
@@ -43,9 +46,15 @@ final class DaemonStartupConfiguration {
 		properties.forEach((key, value) -> {
 			if (key instanceof String name) declarations.put(name, value);
 		});
+		ConfigurationPropertyNames.checkNamedPinVariables(declarations.keySet(), "system properties");
 		declarations.entrySet().removeIf(entry -> !ConfigurationPropertyNames.isRecognizedKey(entry.getKey())
-				|| entry.getValue() == null || entry.getValue() instanceof String text && text.trim().isEmpty());
+				|| isOmittedValue(entry.getKey(), entry.getValue()));
 		return declarations;
+	}
+
+	private static boolean isOmittedValue(final String name, final Object value) {
+		// Transfer even an empty pin declaration. The child must resolve its precedence against locks before rejecting it.
+		return value == null || value instanceof String text && text.trim().isEmpty() && !ConfigurationPropertyNames.isPinDeclaration(name);
 	}
 
 	private static Map<String, Object> resolveTypedValues(final Map<String, String> environment,
@@ -84,7 +93,10 @@ final class DaemonStartupConfiguration {
 				? name : name.replace('.', '_').toUpperCase(Locale.ROOT);
 	}
 
-	private static String encodeResolvedValue(final Object value) {
+	private static String encodeResolvedValue(final String name, final Object value) {
+		if (ConfigurationPropertyNames.isPinDeclaration(name)) {
+			return String.join(";", ServerPublicKeyPins.parse(value));
+		}
 		if (value instanceof Enum<?> choice) return choice.name();
 		if (value instanceof String text) return text;
 		if (value instanceof Boolean || value instanceof Integer || value instanceof Long || value instanceof Double

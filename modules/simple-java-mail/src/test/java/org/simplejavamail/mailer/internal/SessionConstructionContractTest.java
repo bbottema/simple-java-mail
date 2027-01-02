@@ -9,6 +9,8 @@ import jakarta.mail.event.ConnectionAdapter;
 import jakarta.mail.event.ConnectionEvent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.config.ConnectionConflictPolicy;
@@ -17,6 +19,7 @@ import org.simplejavamail.api.mailer.config.TransportStrategy;
 import org.simplejavamail.config.ConfigLoader;
 import testutil.ConfigLoaderTestHelper;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -28,9 +31,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.spy;
-import static testutil.EmailHelper.createDummyOperationalConfig;
+import static org.simplejavamail.mailer.internal.OperationalConfigFixture.createDummyOperationalConfig;
 
 @Timeout(30)
 class SessionConstructionContractTest {
@@ -123,6 +128,28 @@ class SessionConstructionContractTest {
             } finally {
                 executor.shutdownNow();
             }
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,checked", "true,checked", "false,runtime", "true,runtime", "false,error", "true,error",
+            "false,adjacent", "true,adjacent", "false,limit", "true,limit"})
+    void injectedConfigurationFailureReleasesOnlyTheOwnedExecutor(boolean borrowed, String stage) {
+        var settings = operational(new Properties(), borrowed);
+        var executor = settings.getExecutorService();
+        Throwable failure = "error".equals(stage) ? new AssertionError("configuration")
+                : "runtime".equals(stage) ? new IllegalStateException("configuration") : new IOException("configuration");
+        var failing = doAnswer(call -> { throw failure; }).when(settings);
+        if ("adjacent".equals(stage)) { failing.getOAuth2AccessTokenProvider(); }
+        else if ("limit".equals(stage)) { failing.getMessageRateLimit(); }
+        else { failing.getServerPublicKeyPins(); }
+        try {
+            var actual = catchThrowable(() -> internal(settings));
+            assertThat(executor.isShutdown()).as(stage).isEqualTo(!borrowed);
+            if (failure instanceof IOException) { assertThat(actual).hasCause(failure); }
+            else { assertThat(actual).isSameAs(failure); }
+        } finally {
+            executor.shutdownNow();
         }
     }
 

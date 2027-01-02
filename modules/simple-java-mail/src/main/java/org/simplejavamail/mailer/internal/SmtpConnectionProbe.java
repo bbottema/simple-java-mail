@@ -18,6 +18,7 @@ import org.simplejavamail.api.mailer.SmtpRecipientProbeReport.RecipientResult;
 import org.simplejavamail.api.mailer.config.OperationalConfig;
 import org.simplejavamail.api.mailer.spi.SmtpConnectionProbeAdapter;
 import org.simplejavamail.internal.util.MailProviderDiscovery;
+import org.simplejavamail.internal.util.ProbeSessionSetup;
 import org.simplejavamail.internal.util.SmtpProbeReports;
 import org.simplejavamail.mailer.internal.SmtpProbeRequest.Interruption;
 
@@ -45,17 +46,17 @@ final class SmtpConnectionProbe {
     static SmtpConnectionReport probe(@NotNull final Session source, @NotNull final OperationalConfig config,
             final boolean authenticate, final Interruption interruption) {
         return withProvider(source, config, authenticate, false, interruption, (adapter, provider, started) -> {
-            final Session session = createIsolatedSession(source, provider, authenticate, false, interruption);
+            final var connector = prepareConnector(source, provider, config, authenticate, false, interruption);
             final SmtpConnectionReport report;
             try {
-                report = adapter.probe(session, authenticate, new ProbeConnector(session, authenticate, interruption));
+                report = adapter.probe(connector.session, authenticate, connector);
             } finally {
                 interruption.observe();
             }
             if (report.isInterrupted()) {
                 interruption.record();
             }
-            return finishConnection(report, authenticate, started);
+            return connector.finishConnection(report, started);
         }, Function.identity());
     }
 
@@ -64,17 +65,19 @@ final class SmtpConnectionProbe {
         // Draft validation and sender lookup may already have stopped the recipient check.
         final boolean stoppedBeforeSetup = interruption.wasObserved();
         return withProvider(source, config, authenticate, true, interruption, (adapter, provider, started) -> {
-            final Session session = createIsolatedSession(source, provider, authenticate, true, interruption);
-            final var connector = new ProbeConnector(session, authenticate, interruption);
+            final var connector = prepareConnector(source, provider, config, authenticate, true, interruption);
             try {
-                final var report = adapter.probeRecipients(session, authenticate, connector, envelope, from,
+                final var report = adapter.probeRecipients(connector.session, authenticate, connector, envelope, from,
                         config.isLegacySmtpContentSupportEnabled());
                 interruption.observe();
                 if (report.isInterrupted()) {
                     interruption.record();
                 }
-                final var connection = connector.setupReport(finishConnection(report.getConnectionReport(), authenticate, started));
-                return verifyRecipients(report, connection, envelope);
+                final var connection = connector.finishConnection(report.getConnectionReport(), started);
+                return verifyRecipients(report, connector.setupReport(connection), envelope);
+            } catch (ProbeSessionSetup.Failure beforeConnect) {
+                // withProvider can still establish that every recipient is unattempted.
+                throw beforeConnect;
             } catch (RuntimeException | ServiceConfigurationError missingReport) {
                 interruption.observe();
                 // Once the adapter takes over, only its report can establish which commands reached the relay.
@@ -115,16 +118,6 @@ final class SmtpConnectionProbe {
             stopped.failureDescription(problem + " The check was also interrupted.");
         }
         return stopped.build();
-    }
-
-    private static SmtpConnectionReport finishConnection(final SmtpConnectionReport report, final boolean authenticate, final Instant started) {
-        final var checked = report.toBuilder().startedAt(started).completedAt(Instant.now()).authenticationRequested(authenticate);
-        if (report.getFailurePhase() == null && report.isSupported() && report.isConnected()
-                && authenticate && !report.isAuthenticated()) {
-            checked.failurePhase(SmtpConnectionPhase.AUTHENTICATION)
-                    .failureDescription("The provider did not confirm the requested login. Check the credentials and the probe adapter.");
-        }
-        return checked.build();
     }
 
     /** A provider can return a shorter list even when every reply it did report was positive. */
@@ -206,10 +199,20 @@ final class SmtpConnectionProbe {
         try {
             final Provider provider = source.getProvider(protocol);
             interruption.observe();
+            // A class selector can resolve a provider registered for a different protocol and endpoint.
+            if (interruption.read(provider::getType) != Provider.Type.TRANSPORT
+                    || !protocol.equals(interruption.read(provider::getProtocol))) {
+                return incomplete.apply(unavailable(initial, "The Session needs a transport provider registered for the protocol "
+                        + "named by mail.transport.protocol. Check the provider class selected for that protocol."));
+            }
             final SmtpConnectionProbeAdapter adapter = selectAdapter(provider, interruption);
             if (adapter == null) {
                 return incomplete.apply(unavailable(initial, "No SMTP connection-probe adapter supports provider '" + provider.getClassName()
                         + "'. Keep using testConnection() or supply an adapter for that provider."));
+            }
+            if (!config.getServerPublicKeyPins().isEmpty() && !interruption.read(adapter::supportsServerPublicKeyPinning)) {
+                return incomplete.apply(unavailable(initial, "This probe adapter cannot check server public key pins. "
+                        + "Use a probe adapter with pinning support before checking this relay."));
             }
             if (inspectRecipients && !interruption.read(adapter::supportsRecipientProbe)) {
                 return incomplete.apply(unavailable(initial, "The selected provider can check a connection but cannot inspect SMTP recipients. "
@@ -258,17 +261,31 @@ final class SmtpConnectionProbe {
     }
 
     /** A recipient check can be interrupted after the connection already completed or failed. */
-    private static final class ProbeConnector implements SmtpConnectionProbeAdapter.Connector {
+    private static final class ProbeConnector implements SmtpConnectionProbeAdapter.Connector, ProbeSessionSetup {
+        private final ProbeSessionSettings expected;
         private final Session session;
         private final boolean authenticate;
         private final Interruption interruption;
+        private boolean decorated;
         private boolean setupFinished;
         private boolean interruptedDuringSetup;
 
-        private ProbeConnector(final Session session, final boolean authenticate, final Interruption interruption) {
+        private ProbeConnector(final Session session, final boolean authenticate, final Interruption interruption,
+                final ProbeSessionSettings expected) {
+            this.expected = expected;
             this.session = session;
             this.authenticate = authenticate;
             this.interruption = interruption;
+        }
+
+        @Override public void replacing(String property, @Nullable Object original, Object replacement) {
+            expected.replacing(property, original, replacement);
+            decorated = true;
+        }
+
+        @Override public void verifySetup() {
+            expected.verify(session);
+            checkInterrupted(interruption);
         }
 
         @Override
@@ -291,6 +308,20 @@ final class SmtpConnectionProbe {
                 // The provider may be interrupted while constructing the transport, before connect().
                 interruptedDuringSetup = true;
             }
+        }
+
+        private SmtpConnectionReport finishConnection(final SmtpConnectionReport report, final Instant started) {
+            final var checked = report.toBuilder().startedAt(started).completedAt(Instant.now()).authenticationRequested(authenticate);
+            if (decorated && !setupFinished) {
+                // A managed adapter can read the endpoint from a rejected copy. Other adapters own their reports.
+                expected.reportEndpoint(checked);
+            }
+            if (report.getFailurePhase() == null && report.isSupported() && report.isConnected()
+                    && authenticate && !report.isAuthenticated()) {
+                checked.failurePhase(SmtpConnectionPhase.AUTHENTICATION)
+                        .failureDescription("The provider did not confirm the requested login. Check the credentials and the probe adapter.");
+            }
+            return checked.build();
         }
 
         private SmtpConnectionReport setupReport(final SmtpConnectionReport report) {
@@ -362,16 +393,21 @@ final class SmtpConnectionProbe {
         return initial.supported(false).completedAt(Instant.now()).failurePhase(SmtpConnectionPhase.SETUP).failureDescription(reason).build();
     }
 
-    private static Session createIsolatedSession(final Session source, final Provider provider, final boolean authenticate,
-            final boolean inspectRecipients, final Interruption interruption) throws MessagingException {
-        final Properties properties = interruption.read(() -> (Properties) source.getProperties().clone());
+    private static ProbeConnector prepareConnector(final Session source, final Provider provider, final OperationalConfig config,
+            final boolean authenticate, final boolean inspectRecipients, final Interruption interruption) throws MessagingException {
+        final var expected = new ProbeSessionSettings(source, provider, !config.getServerPublicKeyPins().isEmpty(), interruption);
+        checkInterrupted(interruption);
+        final Properties original = source.getProperties();
+        final Properties properties = interruption.read(() -> (Properties) original.clone());
+        if (properties == original) { throw new IllegalArgumentException("The probe needs an independent settings copy."); }
         checkInterrupted(interruption);
         // A clone retains the caller's Properties subclass. Each write can run application code.
         final BiConsumer<String, String> configure = (key, value) -> {
             properties.setProperty(key, value);
             checkInterrupted(interruption);
         };
-        final String protocol = provider.getProtocol();
+        final String protocol = interruption.read(provider::getProtocol);
+        checkInterrupted(interruption);
         configure.accept("mail.transport.protocol", protocol);
         configure.accept("mail." + protocol + ".auth", Boolean.toString(authenticate));
         // Only a connection-only check can ignore the configured address encoding.
@@ -388,7 +424,9 @@ final class SmtpConnectionProbe {
         checkInterrupted(interruption);
         session.setProvider(provider);
         checkInterrupted(interruption);
-        return session;
+        final var connector = new ProbeConnector(session, authenticate, interruption, expected);
+        connector.verifySetup();
+        return connector;
     }
 
     /** Forward authentication lazily, including an existing Session cache, without copying that cache into the no-auth path. */

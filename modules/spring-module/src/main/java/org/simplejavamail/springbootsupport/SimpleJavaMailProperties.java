@@ -164,8 +164,17 @@ public class SimpleJavaMailProperties {
         private Boolean legacycontentsupport;
         private String localaddress;
         private String localport;
+        private Tls tls;
         private Ratelimit ratelimit;
         private Retry retry;
+
+        /** @deprecated Metadata only; see {@link SimpleJavaMailProperties}. */
+        @Getter
+        @Setter
+        public static class Tls {
+            /** Require one of these relay keys in addition to normal TLS verification. Separate sha256/ fingerprints with semicolons. */
+            private String publickeypins;
+        }
 
         /** @deprecated Metadata only; see {@link SimpleJavaMailProperties}. */
         @Getter

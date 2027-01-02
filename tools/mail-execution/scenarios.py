@@ -163,9 +163,43 @@ DEFERRED = worker("deferred", 0, {**COMPLETION, "handoff": ("handoff", ACCEPTED)
                                  "notify": ("observer", [("UNCHANGED vars", "WorkerStatus")])})
 
 
+PIN_ROUTE = Profile(
+    Specification("PinRoute", ("PinRoute",), "Init", "vars", "[Next]_vars",
+                  "Preflight OriginalEvidence Returned KeyPermission Available Answered DecisionMatches PolicySelection ReceivedVerdict", "KeepVerdict"),
+    "correct", {"relays": 2}, {"Fault": "none"}, "pin-route", "PinRouteTest", ("sender", "A", "B"),
+    {"incompatible": ("build", [("Build(TRUE, FALSE)", "phase")]),
+     "strict": ("build", [("Build(FALSE, FALSE)", "phase")]),
+     "permitted": ("build", [("Build(FALSE, TRUE)", "phase")]),
+     "key": ("", [('Observe("key")', None)]),
+     "outage": ("", [('Observe("outage")', None)]),
+     "unknown": ("", [('Observe("unknown")', None)]),
+     "dispose": ("disposal", [("Dispose", "DisposalState")]),
+     "route": ("visit", [("Decide", "visit")])})
+
+CORE_DEMAND = Profile(
+    Specification("CoreDemand", ("CoreDemand",), "CoreStart", "vars", "[Next]_vars",
+                  "ReservationReturned CallbackReturned",
+                  "OnlyNeeded AskWhenNeeded AskBeforeCommit RoomRemains FirstPermission FinalPermission ReserveWhenNeeded PublishWhenAllowed PreserveClaim ForegroundPublication FinalEntry"),
+    "correct", {"core": 1}, {"Fault": "none"}, "core-demand", "CoreDemandTest", ("worker", "owner"),
+    {"first": ("callback", [("Check", "CapacityState")]),
+     "last": ("callback", [("Check", None), ("Answer(TRUE)", None), ("Reserve", None), ("Recheck", "CapacityState")]),
+     "close": ("session", [("Close", "ReleaseState")]),
+     "return": ("", [("Answer(FALSE)", None), ("(Reserve \\/ Commit)", None)]),
+     "reuse": ("session", [("Drain", "ReleaseState")])})
+
+
 def reference_cases():
     retirement = "RetirementReturnsGrants"
     return [
+        Case("pin-route-incompatible", "PinRoute-Progress", "Preflight", PIN_ROUTE, "implicit fallback", "incompatible"),
+        Case("pin-route-strict", "PinRoute-Progress", "KeyPermission", PIN_ROUTE, "key strict", "strict key dispose route"),
+        Case("pin-route-permitted", "PinRoute-Progress", "Available", PIN_ROUTE, "key permitted", "permitted key dispose route"),
+        Case("pin-route-outage", "PinRoute-Progress", "Available", PIN_ROUTE, "outage strict", "strict outage dispose route"),
+        Case("pin-route-outage-permitted", "PinRoute-Progress", "Answered", PIN_ROUTE, "outage permitted", "permitted outage dispose route"),
+        Case("pin-route-unknown", "PinRoute-Progress", "ReceivedVerdict", PIN_ROUTE, "unknown strict", "strict unknown dispose route"),
+        Case("pin-route-unknown-permitted", "PinRoute-Progress", "KeepVerdict", PIN_ROUTE, "unknown permitted", "permitted unknown dispose route"),
+        Case("core-demand-close", "CoreDemand-Progress", "CallbackReturned", CORE_DEMAND, "initial shutdown", "first close return reuse"),
+        Case("core-demand-final", "CoreDemand-Progress", "CallbackReturned", CORE_DEMAND, "reserved shutdown", "last close return reuse"),
         Case("listener-transfer", "Admission-Reach", retirement, LISTENER, "transfer retirement",
              "enter close submit return reply"),
         Case("listener-return-race", "Admission-Safety", retirement, LISTENER, "unused retirement",

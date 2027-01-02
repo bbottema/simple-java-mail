@@ -8,6 +8,7 @@ import static org.simplejavamail.internal.config.ConfigurationSnapshot.locksOf;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.config.ConfigDiagnostics;
 import org.simplejavamail.config.ConfigDiagnosticGroup;
@@ -17,15 +18,22 @@ import org.simplejavamail.config.SimpleJavaMailConfig;
 import org.simplejavamail.api.mailer.config.AsyncQueueOverflowPolicy;
 import org.simplejavamail.api.mailer.config.ConnectionPoolClusterConfig;
 import org.simplejavamail.api.mailer.config.ConnectionConflictPolicy;
+import org.springframework.boot.SpringApplication;
 import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
+import org.springframework.boot.env.SpringApplicationJsonEnvironmentPostProcessor;
+import org.springframework.boot.env.SystemEnvironmentPropertySourceEnvironmentPostProcessor;
+import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.env.SimpleCommandLinePropertySource;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
+import org.springframework.core.io.ByteArrayResource;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.simplejavamail.config.ConfigLoader.Property.DEFAULT_CONNECTIONPOOL_CLUSTER_CONFIGS;
@@ -34,6 +42,182 @@ import static org.simplejavamail.config.ConfigLoader.Property.SMIME_SIGNING_KEY_
 import static org.simplejavamail.config.ConfigLoader.Property.SMTP_HOST;
 
 class SpringEnvironmentConfigSourceTest {
+
+	private static final String FIRST_PIN = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+	private static final String SECOND_PIN = "sha256/PbY9nxBE0ZWy589mZrWaQyVVpWCiu5hDuCPXSiKZIgk=";
+
+	@ParameterizedTest
+	@CsvSource({"'', east-west, east_west", "locked., east-west, east_west", "'', east, East", "locked., east, East",
+			"'', eastwest, east-west", "locked., east-west, eastwest"})
+	void bootRejectsDottedPinsTakenFromAnotherMailerInAHigherProfile(final String scope, final String lower, final String higher) {
+		final String prefix = "simplejavamail." + scope + "mailers.";
+		final String base = prefix + lower + ".smtp.tls.publickeypins";
+		final String profile = prefix + higher + ".smtp.tls.publickeypins";
+		final String pin = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+		final var environment = new StandardEnvironment();
+		environment.getPropertySources().addFirst(source("base settings", base, pin));
+		environment.getPropertySources().addFirst(new MapPropertySource("deployment profile", Map.of(profile, "${relay.pins}", "relay.pins", pin)));
+		ConfigurationPropertySources.attach(environment);
+
+		assertThatThrownBy(() -> loadConfig(environment)).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContainingAll(base, "base settings", profile, "deployment profile", "distinct Mailer names")
+				.hasMessageNotContaining(pin).hasMessageNotContaining("relay.pins");
+	}
+
+	@Test
+	void separatePlaceholdersCannotDisambiguateTwoNamesInBootProfileFiles() throws Exception {
+		final String base = "simplejavamail.mailers.east-west.smtp.tls.publickeypins";
+		final String profile = "simplejavamail.mailers.east_west.smtp.tls.publickeypins";
+		final String yaml = "simplejavamail:\n  mailers:\n    east_west:\n      smtp:\n        tls:\n          publickeypins: ${profile.pins}\n";
+		final var environment = new StandardEnvironment();
+		environment.getPropertySources().addFirst(new MapPropertySource("application.properties",
+				Map.of(base, "${base.pins}", "base.pins", "first-list", "profile.pins", "second-list")));
+		final var sources = new YamlPropertySourceLoader().load("application-prod.yml", new ByteArrayResource(yaml.getBytes(UTF_8)));
+		environment.getPropertySources().addFirst(sources.get(0));
+		ConfigurationPropertySources.attach(environment);
+
+		assertThat(environment.getProperty(base)).isEqualTo("second-list");
+		assertThatThrownBy(() -> new SpringEnvironmentConfigSource(environment).getProperties())
+				.hasMessageContainingAll(base, "application.properties", profile, "application-prod.yml", "distinct Mailer names")
+				.hasMessageNotContaining("first-list").hasMessageNotContaining("second-list")
+				.hasMessageNotContaining("profile.pins").hasMessageNotContaining("base.pins");
+	}
+
+	@ParameterizedTest
+	@CsvSource({"'', SYSTEM_PROPERTY, east_west", "locked., SYSTEM_PROPERTY, east_west",
+			"'', SYSTEM_PROPERTY, EastWest", "locked., SYSTEM_PROPERTY, EastWest",
+			"'', COMMAND_LINE, east_west", "locked., COMMAND_LINE, east_west",
+			"'', COMMAND_LINE, EastWest", "locked., COMMAND_LINE, EastWest",
+			"'', ENVIRONMENT, EastWest", "locked., ENVIRONMENT, east_west"})
+	void bootRejectsJsonPinsThatAlsoSupplyAnotherMailer(final String scope, final JsonInput input, final String other) {
+		final String prefix = "simplejavamail." + scope + "mailers.";
+		final String base = prefix + "east-west.smtp.tls.publickeypins";
+		final String override = prefix + other + ".smtp.tls.publickeypins";
+		final var environment = bootJson(input, "{\"" + override + "\":\"" + SECOND_PIN + "\"}");
+		environment.getPropertySources().addLast(source("application.properties", base, FIRST_PIN));
+
+		assertThat(environment.getProperty(base)).isEqualTo(SECOND_PIN);
+		assertThatThrownBy(() -> loadConfig(environment)).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContainingAll(base, "application.properties", override, "spring.application.json", "distinct Mailer names")
+				.hasMessageNotContaining(FIRST_PIN).hasMessageNotContaining(SECOND_PIN);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"'', ENVIRONMENT, east-west, west", "locked., ENVIRONMENT, east-west, west",
+			"'', ENVIRONMENT, east-west, east_west", "locked., ENVIRONMENT, east-west, east_west",
+			"'', SYSTEM_PROPERTY, east-west, EastWest", "locked., COMMAND_LINE, east-west, east_west",
+			"'', COMMAND_LINE, EastWest, east_west", "locked., ENVIRONMENT, EastWest, east_west"})
+	void bootKeepsIndependentlyResolvedPinsInOneJsonDocument(final String scope, final JsonInput input,
+			final String firstMailer, final String secondMailer) {
+		final String prefix = "simplejavamail." + scope + "mailers.";
+		final String first = prefix + firstMailer + ".smtp.tls.publickeypins";
+		final String second = prefix + secondMailer + ".smtp.tls.publickeypins";
+		final var environment = bootJson(input, "{\"" + second + "\":\"" + SECOND_PIN + "\",\"" + first + "\":\"" + FIRST_PIN + "\"}");
+		environment.getPropertySources().addLast(source("application.properties", first, "overridden"));
+
+		final var mailers = loadConfig(environment).get(ConfigKeys.NAMED_MAILERS);
+		assertThat(mailers.get(firstMailer).get(ConfigKeys.SMTP_TLS_PUBLIC_KEY_PINS)).containsOnly(FIRST_PIN);
+		assertThat(mailers.get(secondMailer).get(ConfigKeys.SMTP_TLS_PUBLIC_KEY_PINS)).containsOnly(SECOND_PIN);
+		final var adapter = new SpringEnvironmentConfigSource(environment);
+		assertThat(adapter.getPropertySourceName(first)).isEqualTo("spring.application.json");
+		assertThat(adapter.getPropertySourceName(second)).isEqualTo("spring.application.json");
+	}
+
+	@ParameterizedTest
+	@CsvSource({"'', false", "locked., false", "'', true", "locked., true"})
+	void bootAllowsTwoMailersToShareAYamlAnchor(final String scope, final boolean merge) throws Exception {
+		final String prefix = "simplejavamail." + scope + "mailers.";
+		final String yaml = merge
+				? prefix + "east: &relay\n  smtp.tls.publickeypins: " + FIRST_PIN + "\n" + prefix + "west:\n  <<: *relay\n"
+				: prefix + "east.smtp.tls.publickeypins: &pins " + FIRST_PIN + "\n" + prefix + "west.smtp.tls.publickeypins: *pins\n";
+		final var environment = new StandardEnvironment();
+		final var sources = new YamlPropertySourceLoader().load("application.yml", new ByteArrayResource(yaml.getBytes(UTF_8)));
+		environment.getPropertySources().addFirst(sources.get(0));
+		ConfigurationPropertySources.attach(environment);
+
+		final var mailers = loadConfig(environment).get(ConfigKeys.NAMED_MAILERS);
+		assertThat(mailers.get("east").get(ConfigKeys.SMTP_TLS_PUBLIC_KEY_PINS)).containsOnly(FIRST_PIN);
+		assertThat(mailers.get("west").get(ConfigKeys.SMTP_TLS_PUBLIC_KEY_PINS)).containsOnly(FIRST_PIN);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"false, eastwest", "true, east_west", "true, EastWest", "true, west"})
+	void separatelyResolvedDottedPinsKeepSpringPrecedenceAndPlaceholders(final boolean boot, final String other) {
+		final String dashed = "simplejavamail.mailers.east-west.smtp.tls.publickeypins";
+		final String second = "simplejavamail.mailers." + other + ".smtp.tls.publickeypins";
+		final var environment = new StandardEnvironment();
+		environment.getPropertySources().addFirst(source("defaults", dashed, " "));
+		environment.getPropertySources().addFirst(new MapPropertySource("routes", Map.of(
+				dashed, "${first.pins}", "first.pins", "first", second, "second")));
+		if (boot) {
+			ConfigurationPropertySources.attach(environment);
+		}
+
+		final var captured = new SpringEnvironmentConfigSource(environment);
+		final var properties = captured.getProperties();
+		assertThat(properties.get(dashed)).isEqualTo("first");
+		assertThat(properties.get(second)).isEqualTo("second");
+		assertThat(captured.getPropertySourceName(dashed)).isEqualTo("routes");
+		assertThat(captured.getPropertySourceName(second)).isEqualTo("routes");
+	}
+
+	@Test
+	void aSingleDottedPinOnlyAppliesToItsDeclaredMailerEvenWhenBootRecognizesBothSpellings() {
+		final String key = "simplejavamail.mailers.east-west.smtp.tls.publickeypins";
+		final String other = "simplejavamail.mailers.eastwest.smtp.tls.publickeypins";
+		final var environment = new StandardEnvironment();
+		environment.getPropertySources().addFirst(new MapPropertySource("routes", Map.of(
+				key, "first", "simplejavamail.mailers.eastwest.smtp.host", "localhost")));
+		ConfigurationPropertySources.attach(environment);
+
+		assertThat(environment.getProperty(other)).isEqualTo("first");
+		final var properties = new SpringEnvironmentConfigSource(environment).getProperties();
+		assertThat(properties.get(key)).isEqualTo("first");
+		assertThat(properties).doesNotContainKey(other);
+	}
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "locked."})
+    void exactNamedPinWinnersKeepTheirSourceEvenWithBoot(String scope) {
+        String root = "simplejavamail." + scope + "mailers.";
+        for (String name : java.util.List.of("east_west", "EastWest")) {
+            String key = root + name + ".smtp.tls.publickeypins";
+            String other = root + "east-west.smtp.tls.publickeypins";
+            var environment = new StandardEnvironment();
+            environment.getPropertySources().addFirst(source("owner", key, " "));
+            environment.getPropertySources().addFirst(source("other", other, "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="));
+            ConfigurationPropertySources.attach(environment);
+            var captured = new SpringEnvironmentConfigSource(environment);
+            assertThat(environment.getProperty(key)).isBlank();
+            assertThat(captured.getProperties().get(key)).isEqualTo(" ");
+            assertThat(captured.getPropertySourceName(key)).isEqualTo("owner");
+            assertThat(captured.getPropertySourceName(other)).isEqualTo("other");
+            assertThatThrownBy(() -> loadConfig(environment)).hasMessageContaining("owner").hasMessageContaining(key);
+        }
+    }
+
+    @Test
+    void ambiguousEnvironmentSpellingCannotChooseBetweenTwoDottedDefinitions() {
+        var environment = new StandardEnvironment();
+        String key = "SIMPLEJAVAMAIL_MAILERS_EAST_WEST_SMTP_TLS_PUBLICKEYPINS";
+        environment.getPropertySources().addFirst(new MapPropertySource("definitions", Map.of(
+                "simplejavamail.mailers.east_west.smtp.tls.publickeypins", "overridden",
+                "simplejavamail.mailers.east-west.smtp.tls.publickeypins", "overridden")));
+        environment.getPropertySources().addFirst(new SystemEnvironmentPropertySource("deployment", Map.of(key, "private-list")));
+        assertThatThrownBy(() -> loadConfig(environment)).hasMessageContaining("deployment")
+                .hasMessageContaining(key).hasMessageNotContaining("private-list");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"EAST", "EAST_WEST"})
+    void bootCannotDiscoverANamedPinByGuessingTheMailerName(String name) {
+        String key = "SIMPLEJAVAMAIL_MAILERS_" + name + "_SMTP_TLS_PUBLICKEYPINS";
+        var environment = new StandardEnvironment();
+        environment.getPropertySources().addFirst(new SystemEnvironmentPropertySource("deployment", Map.of(key, "private-list")));
+        ConfigurationPropertySources.attach(environment);
+        assertThatThrownBy(() -> loadConfig(environment)).hasMessageContaining("deployment")
+                .hasMessageContaining(key).hasMessageNotContaining("private-list");
+    }
 
 	@Test
 	void smimeCacheCapacityKeepsSpringSourceAuthorityAndVisibleMetadata() {
@@ -445,6 +629,26 @@ class SpringEnvironmentConfigSourceTest {
 		final Map<String, Object> properties = new LinkedHashMap<>();
 		properties.put(propertyName, value);
 		return new MapPropertySource(sourceName, properties);
+	}
+
+	private enum JsonInput { SYSTEM_PROPERTY, COMMAND_LINE, ENVIRONMENT }
+
+	private static StandardEnvironment bootJson(final JsonInput input, final String json) {
+		final var environment = new StandardEnvironment();
+		final var sources = environment.getPropertySources();
+		sources.replace("systemProperties", new MapPropertySource("systemProperties",
+				input == JsonInput.SYSTEM_PROPERTY ? Map.of("spring.application.json", json) : Map.of()));
+		sources.replace("systemEnvironment", new SystemEnvironmentPropertySource("systemEnvironment",
+				input == JsonInput.ENVIRONMENT ? Map.of("SPRING_APPLICATION_JSON", json) : Map.of()));
+		if (input == JsonInput.COMMAND_LINE) {
+			sources.addFirst(new SimpleCommandLinePropertySource("--spring.application.json=" + json));
+		}
+		final var application = new SpringApplication(SpringEnvironmentConfigSourceTest.class);
+		ConfigurationPropertySources.attach(environment);
+		new SystemEnvironmentPropertySourceEnvironmentPostProcessor().postProcessEnvironment(environment, application);
+		new SpringApplicationJsonEnvironmentPostProcessor().postProcessEnvironment(environment, application);
+		ConfigurationPropertySources.attach(environment);
+		return environment;
 	}
 
 	private static String extra(final String propertyName) {

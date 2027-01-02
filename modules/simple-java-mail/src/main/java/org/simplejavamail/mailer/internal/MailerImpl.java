@@ -71,6 +71,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 import static java.lang.String.format;
@@ -158,6 +159,7 @@ public class MailerImpl implements Mailer {
 		final ConstructionAttempt attempt = ConstructionAttempt.reserve(plan);
 		try {
 			final MailerImpl mailer = constructNode(plan, attempt);
+			attempt.activatePools();
 			if (mailer.failoverMailer() != null) {
 				for (MailerImpl participant = mailer; participant != null; participant = participant.failoverMailer()) {
 					participant.definition().recovery.enableCoordinatedFailover();
@@ -165,9 +167,8 @@ public class MailerImpl implements Mailer {
 			}
 			attempt.commit();
 			return mailer;
-		} catch (RuntimeException | Error failure) {
-			attempt.rollback(failure);
-			throw failure;
+		} catch (Throwable failure) {
+			throw attempt.abort(failure);
 		}
 	}
 
@@ -188,8 +189,8 @@ public class MailerImpl implements Mailer {
 		allowance.notifier = bindObserverNotifier(inputs, settings);
 		return new MailerImpl(plan.getConnection().serverConfig(), inputs.isRegularMailer() ? resolved.getSessionSettings().getTransportStrategy() : null,
 				resolved.getGovernance(), verifyNonnull(resolved.getSessionSettings().getProxyConfig()), plan.getConnection().targetSession(), operational,
-				allowance.notifier, inputs.isOpportunisticTLS(), allowance, inputs.getDefinition(), child, plan.getNamedChild() != null,
-				resolved.getSessionSettings(), plan.getConnection(), inputs.getSmimeRuntime());
+				null, inputs.isOpportunisticTLS(), allowance, inputs.getDefinition(), child, plan.getNamedChild() != null,
+				plan.getConnection(), inputs.getSmimeRuntime());
 	}
 
 	/** Captures observer registrations and binds the already-resolved telemetry permission; no progress dispatcher is started here. */
@@ -221,21 +222,16 @@ public class MailerImpl implements Mailer {
 			@NotNull ProxyConfig proxyConfig, @Nullable Session session, @NotNull OperationalConfig operationalConfig,
 			@Nullable final MailSendResultObserver mailSendResultObserver, final boolean opportunisticTLS) {
 		this(serverConfig, transportStrategy, emailGovernance, proxyConfig, session, operationalConfig,
-				new MailSendObserverNotifier(mailSendResultObserver, operationalConfig.isTransportModeLoggingOnly()), opportunisticTLS,
-				ConstructionAllowance.standalone(operationalConfig), new FactoryMailerRuntime.Definition(null, ConfigLoader.builder().load()), null, false,
-				MailerSessionSettings.fromOperationalConfig(operationalConfig, transportStrategy), null,
-                new FactorySmimeRuntime(emailGovernance instanceof EmailGovernanceImpl
-                        ? ((EmailGovernanceImpl) emailGovernance).configuration() : ConfigLoader.builder().load()));
+				mailSendResultObserver, opportunisticTLS, ConstructionAllowance.standalone(operationalConfig), null,
+				null, false, null, null);
 	}
 
 	private MailerImpl(@Nullable ServerConfig serverConfig, @Nullable TransportStrategy transportStrategy, @NotNull EmailGovernance emailGovernance,
 			@NotNull ProxyConfig proxyConfig, @Nullable Session session, @NotNull OperationalConfig operationalConfig,
-			@NotNull MailSendObserverNotifier observerNotifier, final boolean opportunisticTLS,
-			@NotNull final ConstructionAllowance allowance, final FactoryMailerRuntime.Definition definition,
-			@Nullable final MailerImpl failoverMailer, final boolean ownsFailoverMailer, final MailerSessionSettings sessionSettings,
-			@Nullable final ValidatedConnectionPlan preparedPlan, final FactorySmimeRuntime smimeRuntime) {
-		this.definition = definition;
-        this.smimeRuntime = smimeRuntime;
+			@Nullable final MailSendResultObserver resultObserver, final boolean opportunisticTLS,
+			@NotNull final ConstructionAllowance allowance, @Nullable final FactoryMailerRuntime.Definition definition,
+			@Nullable final MailerImpl failoverMailer, final boolean ownsFailoverMailer,
+			@Nullable final ValidatedConnectionPlan preparedPlan, @Nullable final FactorySmimeRuntime smimeRuntime) {
 		this.failoverMailer = failoverMailer;
 		this.ownsFailoverMailer = ownsFailoverMailer;
 		this.serverConfig = serverConfig;
@@ -246,6 +242,13 @@ public class MailerImpl implements Mailer {
 		try {
 			final SimpleJavaMailConfig factoryConfig = emailGovernance instanceof EmailGovernanceImpl
 					? ((EmailGovernanceImpl) emailGovernance).configuration() : ConfigLoader.builder().load();
+			this.definition = definition != null ? definition : new FactoryMailerRuntime.Definition(null, ConfigLoader.builder().load());
+			this.smimeRuntime = smimeRuntime != null ? smimeRuntime : new FactorySmimeRuntime(factoryConfig);
+			if (preparedPlan == null) {
+				allowance.notifier = new MailSendObserverNotifier(resultObserver, operationalConfig.isTransportModeLoggingOnly());
+			}
+			final MailerSessionSettings sessionSettings = preparedPlan == null
+					? MailerSessionSettings.fromOperationalConfig(operationalConfig, transportStrategy) : preparedPlan.settings();
 			if (!ownsSession) { SessionBasedEmailToMimeMessageConverter.verifySessionCanBeConfigured(session, !locksOf(factoryConfig).isEmpty()); }
 			final Properties baseline = ownsSession
 					? mailSessionProperties(serverConfig, checkNonEmptyArgument(transportStrategy, "transportStrategy"), opportunisticTLS)
@@ -258,29 +261,35 @@ public class MailerImpl implements Mailer {
 			this.operationalConfig = operationalConfig;
 			this.poolModule = usesSmtpConnection() && ModuleLoader.batchModuleAvailable() ? ModuleLoader.loadBatchModule() : null;
 			final TransportStrategy effectiveTransportStrategy = sessionSettings.getTransportStrategy();
+			final PinnedConnection pinning = applicationPlan.suppliedPinning();
 			final LockedSmtpConfiguration lockedSmtpConfiguration = new LockedSmtpConfiguration(factoryConfig, serverConfig, proxyConfig,
-					operationalConfig, effectiveTransportStrategy, sessionSettings.copyEffectiveProperties());
-			this.mailSendObserverNotifier = observerNotifier;
+					operationalConfig, effectiveTransportStrategy, sessionSettings.copyEffectiveProperties(), pinning);
+			this.mailSendObserverNotifier = verifyNonnull(allowance.notifier);
 			this.mailSendOperations = new MailSendOperations(operationalConfig);
 			this.rehearsalSessionContext = new RehearsalSessionContext(session, SESSION_OWNER, mailSendOperations);
 			this.capacityDispatcher = new CapacityDispatcher(this);
-			this.connectionObserver = new DestinationConnectionObserver(definition.recovery, mailSendOperations,
-					describeDestination(definition, serverConfig), supportsBackgroundConnectionSetup());
 			this.sendingLimits = allowance.reservation.limiter();
 			allowance.mailer = this;
 			allowance.ownsSession = ownsSession;
 			claimSessionOwnership();
 			applicationPlan.verifyClaimedBaseline(session);
 			applicationPlan.verifyAuthenticatedSocksProvider(session);
-			allowance.applied = applicationPlan.changes().capture(session, !ownsSession);
+			allowance.applied = applicationPlan.changes().capture(session, !ownsSession, pinning);
 			allowance.applied.apply(operationalConfig.getDebugConfig(),
 					new SessionBasedEmailToMimeMessageConverter(session, operationalConfig, emailGovernance, lockedSmtpConfiguration));
-			finishSendingSessionConfiguration(lockedSmtpConfiguration, ownsSession);
-			allowance.poolRegistrationBegun = true;
-			initCluster(session, operationalConfig, sendingLimits);
-			if (preparedPlan == null) { allowance.attempt.commit(); }
-		} catch (RuntimeException | Error failure) {
-			if (preparedPlan == null) { allowance.attempt.rollback(failure); }
+			finishSendingSessionConfiguration(lockedSmtpConfiguration, ownsSession, sessionSettings);
+			this.connectionObserver = new DestinationConnectionObserver(this.definition.recovery, mailSendOperations,
+					describeDestination(this.definition, serverConfig), backgroundConnectionPermission(lockedSmtpConfiguration.pinning()));
+			if (supportsPoolCapacity()) {
+				allowance.registration = preparePoolRegistration();
+			}
+			if (preparedPlan == null) {
+				allowance.attempt.activatePools();
+				allowance.attempt.commit();
+			}
+		} catch (Throwable failure) {
+			// A recursively prepared node shares the outer constructor's rollback owner.
+			if (preparedPlan == null) { throw allowance.attempt.abort(failure); }
 			throw failure;
 		}
 	}
@@ -293,8 +302,12 @@ public class MailerImpl implements Mailer {
 
 		private static ConstructionAttempt reserve(final ValidatedMailerPlan plan) {
 			final ConstructionAttempt attempt = new ConstructionAttempt();
-			try { attempt.reserveNode(plan); return attempt; }
-			catch (RuntimeException | Error failure) { attempt.rollback(failure); throw failure; }
+			try {
+				attempt.reserveNode(plan);
+				return attempt;
+			} catch (Throwable failure) {
+				throw attempt.abort(failure);
+			}
 		}
 
 		private void reserveNode(final ValidatedMailerPlan plan) {
@@ -306,6 +319,25 @@ public class MailerImpl implements Mailer {
 			allowances.add(allowance);
 			nodes.put(plan, allowance);
 			if (plan.getNamedChild() != null) { reserveNode(plan.getNamedChild()); }
+		}
+
+		/** A registration can start network work immediately. Prepare every Session first, then register children first as before. */
+		private void activatePools() {
+			for (int index = allowances.size() - 1; index >= 0; index--) {
+				final ConstructionAllowance node = allowances.get(index);
+				if (node.registration != null) {
+					// Even a partially published registration needs retirement if activation throws.
+					node.poolRegistrationBegun = true;
+					node.registration.activate();
+				}
+			}
+		}
+
+		/** Application callbacks can escape with an undeclared checked exception even during rollback. */
+		private RuntimeException abort(final Throwable failure) {
+			final Throwable primary = constructionFailure(failure);
+			rollback(primary);
+			return propagate(primary);
 		}
 
 		private void commit() {
@@ -329,9 +361,9 @@ public class MailerImpl implements Mailer {
 							allowance.mailer.releaseSessionOwnership(allowance.ownsSession);
 						}
 					}
-				} catch (RuntimeException | Error cleanup) { suppress(failure, cleanup); }
+				} catch (Throwable cleanup) { suppress(failure, cleanup); }
 				try { if (allowance.resourcesRetired) { allowance.reservation.abort(); } }
-				catch (RuntimeException | Error cleanup) { suppress(failure, cleanup); }
+				catch (Throwable cleanup) { suppress(failure, cleanup); }
 			}
 		}
 	}
@@ -343,6 +375,7 @@ public class MailerImpl implements Mailer {
 		@Nullable private MailSendObserverNotifier notifier;
 		@Nullable private MailerImpl mailer;
 		@Nullable private SessionConfigurationChanges.Applied applied;
+		@Nullable private BatchModule.PreparedRegistration registration;
 		private boolean ownsSession;
 		private boolean poolRegistrationBegun;
 		private boolean resourcesRetired;
@@ -354,22 +387,42 @@ public class MailerImpl implements Mailer {
 
 		private static ConstructionAllowance standalone(final OperationalConfig settings) {
 			final ConstructionAttempt attempt = new ConstructionAttempt();
-			final ConstructionAllowance allowance = new ConstructionAllowance(attempt, new FactorySendingLimits().reserve(null,
-					settings.getRateLimitGroup(), settings.getMessageRateLimit(), settings.getRecipientRateLimit(), settings.isRateLimitBurstsAllowed()));
-			if (!settings.isExecutorServiceIsUserProvided()) { allowance.ownedExecutor = settings.getExecutorService(); }
-			attempt.allowances.add(allowance);
-			return allowance;
+			final ExecutorService owned = settings.isExecutorServiceIsUserProvided() ? null : settings.getExecutorService();
+			try {
+				final var reservation = new FactorySendingLimits().reserve(null, settings.getRateLimitGroup(),
+						settings.getMessageRateLimit(), settings.getRecipientRateLimit(), settings.isRateLimitBurstsAllowed());
+				final ConstructionAllowance allowance = new ConstructionAllowance(attempt, reservation);
+				allowance.ownedExecutor = owned;
+				attempt.allowances.add(allowance);
+				return allowance;
+			} catch (Throwable failure) {
+				// The supplied executor can already belong to this constructor before a reservation exists.
+				final Throwable primary = constructionFailure(failure);
+				try { if (owned != null) { owned.shutdown(); } }
+				catch (Throwable cleanup) { suppress(primary, cleanup); }
+				throw propagate(primary);
+			}
 		}
 
 		private boolean retireResources(final Throwable failure) {
 			if (mailer != null) { return mailer.retireConstructionResources(poolRegistrationBegun, failure); }
 			boolean retired = true;
 			try { if (ownedExecutor != null) { ownedExecutor.shutdown(); } }
-			catch (RuntimeException | Error cleanup) { suppress(failure, cleanup); retired = false; }
+			catch (Throwable cleanup) { suppress(failure, cleanup); retired = false; }
 			try { if (notifier != null) { notifier.closeProgress(); } }
-			catch (RuntimeException | Error cleanup) { suppress(failure, cleanup); retired = false; }
+			catch (Throwable cleanup) { suppress(failure, cleanup); retired = false; }
 			return retired;
 		}
+	}
+
+	private static Throwable constructionFailure(final Throwable failure) {
+		return failure instanceof RuntimeException || failure instanceof Error ? failure
+				: new MailerException(MailFailureKind.CONFIGURATION, "Could not finish setting up the Mailer.", failure);
+	}
+
+	private static RuntimeException propagate(final Throwable failure) {
+		if (failure instanceof Error) { throw (Error) failure; }
+		return (RuntimeException) failure;
 	}
 
 	private static void suppress(final Throwable primary, final Throwable cleanup) {
@@ -439,10 +492,10 @@ public class MailerImpl implements Mailer {
 	private void removeSessionOwner(final Properties properties) {
 		try {
 			properties.remove(SESSION_OWNER);
-		} catch (RuntimeException | Error failure) {
+		} catch (Throwable failure) {
 			// A custom remove can throw after deleting the marker. Unresolved cleanup retains ownership.
 			try { properties.putIfAbsent(SESSION_OWNER, sessionOwner); }
-			catch (RuntimeException | Error cleanup) {
+			catch (Throwable cleanup) {
 				synchronized (FAILED_OWNER_RELEASES) { FAILED_OWNER_RELEASES.add(new WeakReference<>(properties)); }
 				suppress(failure, cleanup);
 			}
@@ -450,7 +503,8 @@ public class MailerImpl implements Mailer {
 		}
 	}
 
-	private void finishSendingSessionConfiguration(final LockedSmtpConfiguration lockedSmtpConfiguration, final boolean ownsSession) {
+	private void finishSendingSessionConfiguration(final LockedSmtpConfiguration lockedSmtpConfiguration, final boolean ownsSession,
+			final MailerSessionSettings settings) {
 		if (operationalConfig.getCustomMailer() == null) {
 			lockedSmtpConfiguration.verifySelected(lockedSmtpConfiguration, session);
 		}
@@ -462,6 +516,8 @@ public class MailerImpl implements Mailer {
 				} else {
 					MailTransportLifecycleResolver.configureOwnedSession(session);
 				}
+				// The provider can install its managed transport and socket factories only on an owned Session.
+				lockedSmtpConfiguration.finishOwnedTlsSetup(session, settings);
 				// Provider initialization must not silently replace a value supplied by a configuration lock.
 				lockedSmtpConfiguration.verifySelected(lockedSmtpConfiguration, session);
 			} catch (MessagingException failure) {
@@ -475,15 +531,15 @@ public class MailerImpl implements Mailer {
 	private boolean retireConstructionResources(final boolean poolRegistrationBegun, final Throwable failure) {
 		boolean retired = true;
 		try { if (!operationalConfig.isExecutorServiceIsUserProvided()) { operationalConfig.getExecutorService().shutdown(); } }
-		catch (RuntimeException | Error cleanup) { suppress(failure, cleanup); retired = false; }
+		catch (Throwable cleanup) { suppress(failure, cleanup); retired = false; }
 		try { mailSendOperations.shutdown().get(); }
 		catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); suppress(failure, interrupted); retired = false; }
-		catch (ExecutionException | RuntimeException | Error cleanup) { suppress(failure, cleanup); retired = false; }
+		catch (Throwable cleanup) { suppress(failure, cleanup); retired = false; }
 		try { mailSendObserverNotifier.closeProgress(); }
-		catch (RuntimeException | Error cleanup) { suppress(failure, cleanup); retired = false; }
+		catch (Throwable cleanup) { suppress(failure, cleanup); retired = false; }
 		try { if (poolRegistrationBegun) { closeConnectionPools().get(); } }
 		catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); suppress(failure, interrupted); retired = false; }
-		catch (ExecutionException | RuntimeException | Error cleanup) { suppress(failure, cleanup); retired = false; }
+		catch (Throwable cleanup) { suppress(failure, cleanup); retired = false; }
 		return retired;
 	}
 
@@ -602,11 +658,10 @@ public class MailerImpl implements Mailer {
 	}
 
 
-	private void initCluster(@NotNull final Session session, @NotNull final OperationalConfig operationalConfig, final SendingAllowance allowance) {
-		if (supportsPoolCapacity()) {
-			poolModule().registerToCluster(operationalConfig, operationalConfig.getClusterKey(), session,
-					allowance, connectionObserver, OAuth2AccessTokenResolver.captureAccessTokenProvider(session));
-		}
+	private BatchModule.PreparedRegistration preparePoolRegistration() {
+		final Supplier<String> tokenSource = OAuth2AccessTokenResolver.captureAccessTokenProvider(session);
+		return requireNonNull(poolModule().prepareRegistration(operationalConfig, operationalConfig.getClusterKey(),
+				session, sendingLimits, connectionObserver, tokenSource));
 	}
 
 	MailSendOperations operations() {
@@ -934,9 +989,10 @@ public class MailerImpl implements Mailer {
 		return !operationalConfig.isTransportModeLoggingOnly() && operationalConfig.getCustomMailer() == null;
 	}
 
-	private boolean supportsBackgroundConnectionSetup() {
-		// Authenticated setup remains foreground-only so building or inspecting a Mailer cannot start proxy connections.
-		return usesSmtpConnection() && !(proxyConfig.requiresProxy() && proxyConfig.requiresAuthentication());
+	private BooleanSupplier backgroundConnectionPermission(@Nullable final PinnedConnection pinning) {
+		// Authenticated proxy setup remains foreground-only. Avoid retaining the Mailer in the pool callback.
+		if (!usesSmtpConnection() || proxyConfig.requiresProxy() && proxyConfig.requiresAuthentication()) { return () -> false; }
+		return pinning == null ? () -> true : pinning::allowsBackgroundSetup;
 	}
 
 	@Nullable

@@ -41,7 +41,7 @@ final class AngusWriteTimeoutScheduler extends AbstractExecutorService implement
         final String key = prefix + ".executor.writetimeout";
         final Object retained = interruption.read(() -> properties.get(key));
         if (retained instanceof AngusWriteTimeoutScheduler) {
-            interruption.write(() -> properties.put(key, new AngusWriteTimeoutScheduler()));
+            interruption.replace(properties, key, retained, new AngusWriteTimeoutScheduler());
         }
     }
 

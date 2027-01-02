@@ -34,6 +34,8 @@ import static org.simplejavamail.config.ConfigLoader.Property.SMTP_RECIPIENT_RAT
  */
 final class LockedSmtpConfiguration {
 
+    // Installed before this destination is published. A caller-owned Session is preflighted before any writes.
+    @Nullable private PinnedConnection pinning;
     private final ConfigurationLocks locks;
     private final LockedSmtpConnectionRequirements connectionRequirements;
     @Nullable private final ServerConfig server;
@@ -43,7 +45,9 @@ final class LockedSmtpConfiguration {
 
 
     LockedSmtpConfiguration(final SimpleJavaMailConfig config, @Nullable final ServerConfig server, final ProxyConfig proxy,
-            final OperationalConfig operational, @Nullable final TransportStrategy strategy, final Properties resolvedProperties) {
+            final OperationalConfig operational, @Nullable final TransportStrategy strategy, final Properties resolvedProperties,
+            @Nullable final PinnedConnection pinning) {
+        this.pinning = pinning;
         this.locks = locksOf(config);
         this.server = server;
         this.proxy = proxy;
@@ -51,6 +55,21 @@ final class LockedSmtpConfiguration {
         this.suppliedSslFactoryInstance = server != null && server.getCustomSSLFactoryInstance() != null
                 || strategy != null && resolvedProperties.containsKey(strategy.propertyNameSSLSocketFactory());
         this.connectionRequirements = new LockedSmtpConnectionRequirements(config, proxy, operational.isTrustAllSSLHost(), strategy);
+    }
+
+    void finishOwnedTlsSetup(final Session session, final MailerSessionSettings settings) {
+        LockedSmtpConnectionRequirements.verifyEngineOwnership(locks, session, session.getProperties());
+        if (settings.getServerPublicKeyPins().isEmpty()) { return; }
+        pinning = new PinnedConnection(session, session.getProperties(), settings,
+                locks, proxy.requiresProxy() && proxy.requiresAuthentication());
+        pinning.addTo(session.getProperties());
+    }
+
+    @Nullable
+    PinnedConnection pinning() { return pinning; }
+
+    void detachPinning(final Properties properties) {
+        if (pinning != null) { pinning.detach(properties); }
     }
 
     boolean hasLocks() { return !locks.isEmpty(); }
@@ -64,6 +83,9 @@ final class LockedSmtpConfiguration {
     }
 
     void verifySelected(final LockedSmtpConfiguration selected, final Session session, final SessionPropertyReader reader) {
+        if (this == selected && pinning != null) {
+            pinning.verify(session, reader);
+        }
         if (locks.isEmpty()) {
             return;
         }

@@ -1,5 +1,6 @@
 package org.simplejavamail.internal.clisupport;
 
+import org.simplejavamail.internal.config.ConfigurationPropertyNames.UnresolvedNamedPin;
 import org.simplejavamail.api.internal.clisupport.model.CliDeclaredOptionSpec;
 import org.simplejavamail.api.internal.clisupport.model.CliReceivedCommand;
 import org.simplejavamail.email.internal.ImageFileResolutionContext;
@@ -34,6 +35,7 @@ import static org.simplejavamail.internal.clisupport.CliCommandLineProducer.conf
 public final class CliSupport {
 	private static final int CONSOLE_TEXT_WIDTH = 150;
 	private static final int MAX_CAPTURED_OUTPUT = 256 * 1024;
+	static final String PINS_WITH_EQUALS = "--mailer:withServerPublicKeyPins=";
 	private CliSupport() {
 	}
 
@@ -65,6 +67,9 @@ public final class CliSupport {
 	private static CliExecutionEnvironment createOneShotEnvironment() {
 		try {
 			return CliExecutionEnvironment.oneShot();
+		} catch (UnresolvedNamedPin failure) {
+			// This diagnostic contains the setting name and remedy only. Other failures may contain values.
+			throw failure;
 		} catch (RuntimeException e) {
 			throw new CliExecutionException("Unable to initialize the CLI configuration.", e);
 		}
@@ -184,12 +189,20 @@ public final class CliSupport {
         }
     }
 
+	static IllegalArgumentException invalidPinArguments() {
+		return new IllegalArgumentException("Use a space after --mailer:withServerPublicKeyPins and quote the entire list. "
+				+ "Separate multiple pins with a semicolon.");
+	}
+
 	private static CommandLine.ParseResult parseCommandLineInput(final CommandLine commandLine, final String[] args) {
 		try {
 			return commandLine.parseArgs(args);
 		} catch (CommandLine.UnmatchedArgumentException e) {
 			// Picocli has already distinguished consumed values from unmatched options.
 			for (final String arg : e.getUnmatched()) {
+				if (arg.startsWith(PINS_WITH_EQUALS) || arg.startsWith("sha256/")) {
+					throw invalidPinArguments();
+				}
 				if (arg.equals("--mailer:withProxyBridgePort") || arg.startsWith("--mailer:withProxyBridgePort=")
 						|| arg.equals("--mailer:withProxyBridgePort--help")) {
 					throw new IllegalArgumentException("--mailer:withProxyBridgePort was removed. Remove this option. Authenticated SOCKS "

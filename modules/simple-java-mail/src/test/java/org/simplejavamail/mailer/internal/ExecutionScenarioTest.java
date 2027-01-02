@@ -12,6 +12,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ExecutionScenarioTest {
     @Test
+    void permissionAndRelayInputsCannotMoveToAnotherReplay() throws IOException {
+        rejectSwappedInputs(List.of("core-demand-close", "core-demand-final"), "permission");
+        rejectSwappedInputs(List.of("pin-route-incompatible", "pin-route-strict", "pin-route-permitted",
+                "pin-route-outage", "pin-route-outage-permitted", "pin-route-unknown", "pin-route-unknown-permitted"), "relay");
+    }
+
+    @Test
     void admissionCannotBeReplayedAtTheDiagnosticLock() throws IOException {
         for (String id : List.of("probe-admission-interrupt", "probe-admission-retired")) {
             final String original = ExecutionScenario.resource(id);

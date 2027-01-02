@@ -121,6 +121,7 @@
 --mailer:clearSMTPServerPassword	org.simplejavamail.api.mailer.MailerRegularBuilder#clearSMTPServerPassword():org.simplejavamail.api.mailer.MailerRegularBuilder
 --mailer:clearSMTPServerPort	org.simplejavamail.api.mailer.MailerRegularBuilder#clearSMTPServerPort():org.simplejavamail.api.mailer.MailerRegularBuilder
 --mailer:clearSMTPServerUsername	org.simplejavamail.api.mailer.MailerRegularBuilder#clearSMTPServerUsername():org.simplejavamail.api.mailer.MailerRegularBuilder
+--mailer:clearServerPublicKeyPins	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#clearServerPublicKeyPins():org.simplejavamail.api.mailer.MailerGenericBuilder
 --mailer:clearSmtpClientHostname	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#clearSmtpClientHostname():org.simplejavamail.api.mailer.MailerGenericBuilder
 --mailer:clearTrustedSSLHosts	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#clearTrustedSSLHosts():org.simplejavamail.api.mailer.MailerGenericBuilder
 --mailer:disablingAllClientValidation	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#disablingAllClientValidation(java.lang.Boolean):org.simplejavamail.api.mailer.MailerGenericBuilder
@@ -203,6 +204,7 @@
 --mailer:withReadTimeout	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#withReadTimeout(java.lang.Integer):org.simplejavamail.api.mailer.MailerGenericBuilder
 --mailer:withRecipientRateLimit	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#withRecipientRateLimit(int,java.time.Duration):org.simplejavamail.api.mailer.MailerGenericBuilder
 --mailer:withSMTPServer	org.simplejavamail.api.mailer.MailerRegularBuilder#withSMTPServer(java.lang.String,java.lang.Integer,java.lang.String,java.lang.String):org.simplejavamail.api.mailer.MailerRegularBuilder
+--mailer:withServerPublicKeyPins	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#withServerPublicKeyPins(java.lang.String[]):org.simplejavamail.api.mailer.MailerGenericBuilder
 --mailer:withSessionTimeout	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#withSessionTimeout(java.lang.Integer):org.simplejavamail.api.mailer.MailerGenericBuilder
 --mailer:withSmtpClientHostname	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#withSmtpClientHostname(java.lang.String):org.simplejavamail.api.mailer.MailerGenericBuilder
 --mailer:withThreadPoolKeepAliveTime	org.simplejavamail.api.internal.clisupport.CliMailerConfigurationBuilder#withThreadPoolKeepAliveTime(java.lang.Integer):org.simplejavamail.api.mailer.MailerGenericBuilder

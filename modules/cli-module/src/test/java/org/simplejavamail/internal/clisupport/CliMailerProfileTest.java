@@ -18,6 +18,24 @@ class CliMailerProfileTest {
 	@TempDir
 	Path workingDirectory;
 
+    @Test
+    void pinOrderDoesNotChangeThePolicyButEitherRelayCanChangeKeys() {
+        String first = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+        String next = "sha256/PbY9nxBE0ZWy589mZrWaQyVVpWCiu5hDuCPXSiKZIgk=";
+        for (String root : java.util.List.of("", "locked.", "mailers.east.", "locked.mailers.east.")) {
+            var values = new java.util.HashMap<String, String>();
+            values.put("simplejavamail.failover.mailer", "east");
+            values.put("simplejavamail.mailers.east.smtp.host", "east.example.org");
+            String key = "simplejavamail." + root + "smtp.tls.publickeypins";
+            values.put(key, first + ";" + next);
+            var both = profile(ConfigLoader.builder().withMap(values).load(), new byte[32]);
+            values.put(key, next + ";" + first);
+            assertThat(profile(ConfigLoader.builder().withMap(values).load(), new byte[32])).as(root).isEqualTo(both);
+            values.put(key, next);
+            assertThat(profile(ConfigLoader.builder().withMap(values).load(), new byte[32])).as(root).isNotEqualTo(both);
+        }
+    }
+
 	@Test
 	void equivalentSnapshotsMatchWhileSecretsAndDaemonKeysSeparateProfiles() {
 		final String firstPassword = "password-" + UUID.randomUUID();

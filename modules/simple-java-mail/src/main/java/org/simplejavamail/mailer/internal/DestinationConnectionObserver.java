@@ -5,6 +5,8 @@ import org.simplejavamail.internal.util.SmtpDiagnosticText;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.function.BooleanSupplier;
+
 /** Shares physical setup observations between ordinary acquisition and background pool allocation, without logging credentials or provider text. */
 final class DestinationConnectionObserver implements PoolConnectionObserver {
 
@@ -12,10 +14,10 @@ final class DestinationConnectionObserver implements PoolConnectionObserver {
 	private final ConnectionRecovery recovery;
 	private final MailSendOperations operations;
 	private final String destinationDescription;
-	private final boolean backgroundConnectionSetupAllowed;
+	private final BooleanSupplier backgroundConnectionSetupAllowed;
 
 	DestinationConnectionObserver(final ConnectionRecovery recovery, final MailSendOperations operations,
-			final String destinationDescription, final boolean backgroundConnectionSetupAllowed) {
+			final String destinationDescription, final BooleanSupplier backgroundConnectionSetupAllowed) {
 		this.recovery = recovery;
 		this.operations = operations;
 		this.destinationDescription = SmtpDiagnosticText.display(destinationDescription);
@@ -52,7 +54,7 @@ final class DestinationConnectionObserver implements PoolConnectionObserver {
 
 	@Override
 	public boolean isBackgroundConnectionAllowed() {
-		return backgroundConnectionSetupAllowed && recovery.allowsBackgroundConnections();
+		return recovery.allowsBackgroundConnections() && backgroundConnectionSetupAllowed.getAsBoolean();
 	}
 
 	void reportFailoverContinuation(final ConnectionRecovery.ConnectionFailureIncident incident) {

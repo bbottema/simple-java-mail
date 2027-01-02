@@ -37,6 +37,7 @@ import java.util.Comparator;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import java.util.UUID;
 
@@ -257,6 +258,9 @@ public final class CliMailerProfile {
 							throw new IllegalStateException(e);
 						}
 					});
+		} else if (value instanceof Set<?> set && set.stream().allMatch(String.class::isInstance)) {
+			// Pin order has no meaning, including inside a locked or named configuration.
+			writeValue(output, set.stream().map(String.class::cast).sorted().toList());
 		} else if (value instanceof Collection<?> collection) {
 			output.writeInt(collection.size());
 			for (final Object item : collection) {

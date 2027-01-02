@@ -22,6 +22,13 @@ public interface SmtpConnectionProbeAdapter {
     boolean supportsProvider(@NotNull Provider provider);
 
     /**
+     * Return true only if both kinds of probe preserve the selected provider's server public key check
+     * on every TLS connection, before login or recipient commands. Otherwise a pinned probe stays offline.
+     * @see MailTransportLifecycleAdapter#configureServerPublicKeyPinning
+     */
+    default boolean supportsServerPublicKeyPinning() { return false; }
+
+    /**
      * The supplied Session is private to this probe. It already contains the selected authentication policy and
      * credential bridge; do not substitute another provider or copy it again. Create and close one dedicated transport,
      * invoke the connector exactly once, and return safe partial facts on connection/cleanup failure.

@@ -80,8 +80,21 @@ public class BatchSupport implements BatchModule {
 	public void registerToCluster(final OperationalConfig operationalConfig, final UUID clusterKey, final Session session,
 			final SendingAllowance sendingAllowance, final PoolConnectionObserver observer,
 			@Nullable final Supplier<String> oauth2AccessTokenProvider) {
+		prepareRegistration(operationalConfig, clusterKey, session, sendingAllowance, observer, oauth2AccessTokenProvider).activate();
+	}
+
+	@Override
+	public PreparedRegistration prepareRegistration(final OperationalConfig operationalConfig, final UUID clusterKey,
+			final Session session, final SendingAllowance allowance, final PoolConnectionObserver observer,
+			@Nullable final Supplier<String> oauth2AccessTokenProvider) {
 		final PoolSettings settings = PoolSettings.from(operationalConfig, clusterKey);
 		BatchTransportEngine.rejectDeclaredProviderOwnedPool(session);
+		return () -> activateRegistration(clusterKey, session, allowance, settings, observer, oauth2AccessTokenProvider);
+	}
+
+	/** Membership and deadline requirements can change after the route has been prepared. */
+	private void activateRegistration(final UUID clusterKey, final Session session, final SendingAllowance sendingAllowance,
+			final PoolSettings settings, final PoolConnectionObserver observer, @Nullable final Supplier<String> oauth2AccessTokenProvider) {
 		var result = registerMember(clusterKey, session, sendingAllowance, settings, observer, oauth2AccessTokenProvider, false);
 		if (result == BatchTransportEngine.Registration.CHECK_DEADLINE_SUPPORT) {
 			// Provider discovery and closing the test transport can run arbitrary application code.

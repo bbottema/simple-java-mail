@@ -493,6 +493,103 @@ class DependencyTest(unittest.TestCase):
         self.assertIn("CallClose", wait.actions)
         self.assertEqual("blocked", wait.states[-1]["launcher"])
 
+    def test_permission_observations_distinguish_reserved_from_unreserved(self):
+        registry = cases()
+        for name, ownership in (("close", "available"), ("final", "reserved")):
+            case = registry["core-demand-" + name]
+            self.assertEqual([[ownership, "retained", "reusable"]], histories(self.jar, case, self.reports))
+
+    def test_postconditions_identify_the_first_wrong_step(self):
+        for model, fault, last in (
+                ("RouteActivation", "RestoreEarly", "Restore"), ("RouteActivation", "InvalidBuild", "PrepareChild"),
+                ("CoreDemand", "EraseClaim", "Reserve"), ("CoreDemand", "CompleteClaim", "Reserve"),
+                ("CoreDemand", "ClosedEntry", "Recheck"), ("PinRoute", "ReplaceInput", "Observe unknown"),
+                ("PinRoute", "Rewrite", "Dispose"), ("PinRoute", "ChangePolicy", "Build False True")):
+            with self.subTest(model=model, fault=fault):
+                trace = check.check(self.jar, model, fault, self.reports)
+                self.assertEqual(last, trace.actions[-1])
+                before, after = trace.states[-2:]
+                if fault == "RestoreEarly":
+                    self.assertEqual(("draining", "restoring", True), (before["pool"], after["phase"], after["held"]))
+                elif fault == "InvalidBuild":
+                    self.assertEqual(("invalid", "built"), (after["child"], after["phase"]))
+                elif fault in ("EraseClaim", "CompleteClaim"):
+                    self.assertEqual(["Check", "Claim", "Answer False", "Reserve"], trace.actions)
+                    self.assertEqual(("pending", "refuse"), (before["owner"], before["permission"]))
+                    self.assertEqual("empty" if fault == "EraseClaim" else "full", after["owner"])
+                elif fault == "ClosedEntry":
+                    self.assertEqual(["Check", "Answer True", "Reserve", "Close", "Recheck"], trace.actions)
+                    self.assertTrue(before["closing"])
+                    self.assertEqual("last", after["worker"])
+                elif fault == "ChangePolicy":
+                    self.assertFalse(after["allow"])
+                else:
+                    self.assertTrue(before["allow"])
+                    self.assertEqual("none" if fault == "ReplaceInput" else "unknown", before["first"])
+                    self.assertEqual(("outage", "outage"), (after["first"], after["reported"]))
+
+    def test_legal_neighbors_reach_their_real_decisions(self):
+        for model, run, action in (
+                ("CoreDemand", "ClaimReturnReach", "Publish"), ("CoreDemand", "CloseReach", "Close"),
+                ("RouteActivation", "PreparedReach", "Release"), ("RouteActivation", "DrainReach", "Release"),
+                ("PinRoute", "UnknownReach", "Decide"), ("PinRoute", "StrictUnknownReach", "Decide")):
+            with self.subTest(model=model, run=run):
+                trace = check.check(self.jar, model, run, self.reports)
+                self.assertEqual(action, trace.actions[-1])
+                if model == "PinRoute":
+                    self.assertEqual("stop", trace.states[-1]["visit"])
+                    self.assertEqual("unknown", trace.states[-1]["first"])
+                    self.assertEqual(run == "UnknownReach", trace.states[-1]["allow"])
+                elif run == "ClaimReturnReach":
+                    self.assertIn("Reserve", trace.actions)
+                    self.assertEqual("pending", trace.states[-2]["owner"])
+                elif run == "PreparedReach":
+                    self.assertIn("CheckRegistration", trace.actions)
+                    self.assertNotIn("RegisterChild", trace.actions)
+
+    def test_refusals_control_the_actual_effects_in_each_preceding_state(self):
+        for model, fault, last in (
+                ("CoreDemand", "NoCheck", "Check"), ("CoreDemand", "NoRecheck", "Recheck"),
+                ("CoreDemand", "FirstRefusal", "Reserve"), ("CoreDemand", "PublishAnyway", "Commit"),
+                ("CoreDemand", "Skip", "Commit"), ("CoreDemand", "SkipReserve", "Reserve"),
+                ("PinRoute", "NoAnswer", "Decide"), ("PinRoute", "Unknown", "Decide"),
+                ("RouteActivation", "Early", "RegisterChild"), ("RouteActivation", "Release", "Release"),
+                ("RouteActivation", "Reuse", "ClaimAgain"), ("RouteActivation", "DrainReach", "Release")):
+            with self.subTest(model=model, fault=fault):
+                trace = check.check(self.jar, model, fault, self.reports)
+                self.assertEqual(last, trace.actions[-1])
+                before, after = trace.states[-2:]
+                if fault in ("NoCheck", "NoRecheck"):
+                    self.assertFalse(before["closing"])
+                    self.assertEqual("empty" if fault == "NoCheck" else "worker", before["owner"])
+                    self.assertEqual("done", after["worker"])
+                if fault in ("FirstRefusal", "PublishAnyway"):
+                    self.assertEqual("refuse", before["permission"])
+                    self.assertEqual("worker" if fault == "FirstRefusal" else "full", after["owner"])
+                if fault == "NoAnswer":
+                    self.assertTrue(before["allow"])
+                    self.assertEqual("outage", before["first"])
+                    self.assertEqual("none", after["visit"])
+                if fault == "DrainReach":
+                    self.assertIn("Warm", trace.actions)
+                    self.assertIn("FailParent", trace.actions)
+                    self.assertIn("Drain", trace.actions)
+
+    def test_permission_and_verdict_controls_reach_the_decision_they_challenge(self):
+        for model, fault, last in (
+                ("PinRoute", "AcceptRetry", "Build True False"), ("PinRoute", "Erase", "Observe key"),
+                ("PinRoute", "Permit", "Decide"), ("PinRoute", "Early", "Decide"), ("PinRoute", "Block", "Decide"),
+                ("CoreDemand", "Poll", "Check"), ("CoreDemand", "Stale", "Reserve"), ("CoreDemand", "Ignore", "Commit"),
+                ("CoreDemand", "Leak", "Commit"), ("CoreDemand", "Shutdown", "Commit"), ("CoreDemand", "Drain", "Drain")):
+            with self.subTest(model=model, fault=fault):
+                trace = check.check(self.jar, model, fault, self.reports)
+                self.assertEqual(last, trace.actions[-1])
+                if fault == "Stale":
+                    self.assertLess(trace.actions.index("Check"), trace.actions.index("Claim"))
+                if fault == "Shutdown":
+                    self.assertIn("Close", trace.actions)
+                    self.assertIn("Recheck", trace.actions)
+
     def test_pool_witnesses_require_the_overlap_they_describe(self):
         schedules = (
             ("PoolCallbackJoin", "LateReach", "Request", "ChoosePool"),
@@ -729,7 +826,12 @@ class WaitContractTest(unittest.TestCase):
                        "DeliveryRoute.capture", "DeliveryRoute.captureRoutes", "MailerImpl.intendedEnvelope",
                        "RehearsalSessionContext.captureProperties", "SessionPropertyObservation.snapshot",
                        "AngusWriteTimeoutScheduler.isolateProbe", "AngusSocketFactory.rebind", "AngusSocketFactory.forProbe",
-                       "ProbeInterruption.read", "ProbeInterruption.write", "ProbeInterruption.requireActiveSetup",
+                       "ProbeInterruption.read", "ProbeInterruption.requireActiveSetup",
+                       "ProbeSessionSettings.verify", "ProbeSessionSettings.verifyDestination", "ProbeSessionSettings.requireSameSetting",
+                       "ProbeInterruption.replace", "ProbeInterruption.verifySetup", "SmtpConnectionProbe.prepareConnector",
+                       "ProbeSessionSettings.reportEndpoint", "SmtpConnectionProbe.finishConnection",
+                       "PinnedConnection.hooksIntact", "PinnedConnection.verifyTlsSettings",
+                       "AngusServerPublicKeyVerifier.fingerprint", "ServerPublicKeyPins.fingerprint", "ProbeInterruption.readKey",
                        "SessionBasedEmailToMimeMessageConverter.verifySelectedSession",
                        "ConnectionPropertyValues.visibleValue", "LockedSmtpConfiguration.verifySelected",
                        "LockedSmtpConnectionRequirements.verifySession", "MailerSessionSettings.transportStrategy",
@@ -811,6 +913,27 @@ class WaitContractTest(unittest.TestCase):
                     self.assertIn(second, calls[calls.index(first) + 1:])
                 decisions[method].remove(first)
                 with self.assertRaisesRegex(ValueError, method):
+                    handoff_checks.check_decisions(decisions)
+
+    def test_both_exits_from_pool_permission_and_both_probe_reads_are_reviewed(self):
+        for method, call, count in (
+                ("DestinationConnectionObserver.isBackgroundConnectionAllowed", "ConnectionRecovery.allowsBackgroundConnections", 1),
+                ("PinnedConnection.allowsBackgroundSetup", "org/simplejavamail/api/internal/batchsupport/PoolCallbackScope.close", 2),
+                ("ProbeSessionSettings.verifyDestination", "SmtpProbeRequest$Interruption.read", 5),
+                ("ProbeSessionSettings.captureSettings", "SmtpProbeRequest$Interruption.read", 2),
+                ("SmtpConnectionProbe.prepareConnector", "SmtpConnectionProbe$ProbeConnector.verifySetup", 1),
+                ("SmtpConnectionProbe$ProbeConnector.verifySetup", "ProbeSessionSettings.verify", 1),
+                ("MailerImpl.preparePoolRegistration", "org/simplejavamail/internal/modules/BatchModule.prepareRegistration", 1),
+                ("MailerImpl$ConstructionAttempt.activatePools", "org/simplejavamail/internal/modules/BatchModule$PreparedRegistration.activate", 1),
+                ("MailerImpl$ConstructionAllowance.standalone", "java/util/concurrent/ExecutorService.shutdown", 1),
+                ("MailerImpl.construct", "MailerImpl$ConstructionAttempt.activatePools", 1),
+                ("MailerImpl$ConstructionAttempt.rollback", "MailerImpl$ConstructionAllowance.retireResources", 1),
+                ("ProbeSessionSettings.requireSameSetting", "ConnectionPropertyValues.visibleValue", 1)):
+            with self.subTest(method=method):
+                decisions = {key: value.split() for key, value in handoff_checks.DECISIONS.items()}
+                self.assertEqual(count, decisions[method].count(call))
+                decisions[method].remove(call)
+                with self.assertRaisesRegex(ValueError, "Review waits"):
                     handoff_checks.check_decisions(decisions)
 
     def test_a_new_wait_after_a_check_requires_review_even_if_source_digests_are_current(self):
@@ -1006,6 +1129,42 @@ class WaitContractTest(unittest.TestCase):
         catalog["waits"]["handoff"]["sources"].remove("MailSendOperation.readOperation")
         with self.assertRaisesRegex(ValueError, "MailSendOperation.readOperation"):
             wait_contracts.verify(catalog)
+
+    def test_pin_replay_mapping_requires_the_actual_effect_and_owner(self):
+        registry = cases()
+        for name, changes in (
+                ("core-demand-final", {"last": registry["core-demand-close"].profile.actions["first"]}),
+                ("core-demand-close", {"first": ("callback", [("Check", "worker")])}),
+                ("pin-route-strict", {"dispose": ("", [("Decide", None)]), "route": ("visit", [("Dispose", "visit")])}),
+                ("pin-route-permitted", {"route": ("visit", [])}),
+                ("pin-route-outage", {"route": ("result", [("Decide", "visit")])})):
+            case = registry[name]
+            profile = replace(case.profile, actions={**case.profile.actions, **changes})
+            with self.subTest(case=name, changes=changes), self.assertRaisesRegex(ValueError, name):
+                wait_contracts.verify_pin_waits({**registry, name: replace(case, profile=profile)})
+        for name in ("core-demand-final", "pin-route-permitted"):
+            case = registry[name]
+            for field, value in (("suite", "OtherTest"), ("actors", ("someone",)), ("driver", "other"),
+                                 ("spec", replace(case.profile.spec, model="Other"))):
+                profile = replace(case.profile, **{field: value})
+                with self.subTest(case=name, field=field), self.assertRaisesRegex(ValueError, name):
+                    wait_contracts.verify_pin_waits({**registry, name: replace(case, profile=profile)})
+
+    def test_pin_and_permission_regressions_cannot_be_substituted(self):
+        for wait, suite, evidence, anchor in (
+                ("session-snapshot", "SessionApplicationContractTest", None, "ValidatedConnectionPlan.verifyClaimedBaseline"),
+                ("pool-callback", "CoreDemandTest", "core-demand-final", "PinnedConnection.allowsBackgroundSetup"),
+                ("connection-check", "PinRouteTest", "pin-route-permitted", "AngusSocketFactories.requireCompatibleFallback"),
+                ("daemon-registry", "CliSelectedMailerProfileTest", None, "DaemonStartupConfiguration.captureDeclarations")):
+            for field, value in (("evidence", evidence), ("java", suite), ("sources", anchor)):
+                if not value:
+                    continue
+                with self.subTest(wait=wait, field=field):
+                    catalog = wait_contracts.read()
+                    items = catalog["waits"][wait][field]
+                    items[items.index(value)] = items[0] if items[0] != value else items[1]
+                    with self.assertRaisesRegex(ValueError, wait):
+                        wait_contracts.verify(catalog)
 
     def test_daemon_waits_keep_their_own_replay_and_java_evidence(self):
         for wait, suite, evidence, anchor in (
@@ -1208,6 +1367,41 @@ class WaitContractTest(unittest.TestCase):
             with self.subTest(cases=cases), self.assertRaisesRegex(ValueError, "incomplete coverage"):
                 wait_contracts.verify_boundary_report(suite, report(cases), "new")
 
+    def test_activation_cannot_register_a_pool_before_the_whole_route_is_prepared(self):
+        for method, first, second in (
+                ("MailerImpl.construct", "constructNode", "MailerImpl$ConstructionAttempt.activatePools"),
+                ("MailerImpl$ConstructionAttempt.rollback", "MailerImpl$ConstructionAllowance.retireResources",
+                 "SessionConfigurationChanges$Applied.restore"),
+                ("MailerImpl$ConstructionAttempt.rollback", "SessionConfigurationChanges$Applied.restore",
+                 "MailerImpl.releaseSessionOwnership")):
+            decisions = {key: value.split() for key, value in handoff_checks.DECISIONS.items()}
+            operations = decisions[method]
+            a, b = operations.index(first), operations.index(second)
+            self.assertLess(a, b)
+            operations[a], operations[b] = operations[b], operations[a]
+            with self.assertRaisesRegex(ValueError, "Review waits"):
+                handoff_checks.check_decisions(decisions)
+
+    def test_permissions_cannot_reuse_an_old_marker_or_exchange_callbacks(self):
+        suite = "CoreDemandTest"
+        identity = qualified_class(suite)
+        report = ET.fromstring(f'<testsuite name="{identity}"><properties>'
+                               '<property name="execution.replayRun" value="new"/></properties></testsuite>')
+        for index, name in enumerate(("core-demand-close", "core-demand-final"), 1):
+            test = ET.SubElement(report, "testcase", classname=identity, name=f"replay(ExecutionScenario)[{index}]")
+            ET.SubElement(test, "system-out").text = "SJM-REPLAY " + name
+        wait_contracts.verify_boundary_report(suite, report, "new")
+        with self.assertRaisesRegex(ValueError, "stale report"):
+            wait_contracts.verify_boundary_report(suite, report, "different")
+        first, last = report.findall("testcase/system-out")
+        first.text, last.text = last.text, first.text
+        with self.assertRaisesRegex(ValueError, "marker"):
+            wait_contracts.verify_boundary_report(suite, report, "new")
+        first.text, last.text = last.text, first.text
+        ET.SubElement(report.findall("testcase")[0], "skipped")
+        with self.assertRaisesRegex(ValueError, "incomplete coverage"):
+            wait_contracts.verify_boundary_report(suite, report, "new")
+
     def test_passing_other_diagnostics_cannot_replace_the_handoff_regressions(self):
         # Distinct named tests for the two call shapes prevent a repeated boolean parameter
         # from appearing to prove both. Older paired cases still require both invocations.
@@ -1227,7 +1421,41 @@ class WaitContractTest(unittest.TestCase):
         examples = {suite: {f"{method}[{index}]" for method in methods for index in (1, 2)}
                     for suite, methods in paired.items()}
         examples["ExecutionScenarioTest"] = {"retirementCannotChangeOwnerOrMoveAcrossTheRecipientReply"}
+        examples["ServerKeyRotationTest"] = {"backgroundWarmupChecksTheRelayKeyBeforeLogin",
+                                             "retryRejectsANewUnapprovedKeyAndRetainsTheRefusalReceipt",
+                                             "drainingOwnersKeepTheirPinsAndTheNextOwnerRechecksTheSameHost"}
+        examples["CliSelectedMailerProfileTest"] = {"aChangedKeyCannotBorrowAnAuthenticatedConnection"}
+        examples["DaemonStartupConfigurationProcessTest"] = {
+            f"aBlankPinCannotDisappearDuringDaemonStartup(String)[{i}]" for i in range(1, 5)}
+        examples["SessionApplicationContractTest"] = {
+            "parentStartupFailureDrainsThePrivateChildBeforeReleasingTheSession",
+            "checkedPoolExitAndCheckedRestorationFailureKeepOwnershipProtected",
+            "finalProviderLookupRestoresTheSuppliedSessionOnFailure(String)[1]",
+            "onlyAValidatedPrivateRouteCanWarmUp(String)[2]"}
+        examples["SmtpPublicKeyPinningTest"] = {"allRoutesKeepTheirOwnPinEvidenceWhenCheckingRecipients",
+                                                "stockAngusChecksTheKeyOnAnActualPipeliningEngine(boolean)[2]"}
         examples["MailerPickupContractTest"] = {"rejectionAfterPickupBeforeTokenLookupCannotReplaceTheWorker"}
+        examples["ServerKeyRotationTest"].update({
+            "verifyTheNegotiatedLeafAcrossRotation(String)[3]",
+            "approvingTheKeyDoesNotGrantTrustOrPermitTheWrongHost(boolean)[2]"})
+        examples["SmtpPublicKeyPinningTest"].update({
+            "trustedRelayWithAnUnapprovedKeyStopsBeforeLogin(TransportStrategy)[1]",
+            "clusterMembersAtOneHostEachUseTheirOwnLockedKeys",
+            "bothProbesRejectALostTlsRestrictionBeforeOpeningAnotherConnection(boolean, String, String)[12]",
+            "unsupportedProtocolProviderPairStaysOffline(String)[2]",
+            "copiedEndpointUsesMailWideHostAndNumericPortValue(boolean)[2]"})
+        examples["SessionApplicationContractTest"].update({
+            "onlyAValidatedPrivateRouteCanWarmUp(String)[6]", "captureAllRegistrationInputsBeforeStartingAnyPool(String)[5]"})
+        examples["SessionConstructionContractTest"] = {"injectedConfigurationFailureReleasesOnlyTheOwnedExecutor(boolean, String)[10]"}
+        examples["ServerPublicKeyPinConfigurationTest"] = {
+            "theNamedTlsConflictIdentifiesItsWinningDeclaration(String, String)[5]",
+            "onlyTheTransportOwnerCanRequireAnUpgrade(String)[2]", "theProbeMustOwnItsCopyAndKeepTheSelectedProvider(String)[3]"}
+        examples["CliTlsConfigurationTest"] = {"pinSyntaxCannotDisappearIntoOptionalCredentials(String, Path)[3]"}
+        examples["ProbeSettingsDecorationTest"] = {
+            f"theLastProviderWriteCannotChangeTheDestination(String, String, boolean)[{index}]" for index in range(1, 7)}
+        examples["ProbeSessionTest"] = {
+            f"aProviderClassSelectorCannotRedirectEitherProbe(String, String)[{index}]" for index in range(1, 5)}
+        examples["ProbeSessionTest"].add("aStoreCannotServeAsAProbeTransport")
         for suite, expected in examples.items():
             identity = qualified_class(suite)
             if suite == "DeliveryRouteInspectionTest":

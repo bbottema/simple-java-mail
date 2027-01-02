@@ -710,6 +710,7 @@ abstract class MailerGenericBuilderImpl<T extends MailerGenericBuilderImpl<?>>
 			required.put(strategy.propertyNameSSLTrust(), ConnectionConfigurationResolver.TrustAllDisabled.INSTANCE);
 		}
 		return CapturedConnectionInputs.builder().config(config).targetSession(suppliedSession).strategy(strategy)
+				.suppliedPins(tlsConfig.getServerPublicKeyPins())
 				.policy(resolvedConnectionConflictPolicy()).additionalProperties(additional)
 				.rawChoices(explicitRawSessionSettings).typedChoices(explicitSessionSettings)
 				.defaults(connectionDefaults(suppliedSession, strategy, connectionChoices)).physicalChoices(regularPhysicalChoices(strategy))
@@ -743,9 +744,7 @@ abstract class MailerGenericBuilderImpl<T extends MailerGenericBuilderImpl<?>>
 	private MailerSessionSettings sessionSettingsWithLocks(final CapturedConnectionInputs inputs, final ResolvedConnection resolution) {
 		final boolean applyDebugEnabled = inputs.getTargetSession() == null || debugConfig.getEnabled() != null || config.hasProperty(ConfigKeys.JAVAXMAIL_DEBUG);
 		final boolean applyDebugOutput = debugConfig.getOutput() != null || debugConfig.getPrinter() != null || config.hasProperty(ConfigKeys.JAVAXMAIL_DEBUG_OUTPUT);
-		return MailerSessionSettings.resolve(inputs.copySessionProperties(), inputs.getDebugBaseline(), inputs.getStrategy(), inputs.copyAdditionalProperties(), resolution.overrides, locksOf(config).getValues(),
-				resolution.proxy, resolution.shadowedFactoryClassProperty, applyDebugEnabled, applyDebugOutput).toBuilder()
-				.connectionConflictPolicy(inputs.getPolicy()).customMailer(inputs.getCustomMailer()).tokenProvider(inputs.getTokenProvider()).build();
+		return MailerSessionSettings.resolve(resolution, applyDebugEnabled, applyDebugOutput);
 	}
 
 	private void verifySessionIsUnowned(final Session session) {
@@ -2305,6 +2304,18 @@ abstract class MailerGenericBuilderImpl<T extends MailerGenericBuilderImpl<?>>
     @Override @NotNull public ConnectionConfig getConnectionConfig() { return connectionConfig; }
     /** @see MailerGenericBuilder#useConfiguredConnectionConfig() */
     @Override public T useConfiguredConnectionConfig() { return withConnectionConfig(ConnectionConfig.builder().build()); }
+
+    /** @see CliMailerConfigurationBuilder#withServerPublicKeyPins(String...) */
+    @Override public T withServerPublicKeyPins(final String... pins) {
+        tlsConfig = tlsConfig.toBuilder().withServerPublicKeyPins(pins).build();
+        return (T) this;
+    }
+
+    /** @see CliMailerConfigurationBuilder#clearServerPublicKeyPins() */
+    @Override public T clearServerPublicKeyPins() {
+        tlsConfig = tlsConfig.toBuilder().clearServerPublicKeyPins().build();
+        return (T) this;
+    }
 
     /** @see MailerGenericBuilder#withTlsConfig(TlsConfig) */
     @Override public T withTlsConfig(@NotNull final TlsConfig choices) {

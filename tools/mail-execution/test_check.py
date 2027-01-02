@@ -180,7 +180,7 @@ class CheckerContract(unittest.TestCase):
                 verify_obligations()
 
     def test_probe_replays_apply_the_same_safety_rules_before_comparing_final_histories(self):
-        progress = {"ProbeCapture": "Completes", "ProbeStartup": "SettledStartup", "ProbeHandoff": "SettledProbe"}
+        progress = {"PinRoute": "Terminates", "CoreDemand": "Retires", "ProbeCapture": "Completes", "ProbeStartup": "SettledStartup", "ProbeHandoff": "SettledProbe"}
         ordinary = parse_profiles({model: (ROOT / f"{model}-Progress.cfg").read_text(encoding="utf-8")
                                    for model in progress})
         for case in cases().values():
@@ -250,7 +250,10 @@ class CheckerContract(unittest.TestCase):
                               original.replace("CONSTRAINT Overlap", "CONSTRAINT AfterCopy")])
 
     def test_ordinary_probe_checks_cover_the_first_wrong_step(self):
-        rules = {"ProbeSetup": "FirstRequest FixedOwner KeepDecision StopReason WaitForPeer DisposalAttempt ReleaseEvidence",
+        rules = {"CoreDemand": "OnlyNeeded AskWhenNeeded AskBeforeCommit FirstPermission FinalPermission ReserveWhenNeeded PublishWhenAllowed PreserveClaim ForegroundPublication FinalEntry",
+                 "PinRoute": "Answered DecisionMatches ReceivedVerdict KeepVerdict PolicySelection",
+                 "RouteActivation": "PreparedBeforeRegistration RetireBeforeRelease Exclusive RetireBeforeRestore BuiltRoute",
+                 "ProbeSetup": "FirstRequest FixedOwner KeepDecision StopReason WaitForPeer DisposalAttempt ReleaseEvidence",
                  "ProbeStartup": "WorkerStep HealthyToken", "ProbeHandoff": "DestinationPending"}
         originals = {model: (ROOT / f"{model}-Progress.cfg").read_text(encoding="utf-8") for model in rules}
         variants = {(model, rule): originals[model].replace(rule, "") for model in rules for rule in rules[model].split()}

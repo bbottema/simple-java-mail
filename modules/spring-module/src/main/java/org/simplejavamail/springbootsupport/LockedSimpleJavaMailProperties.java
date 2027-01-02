@@ -27,6 +27,7 @@ public class LockedSimpleJavaMailProperties {
     /** Named SMTP configurations whose values are locked for IDE metadata; runtime loading still reads Spring's Environment. */
     private Map<String, SimpleJavaMailProperties> mailers;
     @NestedConfigurationProperty private SimpleJavaMailProperties.Failover failover;
+    /** Locks on the relay include its approved public keys, independently of any certificate trust settings. */
     @NestedConfigurationProperty private SimpleJavaMailProperties.Smtp smtp;
     @NestedConfigurationProperty private SimpleJavaMailProperties.Telemetry telemetry;
     @NestedConfigurationProperty private SimpleJavaMailProperties.Proxy proxy;

@@ -9,10 +9,13 @@ import jakarta.mail.URLName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.mailer.Mailer;
+import org.simplejavamail.api.mailer.spi.MailTransportLifecycleAdapter;
+import org.simplejavamail.internal.util.MailProviderDiscovery;
 import org.simplejavamail.api.mailer.config.OAuth2AccessTokenProvider;
 import org.simplejavamail.api.mailer.config.SendingLimitsConfig;
 import org.simplejavamail.api.mailer.config.SessionDebugConfig;
@@ -21,11 +24,19 @@ import org.simplejavamail.api.mailer.config.EmailGovernance;
 import org.simplejavamail.api.mailer.config.OperationalConfig;
 import org.simplejavamail.api.mailer.config.SocksProxyConfig;
 import org.simplejavamail.api.mailer.config.TlsConfig;
+import org.simplejavamail.api.mailer.config.TransportStrategy;
 import org.simplejavamail.config.ConfigLoader;
 import org.simplejavamail.internal.moduleloader.ModuleLoader;
 import org.simplejavamail.internal.modules.BatchModule;
 import org.simplejavamail.internal.modules.AuthenticatedSocksModule;
 
+import testutil.smtp.ScriptedSmtpServer;
+
+import javax.net.ssl.SSLSocketFactory;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.time.Duration;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -97,7 +108,7 @@ class SessionApplicationContractTest {
             final BatchModule batch = mock(BatchModule.class);
             modules.when(ModuleLoader::loadBatchModule).thenReturn(batch);
             modules.when(ModuleLoader::batchModuleAvailable).thenReturn(true);
-            doThrow(failure).when(batch).registerToCluster(any(), any(), any(), any(), any(), any());
+            when(batch.prepareRegistration(any(), any(), any(), any(), any(), any())).thenReturn(() -> { throw failure; });
             when(batch.shutdownConnectionPools(session)).thenReturn(CompletableFuture.completedFuture(null));
             assertThatThrownBy(() -> mail.mailerBuilder(session).withOAuth2AccessTokenProvider(first).buildMailer())
                     .isSameAs(failure);
@@ -127,6 +138,287 @@ class SessionApplicationContractTest {
         assertThat(properties.getProperty("mail.smtp.timeout")).isEqualTo("200");
         assertThat(properties.containsKey("application.tag")).isFalse();
         assertThat(properties.containsKey("org.simplejavamail.internal.mailerOwner")).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void pinSetupFailurePreventsAllRegistrationAndReleasesTheChildLimit(boolean checked) throws Exception {
+        var config = ConfigLoader.builder().withMap(Map.of(
+                "simplejavamail.smtp.host", "primary.example.test",
+                "simplejavamail.transportstrategy", "SMTP_TLS",
+                "simplejavamail.smtp.tls.publickeypins", ServerPublicKeyPinConfigurationTest.CURRENT,
+                "simplejavamail.failover.mailer", "east",
+                "simplejavamail.mailers.east.smtp.host", "east.example.test",
+                "simplejavamail.mailers.east.smtp.ratelimit.group", "private",
+                "simplejavamail.mailers.east.smtp.ratelimit.messages.limit", 1,
+                "simplejavamail.mailers.east.smtp.ratelimit.messages.period", "PT1M")).load();
+        var mail = SimpleJavaMail.withConfig(config);
+        var child = new AtomicReference<Session>();
+        var batch = mock(BatchModule.class);
+        doAnswer(call -> {
+            Session selected = call.getArgument(2);
+            return (BatchModule.PreparedRegistration) () -> child.set(selected);
+        }).when(batch).prepareRegistration(any(), any(), any(), any(), any(), any());
+        when(batch.shutdownConnectionPools(any())).thenReturn(CompletableFuture.completedFuture(null));
+        var adapter = mock(MailTransportLifecycleAdapter.class);
+        when(adapter.supportsProvider(any())).thenReturn(true);
+        var failure = checked ? new java.io.IOException("provider") : new IllegalArgumentException("provider");
+        doAnswer(call -> { throw failure; }).when(adapter).configureServerPublicKeyPinning(any(), any(), any());
+        try (var modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS);
+             var providers = mockStatic(MailProviderDiscovery.class, CALLS_REAL_METHODS)) {
+            modules.when(ModuleLoader::loadBatchModule).thenReturn(batch);
+            modules.when(ModuleLoader::batchModuleAvailable).thenReturn(true);
+            providers.when(() -> MailProviderDiscovery.newProviders(MailTransportLifecycleAdapter.class))
+                    .thenReturn(java.util.List.of(adapter));
+            var thrown = catchThrowable(() -> mail.mailerBuilder().buildMailer());
+            if (checked) { assertThat(thrown).hasCause(failure); }
+            else { assertThat(thrown).isSameAs(failure); }
+        }
+        assertThat(child.get()).isNull();
+        verify(batch, org.mockito.Mockito.never()).shutdownConnectionPools(any());
+        try (Mailer restored = mail.mailerBuilder().clearFailoverMailer()
+                .withSendingLimitsConfig(limits("private", 2)).buildMailer()) {
+            assertThat(restored.getOperationalConfig().getServerPublicKeyPins()).containsOnly(ServerPublicKeyPinConfigurationTest.CURRENT);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"primary", "middle", "zero", "valid", "pool", "middle-pool"})
+    void onlyAValidatedPrivateRouteCanWarmUp(String scenario) throws Exception {
+        var registrations = new ArrayList<Session>();
+        var greeted = new CountDownLatch(1);
+        var visits = new AtomicInteger();
+        var real = ModuleLoader.loadBatchModule();
+        var batch = mock(BatchModule.class, org.mockito.AdditionalAnswers.delegatesTo(real));
+        try (var server = new ScriptedSmtpServer(StandardCharsets.US_ASCII, peer -> {
+            visits.incrementAndGet();
+            peer.greet("250 localhost");
+            greeted.countDown();
+            peer.quit();
+        }); var modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
+            modules.when(ModuleLoader::loadBatchModule).thenReturn(batch);
+            doAnswer(call -> {
+                Session selected = call.getArgument(2);
+                BatchModule.PreparedRegistration prepared = org.mockito.AdditionalAnswers
+                        .<BatchModule.PreparedRegistration>delegatesTo(real).answer(call);
+                return (BatchModule.PreparedRegistration) () -> {
+                    registrations.add(selected);
+                    prepared.activate();
+                    // Hold an early activation until it has made contact, even on a slow machine.
+                    if (registrations.size() == 1 && !"zero".equals(scenario)) { await(greeted); }
+                };
+            }).when(batch).prepareRegistration(any(), any(), any(), any(), any(), any());
+            boolean valid = "valid".equals(scenario);
+            var mail = privateRoute(scenario, server.port());
+            if (valid) {
+                try (Mailer sender = mail.mailerBuilder().buildMailer()) {
+                    assertThat(registrations).hasSize(2).endsWith(sender.getSession());
+                }
+            } else {
+                assertThatThrownBy(() -> { try (Mailer ignored = mail.mailerBuilder().buildMailer()) { } })
+                        .hasMessageContaining(scenario.endsWith("pool") ? "smtppool" : "mail.smtps.socketFactory.fallback");
+                assertThat(registrations).isEmpty();
+            }
+            assertThat(visits).hasValue(valid ? 1 : 0);
+        }
+    }
+
+    private static SimpleJavaMail privateRoute(String scenario, int port) {
+        var input = new HashMap<String, Object>();
+        input.put("simplejavamail.smtp.host", "localhost");
+        input.put("simplejavamail.failover.mailer", "east");
+        input.put("simplejavamail.mailers.east.smtp.host", "localhost");
+        input.put("simplejavamail.mailers.east.smtp.port", port);
+        input.put("simplejavamail.mailers.east.extraproperties.mail.smtp.localhost", "probe.example.test");
+        input.put("simplejavamail.mailers.east.defaults.connectionpool.coresize", "zero".equals(scenario) ? 0 : 1);
+        if (scenario.startsWith("middle")) {
+            input.put("simplejavamail.failover.mailer", "middle");
+            input.put("simplejavamail.mailers.middle.smtp.host", "localhost");
+            input.put("simplejavamail.mailers.middle.failover.mailer", "east");
+        }
+        String prefix = scenario.startsWith("middle") ? "simplejavamail.mailers.middle." : "simplejavamail.";
+        input.put(prefix + "transportstrategy", "SMTPS");
+        input.put(prefix + "smtp.tls.publickeypins", ServerPublicKeyPinConfigurationTest.CURRENT);
+        input.put(prefix + "custom.sslfactory.class", "javax.net.ssl.SSLSocketFactory");
+        boolean doublePooling = scenario.endsWith("pool");
+        if (doublePooling) { input.put(prefix + "extraproperties.mail.transport.protocol.rfc822", "smtppool"); }
+        input.put(prefix + "extraproperties.mail.smtps.socketFactory.fallback", Boolean.toString(!"valid".equals(scenario) && !doublePooling));
+        return SimpleJavaMail.withConfig(ConfigLoader.builder().withMap(input).load());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"checked", "runtime", "error", "invalid", "no-batch"})
+    void captureAllRegistrationInputsBeforeStartingAnyPool(String mode) throws Exception {
+        Throwable failure = "checked".equals(mode) ? new IOException("source")
+                : "error".equals(mode) ? new AssertionError("source") : new IllegalArgumentException("source");
+        var reads = new AtomicInteger();
+        var properties = new Properties() {
+            @Override public Object get(Object key) {
+                if (OAUTH2_TOKEN_PROVIDER_PROPERTY.equals(key)
+                        && containsKey(SessionBasedEmailToMimeMessageConverter.MIMEMESSAGE_CONVERTER_KEY)) {
+                    reads.incrementAndGet();
+                    if ("invalid".equals(mode)) { return new Object(); }
+                    SessionApplicationContractTest.<RuntimeException>raise(failure);
+                }
+                return super.get(key);
+            }
+        };
+        properties.setProperty("mail.transport.protocol", "smtp");
+        var original = Map.copyOf(properties);
+        var parent = Session.getInstance(properties);
+        var mail = SimpleJavaMail.withConfig(ConfigLoader.builder().withMap(Map.of(
+                "simplejavamail.failover.mailer", "east",
+                "simplejavamail.mailers.east.smtp.host", "localhost")).load());
+        var batch = mock(BatchModule.class);
+        var activation = mock(BatchModule.PreparedRegistration.class);
+        when(batch.prepareRegistration(any(), any(), any(), any(), any(), any())).thenReturn(activation);
+        when(batch.shutdownConnectionPools(any())).thenReturn(CompletableFuture.completedFuture(null));
+        try (var modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
+            modules.when(ModuleLoader::batchModuleAvailable).thenReturn(!"no-batch".equals(mode));
+            modules.when(ModuleLoader::loadBatchModule).thenReturn(batch);
+            if ("no-batch".equals(mode)) {
+                try (Mailer direct = mail.mailerBuilder(parent).buildMailer()) {
+                    assertThat(direct.getSession()).isSameAs(parent);
+                    assertThat(reads).hasValue(0);
+                }
+            } else {
+                var cause = catchThrowable(() -> mail.mailerBuilder(parent).buildMailer());
+                if ("invalid".equals(mode)) { assertThat(cause).hasMessageContaining("Supplier"); }
+                else if (failure instanceof IOException) { assertThat(cause).hasCause(failure); }
+                else { assertThat(cause).isSameAs(failure); }
+                assertThat(properties).isEqualTo(original);
+            }
+            verify(activation, org.mockito.Mockito.never()).activate();
+            verify(batch, org.mockito.Mockito.never()).shutdownConnectionPools(any());
+        }
+    }
+
+    @Test
+    void parentStartupFailureDrainsThePrivateChildBeforeReleasingTheSession() throws Exception {
+        var mail = SimpleJavaMail.withConfig(ConfigLoader.builder().withMap(Map.of(
+                "simplejavamail.failover.mailer", "east", "simplejavamail.mailers.east.smtp.host", "localhost",
+                "simplejavamail.mailers.east.smtp.ratelimit.group", "drain",
+                "simplejavamail.mailers.east.smtp.ratelimit.messages.limit", 1,
+                "simplejavamail.mailers.east.smtp.ratelimit.messages.period", "PT1M")).load());
+        var settings = new Properties();
+        settings.setProperty("mail.transport.protocol", "smtp");
+        var parent = Session.getInstance(settings);
+        var child = new AtomicReference<Session>();
+        var failure = new IllegalStateException("primary startup");
+        var retiring = new CountDownLatch(1);
+        var drain = new CompletableFuture<Void>();
+        var batch = mock(BatchModule.class);
+        doAnswer(call -> {
+            Session selected = call.getArgument(2);
+            return (BatchModule.PreparedRegistration) () -> {
+                if (selected == parent) { throw failure; }
+                child.set(selected);
+            };
+        }).when(batch).prepareRegistration(any(), any(), any(), any(), any(), any());
+        when(batch.shutdownConnectionPools(any())).thenAnswer(call -> {
+            if (call.getArgument(0) == parent) { return CompletableFuture.completedFuture(null); }
+            retiring.countDown();
+            return drain;
+        });
+        var result = CompletableFuture.supplyAsync(() -> {
+            try (var modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
+                modules.when(ModuleLoader::loadBatchModule).thenReturn(batch);
+                return catchThrowable(() -> mail.mailerBuilder(parent).withProperty("application.provisional", "applied").buildMailer());
+            }
+        });
+        try {
+            await(retiring);
+            assertThat(settings.getProperty("application.provisional")).isEqualTo("applied");
+            assertThat(result).isNotDone();
+            assertThatThrownBy(() -> mail.mailerBuilder(parent).clearFailoverMailer().buildMailer())
+                    .hasMessageContaining("already belongs");
+        } finally {
+            drain.complete(null);
+        }
+        assertThat(result.get(5, SECONDS)).isSameAs(failure);
+        verify(batch).shutdownConnectionPools(child.get());
+        verify(batch).shutdownConnectionPools(parent);
+        assertThat(settings).doesNotContainKey("application.provisional");
+        assertThat(child.get().getProperties()).doesNotContainKey(MailerImpl.SESSION_OWNER);
+        try (Mailer ready = mail.mailerBuilder(parent).clearFailoverMailer()
+                .withSendingLimitsConfig(limits("drain", 2)).buildMailer()) {
+            assertThat(ready.getSession()).isSameAs(parent);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"checked", "runtime", "error", "success"})
+    void finalProviderLookupRestoresTheSuppliedSessionOnFailure(String kind) throws Exception {
+        var settings = TransportStrategy.SMTP_TLS.generateProperties();
+        settings.setProperty("mail.smtp.host", "localhost");
+        var factory = SSLSocketFactory.getDefault();
+        settings.put("mail.smtp.ssl.socketFactory", factory);
+        var session = Session.getInstance(settings);
+        var out = session.getDebugOut();
+        Throwable problem = "checked".equals(kind) ? new IOException("provider") :
+                "error".equals(kind) ? new AssertionError("provider") : new IllegalStateException("provider");
+        var provider = new Provider(Provider.Type.TRANSPORT, "smtp", session.getProvider("smtp").getClassName(), "test", null) {
+            @Override public String getClassName() {
+                if (settings.containsKey("mail.smtp.ssl.hostnameverifier") && !"success".equals(kind)) {
+                    SessionApplicationContractTest.<RuntimeException>raise(problem);
+                }
+                return super.getClassName();
+            }
+        };
+        session.addProvider(provider);
+        session.setProvider(provider);
+        var before = Map.copyOf(settings);
+        var mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
+        var builder = mail.mailerBuilder(session)
+                .withTlsConfig(TlsConfig.builder().withServerPublicKeyPins(ServerPublicKeyPinConfigurationTest.CURRENT).build())
+                .withDebugConfig(SessionDebugConfig.builder().withPrinter(new PrintStream(new ByteArrayOutputStream())).build())
+                .withSendingLimitsConfig(limits("provider", 1));
+        if ("success".equals(kind)) {
+            try (Mailer ready = builder.buildMailer()) { assertThat(ready.getSession()).isSameAs(session); }
+            return;
+        }
+        var actual = catchThrowable(builder::buildMailer);
+        if ("checked".equals(kind)) { assertThat(actual).hasCause(problem); }
+        else { assertThat(actual).isSameAs(problem); }
+        assertThat(settings).isEqualTo(before);
+        assertThat(settings.get("mail.smtp.ssl.socketFactory")).isSameAs(factory);
+        assertThat(session.getDebugOut()).isSameAs(out);
+        try (Mailer ready = mail.mailerBuilder(session).withSendingLimitsConfig(limits("provider", 2)).buildMailer()) {
+            assertThat(ready.getSession()).isSameAs(session);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <E extends Throwable> void raise(Throwable problem) throws E {
+        throw (E) problem;
+    }
+
+    @Test
+    void checkedPoolExitAndCheckedRestorationFailureKeepOwnershipProtected() {
+        var startup = new IOException("pool startup");
+        var restore = new IOException("restore failed");
+        var settings = new Properties() {
+            @Override public synchronized Object remove(Object key) {
+                if ("app.temporary".equals(key)) { SessionApplicationContractTest.<RuntimeException>raise(restore); }
+                return super.remove(key);
+            }
+        };
+        settings.setProperty("mail.transport.protocol", "smtp");
+        var session = Session.getInstance(settings);
+        var mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
+        var batch = mock(BatchModule.class);
+        try (var modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
+            modules.when(ModuleLoader::loadBatchModule).thenReturn(batch);
+            when(batch.prepareRegistration(any(), any(), any(), any(), any(), any())).thenReturn(() -> SessionApplicationContractTest.<RuntimeException>raise(startup));
+            when(batch.shutdownConnectionPools(any())).thenReturn(CompletableFuture.completedFuture(null));
+            var actual = catchThrowable(() -> mail.mailerBuilder(session).withProperty("app.temporary", "requested")
+                    .withDebugConfig(SessionDebugConfig.builder().withEnabled(true).build()).buildMailer());
+            assertThat(actual).hasCause(startup);
+            assertThat(actual.getSuppressed()).containsExactly(restore);
+            verify(batch).shutdownConnectionPools(session);
+        }
+        assertThat(session.getDebug()).isFalse();
+        assertThatThrownBy(() -> mail.mailerBuilder(session).buildMailer()).hasMessageContaining("already belongs");
     }
 
     @Test
@@ -226,7 +518,7 @@ class SessionApplicationContractTest {
             modules.when(ModuleLoader::batchModuleAvailable).thenReturn(true);
             modules.when(ModuleLoader::loadAuthenticatedSocksModule).thenReturn(socks);
             when(socks.createSocketProvider(any())).thenReturn((raw, probe) -> raw);
-            doThrow(failure).when(batch).registerToCluster(any(), any(), any(), any(), any(), any());
+            when(batch.prepareRegistration(any(), any(), any(), any(), any(), any())).thenReturn(() -> { throw failure; });
             when(batch.shutdownConnectionPools(session)).thenReturn(CompletableFuture.completedFuture(null));
             assertThatThrownBy(() -> SimpleJavaMail.withConfig(ConfigLoader.builder().load()).mailerBuilder(session)
                     .withConnectionConflictPolicy(ConnectionConflictPolicy.ALLOW_EXPLICIT_OVERRIDES)
@@ -275,7 +567,7 @@ class SessionApplicationContractTest {
             final BatchModule batch = mock(BatchModule.class);
             modules.when(ModuleLoader::loadBatchModule).thenReturn(batch);
             modules.when(ModuleLoader::batchModuleAvailable).thenReturn(true);
-            doThrow(failure).when(batch).registerToCluster(any(), any(), any(), any(), any(), any());
+            when(batch.prepareRegistration(any(), any(), any(), any(), any(), any())).thenReturn(() -> { throw failure; });
             when(batch.shutdownConnectionPools(session)).thenReturn(CompletableFuture.failedFuture(cleanup));
             assertThatThrownBy(() -> mail.mailerBuilder(session).withSendingLimitsConfig(limits("pending", 1)).buildMailer())
                     .isSameAs(failure);
@@ -309,10 +601,11 @@ class SessionApplicationContractTest {
             modules.when(ModuleLoader::batchModuleAvailable).thenReturn(true);
             doAnswer(invocation -> {
                 final Session selected = invocation.getArgument(2);
-                if (selected == session) { throw failure; }
-                child.set(selected);
-                return null;
-            }).when(batch).registerToCluster(any(), any(), any(), any(), any(), any());
+                return (BatchModule.PreparedRegistration) () -> {
+                    if (selected == session) { throw failure; }
+                    child.set(selected);
+                };
+            }).when(batch).prepareRegistration(any(), any(), any(), any(), any(), any());
             when(batch.shutdownConnectionPools(any())).thenReturn(CompletableFuture.completedFuture(null));
             assertThatThrownBy(() -> mail.mailerBuilder(session).buildMailer()).isSameAs(failure);
         }
@@ -381,7 +674,7 @@ class SessionApplicationContractTest {
             final BatchModule batch = mock(BatchModule.class);
             modules.when(ModuleLoader::loadBatchModule).thenReturn(batch);
             modules.when(ModuleLoader::batchModuleAvailable).thenReturn(true);
-            doThrow(failure).when(batch).registerToCluster(any(), any(), any(), any(), any(), any());
+            when(batch.prepareRegistration(any(), any(), any(), any(), any(), any())).thenReturn(() -> { throw failure; });
             when(batch.shutdownConnectionPools(session)).thenReturn(CompletableFuture.completedFuture(null));
             assertThatThrownBy(() -> SimpleJavaMail.withConfig(ConfigLoader.builder().load()).mailerBuilder(session)
                     .withDebugConfig(SessionDebugConfig.builder().withEnabled(true).withPrinter(replacementOutput).build()).buildMailer())

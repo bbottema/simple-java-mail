@@ -9,6 +9,7 @@ import org.simplejavamail.api.email.SmtpDeliveryEnvelope;
 import org.simplejavamail.api.mailer.SmtpConnectionReport;
 import org.simplejavamail.api.mailer.SmtpRecipientProbeReport;
 import org.simplejavamail.api.mailer.spi.SmtpConnectionProbeAdapter;
+import org.simplejavamail.internal.util.ProbeSessionSetup;
 
 import java.util.Properties;
 
@@ -17,10 +18,7 @@ public final class AngusSmtpConnectionProbeAdapter implements SmtpConnectionProb
     /** @see SmtpConnectionProbeAdapter#supportsProvider(Provider) */
     @Override
     public boolean supportsProvider(@NotNull final Provider provider) {
-        return provider.getType() == Provider.Type.TRANSPORT && (provider.getProtocol().equals("smtp") || provider.getProtocol().equals("smtps"))
-                && (provider.getClassName().equals("org.eclipse.angus.mail.smtp.SMTPTransport")
-                || provider.getClassName().equals("org.eclipse.angus.mail.smtp.SMTPSSLTransport")
-                || provider.getClassName().equals(ManagedAngusTransport.class.getName()));
+        return AngusMailTransportLifecycleAdapter.usesStandardSmtpTransport(provider);
     }
 
     /** @see SmtpConnectionProbeAdapter#probe(Session, boolean, Connector) */
@@ -40,6 +38,9 @@ public final class AngusSmtpConnectionProbeAdapter implements SmtpConnectionProb
         }
     }
 
+    /** @see SmtpConnectionProbeAdapter#supportsServerPublicKeyPinning() */
+    @Override public boolean supportsServerPublicKeyPinning() { return AngusVerifierSupport.isSupported(); }
+
     /** @see SmtpConnectionProbeAdapter#supportsRecipientProbe() */
     @Override public boolean supportsRecipientProbe() { return true; }
 
@@ -54,13 +55,18 @@ public final class AngusSmtpConnectionProbeAdapter implements SmtpConnectionProb
     }
 
     private static AngusProbeTransport createTransport(final Session session, final boolean authenticate, final ProbeInterruption interruption) {
-        final Properties properties = session.getProperties();
-        final String configured = interruption.read(() -> session.getProperty("mail.transport.protocol"));
-        final String protocol = configured == null ? "smtp" : configured;
-        final String prefix = "mail." + protocol;
-        isolateSocketFactories(properties, prefix, interruption);
-        AngusWriteTimeoutScheduler.isolateProbe(properties, prefix, interruption);
-        return new AngusProbeTransport(session, protocol, authenticate, interruption);
+        try {
+            final Properties properties = session.getProperties();
+            final String configured = interruption.read(() -> session.getProperty("mail.transport.protocol"));
+            final String protocol = configured == null ? "smtp" : configured;
+            final String prefix = "mail." + protocol;
+            isolateSocketFactories(properties, prefix, interruption);
+            AngusWriteTimeoutScheduler.isolateProbe(properties, prefix, interruption);
+            return new AngusProbeTransport(session, protocol, authenticate, interruption);
+        } catch (RuntimeException failure) {
+            // Neither the connector nor any SMTP command has run yet.
+            throw new ProbeSessionSetup.Failure(failure);
+        }
     }
 
     /** Each managed factory needs the probe's settings and its own interruption record. */
@@ -69,7 +75,7 @@ public final class AngusSmtpConnectionProbeAdapter implements SmtpConnectionProb
         final Object sendFactory = interruption.read(() -> properties.get(ordinary));
         if (sendFactory instanceof AngusSocketFactory) {
             final var rebound = ((AngusSocketFactory) sendFactory).rebind(properties, interruption);
-            interruption.write(() -> properties.put(ordinary, rebound));
+            interruption.replace(properties, ordinary, sendFactory, rebound);
         }
         isolateTlsFactory(properties, ordinary, sendFactory, interruption);
         final String ssl = prefix + ".ssl.socketFactory";
@@ -78,7 +84,7 @@ public final class AngusSmtpConnectionProbeAdapter implements SmtpConnectionProb
         final Object transportFactory = interruption.read(() -> properties.get(physical));
         if (transportFactory instanceof AngusSocketFactory) {
             final var rebound = ((AngusSocketFactory) transportFactory).forProbe(properties, interruption);
-            interruption.write(() -> properties.put(physical, rebound));
+            interruption.replace(properties, physical, transportFactory, rebound);
         }
     }
 
@@ -86,7 +92,7 @@ public final class AngusSmtpConnectionProbeAdapter implements SmtpConnectionProb
             final ProbeInterruption interruption) {
         if (configured instanceof AngusSslSocketFactory) {
             final var privateFactory = ((AngusSslSocketFactory) configured).forProbe(interruption);
-            interruption.write(() -> properties.put(key, privateFactory));
+            interruption.replace(properties, key, configured, privateFactory);
         }
     }
 }

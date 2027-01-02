@@ -18,7 +18,9 @@ import testutil.configcontracts.ConfigurationContractCoverage;
 
 import javax.net.ssl.SSLSocketFactory;
 import java.lang.reflect.Method;
+import java.security.cert.X509Certificate;
 import java.time.Duration;
+import java.util.Set;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -115,15 +117,24 @@ class ConnectionConfigurationWiringTest {
         final SSLSocketFactory seedFactory = mock(SSLSocketFactory.class);
         final SSLSocketFactory chosenFactory = Arrays.asList(method.getParameterTypes()).contains(SSLSocketFactory.class)
                 ? mock(SSLSocketFactory.class) : null;
-        final TlsConfig.Builder draft = TlsConfig.builder().trustingSSLHosts("seed").trustingAllHosts(true)
+        final TlsConfig.Builder draft = TlsConfig.builder().withServerPublicKeyPins(ServerPublicKeyPinConfigurationTest.OTHER)
+                .trustingSSLHosts("seed").trustingAllHosts(true)
                 .verifyingServerIdentity(true).withOpportunisticTLS(true).withCustomSSLFactoryClass("seed-class").withCustomSSLFactoryInstance(seedFactory);
         final String name = method.getName();
         final Object[] args = arguments(method, chosenFactory);
+        if (name.equals("withServerPublicKeyPins")) {
+            args[0] = new String[] {ServerPublicKeyPinConfigurationTest.CURRENT};
+        } else if (name.equals("withServerPublicKeysFromCertificates")) {
+            args[0] = new X509Certificate[] {(X509Certificate) testutil.smtp.SmtpTestTls.testKeyStore().getCertificate("smtp-test-server")};
+        }
         ConfigurationContractCoverage.invoke(draft, method, args);
         final TlsConfig value = draft.build();
         final String field;
         final Object expected;
-        if (name.equals("trustingSSLHosts") || name.equals("clearTrustedSSLHosts") || name.equals("useConfiguredSslHostsToTrust")) {
+        if (name.contains("ServerPublicKey")) {
+            field = "ServerPublicKeyPins";
+            expected = name.startsWith("useConfigured") ? null : name.startsWith("clear") ? Set.of() : Set.of(ServerPublicKeyPinConfigurationTest.CURRENT);
+        } else if (name.equals("trustingSSLHosts") || name.equals("clearTrustedSSLHosts") || name.equals("useConfiguredSslHostsToTrust")) {
             field = "SslHostsToTrust";
             expected = name.equals("trustingSSLHosts") ? List.of("target", "second") : name.startsWith("clear") ? List.of() : null;
         } else if (name.contains("TrustAllHosts") || name.equals("trustingAllHosts") || name.equals("resetTrustingAllHosts")) {

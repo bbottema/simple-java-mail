@@ -34,6 +34,9 @@ final class SessionPropertyObservation<T> {
 
     static Properties snapshot(final Properties source, final SessionPropertyReader reader) {
         final Properties inheritedView = (Properties) reader.read(source::clone);
+        if (inheritedView == source) {
+            throw new IllegalArgumentException("The Session properties must supply an independent copy to inspect inherited settings.");
+        }
         final Properties inherited = new Properties();
         final Properties snapshot = new Properties(inherited);
         // Take the direct entries from the same copy. Inherited lookups may call back into the owner.

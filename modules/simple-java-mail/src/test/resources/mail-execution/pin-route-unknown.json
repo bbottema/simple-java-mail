@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "pin-route-unknown",
+  "model": "PinRoute",
+  "variant": "correct",
+  "bounds": {"relays": 2},
+  "constants": {"Fault": "none"},
+  "source": "PinRoute-Progress",
+  "guarantee": "ReceivedVerdict",
+  "driver": "pin-route",
+  "suite": "PinRouteTest",
+  "actors": ["sender", "A", "B"],
+  "cycle": "none",
+  "coverage": ["unknown", "strict"],
+  "inputs": ["strict", "unknown", "dispose", "route"],
+  "checkpoints": ["build", "disposal", "visit"],
+  "histories": [
+    ["ready", "returned", "stop"]
+  ]
+}

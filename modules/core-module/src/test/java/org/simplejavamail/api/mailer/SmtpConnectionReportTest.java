@@ -20,6 +20,29 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SmtpConnectionReportTest {
     @Test
+    void oldAndNewTlsEvidenceRemainDistinctAfterSerialization() throws Exception {
+        String observed = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+        // Produced by the pre-pinning SmtpTlsDetails class, serialVersionUID 1, with neither pin field.
+        String fixture = "rO0ABXNyACxvcmcuc2ltcGxlamF2YW1haWwuYXBpLm1haWxlci5TbXRwVGxzRGV0YWlscwAAAAAAAAABAgAFWgAac2VydmVySWRlbnRpdH"
+                + "lDaGVja0VuYWJsZWRMAAtjaXBoZXJTdWl0ZXQAEkxqYXZhL2xhbmcvU3RyaW5nO0wAHmN1c3RvbUhvc3RuYW1lVmVyaWZpZXJBY2NlcHRl"
+                + "ZHQAE0xqYXZhL2xhbmcvQm9vbGVhbjtMAA5wZWVySWRlbnRpdGllc3QAEExqYXZhL3V0aWwvTGlzdDtMAAhwcm90b2NvbHEAfgABeHABdA"
+                + "AGY2lwaGVyc3IAEWphdmEubGFuZy5Cb29sZWFuzSBygNWc+u4CAAFaAAV2YWx1ZXhwAXNyABFqYXZhLnV0aWwuQ29sbFNlcleOq7Y6G6gR"
+                + "AwABSQADdGFneHAAAAABdwQAAAABdAAMQ049bG9jYWxob3N0eHQAB1RMU3YxLjM=";
+        final SmtpTlsDetails legacy;
+        try (var input = new ObjectInputStream(new ByteArrayInputStream(Base64.getDecoder().decode(fixture)))) {
+            legacy = (SmtpTlsDetails) input.readObject();
+        }
+        assertThat(legacy.getCustomHostnameVerifierAccepted()).isTrue();
+        assertThat(legacy.getPublicKeyPinningStatus()).isEqualTo(PublicKeyPinningStatus.UNAVAILABLE);
+        assertThat(legacy.getServerPublicKeyPin()).isNull();
+        var tls = SmtpTlsDetails.builder().protocol("TLSv1.3").cipherSuite("cipher").peerIdentities(List.of())
+                .serverIdentityCheckEnabled(true).serverPublicKeyPin(observed).publicKeyPinningStatus(PublicKeyPinningStatus.MATCHED).build();
+        var copy = (SmtpConnectionReport) roundTrip(report().tlsDetails(tls).build());
+        assertThat(copy.getTlsDetails().orElseThrow().getPublicKeyPinningStatus()).isEqualTo(PublicKeyPinningStatus.MATCHED);
+        assertThat(copy.toString()).contains("MATCHED", observed);
+    }
+
+    @Test
     void startTlsRenderingUsesTheObservedPhaseAndUpgradeState() {
         final var plain = SmtpConnectionReport.builder().host("localhost").port(587).protocol("smtp")
                 .startedAt(Instant.EPOCH).completedAt(Instant.EPOCH).supported(true).build();

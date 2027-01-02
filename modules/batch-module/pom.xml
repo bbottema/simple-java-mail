@@ -19,8 +19,8 @@
 
     <properties>
         <automaticModuleName>org.simplejavamail.batch</automaticModuleName>
-        <smtp-connection-pool.version>5.2.0</smtp-connection-pool.version>
-        <clustered-object-pool.version>5.2.0</clustered-object-pool.version>
+        <smtp-connection-pool.version>5.2.1</smtp-connection-pool.version>
+        <clustered-object-pool.version>5.2.1</clustered-object-pool.version>
     </properties>
 
     <dependencies>

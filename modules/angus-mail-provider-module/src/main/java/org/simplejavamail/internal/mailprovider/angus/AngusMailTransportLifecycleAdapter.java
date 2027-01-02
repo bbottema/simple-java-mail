@@ -4,6 +4,7 @@ import jakarta.mail.NoSuchProviderException;
 import jakarta.mail.Provider;
 import jakarta.mail.Session;
 import jakarta.mail.Transport;
+import org.eclipse.angus.mail.util.PropUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.simplejavamail.api.mailer.spi.MailTransportProgress;
@@ -12,11 +13,14 @@ import org.simplejavamail.internal.util.MailTransportLifecycleResolver;
 import org.simplejavamail.api.internal.authenticatedsockssupport.common.AuthenticatedSocksSocketProvider;
 import org.simplejavamail.internal.util.AuthenticatedSocksSessionConfiguration;
 
+import javax.net.ssl.HostnameVerifier;
+import java.util.Set;
 import java.util.Optional;
 import java.util.Properties;
 
 /** Installs owned Angus resources and protocol handling; application factories retain their TLS decisions. */
-public final class AngusMailTransportLifecycleAdapter implements MailTransportLifecycleAdapter, AuthenticatedSocksSessionConfiguration {
+public final class AngusMailTransportLifecycleAdapter implements MailTransportLifecycleAdapter, AuthenticatedSocksSessionConfiguration,
+        MailTransportLifecycleResolver.TlsSetup {
 
     /** @see MailTransportLifecycleAdapter#supportsProvider(Provider) */
     @Override
@@ -28,14 +32,53 @@ public final class AngusMailTransportLifecycleAdapter implements MailTransportLi
 
     @Override
     public boolean supportsDirectAuthenticatedSocks(final Provider provider) {
+        return usesStandardSmtpTransport(provider) && AngusTransportSocketSupport.isSupported();
+    }
+
+    @Override
+    public boolean canUseEngine(final Provider provider, final Properties settings) {
+        return usesStandardSmtpTransport(provider) && supportsDuplexConnections(provider.getClassName())
+                && PropUtil.getBooleanProperty(settings, "mail." + provider.getProtocol() + ".pipelining", false);
+    }
+
+    static boolean supportsDuplexConnections(final String transport) {
+        return !ManagedAngusTransport.class.getName().equals(transport) || ManagedAngusTransport.supportsPipelining();
+    }
+
+    @Override
+    public void verifyPinningRoute(final Provider provider, final Properties settings, final boolean authenticatedProxy) {
+        // On a supplied Session the direct SOCKS decorator is installed only after this preflight succeeds.
+        if (!authenticatedProxy) {
+            AngusSocketFactories.requireCompatibleFallback(settings, "mail." + provider.getProtocol());
+        }
+    }
+
+    /** @see MailTransportLifecycleAdapter#configureServerPublicKeyPinning(Provider, Set, Properties) */
+    @Override
+    public boolean configureServerPublicKeyPinning(final Provider provider, final Set<String> pins, final Properties settings) {
+        if (!usesStandardSmtpTransport(provider) || !AngusVerifierSupport.isSupported()) { return false; }
+        final String prefix = "mail." + provider.getProtocol();
+        final String key = prefix + ".ssl.hostnameverifier";
+        final Object existing = settings.get(key);
+        // Angus prefers a direct instance. Do not mask an active class name or provider alias with our object.
+        if (existing != null && !(existing instanceof HostnameVerifier)
+                || existing == null && !settings.getProperty(key + ".class", "").isEmpty()) {
+            throw new IllegalArgumentException("Server public key pinning cannot preserve the verifier in " + key + ".class. "
+                    + "Supply a HostnameVerifier instance under " + key + " with withProperties(...) or on your Session.");
+        }
+        AngusSocketFactories.requireTlsSockets(settings, prefix);
+        settings.put(key, new AngusServerPublicKeyVerifier(pins, (HostnameVerifier) existing));
+        return true;
+    }
+
+    static boolean usesStandardSmtpTransport(final Provider provider) {
         final String protocol = provider.getProtocol();
         final String className = provider.getClassName();
         final boolean standardProtocol = protocol.equals("smtp") || protocol.equals("smtps");
         return provider.getType() == Provider.Type.TRANSPORT && standardProtocol
                 && (className.equals(ManagedAngusTransport.class.getName())
                 || protocol.equals("smtp") && className.equals("org.eclipse.angus.mail.smtp.SMTPTransport")
-                || protocol.equals("smtps") && className.equals("org.eclipse.angus.mail.smtp.SMTPSSLTransport"))
-                && AngusTransportSocketSupport.isSupported();
+                || protocol.equals("smtps") && className.equals("org.eclipse.angus.mail.smtp.SMTPSSLTransport"));
     }
 
     @Override

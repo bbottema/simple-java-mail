@@ -126,6 +126,8 @@ final class CliMailerInputFixture {
             case "clearProxy":
                 final Object clearedProxy = read(session, "getProxyConfig"); equal(clearedProxy, "getRemoteProxyHost", null);
                 equal(clearedProxy, "getUsername", null); equal(clearedProxy, "getPassword", null); return;
+            case "withServerPublicKeyPins": equal(session, "getServerPublicKeyPins", java.util.Set.of((String[]) first)); return;
+            case "clearServerPublicKeyPins": equal(session, "getServerPublicKeyPins", java.util.Set.of()); return;
             case "trustingSSLHosts": assertThat(read(session, "getSslHostsToTrust")).isEqualTo(Arrays.asList((String[]) first)); return;
             case "clearTrustedSSLHosts": assertThat(read(session, "getSslHostsToTrust")).isEqualTo(List.of()); return;
             case "trustingAllHosts": equal(session, "isTrustAllSSLHost", first); return;

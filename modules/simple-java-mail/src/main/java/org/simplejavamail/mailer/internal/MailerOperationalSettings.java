@@ -135,7 +135,8 @@ final class MailerOperationalSettings {
                 connectionPoolExpireAfterCreation, connectionPoolLoadBalancingStrategy, connectionPoolClusterConfigs,
                 transportModeLoggingOnly, debugConfig, clientValidationWarningsOnly,
                 Collections.unmodifiableList(new ArrayList<>(sessionSettings.getSslHostsToTrust())),
-                sessionSettings.isTrustAllSSLHost(), sessionSettings.getVerifyingServerIdentity(), runtimeExecutor,
+                sessionSettings.isTrustAllSSLHost(), sessionSettings.getVerifyingServerIdentity(),
+                sessionSettings.getServerPublicKeyPins(), runtimeExecutor,
                 executorService != null, sessionSettings.getCustomMailer(), sessionSettings.getTokenProvider(), asyncQueueConfig,
                 mailSendTimeout, messageRateLimit, recipientRateLimit, rateLimitGroup, rateLimitBurstsAllowed, failoverPolicy,
                 mailSendRetryPolicy);

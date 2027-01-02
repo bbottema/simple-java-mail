@@ -89,8 +89,14 @@ public final class PartialProbeAdapter implements SmtpConnectionProbeAdapter {
             throw new IllegalStateException("Private adapter failure: " + FixtureTransport.PASSWORD);
         }
         final SmtpConnectionReport.SmtpConnectionReportBuilder report = SmtpConnectionReport.builder()
-                .host(session.getProperty("mail.smtp.host")).port(Integer.parseInt(session.getProperty("mail.smtp.port")))
+                .host(session.getProperty("mail.smtp.host"))
                 .protocol("smtp").startedAt(Instant.now()).supported(true).authenticationRequested(authenticate);
+        final String port = session.getProperty("mail.smtp.port");
+        if (port == null) {
+            return report.port(2465).supported(false).failurePhase(SmtpConnectionPhase.SETUP)
+                    .failureDescription("The fixture provider does not allow probes on its default port.").completedAt(Instant.now()).build();
+        }
+        report.port(Integer.parseInt(port));
         final List<String> warnings = new ArrayList<>(List.of("This fixture provider does not expose TLS session details or the AUTH mechanism."));
         FixtureTransport transport = null;
         boolean connectionFailed = false;

@@ -9,6 +9,7 @@ import jakarta.mail.MessagingException;
 import org.simplejavamail.MailException;
 import org.simplejavamail.api.mailer.config.FailoverPolicy;
 import org.simplejavamail.internal.util.SmtpServiceUnavailableException;
+import org.simplejavamail.internal.util.ServerPublicKeyMismatchException;
 import org.simplejavamail.internal.util.SmtpAuthenticationAvailabilityException;
 
 import javax.net.ssl.SSLPeerUnverifiedException;
@@ -35,9 +36,19 @@ public final class ConnectionSetupFailure extends MailException {
 	private final Kind connectionKind;
 
 	public ConnectionSetupFailure(final Throwable cause) {
-		super(MailFailureKind.CONNECTION,
-				"Couldn't obtain a usable SMTP connection; no message was submitted to this destination.", cause, null);
-		connectionKind = classify(cause);
+		this(cause, causalFailures(cause));
+	}
+
+	private ConnectionSetupFailure(final Throwable cause, final Set<Throwable> evidence) {
+		super(MailFailureKind.CONNECTION, description(evidence), cause, null);
+		connectionKind = classify(evidence);
+	}
+
+	private static String description(final Set<Throwable> evidence) {
+		if (evidence.stream().anyMatch(ServerPublicKeyMismatchException.class::isInstance)) {
+			return ServerPublicKeyMismatchException.DESCRIPTION + " No message was submitted to this destination.";
+		}
+		return "Couldn't obtain a usable SMTP connection; no message was submitted to this destination.";
 	}
 
 	private ConnectionSetupFailure(final ConnectionSetupFailure failure, final MailSubmissionReceipt receipt) {
@@ -88,8 +99,7 @@ public final class ConnectionSetupFailure extends MailException {
 	}
 
 	/** Security failures outrank nested I/O symptoms. Jakarta Mail may retain evidence in nextException instead of cause. */
-	private static Kind classify(final Throwable failure) {
-		final Set<Throwable> causes = causalFailures(failure);
+	private static Kind classify(final Set<Throwable> causes) {
 		final Set<Throwable> observedOutageWrappers = Collections.newSetFromMap(new IdentityHashMap<>());
 		for (final Throwable current : causes) {
 			if (current instanceof SmtpAuthenticationAvailabilityException) {

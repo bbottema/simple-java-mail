@@ -138,8 +138,10 @@ class ConfigurationCopyRouteContractTest {
 
         final SSLSocketFactory factory = mock(SSLSocketFactory.class);
         final TlsConfig tls = TlsConfig.builder().trustingAllHosts(false).trustingSSLHosts("first.example.test")
+                .withServerPublicKeyPins(ServerPublicKeyPinConfigurationTest.CURRENT)
                 .withCustomSSLFactoryInstance(factory).clearCustomSSLFactoryClass().build();
         final TlsConfig tlsCopy = copy(tls, TlsConfig.Builder.class).trustingSSLHosts("second.example.test").build();
+        assertThat(tlsCopy.getServerPublicKeyPins()).containsExactly(ServerPublicKeyPinConfigurationTest.CURRENT);
         assertThat(tlsCopy.getCustomSSLFactoryInstance()).isSameAs(factory);
         assertThat(tlsCopy.isCustomSSLFactoryClassCleared()).isTrue();
         assertThat(tlsCopy.getTrustAllHosts()).isFalse();

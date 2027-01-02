@@ -716,10 +716,11 @@ class ConnectionFailoverTest {
                 modules.when(ModuleLoader::batchModuleAvailable).thenReturn(true);
                 doAnswer(invocation -> {
                     final Session session = invocation.getArgument(2);
-                    if ("true".equals(session.getProperty("application.fail.primary"))) { throw failure; }
-                    initializedChildren.incrementAndGet();
-                    return null;
-                }).when(batch).registerToCluster(any(), any(), any(), any(), any(), any());
+                    return (BatchModule.PreparedRegistration) () -> {
+                        if ("true".equals(session.getProperty("application.fail.primary"))) { throw failure; }
+                        initializedChildren.incrementAndGet();
+                    };
+                }).when(batch).prepareRegistration(any(), any(), any(), any(), any(), any());
                 when(batch.shutdownConnectionPools(any())).thenReturn(CompletableFuture.completedFuture(null));
                 final MailerRegularBuilderImpl failing = new MailerRegularBuilderImpl(config, runtime);
                 assertThatThrownBy(() -> failing.withSMTPServer("primary.example.test", 25).withSendingLimitsConfig(shared)

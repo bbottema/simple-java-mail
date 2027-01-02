@@ -33,6 +33,16 @@ import java.time.Duration;
 
 /** Compile-only application code: bootstrap supplies these core contracts; no main implementation or transport provider is on the compile path. */
 public final class CoreOnlyConsumer {
+    public static org.simplejavamail.api.mailer.config.TlsConfig approvedRelay(
+            final org.simplejavamail.api.mailer.SmtpTlsDetails observed, final java.security.cert.X509Certificate approved) {
+        final org.simplejavamail.api.mailer.PublicKeyPinningStatus status = observed.getPublicKeyPinningStatus();
+        final String key = observed.getServerPublicKeyPin();
+        if (status == org.simplejavamail.api.mailer.PublicKeyPinningStatus.MATCHED && key == null) {
+            throw new IllegalStateException("Expected provider key evidence");
+        }
+        return org.simplejavamail.api.mailer.config.TlsConfig.builder().withServerPublicKeysFromCertificates(approved).build();
+    }
+
     public static void inspectDelivery(final Mailer mailer, final Email email) {
         final var preview = mailer.previewDeliveryRoutes(email);
         preview.getCommonDeliveryEnvelope().ifPresent(envelope -> {

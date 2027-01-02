@@ -2,6 +2,7 @@ package org.simplejavamail.config;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.simplejavamail.api.email.ContentTransferEncoding;
 import org.simplejavamail.api.email.config.DeliveryStatusNotification;
@@ -75,6 +76,9 @@ public final class ConfigKeys {
 
     /** Configured input for {@code simplejavamail.smtp.legacycontentsupport}. */
     public static final ConfigKey<Boolean> SMTP_LEGACY_CONTENT_SUPPORT = PropertySchema.booleanKey(Property.SMTP_LEGACY_CONTENT_SUPPORT);
+
+    /** Approved relay keys from {@code simplejavamail.smtp.tls.publickeypins}, in declaration order. */
+    public static final ConfigKey<Set<String>> SMTP_TLS_PUBLIC_KEY_PINS = PropertySchema.serverPublicKeyPins(Property.SMTP_TLS_PUBLIC_KEY_PINS);
 
     /** Configured input for {@code simplejavamail.telemetry.enabled}. */
     public static final ConfigKey<Boolean> TELEMETRY_ENABLED = PropertySchema.booleanKey(Property.TELEMETRY_ENABLED);

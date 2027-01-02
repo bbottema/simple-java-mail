@@ -1,17 +1,21 @@
 package org.simplejavamail.api.mailer.config;
 
-import lombok.Value;
 import lombok.ToString;
+import lombok.Value;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.simplejavamail.api.mailer.MailerGenericBuilder;
 import org.simplejavamail.api.mailer.Mailer;
+import org.simplejavamail.api.mailer.MailerGenericBuilder;
+import org.simplejavamail.internal.config.ServerPublicKeyPins;
+
 import javax.net.ssl.SSLSocketFactory;
+import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import static java.util.Objects.requireNonNull;
+import java.util.Set;
+
 
 /**
  * Immutable supplied TLS choices. Unset fields use the applicable connection baseline and factory configuration when the Mailer is built.
@@ -24,6 +28,7 @@ import static java.util.Objects.requireNonNull;
  */
 @Value
 public class TlsConfig {
+    @Nullable @ToString.Exclude Set<String> serverPublicKeyPins;
     @Nullable List<String> sslHostsToTrust;
     @Nullable Boolean trustAllHosts;
     @Nullable Boolean verifyingServerIdentity;
@@ -34,6 +39,7 @@ public class TlsConfig {
     boolean customSSLFactoryInstanceCleared;
 
     private TlsConfig(final Builder builder) {
+        serverPublicKeyPins = builder.serverPublicKeyPins;
         sslHostsToTrust = builder.sslHostsToTrust == null ? null : Collections.unmodifiableList(new ArrayList<>(builder.sslHostsToTrust));
         trustAllHosts = builder.trustAllHosts;
         verifyingServerIdentity = builder.verifyingServerIdentity;
@@ -48,6 +54,12 @@ public class TlsConfig {
     @NotNull public static Builder builder() { return new Builder(); }
     /** @return An independent builder retaining supplied choices and borrowed-resource identities. */
     @NotNull public Builder toBuilder() { return new Builder(this); }
+
+    /**
+     * @return Immutable relay key fingerprints, an empty set for an explicit clear, or {@code null} for inheritance.
+     * @see Builder#withServerPublicKeyPins(String...)
+     */
+    @Nullable public Set<String> getServerPublicKeyPins() { return serverPublicKeyPins; }
     /**
      * @return An unmodifiable, detached host list, or {@code null} when inherited. An empty list explicitly removes host-specific exceptions.
      * @see Builder#trustingSSLHosts(String...)
@@ -82,6 +94,7 @@ public class TlsConfig {
 
     /** Explicit choices for this group; inspection does not build or validate an incomplete configuration. */
     public static final class Builder {
+        private Set<String> serverPublicKeyPins;
         private List<String> sslHostsToTrust;
         private Boolean trustAllHosts;
         private Boolean verifyingServerIdentity;
@@ -92,6 +105,7 @@ public class TlsConfig {
         private boolean customSSLFactoryInstanceCleared;
         private Builder() { }
         private Builder(final TlsConfig config) {
+            serverPublicKeyPins = config.serverPublicKeyPins;
             sslHostsToTrust = config.sslHostsToTrust;
             trustAllHosts = config.trustAllHosts;
             verifyingServerIdentity = config.verifyingServerIdentity;
@@ -101,6 +115,74 @@ public class TlsConfig {
             customSSLFactoryInstance = config.customSSLFactoryInstance;
             customSSLFactoryInstanceCleared = config.customSSLFactoryInstanceCleared;
         }
+
+        /**
+         * Use this when you operate the SMTP relay and know which public keys it will present.
+         * During a rotation, configure both the current and replacement fingerprints before switching any server.
+         * Once all servers have switched, build a Mailer with just the new pin and drain its predecessor.
+         * A hosted provider that rotates keys independently can interrupt sending.
+         * <p>
+         * Each new TLS connection must match one of these pins before SMTP login or submission. Require STARTTLS
+         * or implicit TLS and keep certificate trust and hostname verification enabled. A custom TLS factory owns
+         * its trust checks, and any client certificate exchange occurs during the handshake. Each cluster member
+         * or failover destination has its own policy. A mismatch stops the send by default.
+         * <p>
+         * Supply {@code sha256/} followed by the standard padded Base64 encoding of the SHA-256 digest of the
+         * relay certificate's DER Subject Public Key Info. Confirm pins independently with the relay operator.
+         * See OWASP on <a href="https://cheatsheetseries.owasp.org/cheatsheets/Pinning_Cheat_Sheet.html#when-to-add-a-pin">obtaining pins</a>,
+         * <a href="https://cheatsheetseries.owasp.org/cheatsheets/Pinning_Cheat_Sheet.html#when-do-you-not-pin">when to avoid pinning</a>
+         * and <a href="https://cheatsheetseries.owasp.org/cheatsheets/Pinning_Cheat_Sheet.html#what-should-be-pinned">key rotation</a>.
+         * <p>
+         * On a supplied Session, configure mandatory TLS there and provide the pins here or through a lock.
+         * The provider must be able to enforce them. An application hostname verifier can still veto a key.
+         * Use an instance in place of a verifier class name or alias so both checks can run.
+         * <p>
+         * If you supply an Angus Session with a custom socket factory for implicit TLS, set
+         * {@code mail.smtps.socketFactory.fallback=false} before building the Mailer. Use
+         * {@code mail.smtp.socketFactory.fallback=false} with {@code mail.smtp.ssl.enable=true}.
+         * A second attempt through the default factory could hide a rejected key. Simple Java Mail
+         * disables this fallback by default when it creates the Session.
+         * <p>
+         * Each call replaces the whole set. Separate pins with semicolons in
+         * {@code simplejavamail.smtp.tls.publickeypins}. A blank list that wins configuration precedence
+         * fails to load. The Mailer checks for connection conflicts and locks when you build it.
+         *
+         * @param pins One or more approved relay key fingerprints.
+         * @return this builder
+         * @see #withServerPublicKeysFromCertificates(X509Certificate...)
+         * @see FailoverPolicy.Builder#withFailoverOnCertificateVerificationFailure(boolean)
+         */
+        @NotNull public Builder withServerPublicKeyPins(@NotNull final String... pins) {
+            serverPublicKeyPins = ServerPublicKeyPins.fromStrings(pins);
+            return this;
+        }
+
+        /**
+         * If you already have the relay certificates, supply them here to replace the approved set with their
+         * public-key fingerprints. Renewing a certificate with the same key preserves its pin. Certificate trust
+         * still comes from the TLS configuration.
+         * @param certificates One or more relay certificates supplied by the operator.
+         * @return this builder
+         * @see #withServerPublicKeyPins(String...)
+         */
+        @NotNull public Builder withServerPublicKeysFromCertificates(@NotNull final X509Certificate... certificates) {
+            serverPublicKeyPins = ServerPublicKeyPins.fromCertificates(certificates);
+            return this;
+        }
+
+        /** @see #withServerPublicKeyPins(String...) */
+        @Nullable public Set<String> getServerPublicKeyPins() { return serverPublicKeyPins; }
+        /**
+         * Explicitly requests removal of the pin set, subject to connection conflicts and locks.
+         * @see #withServerPublicKeyPins(String...)
+         */
+        @NotNull public Builder clearServerPublicKeyPins() { serverPublicKeyPins = Set.of(); return this; }
+        /**
+         * Restores inheritance for the relay's public keys.
+         * @see #withServerPublicKeyPins(String...)
+         */
+        @NotNull public Builder useConfiguredServerPublicKeyPins() { serverPublicKeyPins = null; return this; }
+
         /**
          * Configures Angus Mail to trust certificates from the provided SMTP hosts without requiring their issuer to be present in the JVM trust store.
          * Server identity verification is a separate check and can be controlled with {@link #verifyingServerIdentity(boolean)}.
@@ -233,7 +315,9 @@ public class TlsConfig {
          * <p>
          * On an owned Angus Session, a failure in your factory stops connection setup by default instead of retrying with the default factory.
          * An explicit {@code mail.smtp.socketFactory.fallback=true} (or the {@code mail.smtps} equivalent) retains that advanced behavior,
-         * but can abandon your factory's client identity or trust decisions. Failed TLS wrapping closes its connected socket before cleanup or fallback.
+         * but can abandon your factory's client identity or trust decisions. Keep fallback disabled when
+         * {@link #withServerPublicKeyPins(String...) pinning relay keys} over implicit TLS.
+         * Failed TLS wrapping closes its connected socket before cleanup or fallback.
          * This does not add physical cancellation support to a custom factory. Caller-owned Sessions keep their own settings.
          * <p>
          * Sets {@code mail.smtp.ssl.socketFactory.class} or {@code mail.smtps.ssl.socketFactory.class}. A custom factory can bypass the provider's
@@ -268,10 +352,11 @@ public class TlsConfig {
          * Uses your SSL socket factory instance, for example to supply a client certificate or a private trust store.
          * <p>
          * Takes precedence over a configured factory class. No reflective module access to your implementation package is needed.
-         * For an owned Angus Session, omitted fallback is disabled: failure in your factory stops connection setup rather than silently
-         * trying the default factory. Explicit transport-specific {@code socketFactory.fallback=true} remains available for deliberate fallback.
+         * When Simple Java Mail creates the Angus Session, your factory's failure stops connection setup by default.
+         * You can opt into {@code socketFactory.fallback=true} for the selected protocol. Keep it disabled with
+         * {@link #withServerPublicKeyPins(String...) relay key pinning} over implicit TLS.
          * Failed TLS wrapping closes the connected socket, retaining the factory failure and suppressing any secondary close failure.
-         * The owned Session holds a cleanup decorator; keep your original reference for implementation-specific factory operations.
+         * Simple Java Mail may wrap your factory for cleanup. Keep your original reference for factory-specific operations.
          * <p>
          * Sets {@code mail.smtp.ssl.socketFactory} or {@code mail.smtps.ssl.socketFactory}. A custom factory can bypass the provider's SOCKS
          * socket creation, so check authenticated-proxy usage with your factory. This does not add physical cancellation support.

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "core-demand-close",
+  "model": "CoreDemand",
+  "variant": "correct",
+  "bounds": {"core": 1},
+  "constants": {"Fault": "none"},
+  "source": "CoreDemand-Progress",
+  "guarantee": "CallbackReturned",
+  "driver": "core-demand",
+  "suite": "CoreDemandTest",
+  "actors": ["worker", "owner"],
+  "cycle": "none",
+  "coverage": ["initial", "shutdown"],
+  "inputs": ["first", "close", "return", "reuse"],
+  "checkpoints": ["callback", "session", "session"],
+  "histories": [
+    ["available", "retained", "reusable"]
+  ]
+}

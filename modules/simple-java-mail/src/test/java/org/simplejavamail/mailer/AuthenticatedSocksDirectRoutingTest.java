@@ -78,6 +78,26 @@ class AuthenticatedSocksDirectRoutingTest {
         }
     }
 
+    @ParameterizedTest
+    @MethodSource("tlsRoutes")
+    void theRelayKeyIsCheckedAfterTheProxyLogin(AuthenticatedSocksTestPeer.Protocol protocol, boolean supplied) throws Exception {
+        var properties = new Properties();
+        properties.put(prefix(protocol) + ".ssl.socketFactory",
+                testutil.smtp.SmtpTestTls.tlsContext(testutil.smtp.SmtpTestTls.testKeyStore()).getSocketFactory());
+        var settings = TlsConfig.builder().withServerPublicKeyPins("sha256/PbY9nxBE0ZWy589mZrWaQyVVpWCiu5hDuCPXSiKZIgk=").build();
+        try (var proxy = new AuthenticatedSocksTestPeer(protocol);
+             Mailer mailer = builder(proxy, protocol, supplied, "localhost", false)
+                     .withTlsConfig(settings).withProperties(properties).buildMailer()) {
+            var report = mailer.sync().probe().connection();
+            assertThat(report.isSuccessful()).as(report.toString()).isTrue();
+            assertThat(report.getTlsDetails().orElseThrow().getPublicKeyPinningStatus())
+                    .isEqualTo(org.simplejavamail.api.mailer.PublicKeyPinningStatus.MATCHED);
+            assertThat(proxy.authenticated()).isEqualTo(1);
+            assertThat(proxy.messages()).isZero();
+            proxy.assertHealthy();
+        }
+    }
+
     @ParameterizedTest(name = "probe {0}, suppliedSession={1}")
     @MethodSource("defaultRoutes")
     void aDedicatedProbeUsesFreshPhysicalStateAndLeavesThePooledSenderUsable(final AuthenticatedSocksTestPeer.Protocol protocol,

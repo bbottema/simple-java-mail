@@ -60,6 +60,17 @@ public interface BatchModule {
 	void registerToCluster(@NotNull OperationalConfig operationalConfig, @NotNull UUID clusterKey, @NotNull Session session,
 			@NotNull SendingAllowance sendingAllowance, @NotNull PoolConnectionObserver observer);
 
+	/** Checks this member's settings before any pool in its private route can start. */
+	@NotNull PreparedRegistration prepareRegistration(@NotNull OperationalConfig operationalConfig, @NotNull UUID clusterKey,
+			@NotNull Session session, @NotNull SendingAllowance allowance, @NotNull PoolConnectionObserver observer,
+			@Nullable Supplier<String> oauth2AccessTokenProvider);
+
+	/** The construction attempt activates each prepared member once, in cluster registration order. */
+	@FunctionalInterface
+	interface PreparedRegistration {
+		void activate();
+	}
+
 	/**
 	 * Registers the Mailer's completed authentication choice with this Session's pool. A null provider selects ordinary
 	 * Jakarta Mail authentication; legacy pool credential properties cannot replace that choice. A supplied provider is

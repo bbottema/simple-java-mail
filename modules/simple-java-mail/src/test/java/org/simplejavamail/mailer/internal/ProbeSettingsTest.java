@@ -181,7 +181,7 @@ class ProbeSettingsTest {
         }
     }
 
-    enum Boundary { CLONE, INHERITED, SCHEDULER, FACTORY }
+    enum Boundary { CLONE, INHERITED, TLS_COPY, SCHEDULER, FACTORY }
     enum Signal { NONE, RETAINED, CONSUMED, CONSUMED_AND_FAILED, FAILURE }
 
     @ParameterizedTest
@@ -297,6 +297,8 @@ class ProbeSettingsTest {
         private final boolean interrupt;
         private boolean armed;
         private boolean isolated;
+        private boolean bindingFactory;
+        private boolean checkedScheduler;
 
         private PairedSettings(final Boundary boundary, final Signal signal) {
             super(new Properties());
@@ -332,7 +334,8 @@ class ProbeSettingsTest {
         @Override public String getProperty(final String key) {
             final String result = super.getProperty(key);
             if (armed && (boundary == Boundary.INHERITED && key.startsWith("customer.")
-                    || boundary == Boundary.FACTORY && isolated && HOST.equals(key))) {
+                    || boundary == Boundary.TLS_COPY && isolated && (key.endsWith(".ssl.protocols") || key.endsWith(".ssl.ciphersuites"))
+                    || boundary == Boundary.FACTORY && bindingFactory && HOST.equals(key))) {
                 if (first.get()) {
                     finish();
                 } else {
@@ -354,8 +357,12 @@ class ProbeSettingsTest {
 
         @Override public Object get(final Object key) {
             final Object result = super.get(key);
+            // The common TLS comparison precedes the adapter's own two reads during factory rebinding.
+            if (isolated && "mail.smtp.socketFactory".equals(key)) { bindingFactory = true; }
             if (isolated && boundary == Boundary.SCHEDULER && SCHEDULER.equals(key)) {
-                start();
+                // Let the common copy check finish. Interrupt the adapter's own read before it installs the private scheduler.
+                if (checkedScheduler) { start(); }
+                checkedScheduler = true;
             }
             return result;
         }

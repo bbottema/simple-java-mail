@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "pin-route-outage-permitted",
+  "model": "PinRoute",
+  "variant": "correct",
+  "bounds": {"relays": 2},
+  "constants": {"Fault": "none"},
+  "source": "PinRoute-Progress",
+  "guarantee": "Answered",
+  "driver": "pin-route",
+  "suite": "PinRouteTest",
+  "actors": ["sender", "A", "B"],
+  "cycle": "none",
+  "coverage": ["outage", "permitted"],
+  "inputs": ["permitted", "outage", "dispose", "route"],
+  "checkpoints": ["build", "disposal", "visit"],
+  "histories": [
+    ["ready", "returned", "B"]
+  ]
+}

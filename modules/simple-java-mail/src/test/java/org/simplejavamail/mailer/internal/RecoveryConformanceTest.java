@@ -44,7 +44,7 @@ class RecoveryConformanceTest {
             .withPrimaryRecheckBackoff(2, Duration.ofNanos(20))
             .build();
     private final MailSendOperations operations = new MailSendOperations(mock(OperationalConfig.class));
-    private final DestinationConnectionObserver observer = new DestinationConnectionObserver(recovery, operations, "relay", true);
+    private final DestinationConnectionObserver observer = new DestinationConnectionObserver(recovery, operations, "relay", () -> true);
     private final PoolConnectionObserver.Attempt background = observer.connectionStarting();
     private ConnectionRecovery.ConnectionRecoveryVisit first;
     private ConnectionRecovery.ConnectionRecoveryVisit second;

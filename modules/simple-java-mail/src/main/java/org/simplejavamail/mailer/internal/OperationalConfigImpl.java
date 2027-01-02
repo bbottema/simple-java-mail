@@ -23,6 +23,7 @@ import org.simplejavamail.internal.util.PropertyDiagnosticText;
 import java.io.PrintStream;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
@@ -173,6 +174,9 @@ class OperationalConfigImpl implements OperationalConfig {
 	 * @see OperationalConfig#getVerifyingServerIdentity()
 	 */
 	@Nullable private final Boolean verifyingServerIdentity;
+
+	/** @see OperationalConfig#getServerPublicKeyPins() */
+	@ToString.Exclude @NotNull private final Set<String> serverPublicKeyPins;
 
 	/**
 	 * @see org.simplejavamail.api.mailer.MailerGenericBuilder#withExecutorService(ExecutorService)

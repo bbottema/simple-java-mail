@@ -14,6 +14,8 @@ final class ConnectionCoverageCatalogue {
     enum Grammar { TEXT, INTEGER, BOOLEAN, SOCKS_ENDPOINT, TRUST_HOSTS, FACTORY_CLASS, BORROWED_IDENTITY, PROTOCOL }
     static final Map<String, Kind> MEMBERS = members();
     static final Map<Property, Kind> TYPED_MEMBERS = typedMembers();
+    // Pin membership is a provider requirement. A hostname verifier object cannot be a raw alias for a list of keys.
+    static final Property RELAY_KEY_POLICY = Property.SMTP_TLS_PUBLIC_KEY_PINS;
     static final Map<String, Access> ACCESS = access();
     static final Map<String, Grammar> GRAMMAR = grammar();
 

@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 from boundary_evidence import DAEMON_SUITES, METHODS, PROBE_HANDOFF, PROCESS_ASSUMPTIONS, qualified_class, required_cases
 from execution_trace import parse_json, require
 from handoff_checks import DECISIONS, verify_compiled_decisions
-from scenarios import cases, catalogs
+from scenarios import cases, catalogs, FIXTURES
 
 HERE = Path(__file__).resolve().parent
 MODULES = HERE.parents[1] / "modules"
@@ -27,13 +27,15 @@ SOURCE_DIRECTORIES = {
     **dict.fromkeys(("SocksSocket", "SocksAuthenticationHelper", "SocksCommandSender"), SOCKS_SOURCES),
     "MailerHelper": SOURCES.parent,
     "SmtpProbeReports": CORE_SOURCES / "internal/util",
+    "ServerPublicKeyPins": CORE_SOURCES / "internal/config",
     "MailSendControl": CORE_SOURCES / "internal/util/concurrent",
     "CliCommandLineConsumerResultHandler": DAEMON_SOURCES.parent,
-    **dict.fromkeys(("DaemonBootstrap", "DaemonIoDeadline", "DaemonMailerRegistry", "DaemonProtocol",
+    **dict.fromkeys(("DaemonStartupConfiguration", "DaemonBootstrap", "DaemonIoDeadline", "DaemonMailerRegistry", "DaemonProtocol",
                      "DaemonServer", "DaemonShutdown", "DaemonStateStore", "RequestLedger"), DAEMON_SOURCES),
     "AngusProbeTransport": ANGUS_SOURCES / "internal/mailprovider/angus",
     "AngusRecipientProbe": ANGUS_SOURCES / "internal/mailprovider/angus",
     **dict.fromkeys(("AngusSmtpConnectionProbeAdapter", "ProbeInterruption", "AngusProbeTlsObserver",
+                     "ManagedAngusTransport", "AngusServerPublicKeyVerifier", "AngusVerifierSupport", "AngusMailTransportLifecycleAdapter",
                      "AngusSocketFactory", "AngusSocketFactories", "AngusSslSocketFactory",
                      "AngusWriteTimeoutScheduler", "ProbeEnvelopeCommands", "AngusMailTransportAdapter"),
                     ANGUS_SOURCES / "internal/mailprovider/angus"),
@@ -118,7 +120,18 @@ LIFECYCLE_ANCHORS = {
         "MailSendExecutor": "isCurrentWorker shutdown",
     },
     "session-snapshot": {
-        "MailerImpl": ("claimSessionOwnership closeAsync checkBlockingClose launchShutdown startShutdownThread "
+        "PinnedConnection": "detach configureHooks rememberInstallation verifyDeployment",
+        "ConnectionConfigurationResolver": "pinningSources describePinSource",
+        "BatchSupport": "prepareRegistration",
+        "BatchTransportEngine": "rejectDeclaredProviderOwnedPool",
+        "ValidatedConnectionPlan": "create verifyClaimedBaseline",
+        "LockedSmtpConfiguration": "finishOwnedTlsSetup",
+        "LockedSmtpConnectionRequirements": "verifyEngineOwnership",
+        "MailTransportLifecycleResolver": "configureServerPublicKeyPinning configuredProviderClass selectedProvider canUseTlsEngine",
+        "SessionConfigurationChanges": "capture apply restore",
+        "SessionBasedEmailToMimeMessageConverter": "removeSendingContext",
+        "MailerImpl": ("construct constructNode activatePools preparePoolRegistration standalone rollback retireConstructionResources "
+                       "claimSessionOwnership closeAsync checkBlockingClose launchShutdown startShutdownThread "
                        "closeOwnedConnectionResources releaseSessionOwnership removeSessionOwner failedOwnerRelease "
                        "intendedEnvelope"),
         "MailSendOperations": "admissionMonitor sealAdmission whileReadingSessionSettings",
@@ -191,8 +204,10 @@ LIFECYCLE_ANCHORS = {
         "PoolSettings": "newPoolWorker expirationPolicy",
     },
     "pool-callback": {
+        "PinnedConnection": "allowsBackgroundSetup verify",
+        "DestinationConnectionObserver": "isBackgroundConnectionAllowed",
+        "MailerImpl": "close backgroundConnectionPermission",
         "PoolCallbackScope": "enter protect isActive close",
-        "MailerImpl": "close",
         "BatchTransportExecutor": "close",
         "BatchTransportEngine": "claimRegistered release invalidate",
         "PoolSettings": "toSmtpClusterConfig newPoolWorker",
@@ -301,20 +316,27 @@ LIFECYCLE_ANCHORS = {
         "LockedSmtpConnectionRequirements": "verifySession",
         "MailerSessionSettings": "transportStrategy",
         # Provider entry, replies and cleanup may each observe an interruption.
-        "SmtpProbeReports": "begin configuredHost setting",
+        "SmtpProbeReports": "begin configuredHost configuredPort setting",
         "SmtpProbeRequest": "checkEmail observe wasObserved record close",
-        "SmtpConnectionProbe": "createIsolatedSession getPasswordAuthentication reportInterruption setupReport interrupted",
+        "SmtpConnectionProbe": "prepareConnector verifySetup getPasswordAuthentication reportInterruption finishConnection setupReport interrupted",
         "OAuth2AccessTokenResolver": "resolveProvidedToken",
         "TransportRunner": "runOnSessionTransport",
-        "AngusSmtpConnectionProbeAdapter": "isolateSocketFactories isolateTlsFactory createTransport",
-        "AngusProbeTransport": ("connectForProbe protocolConnect startTLS readServerResponse observeInterruption "
+        "AngusSmtpConnectionProbeAdapter": "isolateSocketFactories isolateTlsFactory createTransport supportsProvider",
+        "AngusProbeTransport": ("isPipeliningCompatible connectForProbe protocolConnect startTLS readServerResponse observeInterruption "
                                 "closeTransport releaseConnectionResources recordFailure recordCleanupFailure "
                                 "recordDisposalFailure reportCleanup close"),
-        "AngusProbeTlsObserver": "captureDetails peerIdentities",
+        "AngusProbeTlsObserver": "captureDetails peerIdentities verify optionalFingerprint keyMismatch",
+        "AngusVerifierSupport": "verifiesPeer",
+        "PinnedConnection": "verifyTlsSettings hooksIntact",
+        "ProbeSessionSettings": "verify captureSettings verifyDestination replacing requireSameSetting reportEndpoint",
+        "ServerPublicKeyPins": "fingerprint",
+        "AngusServerPublicKeyVerifier": "peer fingerprint check",
+        "AngusMailTransportLifecycleAdapter": "configureServerPublicKeyPinning verifyPinningRoute canUseEngine usesStandardSmtpTransport",
+        "ManagedAngusTransport": "isPipeliningCompatible supportsPipelining",
         "AngusMailTransportAdapter": "verifyRequireTlsConnection",
         "AngusRecipientProbe": "check checkEnvelope",
         "ProbeEnvelopeCommands": "resolveSender verifyCapabilities",
-        "ProbeInterruption": ("attach observe read write readWhileActive requireActiveSetup stoppedSetup closeSocket "
+        "ProbeInterruption": ("attach observe read readKey readOptionalKey replace verifySetup readWhileActive requireActiveSetup stoppedSetup closeSocket "
                               "reportSocketStatusFailure reportSocketCloseFailure resetSocketFailures close"),
         # Factories can transfer or dispose of the underlying socket during setup.
         "AngusWriteTimeoutScheduler": "isolateProbe",
@@ -322,7 +344,7 @@ LIFECYCLE_ANCHORS = {
                                "selectedLegacyFactory legacyFactory createUnconnectedSocket socksSocket "
                                "createDirectPhysicalSocket createDefaultPhysicalSocket "
                                "verifyPhysicalSocket disposeFailedSocket"),
-        "AngusSocketFactories": "resolveFactory resolveLegacyFactory invokeFactory loadFactoryClass",
+        "AngusSocketFactories": "requireCompatibleFallback requireTlsSockets resolveFactory resolveLegacyFactory invokeFactory loadFactoryClass",
         "AngusSslSocketFactory": ("forProbe create activeDelegate delegate checkSelectedFactory "
                                   "isServerTrusted closeFailedSocket"),
         "AuthenticatedSocksSocketProvider": ("wrap observe requireActiveSetup reportSocketStatusFailure "
@@ -346,6 +368,7 @@ LIFECYCLE_ANCHORS = {
         "CliCommandLineConsumerResultHandler": "runProbe printProbe",
     },
     "daemon-registry": {
+        "DaemonStartupConfiguration": "copySystemProperties captureDeclarations encodeResolvedValue",
         "DaemonMailerRegistry": ("registerEntry constructMailerIfNeeded publish awaitMailerConstruction "
                                  "tryAcquireExisting acquireReady release reserveCapacityOrRetireOldest retireOldestIdle "
                                  "idleAge canRetire retireIfExpired retireExpiredEntries retire removeRetired forceRetire "
@@ -370,19 +393,23 @@ JAVA_BOUNDARIES = {
                 "MailSendAdmissionTest", "MailSendExecutorTest", "BufferedWorkerStartupTest"},
     "daemon-admission": {"DaemonAdmissionReplayTest", "DaemonExecutionAdmissionTest", "RequestLedgerTest",
                          "DaemonControlSaturationProcessTest", "DaemonShutdownRelayTest"},
-    "daemon-registry": {"DaemonMailerRegistryReplayTest", "DaemonMailerRegistryTest", "DaemonExistingMailerLeaseTest",
+    "daemon-registry": {"CliTlsConfigurationTest", "DaemonStartupConfigurationProcessTest", "DaemonProcessLauncherTest", "CliSelectedMailerProfileTest",
+                        "DaemonMailerRegistryReplayTest", "DaemonMailerRegistryTest", "DaemonExistingMailerLeaseTest",
                         "DaemonMailerRegistryEvictionTest", "DaemonMailerRegistryShutdownTest"},
     "daemon-shutdown": {"DaemonShutdownReplayTest", "DaemonShutdownTest", "DaemonBoundedShutdownProcessTest",
                         "DaemonControlSaturationProcessTest", "DaemonShutdownNetworkTest", "DaemonShutdownRelayTest"},
-    "connection-check": {"DeliveryRouteInspectionTest", "SmtpConnectionProbeTest", "MailerConnectionTestLifecycleTest",
-                         "ProbeSessionTest", "ProbeSettingsTest", "ProbeCaptureReplayTest",
+    "connection-check": {"PinRouteTest", "SmtpPublicKeyPinningTest",
+                         "ServerPublicKeyPinConfigurationTest", "DeliveryRouteInspectionTest", "SmtpConnectionProbeTest", "MailerConnectionTestLifecycleTest",
+                         "ProbeSessionTest", "ProbeSettingsTest", "ProbeSettingsDecorationTest", "ProbeCaptureReplayTest",
                          "ProbeProxyInterruptionTest", "ProbeReplyBoundaryTest", "SocksSocketProviderTest",
                          "ProbeAuthenticationReplyTest", "ProbeCleanupReplyTest",
                          "PooledDiagnosticTest", "PooledDiagnosticReplayTest",
                          "RetryEntryScopeTest", "ProbeInterruptionContractTest", "MailerPickupContractTest",
                          "ProbeFactoryInterruptionTest", "SmtpSocketFactoryFallbackCharacterizationTest",
                          "ProbeSocketHandoffTest", "AngusProbeTlsObserverTest", "AngusSslSocketFactoryTest", "ExecutionScenarioTest"},
-    "session-snapshot": {"MailerShutdownContractTest", "ProbeSettingsTest",
+    "session-snapshot": {"SessionConstructionContractTest", "MailerLifecycleTest", "MailerImplTest", "ReusedSessionOAuth2ProviderTest",
+                         "NamedMailerConfigTest", "SessionApplicationContractTest", "ServerPublicKeyPinConfigurationTest", "ServerKeyRotationTest",
+                         "MailerShutdownContractTest", "ProbeSettingsTest",
                 "MailerSessionOwnershipTest", "BorrowedExecutorCloseTest"},
     "listener-offer": {"MixedListenerProgressTest", "MixedListenerReplayTest", "PublishedPoolRoomTest",
                        "ListenerContinuityTest", "ListenerProgressTest", "DispatchAdmissionJoinTest", "CapacityDispatchTest",
@@ -406,7 +433,8 @@ JAVA_BOUNDARIES = {
                 "MailSendControlTest",
                 "LeaseHealthTest", "ReportingFailureTest", "ConnectionFailoverTest", "ConnectionSetupAuthenticationFailureTest", "ConnectionRecoveryOwnershipTest"},
     "pool-retirement": {"BatchTransportExecutorShutdownTest", "PoolCallbackCloseTest", "PoolIdleExpiryTest"},
-    "pool-callback": {"PoolCallbackCloseTest", "SimpleBatchTransportSetupCleanupTest", "BatchTransportExecutorShutdownTest",
+    "pool-callback": {"CoreDemandTest", "ServerKeyRotationTest",
+                      "ServerPublicKeyPinConfigurationTest", "PoolCallbackCloseTest", "SimpleBatchTransportSetupCleanupTest", "BatchTransportExecutorShutdownTest",
                       "OAuth2AccessTokenProviderTest"},
     "batch-drain": {"BatchTransportExecutorShutdownTest"},
     "batch-handoff": {"BatchTransportExecutorShutdownTest", "BatchPickupContractTest"},
@@ -422,6 +450,8 @@ JAVA_BOUNDARIES = {
                 "MailSendRetrySchedulingTest"},
 }
 TEST_MODULES = {
+    "CliTlsConfigurationTest": "cli-module",
+    "NamedMailerConfigTest": "simple-java-mail",
     "MailSendRetrySchedulingTest": "simple-java-mail",
     "CheckedProviderExitTest": "simple-java-mail",
     "CheckedLifecycleAdapterTest": "simple-java-mail",
@@ -458,6 +488,7 @@ TEST_MODULES = {
     "ExecutionScenarioTest": "simple-java-mail",
     "ProbeSessionTest": "simple-java-mail",
     "ProbeSettingsTest": "simple-java-mail",
+    "ProbeSettingsDecorationTest": "simple-java-mail",
     "ProbeCaptureReplayTest": "simple-java-mail",
     "PooledDiagnosticTest": "simple-java-mail",
     "PooledDiagnosticReplayTest": "simple-java-mail",
@@ -477,6 +508,16 @@ TEST_MODULES = {
     "PoolIdleExpiryTest": "batch-module",
     "DeliveryRouteInspectionTest": "simple-java-mail",
     "SmtpConnectionProbeTest": "simple-java-mail",
+    "ServerPublicKeyPinConfigurationTest": "simple-java-mail",
+    "ServerKeyRotationTest": "simple-java-mail",
+    "PinRouteTest": "simple-java-mail",
+    "CoreDemandTest": "simple-java-mail",
+    "SessionConstructionContractTest": "simple-java-mail",
+    "MailerLifecycleTest": "simple-java-mail",
+    "MailerImplTest": "simple-java-mail",
+    "ReusedSessionOAuth2ProviderTest": "simple-java-mail",
+    "SessionApplicationContractTest": "simple-java-mail",
+    "SmtpPublicKeyPinningTest": "simple-java-mail",
     "MailerConnectionTestLifecycleTest": "simple-java-mail",
     "RetryEntryScopeTest": "simple-java-mail",
     "MixedListenerProgressTest": "simple-java-mail",
@@ -546,7 +587,8 @@ def verify_handoffs(waits, registry):
         require(len(found) == len(expected) and set(found) == expected,
                 f"{name}: expected {sorted(expected)}, found {found}")
     drivers = {
-        "connection-check": {"probe", "probe-startup", "pooled-diagnostic", "probe-capture"},
+        "connection-check": {"probe", "probe-startup", "pooled-diagnostic", "probe-capture", "pin-route"},
+        "pool-callback": {"core-demand"},
         "listener-offer": {"publication"},
     }
     for name, owners in drivers.items():
@@ -565,6 +607,7 @@ def verify_handoffs(waits, registry):
         require(len(evidence) == len(set(evidence)), f"{name}: duplicate evidence")
         if name not in shared and name not in drivers and not name.startswith("daemon-"):
             require(not evidence, f"{name}: unexpected replay evidence {evidence}")
+    verify_pin_waits(registry)
     verify_probe_waits(waits["connection-check"], registry)
     verify_listener_waits(waits["listener-offer"], registry)
 
@@ -586,6 +629,42 @@ def verify_daemon_waits(waits, registry):
 
 def actions(case):
     return [action for action, _ in case.steps if not action.startswith("UNCHANGED")]
+
+
+def verify_pin_waits(registry):
+    # Check the observable effect and the operation that produced it. Both calls used to report "inside".
+    for name, token, start in (
+            ("core-demand-close", "first", [("Check", "CapacityState")]),
+            ("core-demand-final", "last", [("Check", None), ("Answer(TRUE)", None), ("Reserve", None),
+                                           ("Recheck", "CapacityState")])):
+        case = registry.get(name)
+        require(case and case.model == "CoreDemand" and case.profile.suite == "CoreDemandTest"
+                and case.profile.driver == "core-demand" and case.profile.actors == ("worker", "owner")
+                and case.inputs == token + " close return reuse" and case.checkpoints == ["callback", "session", "session"]
+                and case.steps == start + [("Close", "ReleaseState"), ("Answer(FALSE)", None),
+                                           (r"(Reserve \/ Commit)", None), ("Drain", "ReleaseState")],
+                f"review {name} and the permission it exercises")
+
+    for name, inputs in (("pin-route-strict", "strict key dispose route"),
+                         ("pin-route-permitted", "permitted key dispose route"),
+                         ("pin-route-outage", "strict outage dispose route"),
+                         ("pin-route-outage-permitted", "permitted outage dispose route"),
+                         ("pin-route-unknown", "strict unknown dispose route"),
+                         ("pin-route-unknown-permitted", "permitted unknown dispose route"),
+                         ("pin-route-incompatible", "incompatible")):
+        case = registry.get(name)
+        steps = [("Build(TRUE, FALSE)", "phase")]
+        checkpoints = ["build"]
+        if inputs != "incompatible":
+            policy, verdict = inputs.split()[:2]
+            permit = "TRUE" if policy == "permitted" else "FALSE"
+            steps = [(f"Build(FALSE, {permit})", "phase"), (f'Observe("{verdict}")', None),
+                     ("Dispose", "DisposalState"), ("Decide", "visit")]
+            checkpoints += ["disposal", "visit"]
+        require(case and case.model == "PinRoute" and case.profile.suite == "PinRouteTest"
+                and case.profile.driver == "pin-route" and case.profile.actors == ("sender", "A", "B")
+                and case.inputs == inputs and case.steps == steps and case.checkpoints == checkpoints,
+                f"review {name} and the relay decision it exercises")
 
 
 def verify_probe_waits(probe, registry):
@@ -734,7 +813,8 @@ def verify(catalog):
             "review boundary evidence inventory")
     require(TEST_MODULES.keys() == set().union(*JAVA_BOUNDARIES.values()), "unregistered Java boundary")
     evidence = {key for key, case in registry.items() if case.model in
-                {"ExecutionDependencies", "SharedClose", "ProbeHandoff", "ProbeStartup", "PooledDiagnostic", "ProbeCapture"}
+                {"ExecutionDependencies", "SharedClose", "ProbeHandoff", "ProbeStartup", "PooledDiagnostic", "ProbeCapture",
+                 "CoreDemand", "PinRoute"}
                 or case.profile.driver == "publication"}
     require(REQUIRED.keys() == waits.keys(), f"Review wait inventory {REQUIRED.keys() ^ waits.keys()}")
     daemon = verify_daemon_waits(waits, registry)
@@ -901,6 +981,12 @@ def verify_suite(suite, report, run):
         markers = re.findall(r"^SJM-REPLAY ([a-z0-9-]+)\r?$", output, re.MULTILINE)
         if replays:
             require(len(markers) == 1, f"missing or duplicate replay marker in {suite}: {test.get('name')}")
+            if suite in {"CoreDemandTest", "PinRouteTest"}:
+                # The Java driver selects these cases in manifest order. A set of markers alone permits a swap.
+                order = [case for case in parse_json((FIXTURES / "manifest.json").read_text(encoding="utf-8")) if case in replays]
+                require(len(order) == len(replays) and set(order) == replays, f"invalid replay manifest for {suite}")
+                expected_name = f"replay(ExecutionScenario)[{order.index(markers[0]) + 1}]" if markers[0] in replays else None
+                require(test.get("name") == expected_name, f"misplaced replay marker for {suite}: {markers[0]}")
             observed.extend(markers)
         else:
             require(not markers, f"unexpected replay marker in ordinary suite {suite}")

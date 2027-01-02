@@ -69,6 +69,11 @@ final class ConfigurationSchemaFixture {
             return new ConfigurationSchemaFixture(property, key, type,
                     "simplejavamail.mailers.schema-backup.smtp.host", "lower.example.test", "upper.example.test", "upper.example.test");
         }
+        if (property == Property.SMTP_TLS_PUBLIC_KEY_PINS) {
+            String lower = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+            String upper = "sha256/PbY9nxBE0ZWy589mZrWaQyVVpWCiu5hDuCPXSiKZIgk=";
+            return scalar(property, key, type, lower, upper, java.util.Set.of(upper));
+        }
         if (type == String.class) {
             return scalar(property, key, type, "lower-" + property.name(), "upper-" + property.name(), "upper-" + property.name());
         }

@@ -55,7 +55,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
@@ -347,7 +346,7 @@ class MailerSessionOwnershipTest {
 			try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
 				final BatchModule batch = mock(BatchModule.class);
 				modules.when(ModuleLoader::loadBatchModule).thenReturn(batch);
-				doThrow(failure).when(batch).registerToCluster(any(), any(), any(), any(), any(), any());
+				when(batch.prepareRegistration(any(), any(), any(), any(), any(), any())).thenReturn(() -> { throw failure; });
 				when(batch.shutdownConnectionPools(session)).thenReturn(CompletableFuture.completedFuture(null));
 				return catchThrowable(() -> mail.mailerBuilder(session)
 						.withProperty("test.restore", "first-attempt").withProperty("test.existing", "changed")
@@ -600,7 +599,7 @@ class MailerSessionOwnershipTest {
 		try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
 			final BatchModule batch = mock(BatchModule.class);
 			modules.when(ModuleLoader::loadBatchModule).thenReturn(batch);
-			doThrow(failure).when(batch).registerToCluster(any(), any(), any(), any(), any(), any());
+			when(batch.prepareRegistration(any(), any(), any(), any(), any(), any())).thenReturn(() -> { throw failure; });
 			when(batch.shutdownConnectionPools(session)).thenReturn(CompletableFuture.completedFuture(null));
 			assertThatThrownBy(() -> builder(session, "failed").buildMailer()).isSameAs(failure);
 		}
@@ -617,7 +616,7 @@ class MailerSessionOwnershipTest {
 		try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
 			final BatchModule batch = mock(BatchModule.class);
 			modules.when(ModuleLoader::loadBatchModule).thenReturn(batch);
-			doThrow(failure).when(batch).registerToCluster(any(), any(), any(), any(), any(), any());
+			when(batch.prepareRegistration(any(), any(), any(), any(), any(), any())).thenReturn(() -> { throw failure; });
 			when(batch.shutdownConnectionPools(session)).thenReturn(CompletableFuture.failedFuture(cleanup));
 			assertThatThrownBy(() -> builder(session, "failed").buildMailer()).isSameAs(failure);
 			assertThat(failure.getSuppressed()).hasSize(1);
@@ -637,7 +636,7 @@ class MailerSessionOwnershipTest {
 		try (MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS)) {
 			final BatchModule batch = mock(BatchModule.class);
 			modules.when(ModuleLoader::loadBatchModule).thenReturn(batch);
-			doThrow(failure).when(batch).registerToCluster(any(), any(), any(), any(), any(), any());
+			when(batch.prepareRegistration(any(), any(), any(), any(), any(), any())).thenReturn(() -> { throw failure; });
 			when(batch.shutdownConnectionPools(session)).thenReturn(CompletableFuture.completedFuture(null));
 			assertThatThrownBy(() -> builder(session, "failed").withProperty("test.restore", "applied").buildMailer()).isSameAs(failure);
 			assertThat(failure.getSuppressed()).containsExactly(restoration);

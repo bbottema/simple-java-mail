@@ -6,6 +6,7 @@ import jakarta.mail.Session;
 import jakarta.mail.URLName;
 import org.eclipse.angus.mail.smtp.SMTPTransport;
 import org.jetbrains.annotations.Nullable;
+import org.simplejavamail.internal.util.ServerPublicKeyMismatchException;
 import org.simplejavamail.api.mailer.SmtpCapabilities;
 import org.simplejavamail.api.mailer.SmtpConnectionPhase;
 import org.simplejavamail.api.mailer.SmtpConnectionReport;
@@ -45,6 +46,7 @@ final class AngusProbeTransport extends SMTPTransport {
     private boolean settingUp;
     private boolean greeted;
     private boolean startTlsAttempted;
+    private final boolean useDuplexConnection;
     private final ProbeInterruption interruption;
 
     AngusProbeTransport(final Session session, final String protocol, final boolean authenticate) {
@@ -55,6 +57,9 @@ final class AngusProbeTransport extends SMTPTransport {
             final ProbeInterruption interruption) {
         super(session, new URLName(protocol, null, -1, null, null, null), protocol, protocol.equals("smtps"));
         this.interruption = interruption;
+        // Angus selects its TLS engine only on the duplex connection path. A probe sends no pipelined envelope.
+        final String selected = interruption.read(() -> session.getProperty("mail." + protocol + ".class"));
+        useDuplexConnection = AngusMailTransportLifecycleAdapter.supportsDuplexConnections(selected);
         interruption.observe();
         authenticationRequested = authenticate;
         phase = authenticate ? SmtpConnectionPhase.AUTHENTICATION : SmtpConnectionPhase.CONNECT;
@@ -67,13 +72,23 @@ final class AngusProbeTransport extends SMTPTransport {
         interruption.observe();
     }
 
+    @Override
+    protected boolean isPipeliningCompatible() {
+        return useDuplexConnection;
+    }
+
     /** The MAIL FROM submitter parameter uses the same xtext encoding as Angus's ordinary submission. */
     static String encodeSubmitter(final String submitter, final boolean smtpUtf8) {
         return xtext(submitter, smtpUtf8);
     }
 
     void connectForProbe(final Connector connector) throws MessagingException {
+        // The last diagnostic hook can trigger a custom setter after the initial copy was checked.
+        phase = SmtpConnectionPhase.SETUP;
         interruption.requireActiveSetup();
+        interruption.verifySetup();
+        interruption.requireActiveSetup();
+        phase = authenticationRequested ? SmtpConnectionPhase.AUTHENTICATION : SmtpConnectionPhase.CONNECT;
         try {
             connector.connect(this);
         } finally {
@@ -101,6 +116,10 @@ final class AngusProbeTransport extends SMTPTransport {
         if (failurePhase == null && phase != SmtpConnectionPhase.CLOSE
                 && (interruption.stoppedSetup() || failure instanceof CancellationException && observeInterruption())) {
             report.failureDescription("The connection check was interrupted.");
+            return;
+        }
+        if (tlsObserver.keyMismatch()) {
+            fail(phase, ServerPublicKeyMismatchException.DESCRIPTION);
             return;
         }
         // No AUTH command is sent when client/server mechanisms do not overlap.

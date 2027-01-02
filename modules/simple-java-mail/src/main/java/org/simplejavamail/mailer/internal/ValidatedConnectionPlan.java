@@ -29,6 +29,7 @@ final class ValidatedConnectionPlan {
     private final Properties baseline;
     private final SessionDebugConfig debugBaseline;
     private final boolean authenticatedSocks;
+    @Nullable private final PinnedConnection suppliedPinning;
     private final Properties effectiveProperties;
 
     static ValidatedConnectionPlan validate(final ResolvedConnection resolved, final MailerSessionSettings settings,
@@ -64,7 +65,7 @@ final class ValidatedConnectionPlan {
                 ModuleLoader.loadAuthenticatedSocksModule();
             }
         }
-        return create(inputs.getTargetSession(), inputs.copyAdditionalProperties(), settings, serverConfig, resolved.proxy,
+        return create(inputs.getConfig(), inputs.getTargetSession(), inputs.copyAdditionalProperties(), settings, serverConfig, resolved.proxy,
                 provider, inputs.copySessionProperties(), inputs.getDebugBaseline());
     }
 
@@ -90,20 +91,32 @@ final class ValidatedConnectionPlan {
                     ownsSession ? strategy : null, operational.getOAuth2AccessTokenProvider());
             if (proxy.requiresProxy() && proxy.requiresAuthentication()) { ModuleLoader.loadAuthenticatedSocksModule(); }
         }
-        return create(targetSession, operational.getProperties(), settings, server, proxy, provider, baseline,
+        return create(config, targetSession, operational.getProperties(), settings, server, proxy, provider, baseline,
                 MailerSessionSettings.debugBaseline(targetSession));
     }
 
-    private static ValidatedConnectionPlan create(@Nullable final Session target, final Properties additional,
+    private static ValidatedConnectionPlan create(final SimpleJavaMailConfig config, @Nullable final Session target, final Properties additional,
             final MailerSessionSettings settings, @Nullable final ServerConfig server, final ProxyConfig proxy,
             @Nullable final Supplier<String> provider, final Properties baseline, final SessionDebugConfig debug) {
         final Properties effective = settings.finalProperties(baseline, additional);
+        if (!settings.getServerPublicKeyPins().isEmpty()) {
+            if (settings.getCustomMailer() != null) {
+                throw new IllegalArgumentException("CustomMailer owns delivery. To enforce server public key pins, use an SMTP Mailer.");
+            }
+            PinnedConnection.verifyDeployment(effective, locksOf(config), settings.getPinningSources());
+        }
         final boolean authenticated = settings.getCustomMailer() == null && proxy.requiresProxy() && proxy.requiresAuthentication();
         if (authenticated) {
             requireSocksProtocol(effective);
             if (target != null) { verifyAuthenticatedSocksProvider(target, effective); }
         }
+        if (target != null) {
+            LockedSmtpConnectionRequirements.verifyEngineOwnership(locksOf(config), target, effective);
+        }
+        final PinnedConnection pinning = target == null || settings.getServerPublicKeyPins().isEmpty()
+                ? null : new PinnedConnection(target, effective, settings, locksOf(config), authenticated);
         return ValidatedConnectionPlan.builder().targetSession(target).settings(settings).serverConfig(server)
+                .suppliedPinning(pinning)
                 .changes(SessionConfigurationChanges.describe(settings, additional, proxy, provider, effective))
                 .baseline(baseline).debugBaseline(debug).authenticatedSocks(authenticated).effectiveProperties(effective).build();
     }
@@ -167,6 +180,9 @@ final class ValidatedConnectionPlan {
                     + "ALLOW_EXPLICIT_OVERRIDES cannot replace an existing Session event queue.");
         }
     }
+
+    @Nullable
+    PinnedConnection suppliedPinning() { return suppliedPinning; }
 
     MailerSessionSettings settings() { return settings; }
     @Nullable Session targetSession() { return targetSession; }

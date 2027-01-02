@@ -7,6 +7,7 @@ or variants change. Adding unrelated tests creates no new obligation here.
 """
 
 DAEMON_SUITES = (
+    "DaemonStartupConfigurationProcessTest", "DaemonProcessLauncherTest", "CliSelectedMailerProfileTest",
     "DaemonAdmissionReplayTest", "DaemonExecutionAdmissionTest", "RequestLedgerTest", "DaemonControlSaturationProcessTest",
     "DaemonMailerRegistryReplayTest", "DaemonMailerRegistryTest", "DaemonExistingMailerLeaseTest",
     "DaemonMailerRegistryEvictionTest", "DaemonMailerRegistryShutdownTest",
@@ -14,6 +15,8 @@ DAEMON_SUITES = (
     "DaemonShutdownRelayTest")
 
 PACKAGES = {
+    "org.simplejavamail.internal.clisupport": ("CliTlsConfigurationTest",),
+    "org.simplejavamail.config": ("NamedMailerConfigTest",),
     "org.simplejavamail.internal.util": ("MailTransportLifecycleResolverTest",),
     "org.simplejavamail.internal.util.concurrent": ("MailSendControlTest",),
     "org.simplejavamail.internal.authenticatedsockssupport.socks5client": ("SocksSocketProviderTest",),
@@ -75,7 +78,7 @@ METHODS = {
         ("reportingCannotPreventFailoverAfterAGenuineConnectFailure(String)", 2),
         ("aProviderErrorStillPropagatesAfterCleanup(String)", 4)),
     "MailTransportLifecycleResolverTest": (
-        ("undeclaredConfigurationFailureCannotEscapeItsOwner(String)", 7),
+        ("undeclaredConfigurationFailureCannotEscapeItsOwner(String)", 12),
         ("aFailedPhysicalAbortCannotBlockOtherStopActions(boolean)", 2),
         "aFailedSecondObserverStillDetachesTheFirstOne",
         "oneMatchingAdapterStillReturnsItsExactAbortAction",
@@ -101,6 +104,8 @@ METHODS = {
     "MailSendControlTest": (
         "interruptedCloseStillFencesTheRunningActionAndRestoresInterruption",),
     "BatchSupportTest": (
+        "preparationRejectsBothProviderPoolSelectorsBeforePublishingAnyResource",
+        "activationUsesCapturedPoolSettingsAndLeavesTheTokenSupplierLazy",
         "startupLoggingCannotReplaceAnEngineThatHasAlreadyAcceptedAnotherMember",),
     "PoolRegistryReentryTest": (
         ("comparingAKeyCannotPublishAnotherMemberInTheSameRegistry(boolean)", 2),
@@ -164,6 +169,7 @@ METHODS = {
         ("retryKeepsTheOriginalRefusalUnlessTheNextAttemptWins(PickupExecutor)", 21),
         ("onlyAClaimedGrantCanHoldTheLastPlace(PickupExecutor)", 21)),
     "ExecutionScenarioTest": (
+        "permissionAndRelayInputsCannotMoveToAnotherReplay",
         "equalProbeOutcomesCannotHideSwappedInterrupts", "admissionCannotBeReplayedAtTheDiagnosticLock",
         "retirementCannotChangeOwnerOrMoveAcrossTheRecipientReply"),
     "ProbeAuthenticationReplyTest": (
@@ -202,7 +208,82 @@ METHODS = {
         ("onlyAnOrdinarySendTransfersThePhysicalSocketBeforeWrapping(boolean)", 2),
         "aDifferentThreadsInterruptCannotStopThisInspection",
         ("noSocketEscapesAnInterruptedHandoff(String)", 5)),
-    "AngusProbeTlsObserverTest": (("metadataCannotEraseAnInterruptionOrChangeTheVerifierDecision(String)", 4),),
+    "AngusProbeTlsObserverTest": (
+        "missingCipherDoesNotReclassifyAMismatchOrLeakItToANewAttempt",
+        "missingNamesCannotEraseTheKeyVerdict",
+        ("interruptionAtAnOptionalKeyReadStopsBeforeTheNextProviderCallback(String)", 4),
+        ("metadataCannotEraseAnInterruptionOrChangeTheVerifierDecision(String)", 4),
+        "stopDuringTheKeyReadSurvivesAProviderClearingTheFlag"),
+    "CliTlsConfigurationTest": (
+        ("pinSyntaxCannotDisappearIntoOptionalCredentials(String, Path)", 3),
+        "requiredMailerValuesAndHelpStillHaveTheirUsualMeaning(Path)",
+        "laterPinListsReplaceEarlierOnesAndClearCannotRemoveALock",
+        ("unsupportedEqualsSyntaxDoesNotEchoThePinList(String, Path)", 3),
+        ("malformedPinsFailBeforeTheCommandCanConnect(String)", 3)),
+    "NamedMailerConfigTest": (
+        ("rejectsUnresolvedNamedPinEnvironmentKeys(String)", 4),
+        "dottedNamesStayDistinctFromEachOtherAndRootEnvironmentPins"),
+    "ServerPublicKeyPinConfigurationTest": (
+        ("theProbeMustOwnItsCopyAndKeepTheSelectedProvider(String)", 3),
+        ("onlyTheTransportOwnerCanRequireAnUpgrade(String)", 2),
+        ("theNamedTlsConflictIdentifiesItsWinningDeclaration(String, String)", 5),
+        ("aProbeMustKeepTheProvidersInheritedTextEvenBehindAnOpaqueEntry(boolean)", 2),
+        ("aNamedSocketFallbackIdentifiesItsOwnSource(boolean)", 2),
+        ("aCompatibleTrustLockCannotOwnASeparateTrustException(String)", 4),
+        ("aProbeRejectsChangedInheritedSettingsEvenWithoutPins(String, String)", 7),
+        ("suppliedImplicitTlsRejectsFallbackBeforeTouchingTheSession(String)", 2),
+        ("ownedImplicitTlsRejectsExplicitFallbackForLegacyFactories(String)", 2),
+        ("pinningFollowsTheApprovedProviderReplacement(String)", 2),
+        "pinConflictsNameTheDeclaredMailerEvenWhenBuildingItSeparately",
+        "fallbackFromConfigurationNamesItsSourceWithoutPrintingPins",
+        "fallbackLockIdentifiesTheOwnerWhoCanChangeIt",
+        "fallbackChecksRespectTheProtocolAndTheFactoryThatWillActuallyBeUsed",
+        ("aProbeRejectsACopyThatChangesTheTlsPath(String)", 4),
+        ("anInactiveEngineDoesNotOwnTrustOrIdentity(boolean, boolean)", 4),
+        "aProbeRejectsACopyThatDoesNotRetainTheVerifier",
+        "aVerifierBelongsToOneSessionOwnerAndCannotBeReplacedDuringUse",
+        "failedInstallationRestoresTheEntireSuppliedSession"),
+    "ServerKeyRotationTest": (
+        ("verifyTheNegotiatedLeafAcrossRotation(String)", 3),
+        ("approvingTheKeyDoesNotGrantTrustOrPermitTheWrongHost(boolean)", 2),
+        "drainingOwnersKeepTheirPinsAndTheNextOwnerRechecksTheSameHost",
+        "backgroundWarmupChecksTheRelayKeyBeforeLogin",
+        "retryRejectsANewUnapprovedKeyAndRetainsTheRefusalReceipt",
+        "aResumedMutualTlsSessionStillChecksTheNewOwnersPins"),
+    "SessionConstructionContractTest": (
+        "internalCompletedFactsConstructorAlsoAppliesPropertiesBeforeNativeSessionCreation",
+        "invalidConstructorConsumedValuesFailBeforeActivationAndPreserveBorrowedResources",
+        ("injectedConfigurationFailureReleasesOnlyTheOwnedExecutor(boolean, String)", 10)),
+    "MailerLifecycleTest": ("cleanupFailureKeepsItsIdentityAcrossViewsAndBlockingClose",),
+    "ReusedSessionOAuth2ProviderTest": (("internalCompletedFactsConstructionUsesTheSameSuppliedSessionRule(TransportStrategy)", 3),),
+    "MailerImplTest": ("trustAllHosts_PLAIN", "trustAllHosts_SMTPS", "trustAllHosts_SMTP_TLS", "trustHosts",
+                       "checkForMissingOAuth2Token", "setPropertOAuth2Property", "testSignWithSmime_WithConfigObject"),
+    "SessionApplicationContractTest": (
+        ("pinSetupFailurePreventsAllRegistrationAndReleasesTheChildLimit(boolean)", 2),
+        ("onlyAValidatedPrivateRouteCanWarmUp(String)", 6),
+        ("captureAllRegistrationInputsBeforeStartingAnyPool(String)", 5),
+        ("finalProviderLookupRestoresTheSuppliedSessionOnFailure(String)", 4),
+        "parentStartupFailureDrainsThePrivateChildBeforeReleasingTheSession",
+        "checkedPoolExitAndCheckedRestorationFailureKeepOwnershipProtected"),
+    "SmtpPublicKeyPinningTest": (
+        ("trustedRelayWithAnUnapprovedKeyStopsBeforeLogin(TransportStrategy)", 2),
+        "clusterMembersAtOneHostEachUseTheirOwnLockedKeys",
+        ("bothProbesRejectALostTlsRestrictionBeforeOpeningAnotherConnection(boolean, String, String)", 12),
+        ("copiedEndpointUsesMailWideHostAndNumericPortValue(boolean)", 2),
+        ("unsupportedProtocolProviderPairStaysOffline(String)", 2),
+        "aPinnedImplicitFactoryCannotOpenEitherRelayWhenFallbackCouldHideRejection",
+        "allRoutesKeepTheirOwnPinEvidenceWhenCheckingRecipients",
+        ("aMismatchRequiresCertificatePermissionAndTheOtherRelayChecksItsOwnPins(boolean)", 2),
+        ("stockAngusChecksTheKeyOnAnActualPipeliningEngine(boolean)", 2),
+        ("sendsAndBothProbesUseTheSameMutualTlsIdentity(boolean, boolean)", 4),
+        "aCachedMismatchStillRequiresEachCallersCertificatePermission",
+        "theStockAngusFactoryRetainsItsEngineAndTrustSettings"),
+    "DaemonStartupConfigurationProcessTest": (
+        "unsupportedNamedPinSpellingStopsOneShotAndDaemonStartup",
+        ("aBlankPinCannotDisappearDuringDaemonStartup(String)", 4),
+        "blankJvmChoiceDoesNotTurnAnAcquiredLoggingOnlySendIntoSmtpSubmission"),
+    "DaemonProcessLauncherTest": ("typedPinsCrossStartupAsAListAndLowerLocksStayEffective",),
+    "CliSelectedMailerProfileTest": ("aChangedKeyCannotBorrowAnAuthenticatedConnection",),
     "AngusSslSocketFactoryTest": ("failedTrustPreservesTheCauseAndClosesThroughTheWrapper",
                                   ("interruptedWrapDisposesOnlyWhatTheProbeOwns(boolean, boolean)", 4)),
     "ProbeFactoryInterruptionTest": (
@@ -265,6 +346,8 @@ METHODS = {
         "coreConnectionsStillExpireAndAreReplenishedAsynchronously"),
     # Admission and retained route lifetimes while checks and callbacks wait.
     "ProbeSessionTest": (
+        ("aProviderClassSelectorCannotRedirectEitherProbe(String, String)", 4),
+        "aStoreCannotServeAsAProbeTransport",
         ("offlineCaptureRefusesChecksBeforeTheFirstRelay(Capture)", 2),
         ("retirementBeforeAdmissionOnlyStopsDependentRoutes(boolean)", 2),
         ("aProviderLookupCannotLoseInterruptionBeforeTheNextEffect(ProviderStep)", 3),
@@ -274,12 +357,14 @@ METHODS = {
         ("identicalSettingsWithoutInterruptionReachEveryRelay(Lookup)", 3),
         ("liveCaptureRefusesNestedChecksAndRestoresTheThreadAfterward(boolean)", 2),
         "returnFromTheSettingsGetterBeforeTestingEvenAnIndependentMailer"),
+    "ProbeSettingsDecorationTest": (
+        ("theLastProviderWriteCannotChangeTheDestination(String, String, boolean)", 6),),
     "ProbeSettingsTest": (
         "unrelatedCheckIsRefusedBeforeInsideAndAfterTheInnerCopy",
         "validatorCanRunACheckAsSoonAsTheLiveCopyReturns",
         ("onlyTheSettingsCallbackCannotStartAnotherCheck(Copy)", 4),
         ("failingCopyRestoresTheEnclosingRule(boolean)", 2),
-        ("interruptionSurvivesTheNextCallback(Boundary)", 4),
+        ("interruptionSurvivesTheNextCallback(Boundary)", 5),
         "aConsumedStopPreventsCredentialAccess"),
     "DeliveryRouteInspectionTest": (
         "interruptionDuringAdmissionSkipsLoginForConnection",
@@ -493,6 +578,7 @@ METHODS = {
         "exactlyOneSupportingAdapterOwnsSubmission",
         "ambiguousAdaptersFailInDeterministicClassNameOrder"),
     "ConnectionFailoverTest": (
+        ("incompleteDisposalStopsRoutingAndRetainsTheSuppressedFailure(boolean)", 2),
         ("cancelledRecheckReleasesTheVisitWhileDisposalIsPending(boolean)", 2),
         ("retainedBatchKeepsItsOriginalMembersAfterChangingFallback(boolean)", 2),
         ("onlyAnOriginalPeersRefusalCanStopTheRetainedBatch(boolean)", 2),

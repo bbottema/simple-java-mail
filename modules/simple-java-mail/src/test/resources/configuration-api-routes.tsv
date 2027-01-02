@@ -548,6 +548,7 @@ org.simplejavamail.api.mailer.config.SocksProxyConfig$Builder#withPort(java.lang
 org.simplejavamail.api.mailer.config.SocksProxyConfig$Builder#withUsername(java.lang.String):org.simplejavamail.api.mailer.config.SocksProxyConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.TlsConfig$Builder#clearCustomSSLFactoryClass():org.simplejavamail.api.mailer.config.TlsConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.TlsConfig$Builder#clearCustomSSLFactoryInstance():org.simplejavamail.api.mailer.config.TlsConfig$Builder	MAILER_CONNECTION
+org.simplejavamail.api.mailer.config.TlsConfig$Builder#clearServerPublicKeyPins():org.simplejavamail.api.mailer.config.TlsConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.TlsConfig$Builder#clearTrustedSSLHosts():org.simplejavamail.api.mailer.config.TlsConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.TlsConfig$Builder#resetOpportunisticTLS():org.simplejavamail.api.mailer.config.TlsConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.TlsConfig$Builder#resetTrustingAllHosts():org.simplejavamail.api.mailer.config.TlsConfig$Builder	MAILER_CONNECTION
@@ -557,6 +558,7 @@ org.simplejavamail.api.mailer.config.TlsConfig$Builder#trustingSSLHosts(java.lan
 org.simplejavamail.api.mailer.config.TlsConfig$Builder#useConfiguredCustomSSLFactoryClass():org.simplejavamail.api.mailer.config.TlsConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.TlsConfig$Builder#useConfiguredCustomSSLFactoryInstance():org.simplejavamail.api.mailer.config.TlsConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.TlsConfig$Builder#useConfiguredOpportunisticTLS():org.simplejavamail.api.mailer.config.TlsConfig$Builder	MAILER_CONNECTION
+org.simplejavamail.api.mailer.config.TlsConfig$Builder#useConfiguredServerPublicKeyPins():org.simplejavamail.api.mailer.config.TlsConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.TlsConfig$Builder#useConfiguredSslHostsToTrust():org.simplejavamail.api.mailer.config.TlsConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.TlsConfig$Builder#useConfiguredTrustAllHosts():org.simplejavamail.api.mailer.config.TlsConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.TlsConfig$Builder#useConfiguredVerifyingServerIdentity():org.simplejavamail.api.mailer.config.TlsConfig$Builder	MAILER_CONNECTION
@@ -564,6 +566,8 @@ org.simplejavamail.api.mailer.config.TlsConfig$Builder#verifyingServerIdentity(b
 org.simplejavamail.api.mailer.config.TlsConfig$Builder#withCustomSSLFactoryClass(java.lang.String):org.simplejavamail.api.mailer.config.TlsConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.TlsConfig$Builder#withCustomSSLFactoryInstance(javax.net.ssl.SSLSocketFactory):org.simplejavamail.api.mailer.config.TlsConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.TlsConfig$Builder#withOpportunisticTLS(boolean):org.simplejavamail.api.mailer.config.TlsConfig$Builder	MAILER_CONNECTION
+org.simplejavamail.api.mailer.config.TlsConfig$Builder#withServerPublicKeyPins(java.lang.String[]):org.simplejavamail.api.mailer.config.TlsConfig$Builder	MAILER_CONNECTION
+org.simplejavamail.api.mailer.config.TlsConfig$Builder#withServerPublicKeysFromCertificates(java.security.cert.X509Certificate[]):org.simplejavamail.api.mailer.config.TlsConfig$Builder	MAILER_CONNECTION
 org.simplejavamail.api.mailer.config.ValidationConfig$Builder#clearEmailValidator():org.simplejavamail.api.mailer.config.ValidationConfig$Builder	MAILER_VALIDATION
 org.simplejavamail.api.mailer.config.ValidationConfig$Builder#clearMaximumEmailSize():org.simplejavamail.api.mailer.config.ValidationConfig$Builder	MAILER_VALIDATION
 org.simplejavamail.api.mailer.config.ValidationConfig$Builder#resetClientValidationWarningsOnly():org.simplejavamail.api.mailer.config.ValidationConfig$Builder	MAILER_VALIDATION

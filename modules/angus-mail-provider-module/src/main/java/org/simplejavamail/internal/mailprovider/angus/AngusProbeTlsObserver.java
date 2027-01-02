@@ -2,12 +2,14 @@ package org.simplejavamail.internal.mailprovider.angus;
 
 import jakarta.mail.Session;
 import org.eclipse.angus.mail.util.PropUtil;
+import org.jetbrains.annotations.Nullable;
+import org.simplejavamail.api.mailer.PublicKeyPinningStatus;
 import org.simplejavamail.api.mailer.SmtpTlsDetails;
+import org.simplejavamail.internal.config.ServerPublicKeyPins;
 
 import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSession;
-import java.security.cert.Certificate;
 import java.security.cert.CertificateParsingException;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
@@ -23,6 +25,8 @@ final class AngusProbeTlsObserver {
     private final boolean unavailable;
     private SmtpTlsDetails details;
     private boolean peerIdentitiesTruncated;
+    private boolean missingMetadata;
+    private boolean keyMismatch;
 
     AngusProbeTlsObserver(final Session session, final String protocol) {
         this(session, protocol, new ProbeInterruption());
@@ -36,43 +40,80 @@ final class AngusProbeTlsObserver {
         final String configuredClass = interruption.read(() -> properties.getProperty(prefix + "hostnameverifier.class"));
         unavailable = configured == null && configuredClass != null && !configuredClass.isEmpty();
         if (!unavailable && (configured == null || configured instanceof HostnameVerifier)) {
-            final HostnameVerifier delegate = (HostnameVerifier) configured;
-            properties.put(prefix + "hostnameverifier", (HostnameVerifier) (host, tlsSession) -> {
-                Boolean accepted = null;
-                try {
-                    if (delegate != null) {
-                        accepted = interruption.read(() -> delegate.verify(host, tlsSession));
-                        return accepted;
-                    }
-                    return true; // JDK endpoint identification already ran; no caller verifier was configured.
-                } finally {
-                    interruption.observe();
-                    captureDetails(tlsSession, accepted, interruption);
-                }
-            });
+            final AngusServerPublicKeyVerifier pinning = configured instanceof AngusServerPublicKeyVerifier
+                    ? (AngusServerPublicKeyVerifier) configured : null;
+            final HostnameVerifier delegate = pinning == null ? (HostnameVerifier) configured : pinning.applicationVerifier();
+            final HostnameVerifier observer = (host, tls) -> verify(host, tls, delegate, pinning, interruption);
+            interruption.replace(properties, prefix + "hostnameverifier", configured, observer);
         }
     }
 
-    private void captureDetails(final SSLSession tlsSession, final Boolean customVerifierAccepted, final ProbeInterruption interruption) {
+    private boolean verify(final String host, final SSLSession tls, @Nullable final HostnameVerifier delegate,
+            @Nullable final AngusServerPublicKeyVerifier pinning, final ProbeInterruption interruption) {
+        reset();
+        Boolean accepted = null;
+        X509Certificate leaf = null;
+        String fingerprint = null;
+        PublicKeyPinningStatus status = pinning == null ? PublicKeyPinningStatus.NOT_CONFIGURED : PublicKeyPinningStatus.UNAVAILABLE;
         try {
-            final List<String> identities = peerIdentities(tlsSession, interruption);
-            final int reportedIdentityCount = Math.min(identities.size(), MAX_REPORTED_PEER_IDENTITIES);
-            details = new SmtpTlsDetails(interruption.readWhileActive(tlsSession::getProtocol), interruption.readWhileActive(tlsSession::getCipherSuite),
-                    identities.subList(0, reportedIdentityCount),
-                    identityCheckEnabled, customVerifierAccepted);
-            peerIdentitiesTruncated = identities.size() > MAX_REPORTED_PEER_IDENTITIES;
-        } catch (RuntimeException | SSLPeerUnverifiedException | CertificateParsingException unavailableMetadata) {
-            // Optional diagnostics must not change the outcome of an application verifier or the handshake itself.
-            reset();
+            if (delegate != null) {
+                accepted = interruption.read(() -> delegate.verify(host, tls));
+                if (!accepted) { return false; }
+            }
+            // A required check is independent of optional metadata and must use the same key that the report describes.
+            if (pinning != null) {
+                leaf = AngusServerPublicKeyVerifier.peer(tls, interruption);
+                fingerprint = AngusServerPublicKeyVerifier.fingerprint(leaf, interruption);
+                status = pinning.status(fingerprint);
+                keyMismatch = status == PublicKeyPinningStatus.MISMATCHED;
+                pinning.check(status);
+            }
+            return true;
+        } finally {
+            interruption.observe();
+            captureDetails(tls, accepted, leaf, fingerprint, status, interruption);
         }
     }
 
-    private static List<String> peerIdentities(final SSLSession tlsSession, final ProbeInterruption interruption)
-            throws SSLPeerUnverifiedException, CertificateParsingException {
+    private void captureDetails(final SSLSession tls, @Nullable final Boolean accepted, @Nullable final X509Certificate verified,
+            @Nullable final String fingerprint, final PublicKeyPinningStatus status, final ProbeInterruption interruption) {
+        try {
+            final boolean optional = status == PublicKeyPinningStatus.NOT_CONFIGURED || Boolean.FALSE.equals(accepted);
+            final X509Certificate leaf = optional
+                    ? AngusServerPublicKeyVerifier.leaf(interruption.readWhileActive(tls::getPeerCertificates)) : verified;
+            final String observed = optional ? optionalFingerprint(leaf, interruption) : fingerprint;
+            final List<String> identities = peerIdentities(leaf, interruption);
+            final int reportedIdentityCount = Math.min(identities.size(), MAX_REPORTED_PEER_IDENTITIES);
+            details = SmtpTlsDetails.builder()
+                    .protocol(interruption.readWhileActive(tls::getProtocol))
+                    .cipherSuite(interruption.readWhileActive(tls::getCipherSuite))
+                    .peerIdentities(identities.subList(0, reportedIdentityCount))
+                    .serverIdentityCheckEnabled(identityCheckEnabled)
+                    .customHostnameVerifierAccepted(accepted)
+                    .serverPublicKeyPin(observed)
+                    .publicKeyPinningStatus(status)
+                    .build();
+            peerIdentitiesTruncated = identities.size() > MAX_REPORTED_PEER_IDENTITIES;
+        } catch (RuntimeException | SSLPeerUnverifiedException unavailableMetadata) {
+            // The verification verdict belongs to this handshake even if a report cannot be assembled.
+            missingMetadata = true;
+        }
+    }
+
+    @Nullable
+    private static String optionalFingerprint(@Nullable final X509Certificate certificate, final ProbeInterruption interruption) {
+        if (certificate == null) { return null; }
+        try {
+            return ServerPublicKeyPins.fingerprint(certificate, interruption::readOptionalKey);
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+    }
+
+    private List<String> peerIdentities(@Nullable final X509Certificate certificate, final ProbeInterruption interruption) {
         final List<String> identities = new ArrayList<>();
-        final Certificate[] certificates = interruption.readWhileActive(tlsSession::getPeerCertificates);
-        if (certificates.length > 0 && certificates[0] instanceof X509Certificate) {
-            final X509Certificate certificate = (X509Certificate) certificates[0];
+        if (certificate == null) { return identities; }
+        try {
             identities.add(interruption.readWhileActive(certificate::getSubjectX500Principal).getName());
             final Collection<List<?>> alternatives = interruption.readWhileActive(certificate::getSubjectAlternativeNames);
             if (alternatives != null) {
@@ -92,12 +133,18 @@ final class AngusProbeTlsObserver {
                     }
                 }
             }
+        } catch (RuntimeException | CertificateParsingException missingNames) {
+            missingMetadata = true;
         }
         return identities;
     }
 
+    boolean keyMismatch() { return keyMismatch; }
+
     void reset() {
         details = null;
+        keyMismatch = false;
+        missingMetadata = false;
         peerIdentitiesTruncated = false;
     }
 
@@ -106,6 +153,9 @@ final class AngusProbeTlsObserver {
     List<String> getWarnings() {
         if (unavailable) {
             return List.of("TLS metadata is unavailable because the configured hostname-verifier class was left unchanged.");
+        }
+        if (missingMetadata) {
+            return List.of("Some TLS details were unavailable during this connection check.");
         }
         if (peerIdentitiesTruncated) {
             return List.of("Only the first " + MAX_REPORTED_PEER_IDENTITIES + " certificate identities are shown; additional names were omitted.");

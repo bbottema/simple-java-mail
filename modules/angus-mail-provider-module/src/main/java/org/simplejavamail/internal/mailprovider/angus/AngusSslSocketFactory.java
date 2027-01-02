@@ -27,29 +27,35 @@ final class AngusSslSocketFactory extends MailSSLSocketFactory {
     @Nullable private final String factoryClassName;
     private final String propertyName;
     @Nullable private final ProbeInterruption probe;
+    private final boolean requireTlsSocket;
     // A class can return a different factory per connection. Weak keys also cover sockets rejected before the trust hook runs.
     private final Map<SSLSocket, SSLSocketFactory> socketFactories = Collections.synchronizedMap(new WeakHashMap<>());
 
     AngusSslSocketFactory(final SSLSocketFactory instance, final String propertyName) throws GeneralSecurityException {
-        this(instance, null, propertyName, null);
+        this(instance, null, propertyName, null, false);
     }
 
     AngusSslSocketFactory(final Class<?> factoryClass, final String propertyName) throws GeneralSecurityException {
-        this(null, factoryClass.getName(), propertyName, null);
+        this(null, factoryClass.getName(), propertyName, null, false);
     }
 
     private AngusSslSocketFactory(@Nullable final SSLSocketFactory instance, @Nullable final String factoryClassName,
-            final String propertyName, @Nullable final ProbeInterruption probe) throws GeneralSecurityException {
+            final String propertyName, @Nullable final ProbeInterruption probe, final boolean requireTlsSocket) throws GeneralSecurityException {
+        this.requireTlsSocket = requireTlsSocket;
         this.instance = instance;
         this.factoryClassName = factoryClassName;
         this.propertyName = propertyName;
         this.probe = probe;
     }
 
+    AngusSslSocketFactory requiringTlsSocket() throws GeneralSecurityException {
+        return new AngusSslSocketFactory(instance, factoryClassName, propertyName, probe, true);
+    }
+
     /** The source decorator can still be serving other connections. Keep its trust associations private. */
     AngusSslSocketFactory forProbe(final ProbeInterruption interruption) {
         try {
-            return new AngusSslSocketFactory(instance, factoryClassName, propertyName, interruption);
+            return new AngusSslSocketFactory(instance, factoryClassName, propertyName, interruption, requireTlsSocket);
         } catch (GeneralSecurityException failure) {
             throw new IllegalStateException("Could not prepare the TLS factory for this connection check.", failure);
         }
@@ -81,6 +87,10 @@ final class AngusSslSocketFactory extends MailSSLSocketFactory {
             }
             if (probe != null) {
                 probe.requireActiveSetup();
+            }
+            // Angus only runs the verifier on an SSLSocket. Never hand a plain result back to a pinned connection.
+            if (requireTlsSocket && !(created instanceof SSLSocket)) {
+                throw new IOException("The factory for " + propertyName + " must return a TLS socket to check the relay's public key pins.");
             }
             retainTrustFactory(factory, created);
             if (probe != null) {

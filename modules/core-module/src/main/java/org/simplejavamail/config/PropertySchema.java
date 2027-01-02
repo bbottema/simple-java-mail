@@ -9,11 +9,13 @@ import org.simplejavamail.api.mailer.config.LoadBalancingStrategy;
 import org.simplejavamail.api.mailer.config.SessionDebugOutput;
 import org.simplejavamail.api.mailer.config.TransportStrategy;
 import org.simplejavamail.config.ConfigLoader.Property;
+import org.simplejavamail.internal.config.ServerPublicKeyPins;
 
 import java.time.Duration;
 import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import org.simplejavamail.api.mailer.config.ConnectionPoolClusterConfig;
@@ -35,6 +37,7 @@ import static org.simplejavamail.internal.util.StringUtil.escapeControlCharacter
 final class PropertySchema {
 
 	private enum ValueType {
+		SERVER_PUBLIC_KEY_PINS,
 		STRING,
 		BOOLEAN,
 		INTEGER,
@@ -72,6 +75,9 @@ final class PropertySchema {
 
     // These typed factories are selected only by ConfigKeys: they bind parsing and Java projection in one declaration.
     static ConfigKey<String> stringKey(final Property p) { return bind(p, ValueType.STRING, v -> requireType(v, String.class), Function.identity()); }
+    static ConfigKey<Set<String>> serverPublicKeyPins(final Property p) {
+        return bind(p, ValueType.SERVER_PUBLIC_KEY_PINS, ServerPublicKeyPins::parse, Function.identity());
+    }
     static ConfigKey<Boolean> booleanKey(final Property p) { return bind(p, ValueType.BOOLEAN, PropertySchema::parseBoolean, Function.identity()); }
     static ConfigKey<Integer> integerKey(final Property p) { return bind(p, ValueType.INTEGER, PropertySchema::parseInteger, Function.identity()); }
     static ConfigKey<Integer> positiveIntegerKey(final Property p) { return bind(p, ValueType.POSITIVE_INTEGER, PropertySchema::parsePositiveInteger, Function.identity()); }
@@ -189,6 +195,7 @@ final class PropertySchema {
 				Property.DEFAULT_WRITE_TIMEOUT_MILLIS,
 				Property.TRANSPORT_MODE_LOGGING_ONLY);
 		setDiagnostics(SMTP_CONNECTION, SensitivityPolicy.REDACT, Property.SMTP_PASSWORD);
+		setDiagnostics(TRANSPORT_SECURITY, SensitivityPolicy.REDACT, Property.SMTP_TLS_PUBLIC_KEY_PINS);
 		setDiagnostics(TRANSPORT_SECURITY, SensitivityPolicy.VISIBLE,
 				Property.CUSTOM_SSLFACTORY_CLASS,
 				Property.DEFAULT_TRUST_ALL_HOSTS,
@@ -412,6 +419,8 @@ final class PropertySchema {
 
 	private static String expectedType(final ValueType type) {
 		switch (type) {
+			case SERVER_PUBLIC_KEY_PINS:
+				return "one or more sha256/ public key pins separated by semicolons";
 			case BOOLEAN:
 				return "a boolean";
 			case INTEGER:

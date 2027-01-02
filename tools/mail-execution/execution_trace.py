@@ -92,6 +92,10 @@ def commands(names, **arguments):
 # Compare each action with its defining module, including the closing edge.
 # Order parameters by the specification, independently of JSON field order.
 SIGNATURES = {
+    "RouteActivation": commands("PrepareChild PrepareParent CheckRegistration RegisterChild Warm StartParent FailParent "
+                                "Retire Drain Restore Release RestoreFails ClaimAgain"),
+    "CoreDemand": {**commands("Check Claim Publish Reserve Recheck Commit Close Drain"), **commands("Answer", allowed=(False, True))},
+    "PinRoute": {**commands("Dispose Decide"), **commands("Build", retry=(False, True), permit=(False, True)), **commands("Observe", verdict=("key", "outage", "unknown"))},
     "WorkerWaitGraph": {
         **commands("Ask Leave", i=(1, 2, 3, 4)),
         **commands("Interrupt", i=(1, 2)),

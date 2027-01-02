@@ -1,5 +1,7 @@
 {
   "simple-java-mail": {
+    "core-demand": {"model": "CoreDemand", "suite": "CoreDemandTest"},
+    "pin-route": {"model": "PinRoute", "suite": "PinRouteTest"},
     "batch-retry": {"model": "BatchRetryJoin", "suite": "BatchRetryJoinTest"},
     "callbacks": {"model": "Dispatch", "suite": "CallbackOverlapTest"},
     "close": {"model": "ExecutionDependencies", "suite": "ExecutionDependenciesTest"},

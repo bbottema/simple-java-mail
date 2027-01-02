@@ -1,7 +1,9 @@
 package org.simplejavamail.api.mailer;
 
+import lombok.Builder;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.simplejavamail.internal.config.ServerPublicKeyPins;
 import org.simplejavamail.internal.util.SmtpDiagnosticText;
 
 import java.io.Serializable;
@@ -27,10 +29,23 @@ public final class SmtpTlsDetails implements Serializable {
     @Nullable
     private final Boolean customHostnameVerifierAccepted;
 
+    @Nullable private final String serverPublicKeyPin;
+    @NotNull private final PublicKeyPinningStatus publicKeyPinningStatus;
+
     /** Copies public certificate identities and negotiated metadata; never pass private material or credentials. */
     public SmtpTlsDetails(@NotNull final String protocol, @NotNull final String cipherSuite,
             @NotNull final List<String> peerIdentities, final boolean serverIdentityCheckEnabled,
             @Nullable final Boolean customHostnameVerifierAccepted) {
+        this(protocol, cipherSuite, peerIdentities, serverIdentityCheckEnabled, customHostnameVerifierAccepted, null, null);
+    }
+
+    @Builder
+    private SmtpTlsDetails(@NotNull final String protocol, @NotNull final String cipherSuite,
+            @NotNull final List<String> peerIdentities, final boolean serverIdentityCheckEnabled,
+            @Nullable final Boolean customHostnameVerifierAccepted, @Nullable final String serverPublicKeyPin,
+            @Nullable final PublicKeyPinningStatus publicKeyPinningStatus) {
+        this.serverPublicKeyPin = serverPublicKeyPin == null ? null : ServerPublicKeyPins.validate(serverPublicKeyPin);
+        this.publicKeyPinningStatus = publicKeyPinningStatus == null ? PublicKeyPinningStatus.UNAVAILABLE : publicKeyPinningStatus;
         this.protocol = SmtpDiagnosticText.display(protocol);
         this.cipherSuite = SmtpDiagnosticText.display(cipherSuite);
         this.peerIdentities = peerIdentities.stream().map(SmtpDiagnosticText::display).collect(Collectors.toUnmodifiableList());
@@ -67,14 +82,33 @@ public final class SmtpTlsDetails implements Serializable {
         return customHostnameVerifierAccepted;
     }
 
+    /**
+     * Which key did the relay present? Returns its {@code sha256/} fingerprint, or {@code null} if unavailable.
+     * Before approving a key, confirm it independently with the relay operator, even if the probe succeeded.
+     * @see org.simplejavamail.api.mailer.config.TlsConfig.Builder#withServerPublicKeyPins(String...)
+     */
+    @Nullable
+    public String getServerPublicKeyPin() {
+        return serverPublicKeyPin;
+    }
+
+    /** Tells you whether this connection passed the key check. Check the full report for login or other failures. */
+    @NotNull
+    public PublicKeyPinningStatus getPublicKeyPinningStatus() {
+        return publicKeyPinningStatus;
+    }
+
     @Override
     public String toString() {
         return protocol + ", cipher=" + cipherSuite + ", peer=" + peerIdentities
                 + ", configured identity check=" + serverIdentityCheckEnabled
-                + ", custom hostname verifier=" + (customHostnameVerifierAccepted == null ? "not observed" : customHostnameVerifierAccepted);
+                + ", custom hostname verifier=" + (customHostnameVerifierAccepted == null ? "not observed" : customHostnameVerifierAccepted)
+                + ", public key pinning=" + publicKeyPinningStatus
+                + (serverPublicKeyPin == null ? "" : ", server public key=" + serverPublicKeyPin);
     }
 
     private Object readResolve() {
-        return new SmtpTlsDetails(protocol, cipherSuite, peerIdentities, serverIdentityCheckEnabled, customHostnameVerifierAccepted);
+        return new SmtpTlsDetails(protocol, cipherSuite, peerIdentities, serverIdentityCheckEnabled, customHostnameVerifierAccepted,
+                serverPublicKeyPin, publicKeyPinningStatus);
     }
 }

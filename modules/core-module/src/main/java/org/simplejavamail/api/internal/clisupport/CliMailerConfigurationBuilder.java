@@ -774,6 +774,23 @@ public interface CliMailerConfigurationBuilder {
 	MailerGenericBuilder<?> trustingSSLHosts(String... sslHostsToTrust);
 
 	/**
+	 * Only connect to a relay with an approved public key. Use mandatory STARTTLS or implicit TLS with
+	 * normal certificate and hostname checks. Quote the full list and separate fingerprints with semicolons.
+	 * Each new list replaces the previous one, subject to configuration conflicts and locks.
+	 * A blank list fails validation. For implicit TLS with a custom socket factory, keep socket factory fallback disabled.
+	 *
+	 * @param pins One or more sha256/ fingerprints of the relay's public key.
+	 * @see org.simplejavamail.api.mailer.config.TlsConfig.Builder#withServerPublicKeyPins(String...)
+	 */
+	MailerGenericBuilder<?> withServerPublicKeyPins(String... pins);
+
+	/**
+	 * Clears the relay key list, subject to configuration conflicts and locks. Normal TLS verification still applies.
+	 * @see org.simplejavamail.api.mailer.config.TlsConfig.Builder#withServerPublicKeyPins(String...)
+	 */
+	MailerGenericBuilder<?> clearServerPublicKeyPins();
+
+	/**
 	 * Controls whether Angus Mail trusts certificates from every SMTP host without requiring their issuer to be present in the JVM trust store.
 	 * Defaults to {@value MailerGenericBuilder#DEFAULT_TRUST_ALL_HOSTS}, so normal JVM trust-store validation applies unless this method or
 	 * {@link org.simplejavamail.api.mailer.config.TlsConfig.Builder#trustingSSLHosts(String...)} enables an exception.

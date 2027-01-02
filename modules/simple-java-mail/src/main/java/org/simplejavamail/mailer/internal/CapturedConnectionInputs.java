@@ -18,6 +18,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 
 /** One build's detached declarations and provider-visible Session baseline. Borrowed resources retain identity. */
 @Getter(AccessLevel.PACKAGE)
@@ -31,6 +32,7 @@ final class CapturedConnectionInputs {
     @Getter(AccessLevel.NONE) private final Properties additionalProperties;
     private final Map<String, Object> rawChoices;
     private final Map<Property, Object> typedChoices;
+    @Nullable private final Set<String> suppliedPins;
     private final Map<String, Object> defaults;
     private final Map<String, Object> physicalChoices;
     private final Map<String, Object> requiredOverrides;
@@ -43,7 +45,8 @@ final class CapturedConnectionInputs {
     @Builder(access = AccessLevel.PACKAGE)
     private CapturedConnectionInputs(final SimpleJavaMailConfig config, @Nullable final Session targetSession,
             @Nullable final TransportStrategy strategy, final ConnectionConflictPolicy policy, final Properties additionalProperties,
-            final Map<String, Object> rawChoices, final Map<Property, Object> typedChoices, final Map<String, Object> defaults,
+            final Map<String, Object> rawChoices, final Map<Property, Object> typedChoices, @Nullable final Set<String> suppliedPins,
+            final Map<String, Object> defaults,
             final Map<String, Object> physicalChoices, final Map<String, Object> requiredOverrides, final ProxyConfig proxyFallback,
             final boolean proxyCustomized, @Nullable final CustomMailer customMailer, @Nullable final OAuth2AccessTokenProvider tokenProvider) {
         this.config = config;
@@ -55,6 +58,7 @@ final class CapturedConnectionInputs {
         this.additionalProperties = SessionPropertyObservation.snapshot(additionalProperties);
         this.rawChoices = immutable(rawChoices);
         this.typedChoices = immutable(typedChoices);
+        this.suppliedPins = suppliedPins;
         this.defaults = immutable(defaults);
         this.physicalChoices = immutable(physicalChoices);
         this.requiredOverrides = immutable(requiredOverrides);

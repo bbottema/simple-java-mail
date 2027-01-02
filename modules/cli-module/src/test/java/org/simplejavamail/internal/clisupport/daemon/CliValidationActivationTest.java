@@ -25,7 +25,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
@@ -113,7 +112,8 @@ class CliValidationActivationTest {
             final CliExecutionResult sent = execute(environment, "send");
             assertThat(sent.exitCode()).as(sent.stderr()).isZero();
             assertThat(registry.entryCount()).isEqualTo(1);
-            assertThat(registrations).hasValue(1);
+            // Logging-only sends build and cache a Mailer without starting a physical pool.
+            assertThat(registrations).hasValue(0);
         }
     }
 
@@ -122,8 +122,7 @@ class CliValidationActivationTest {
         final MockedStatic<ModuleLoader> modules = mockStatic(ModuleLoader.class, CALLS_REAL_METHODS);
         modules.when(ModuleLoader::batchModuleAvailable).thenReturn(true);
         modules.when(ModuleLoader::loadBatchModule).thenReturn(batch);
-        doAnswer(invocation -> { registrations.incrementAndGet(); return null; })
-                .when(batch).registerToCluster(any(), any(), any(), any(), any(), any());
+        when(batch.prepareRegistration(any(), any(), any(), any(), any(), any())).thenReturn(registrations::incrementAndGet);
         when(batch.shutdownConnectionPools(any())).thenReturn(CompletableFuture.completedFuture(null));
         return modules;
     }

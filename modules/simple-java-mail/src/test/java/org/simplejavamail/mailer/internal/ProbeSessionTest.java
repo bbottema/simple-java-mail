@@ -1,15 +1,18 @@
 package org.simplejavamail.mailer.internal;
 
+import jakarta.mail.Provider;
 import jakarta.mail.Session;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.mailer.MailRouteReport;
 import org.simplejavamail.api.mailer.Mailer;
+import org.simplejavamail.api.mailer.SmtpConnectionPhase;
 import org.simplejavamail.api.mailer.SmtpConnectionReport;
 import org.simplejavamail.api.mailer.SmtpRecipientProbeReport;
 import org.simplejavamail.api.mailer.SmtpRecipientStatus;
@@ -20,6 +23,7 @@ import org.simplejavamail.config.ConfigLoader;
 import testutil.ConfigLoaderTestHelper;
 import testutil.smtp.RecordingSmtpServer;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.ExecutorService;
@@ -31,6 +35,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.simplejavamail.mailer.internal.SessionBasedEmailToMimeMessageConverter.MIMEMESSAGE_CONVERTER_KEY;
+import static testutil.smtp.SmtpTestTls.testKeyStore;
+import static testutil.smtp.SmtpTestTls.tlsContext;
 
 @Timeout(25)
 @SuppressWarnings({"try", "serial"})
@@ -144,6 +150,85 @@ class ProbeSessionTest {
         properties.setProperty(TIMEOUT, "2000");
         properties.setProperty(CONNECT_TIMEOUT, "2000");
         return Session.getInstance(properties);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"smtp, smtp", "smtp, smtps", "smtps, smtp", "smtps, smtps"})
+    void aProviderClassSelectorCannotRedirectEitherProbe(final String protocol, final String providerProtocol) throws Exception {
+        final boolean implicitTls = "smtps".equals(providerProtocol);
+        final var tls = tlsContext(testKeyStore());
+        final RecordingSmtpServer.Conversation conversation = (peer, connection) -> {
+            if (implicitTls) { peer.upgradeToTls(tls); }
+            connection.greet(peer, "250 localhost");
+            connection.acceptMessages(peer);
+        };
+        try (var configured = new RecordingSmtpServer(conversation); var other = new RecordingSmtpServer(conversation)) {
+            final Properties settings = new Properties();
+            settings.setProperty("mail.transport.protocol", protocol);
+            for (String name : List.of("smtp", "smtps")) {
+                final String prefix = "mail." + name;
+                settings.setProperty(prefix + ".host", "localhost");
+                settings.put(prefix + ".port", name.equals(protocol) ? configured.port() : other.port());
+                settings.setProperty(prefix + ".localhost", "probe.example.test");
+                settings.put(prefix + ".ssl.socketFactory", tls.getSocketFactory());
+            }
+            final Session source = Session.getInstance(settings);
+            // Jakarta Mail resolves the class by name, even if it is registered for the other protocol.
+            settings.setProperty("mail." + protocol + ".class", source.getProvider(providerProtocol).getClassName());
+            final Provider selected = source.getProvider(protocol);
+            assertThat(selected.getProtocol()).isEqualTo(providerProtocol);
+            try (var sender = MAIL.mailerBuilder(source).withConnectionPoolConfig(COLD).buildMailer()) {
+                final var original = Map.copyOf(settings);
+                final var connection = sender.sync().probe().connection();
+                final var recipients = sender.async().probe().recipients(INVOICE).get();
+                assertThat(other.connectionCount()).as(other.commands().toString()).isZero();
+                assertThat(settings).isEqualTo(original);
+                assertThat(source.getProvider(protocol)).isSameAs(selected);
+                if (protocol.equals(providerProtocol)) {
+                    assertThat(connection.isSuccessful()).as(connection.toString()).isTrue();
+                    assertThat(recipients.isSuccessful()).as(recipients.toString()).isTrue();
+                    assertThat(configured.connectionCount()).isEqualTo(2);
+                    assertThat(configured.commands()).contains("RCPT TO:<buyer@example.org>");
+                } else {
+                    assertUnsupportedProvider(connection, recipients, protocol, configured.port());
+                    assertThat(configured.connectionCount()).isZero();
+                }
+                // Ordinary Jakarta Mail transport creation keeps the requested protocol in its URL.
+                sender.sync().testConnection();
+                sender.sync().sendMail(INVOICE);
+                assertThat(configured.messages()).hasSize(1);
+                assertThat(other.connectionCount()).isZero();
+            }
+        }
+    }
+
+    @Test
+    void aStoreCannotServeAsAProbeTransport() throws Exception {
+        try (var relay = new RecordingSmtpServer()) {
+            final Session source = session(relay, new Properties());
+            final var store = new Provider(Provider.Type.STORE, "smtp", "fixture.Store", "fixture", "1");
+            source.addProvider(store);
+            source.setProvider(store);
+            try (var sender = MAIL.mailerBuilder(source).withConnectionPoolConfig(COLD).buildMailer()) {
+                assertUnsupportedProvider(sender.sync().probe().connection(), sender.sync().probe().recipients(INVOICE), "smtp", relay.port());
+                assertThat(relay.connectionCount()).isZero();
+            }
+        }
+    }
+
+    private static void assertUnsupportedProvider(final SmtpConnectionReport connection, final SmtpRecipientProbeReport recipients,
+            final String protocol, final int port) {
+        for (var report : List.of(connection, recipients.getConnectionReport())) {
+            assertThat(report.isSupported()).isFalse();
+            assertThat(report.getFailurePhase()).isEqualTo(SmtpConnectionPhase.SETUP);
+            assertThat(report.getFailureDescription()).contains("mail.transport.protocol");
+            assertThat(report.getProtocol()).isEqualTo(protocol);
+            assertThat(report.getHost()).isEqualTo("localhost");
+            assertThat(report.getPort()).isEqualTo(port);
+        }
+        assertThat(recipients.getSenderResponse()).isEmpty();
+        assertThat(recipients.getRecipientResults()).singleElement().satisfies(recipient ->
+                assertThat(recipient.getRcptStatus()).isEqualTo(SmtpRecipientStatus.NOT_ATTEMPTED));
     }
 
     /** The caller supplies the same values throughout. Only the location of the second read changes. */

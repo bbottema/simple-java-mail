@@ -57,7 +57,8 @@ final class ConfigurationAdoptionCatalogue {
                 Property.SMTP_LOCAL_PORT, Property.CUSTOM_SSLFACTORY_CLASS, Property.PROXY_HOST, Property.PROXY_PORT,
                 Property.PROXY_USERNAME, Property.PROXY_PASSWORD, Property.DEFAULT_SESSION_TIMEOUT_MILLIS,
                 Property.DEFAULT_CONNECT_TIMEOUT_MILLIS, Property.DEFAULT_READ_TIMEOUT_MILLIS, Property.DEFAULT_WRITE_TIMEOUT_MILLIS, Property.DEFAULT_TRUST_ALL_HOSTS,
-                Property.DEFAULT_TRUSTED_HOSTS, Property.DEFAULT_VERIFY_SERVER_IDENTITY, Property.OPPORTUNISTIC_TLS);
+                Property.DEFAULT_TRUSTED_HOSTS, Property.DEFAULT_VERIFY_SERVER_IDENTITY, Property.OPPORTUNISTIC_TLS,
+                Property.SMTP_TLS_PUBLIC_KEY_PINS);
         classify(owners, Owner.MAILER_CONTENT_COMPATIBILITY,
                 Property.SMTP_LEGACY_CONTENT_SUPPORT);
         classify(owners, Owner.MAILER_TELEMETRY,

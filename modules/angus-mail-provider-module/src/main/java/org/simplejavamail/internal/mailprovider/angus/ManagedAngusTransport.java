@@ -71,6 +71,16 @@ public final class ManagedAngusTransport extends SMTPTransport {
         writeTimeoutScheduler = AngusWriteTimeoutScheduler.find(session.getProperties(), urlName == null ? "smtp" : urlName.getProtocol());
     }
 
+    /** Keep dedicated probes and trust checks on the same connection path as submissions. */
+    static boolean supportsPipelining() {
+        return false;
+    }
+
+    @Override
+    protected boolean isPipeliningCompatible() {
+        return supportsPipelining();
+    }
+
     /** Reuses Angus's SMTP xtext encoder for ENVID and ASCII ORCPT without creating or using a transport connection. */
     static String encodeXtext(final String value) {
         return xtext(value, false);

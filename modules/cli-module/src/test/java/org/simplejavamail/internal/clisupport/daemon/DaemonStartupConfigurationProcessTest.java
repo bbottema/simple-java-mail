@@ -24,6 +24,43 @@ class DaemonStartupConfigurationProcessTest {
 
 	@TempDir Path stateRoot;
 
+    @Test
+    void unsupportedNamedPinSpellingStopsOneShotAndDaemonStartup() throws Exception {
+        String instance = "named-pins";
+        String key = "SIMPLEJAVAMAIL_LOCKED_MAILERS_EAST_SMTP_TLS_PUBLICKEYPINS";
+        try {
+            for (String mode : List.of("off", "acquire")) {
+                var result = invoke(Map.of(), Map.of(key, "private-list"), "org.simplejavamail.cli.SimpleJavaMail", validation(mode, instance));
+                assertThat(result.exitCode()).as(result.output()).isNotZero();
+                assertThat(result.output()).contains(key, "mailers.<name>.smtp.tls.publickeypins").doesNotContain("private-list");
+            }
+            assertThat(invoke(Map.of(), "daemon", "status", "--daemon-instance=" + instance).exitCode())
+                    .isEqualTo(CliExitCode.DAEMON_ABSENT.code());
+        } finally {
+            invoke(Map.of(), "daemon", "stop", "--daemon-instance=" + instance);
+        }
+    }
+
+	@ParameterizedTest
+	@ValueSource(strings = {"", "locked.", "mailers.east.", "locked.mailers.east."})
+	void aBlankPinCannotDisappearDuringDaemonStartup(final String scope) throws Exception {
+		final String key = "simplejavamail." + scope + "smtp.tls.publickeypins";
+		final String env = scope.contains("mailers.") ? key : key.replace('.', '_').toUpperCase(java.util.Locale.ROOT);
+		final String instance = "blank-pins";
+		try {
+			for (String mode : List.of("off", "acquire")) {
+				final Invocation result = invoke(Map.of(key, " "), Map.of(env, "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+						"org.simplejavamail.cli.SimpleJavaMail", validation(mode, instance));
+				assertThat(result.exitCode()).as("%s: %s", mode, result.output()).isNotZero();
+				assertThat(result.output()).doesNotContain("sha256/");
+			}
+			assertThat(invoke(Map.of(), "daemon", "status", "--daemon-instance=" + instance).exitCode())
+					.isEqualTo(CliExitCode.DAEMON_ABSENT.code());
+		} finally {
+			invoke(Map.of(), "daemon", "stop", "--daemon-instance=" + instance);
+		}
+	}
+
 	@Test
 	void blankJvmChoiceDoesNotTurnAnAcquiredLoggingOnlySendIntoSmtpSubmission() throws Exception {
 		assertLoggingOnlyAcrossStartup("blank-logging", Map.of("simplejavamail.transport.mode.logging.only", ""),

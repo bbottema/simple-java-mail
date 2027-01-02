@@ -167,7 +167,7 @@ class MailTransportLifecycleResolverTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"supports", "configure", "preflight", "socks", "setup", "deadline", "dispose"})
+    @ValueSource(strings = {"supports", "configure", "pinSelection", "pinRecheck", "pinDiscovery", "pinSupport", "pinSetup", "preflight", "socks", "setup", "deadline", "dispose"})
     void undeclaredConfigurationFailureCannotEscapeItsOwner(final String stage) throws Exception {
         final var session = mock(Session.class);
         final var transport = mock(Transport.class);
@@ -182,6 +182,11 @@ class MailTransportLifecycleResolverTest {
         when(adapter.supportsDirectAuthenticatedSocks(provider)).thenReturn(true);
         when(adapter.createAbortAction(transport)).thenReturn(Optional.of(() -> { }));
         switch (stage) {
+            case "pinRecheck":
+            case "pinSelection": doAnswer(call -> { throw problem; }).when(session).getProvider("smtp"); break;
+            case "pinDiscovery": break; // Simulate deployment code running during service discovery below.
+            case "pinSetup": doAnswer(call -> { throw problem; }).when(adapter).configureServerPublicKeyPinning(any(), any(), any()); break;
+            case "pinSupport":
             case "supports": doAnswer(call -> { throw problem; }).when(adapter).supportsProvider(provider); break;
             case "configure": doAnswer(call -> { throw problem; }).when(adapter).configureOwnedSession(session, "smtp"); break;
             case "preflight":
@@ -191,9 +196,17 @@ class MailTransportLifecycleResolverTest {
             case "dispose": doAnswer(call -> { throw problem; }).when(transport).close(); break;
             default: throw new AssertionError(stage);
         }
-        try (var ignored = useAdapters(adapter)) {
+        try (var services = useAdapters(adapter)) {
+            if (stage.equals("pinDiscovery")) {
+                services.when(() -> MailProviderDiscovery.newProviders(MailTransportLifecycleAdapter.class))
+                        .thenAnswer(call -> { throw problem; });
+            }
             final Throwable failure = catchThrowable(() -> {
-                if (stage.equals("deadline") || stage.equals("dispose")) {
+                if (stage.equals("pinRecheck")) {
+                    MailTransportLifecycleResolver.configuredProviderClass(session, "smtp");
+                } else if (stage.startsWith("pin")) {
+                    MailTransportLifecycleResolver.configureServerPublicKeyPinning(session, new Properties(), java.util.Set.of("pin"), new Properties(), false);
+                } else if (stage.equals("deadline") || stage.equals("dispose")) {
                     MailTransportLifecycleResolver.requireAbortSupport(session);
                 } else if (stage.equals("preflight")) {
                     MailTransportLifecycleResolver.supportsDirectAuthenticatedSocks(session);

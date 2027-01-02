@@ -1,6 +1,9 @@
 package org.simplejavamail.internal.mailprovider.angus;
 
+import org.eclipse.angus.mail.util.MailSSLSocketFactory;
+import org.eclipse.angus.mail.util.PropUtil;
 import org.jetbrains.annotations.Nullable;
+import org.simplejavamail.internal.util.MailTransportLifecycleResolver.IncompatibleSocketFallback;
 import org.simplejavamail.api.internal.authenticatedsockssupport.common.AuthenticatedSocksSocketProvider;
 
 import javax.net.SocketFactory;
@@ -102,9 +105,43 @@ final class AngusSocketFactories {
         return (SocketFactory) method.invoke(null);
     }
 
+    static void requireCompatibleFallback(final Properties settings, final String prefix) {
+        final String fallback = prefix + ".socketFactory.fallback";
+        final boolean implicitTls = prefix.equals("mail.smtps") || PropUtil.getBooleanProperty(settings, prefix + ".ssl.enable", false);
+        if (!implicitTls || !PropUtil.getBooleanProperty(settings, fallback, true)) { return; }
+
+        // STARTTLS upgrades happen after factory selection. A transport factory also owns its whole attempt.
+        // Only a legacy factory can send a rejected implicit TLS handshake through another setup attempt.
+        if (!hasFactory(settings, prefix + ".socketFactory.transport")
+                && (hasFactory(settings, prefix + ".socketFactory") || hasFactory(settings, prefix + ".ssl.socketFactory"))) {
+            throw new IncompatibleSocketFallback(fallback, !settings.containsKey(fallback));
+        }
+    }
+
+    private static boolean hasFactory(final Properties settings, final String key) {
+        return settings.get(key) instanceof SocketFactory || !settings.getProperty(key + ".class", "").isEmpty();
+    }
+
+    static void requireTlsSockets(final Properties settings, final String prefix) {
+        for (String suffix : new String[]{".socketFactory", ".ssl.socketFactory"}) {
+            final String key = prefix + suffix;
+            protectTlsFactory(settings, key);
+            final Object selected = settings.get(key);
+            if (selected instanceof AngusSslSocketFactory) {
+                try {
+                    settings.put(key, ((AngusSslSocketFactory) selected).requiringTlsSocket());
+                } catch (GeneralSecurityException unavailable) {
+                    throw new IllegalStateException("Cannot check the relay key with " + key + ".", unavailable);
+                }
+            }
+        }
+    }
+
     private static void protectTlsFactory(final Properties properties, final String key) {
         try {
             final Object instance = properties.get(key);
+            // Angus recognizes its own exact factory to create an engine with the original trust and client keys.
+            if (instance != null && instance.getClass() == MailSSLSocketFactory.class) { return; }
             if (instance instanceof SSLSocketFactory && !(instance instanceof AngusSslSocketFactory)) {
                 properties.put(key, new AngusSslSocketFactory((SSLSocketFactory) instance, key));
             } else if (!(instance instanceof SocketFactory)) {

@@ -66,8 +66,16 @@ final class SessionConfigurationChanges {
         return new SessionConfigurationChanges(properties, settings, proxy);
     }
 
-    Applied capture(final Session session, final boolean restoreCallerState) {
-        return new Applied(session, restoreCallerState);
+    Applied capture(final Session session, final boolean restoreCallerState, @Nullable final PinnedConnection pinning) {
+        final Map<Object, Object> writes;
+        if (pinning == null) {
+            writes = properties;
+        } else {
+            // Include every provider hook in rollback. Detached MIME preparation keeps the application settings.
+            writes = new LinkedHashMap<>(properties);
+            pinning.addTo(writes);
+        }
+        return new Applied(session, restoreCallerState, writes);
     }
 
     /** Projects the validated changes onto owned MIME properties without a sending converter, owner or live Session writes. */
@@ -86,6 +94,7 @@ final class SessionConfigurationChanges {
 
     final class Applied {
         private final Session session;
+        private final Map<Object, Object> writes;
         private final boolean restoreCallerState;
         private final Map<Object, Object> original = new LinkedHashMap<>();
         private final boolean debug;
@@ -94,14 +103,15 @@ final class SessionConfigurationChanges {
         private boolean debugOutputAttempted;
         private boolean debugEnabledAttempted;
 
-        private Applied(final Session session, final boolean restoreCallerState) {
+        private Applied(final Session session, final boolean restoreCallerState, final Map<Object, Object> writes) {
+            this.writes = writes;
             this.session = session;
             this.restoreCallerState = restoreCallerState;
             this.debug = session.getDebug();
             this.debugOut = session.getDebugOut();
             if (restoreCallerState) {
                 final Properties target = session.getProperties();
-                for (Object key : properties.keySet()) {
+                for (Object key : writes.keySet()) {
                     original.put(key, target.containsKey(key) ? target.get(key) : ABSENT);
                 }
             }
@@ -115,7 +125,7 @@ final class SessionConfigurationChanges {
             }
             if (applyDebugEnabled) { debugEnabledAttempted = true; session.setDebug(Boolean.TRUE.equals(debugConfig.getEnabled())); }
             final Properties target = session.getProperties();
-            properties.forEach((key, value) -> {
+            writes.forEach((key, value) -> {
                 attemptedProperties++;
                 if (SessionBasedEmailToMimeMessageConverter.MIMEMESSAGE_CONVERTER_KEY.equals(key)) { target.put(key, converter); }
                 else if (value == null) { target.remove(key); }
@@ -136,20 +146,20 @@ final class SessionConfigurationChanges {
                 try {
                     if (entry.getValue() == ABSENT) { session.getProperties().remove(entry.getKey()); }
                     else { session.getProperties().put(entry.getKey(), entry.getValue()); }
-                } catch (RuntimeException | Error cleanup) {
+                } catch (Throwable cleanup) {
                     if (failure != cleanup) { failure.addSuppressed(cleanup); }
                     restored = false;
                 }
             }
             try {
                 if (debugOutputAttempted && session.getDebugOut() != debugOut) { session.setDebugOut(debugOut); }
-            } catch (RuntimeException | Error cleanup) {
+            } catch (Throwable cleanup) {
                 if (failure != cleanup) { failure.addSuppressed(cleanup); }
                 restored = false;
             }
             try {
                 if (debugEnabledAttempted && session.getDebug() != debug) { session.setDebug(debug); }
-            } catch (RuntimeException | Error cleanup) {
+            } catch (Throwable cleanup) {
                 if (failure != cleanup) { failure.addSuppressed(cleanup); }
                 restored = false;
             }

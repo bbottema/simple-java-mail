@@ -295,6 +295,7 @@ class MailSendDiagnosticsTransportTest {
 		final Session selectedSession = session(selectedState);
 		final Transport transport = selectedSession.getTransport();
 		final BatchModule batch = mock(BatchModule.class);
+		when(batch.prepareRegistration(any(), any(), any(), any(), any(), any())).thenReturn(() -> { });
 		final LifecycleDelegatingTransport lease = mock(LifecycleDelegatingTransport.class);
 		when(lease.getSessionUsedToObtainTransport()).thenReturn(selectedSession);
 		when(lease.getTransport()).thenReturn(transport);

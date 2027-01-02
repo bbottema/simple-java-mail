@@ -24,7 +24,6 @@ import java.util.List;
 import java.util.Map;
 
 import static java.util.Objects.requireNonNull;
-import static org.simplejavamail.internal.config.ConfigurationSnapshot.locksOf;
 import static org.simplejavamail.internal.util.MiscUtil.checkArgumentNotEmpty;
 import static org.simplejavamail.internal.util.MiscUtil.valueNullOrEmpty;
 
@@ -42,10 +41,7 @@ final class ResolvedMailerConfiguration {
     static ResolvedMailerConfiguration resolve(final CapturedMailerInputs inputs) {
         final CapturedConnectionInputs captured = inputs.getConnection();
         final ResolvedConnection connection = ConnectionConfigurationResolver.resolve(captured);
-        final MailerSessionSettings settings = MailerSessionSettings.resolve(captured.copySessionProperties(), captured.getDebugBaseline(), captured.getStrategy(),
-                captured.copyAdditionalProperties(), connection.overrides, locksOf(captured.getConfig()).getValues(), connection.proxy,
-                connection.shadowedFactoryClassProperty, inputs.isApplyDebugEnabled(), inputs.isApplyDebugOutput()).toBuilder()
-                .connectionConflictPolicy(captured.getPolicy()).customMailer(captured.getCustomMailer()).tokenProvider(captured.getTokenProvider()).build();
+        final MailerSessionSettings settings = MailerSessionSettings.resolve(connection, inputs.isApplyDebugEnabled(), inputs.isApplyDebugOutput());
         final MailerOperationalSettings operational = inputs.getOperational().toBuilder()
                 .debugConfig(resolveDebugConfig(captured.getConfig(), inputs.getOperational().getDebugConfig(), settings.getDebugConfig(),
                         captured.getTargetSession() != null)).build();

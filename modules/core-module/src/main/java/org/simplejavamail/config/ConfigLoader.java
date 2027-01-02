@@ -31,6 +31,9 @@ import java.util.regex.Matcher;
 import static org.simplejavamail.internal.config.ConfigurationPropertyNames.CONNECTIONPOOL_CLUSTER_PROPERTY_PATTERN;
 import static org.simplejavamail.internal.config.ConfigurationPropertyNames.EXTRA_PROPERTY_PATTERN;
 import static org.simplejavamail.internal.config.ConfigurationPropertyNames.NAMED_MAILER_PROPERTY_PATTERN;
+import static org.simplejavamail.internal.config.ConfigurationPropertyNames.isNamedPinVariable;
+import static org.simplejavamail.internal.config.ConfigurationPropertyNames.unresolvedNamedPin;
+import static org.simplejavamail.internal.config.ConfigurationPropertyNames.isPinDeclaration;
 import static org.simplejavamail.internal.config.ConfigurationPropertyNames.isRecognizedKey;
 import static org.simplejavamail.internal.config.ConfigurationPropertyNames.isRetiredSocksBridgeProperty;
 import static org.simplejavamail.internal.config.ConfigurationPropertyNames.isWildcardKey;
@@ -39,7 +42,7 @@ import static org.simplejavamail.internal.util.StringUtil.escapeControlCharacter
 
 /**
  * Ordered, instance-based configuration resolver. Add sources from lowest to highest priority and call {@link #load()} to create a detached immutable
- * {@link SimpleJavaMailConfig}. Later non-blank values win. The loader owns no process-wide configuration state and can be reused to produce independent
+ * {@link SimpleJavaMailConfig}. Later non-blank values win, with the pinning exception described in {@link #load()}. The loader owns no process-wide configuration state and can be reused to produce independent
  * snapshots.
  * <p>
  * {@link #builder()} creates an empty loader. Use {@code SimpleJavaMail.fromDefaults()} when the conventional classpath, environment and system-property
@@ -87,6 +90,7 @@ public final class ConfigLoader {
 		SMTP_PASSWORD("simplejavamail.smtp.password"),
 		SMTP_CLIENT_HOSTNAME("simplejavamail.smtp.clienthostname"),
 		SMTP_LEGACY_CONTENT_SUPPORT("simplejavamail.smtp.legacycontentsupport"),
+		SMTP_TLS_PUBLIC_KEY_PINS("simplejavamail.smtp.tls.publickeypins"),
 		TELEMETRY_ENABLED("simplejavamail.telemetry.enabled"),
 		TELEMETRY_SMTP_ENDPOINT_ATTRIBUTES("simplejavamail.telemetry.smtp.endpointattributes"),
 		SMTP_RATE_LIMIT_GROUP("simplejavamail.smtp.ratelimit.group"),
@@ -216,7 +220,7 @@ public final class ConfigLoader {
 	}
 
 	/**
-	 * Adds a custom source at the current priority. Sources are read once per {@link #load()} call and later non-blank values win.
+	 * Adds a custom source at the current priority. Each {@link #load()} reads every source once and resolves which settings take precedence.
 	 */
 	public ConfigLoader withSource(final @NotNull ConfigSource source) {
 		sources.add(requireNonNull(source, "source"));
@@ -328,7 +332,9 @@ public final class ConfigLoader {
 	}
 
 	/**
-	 * Adds the current process environment. Non-wildcard property names use uppercase underscore notation; wildcard names retain their literal dotted form.
+	 * Adds the current process environment. Use uppercase underscores for fixed settings. Keep the exact dotted
+	 * spelling for named Mailers. An uppercase variable alone cannot identify a named pin list reliably
+	 * and will stop configuration loading. For example, use {@code simplejavamail.mailers.east.smtp.tls.publickeypins}.
 	 */
 	public ConfigLoader withEnvironmentVariables() {
 		return withEnvironmentVariables(System.getenv());
@@ -360,7 +366,8 @@ public final class ConfigLoader {
 					}
 				}
 				for (Map.Entry<String, String> entry : environment.entrySet()) {
-					if (isWildcardKey(ConfigurationLocks.ordinaryName(entry.getKey())) || isRetiredSocksBridgeProperty(entry.getKey())) {
+					final String key = entry.getKey();
+					if (isWildcardKey(ConfigurationLocks.ordinaryName(key)) || isRetiredSocksBridgeProperty(key) || isNamedPinVariable(key)) {
 						normalized.put(entry.getKey(), entry.getValue());
 					}
 				}
@@ -395,7 +402,11 @@ public final class ConfigLoader {
 	/**
 	 * Resolves the registered sources into a new detached immutable snapshot. Later non-blank values win within each namespace and only winning values
 	 * are parsed. A {@code simplejavamail.locked.<tail>} declaration supplies the effective value of {@code simplejavamail.<tail>} regardless of ordinary
-	 * source priority. Its restriction survives snapshot copying and later builder customization; blank entries do not remove it.
+	 * source priority. Its restriction survives snapshot copying and later builder customization.
+	 * <p>
+	 * A blank SMTP public key pin list can indicate a missing deployment setting. The loader keeps it in the
+	 * usual precedence order and rejects it if it wins, including for named Mailers and locks. Other blank
+	 * values leave earlier choices in place.
 	 * <p>
 	 * Distinct pool-cluster aliases must resolve to different UUIDs. Keep all settings for one cluster under a single named or direct UUID alias;
 	 * repeated leaves for that alias retain ordinary source ordering and lock handling.
@@ -413,6 +424,9 @@ public final class ConfigLoader {
 			}
 			for (Map.Entry<String, ?> entry : new LinkedHashMap<>(sourceProperties).entrySet()) {
 				final String key = entry.getKey();
+				if (isNamedPinVariable(key)) {
+					throw unresolvedNamedPin(key, requireSourceName(source.getPropertySourceName(key)));
+				}
 				if (isRetiredSocksBridgeProperty(key)) {
 					throw new IllegalArgumentException("The authenticated SOCKS bridge has been removed. Remove property "
 							+ escapeControlCharacters(key) + " from source " + escapeControlCharacters(requireSourceName(source.getPropertySourceName(key)))
@@ -427,7 +441,7 @@ public final class ConfigLoader {
 					}
 					continue;
 				}
-				if (!isBlankValue(entry.getValue())) {
+				if (!isBlankValue(entry.getValue()) || isPinDeclaration(key)) {
 					final String propertySourceName = requireSourceName(source.getPropertySourceName(key));
 					winners.put(key, new RawValue(entry.getValue(), sourceName, propertySourceName, sourceOrder,
 							ConfigurationLocks.isLockedName(key)));
@@ -459,7 +473,7 @@ public final class ConfigLoader {
 		final Map<String, Object> resolvedSourceProperties = new LinkedHashMap<>();
 		final List<ConfigPropertyDiagnostic> diagnostics = new ArrayList<>();
 
-		resolveSingleValueProperties(effective, resolved, origins, resolvedSourceProperties, diagnostics);
+		resolveSingleValueProperties(effective, configurationPropertyPrefix, resolved, origins, resolvedSourceProperties, diagnostics);
 		resolveWildcardProperties(effective, resolved, origins, resolvedSourceProperties, diagnostics);
 		final Map<String, Object> lockedValues = new LinkedHashMap<>();
 		final Map<String, String> lockedSources = new LinkedHashMap<>();
@@ -546,7 +560,7 @@ public final class ConfigLoader {
 		return NAMED_MAILER_PROPERTY_PATTERN.matcher(ConfigurationLocks.ordinaryName(propertyName)).matches();
 	}
 
-	private static void resolveSingleValueProperties(final Map<String, RawValue> winners,
+	private static void resolveSingleValueProperties(final Map<String, RawValue> winners, final String configurationPropertyPrefix,
 			final Map<Property, Object> resolved,
 			final Map<Property, String> origins,
 			final Map<String, Object> resolvedSourceProperties,
@@ -557,7 +571,9 @@ public final class ConfigLoader {
 			}
 			final RawValue winner = winners.get(property.key());
 			if (winner != null) {
-				final Object parsedValue = PropertySchema.parse(property, winner.value, winner.displayName(property.key()), winner.propertySourceName);
+				// Errors need the deployment name now. Successful diagnostics are qualified once when collected below.
+				final String fullKey = configurationPropertyPrefix + property.key().substring("simplejavamail.".length());
+				final Object parsedValue = PropertySchema.parse(property, winner.value, winner.displayName(fullKey), winner.propertySourceName);
 				resolved.put(property, parsedValue);
 				origins.put(property, winner.propertySourceName);
 				resolvedSourceProperties.put(property.key(), parsedValue);

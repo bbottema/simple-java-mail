@@ -17,16 +17,20 @@ import org.simplejavamail.api.mailer.CustomMailer;
 import org.simplejavamail.api.mailer.config.ConnectionConflictPolicy;
 import org.simplejavamail.api.mailer.config.OAuth2AccessTokenProvider;
 import org.simplejavamail.config.ConfigLoader.Property;
+import org.simplejavamail.config.ConfigKeys;
+import org.simplejavamail.internal.configresolution.ConfigurationChoice;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 
 import static org.simplejavamail.config.ConfigLoader.Property.DEFAULT_TRUST_ALL_HOSTS;
 import static org.simplejavamail.config.ConfigLoader.Property.DEFAULT_TRUSTED_HOSTS;
 import static java.util.Objects.requireNonNull;
+import static org.simplejavamail.internal.config.ConfigurationSnapshot.locksOf;
 
 /** Resolves connection overrides before construction; applying them waits until the Mailer exclusively owns its Session. */
 @Builder(access = AccessLevel.PACKAGE, toBuilder = true)
@@ -49,6 +53,8 @@ final class MailerSessionSettings {
     @Nullable private final Integer localBindPort;
     @Nullable private final String smtpClientHostname;
     private final List<String> sslHostsToTrust;
+    @Builder.Default private final Set<String> serverPublicKeyPins = Set.of();
+    @Builder.Default private final Map<String, String> pinningSources = Map.of();
     private final boolean trustAllSSLHost;
     @Nullable private final Boolean verifyingServerIdentity;
     private final SessionDebugConfig debugConfig;
@@ -57,6 +63,30 @@ final class MailerSessionSettings {
 
     boolean shouldApplyDebugEnabled() { return applyDebugEnabled; }
     boolean shouldApplyDebugOutput() { return applyDebugOutput; }
+
+    static MailerSessionSettings resolve(final ResolvedConnection connection, final boolean debugEnabled, final boolean debugOutput) {
+        final CapturedConnectionInputs inputs = connection.inputs;
+        final Set<String> pins = resolvePins(inputs);
+        return resolve(inputs.copySessionProperties(), inputs.getDebugBaseline(), inputs.getStrategy(),
+                inputs.copyAdditionalProperties(), connection.overrides, locksOf(inputs.getConfig()).getValues(),
+                connection.proxy, connection.shadowedFactoryClassProperty, debugEnabled, debugOutput).toBuilder()
+                .serverPublicKeyPins(pins)
+                .pinningSources(pins.isEmpty() ? Map.of() : ConnectionConfigurationResolver.pinningSources(inputs))
+                .connectionConflictPolicy(inputs.getPolicy())
+                .customMailer(inputs.getCustomMailer())
+                .tokenProvider(inputs.getTokenProvider())
+                .build();
+    }
+
+    private static Set<String> resolvePins(final CapturedConnectionInputs inputs) {
+        final boolean locked = locksOf(inputs.getConfig()).contains(Property.SMTP_TLS_PUBLIC_KEY_PINS);
+        // A caller's Session keeps its own baseline unless this builder or a lock asks for pins.
+        if (inputs.getTargetSession() != null && !locked && inputs.getSuppliedPins() == null) {
+            return Set.of();
+        }
+        return MailerConfigurationResolver.resolve(inputs.getConfig(), ConfigKeys.SMTP_TLS_PUBLIC_KEY_PINS,
+                ConfigurationChoice.ofNullable(inputs.getSuppliedPins()), Set.of(), "TlsConfig.withServerPublicKeyPins");
+    }
 
     /** Retain direct entries and inherited String visibility without constructing a Session for validation. */
     Properties copyEffectiveProperties() {
@@ -129,7 +159,9 @@ final class MailerSessionSettings {
         }
         return resolve(new Properties(), debugBaseline(null), strategy, config.getProperties(), choices, Collections.emptyMap(), true, true).toBuilder()
                 .connectionConflictPolicy(config.getConnectionConflictPolicy()).customMailer(config.getCustomMailer())
-                .tokenProvider(config.getOAuth2AccessTokenProvider()).build();
+                .serverPublicKeyPins(config.getServerPublicKeyPins())
+                .tokenProvider(config.getOAuth2AccessTokenProvider())
+                .build();
     }
 
     private static void addTimeoutChoice(final Map<Property, Object> choices, final Property property,

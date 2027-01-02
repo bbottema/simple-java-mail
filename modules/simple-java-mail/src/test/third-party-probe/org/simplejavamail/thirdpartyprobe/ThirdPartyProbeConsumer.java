@@ -35,6 +35,7 @@ public final class ThirdPartyProbeConsumer {
     public static void main(final String[] args) throws Exception {
         check(ThirdPartyProbeConsumer.class.getModule().isNamed() == "jpms".equals(args[0]), "Wrong runtime path for the fixture");
         assertAngusIsAbsent();
+        check(!new PartialProbeAdapter().supportsServerPublicKeyPinning(), "A legacy probe must not promise pinning");
         final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
         ConnectionFailoverConsumer.verify(mail, mail.emailBuilder().startingBlank().from("sender@example.org")
                 .withRecipients(SimpleJavaMail.fromDefaults().recipientBuilder().withName(null).withAddress("recipient@example.org").withType(RecipientType.TO).build())
@@ -47,6 +48,8 @@ public final class ThirdPartyProbeConsumer {
         verifyInterruptedCleanup(mail, false);
         verifyInterruptedCleanup(mail, true);
         verifyReportedInterruption(mail);
+        verifyProviderCopy(mail);
+        verifyProviderDefaultPort();
         for (final boolean async : new boolean[]{false, true}) {
             verifyLocalFailureSupport(mail, async);
             verifyRecipientEvidence(mail, async);
@@ -59,6 +62,58 @@ public final class ThirdPartyProbeConsumer {
         check((PartialProbeAdapter.FACTORY_CALLS.get() > 0) == "jpms".equals(args[0]),
                 "Discovery must preserve JPMS provider methods and classpath constructors");
         System.out.println("Third-party SMTP probe fixture passed (" + args[0] + ")");
+    }
+
+    /** The adapter knows its own default port even when it declines to open a transport. */
+    private static void verifyProviderDefaultPort() throws Exception {
+        final Session source = sourceSession(new AtomicInteger());
+        source.getProperties().remove("mail.smtp.port");
+        try (Mailer sender = mailer(source, new AtomicInteger())) {
+            final int transports = FixtureTransport.CREATED.size();
+            final SmtpConnectionReport report = sender.sync().probe().connection();
+            check(!report.isSupported() && report.getFailurePhase() == SmtpConnectionPhase.SETUP, "Lost the adapter's refusal");
+            check(Integer.valueOf(2465).equals(report.getPort()), "Replaced the provider's default port");
+            check(FixtureTransport.CREATED.size() == transports, "A declined probe opened a transport");
+        }
+    }
+
+    /** A custom settings copy can replace the selected transport after Jakarta Mail installs the provider. */
+    private static void verifyProviderCopy(final SimpleJavaMail mail) throws Exception {
+        final var properties = new Properties() {
+            boolean changeProvider;
+            private boolean isolated;
+
+            @Override public Object setProperty(String key, String value) {
+                if (changeProvider && "mail.debug.auth.password".equals(key)) { isolated = true; }
+                return super.setProperty(key, value);
+            }
+
+            @Override public Object put(final Object key, final Object value) {
+                if (isolated && "mail.smtp.class".equals(key)) {
+                    // Simulate a custom property store rewriting the transport selector during setProvider.
+                    return super.put(key, "fixture.AlternateTransport");
+                }
+                return super.put(key, value);
+            }
+        };
+        properties.setProperty("mail.transport.protocol", "smtp");
+        properties.setProperty("mail.smtp.host", "localhost");
+        properties.setProperty("mail.smtp.port", "2525");
+        properties.setProperty("fixture.replies", "all");
+        final Session session = Session.getInstance(properties);
+        session.setProvider(new Provider(Provider.Type.TRANSPORT, "smtp", FixtureTransport.class.getName(), "recipient-fixture", "1"));
+        try (Mailer sender = mailer(session, new AtomicInteger())) {
+            int transports = FixtureTransport.CREATED.size();
+            properties.changeProvider = true;
+            check(sender.sync().probe().connection().getFailurePhase() == SmtpConnectionPhase.SETUP, "Copy changed provider");
+            var inspection = sender.sync().probe().withEnvelopeSender("sender@example.org");
+            var result = inspection.recipients(List.of(mail.recipientBuilder().to("buyer@example.org")));
+            check(result.getConnectionReport().getFailurePhase() == SmtpConnectionPhase.SETUP, "Copy changed provider");
+            check(result.getRecipientResults().get(0).getRcptStatus() == SmtpRecipientStatus.NOT_ATTEMPTED, "Unexpected command");
+            check(FixtureTransport.CREATED.size() == transports, "Provider changed before transport construction");
+            properties.changeProvider = false;
+            check(sender.sync().probe().connection().isSuccessful(), "A valid copy must still work");
+        }
     }
 
     /** Exercise both an unmodified adapter leaving the flag set and one reporting it before returning with a clear flag. */

@@ -29,7 +29,7 @@ class DestinationConnectionObserverTest {
     @Test
     void reportEachNewProblemOnceWithoutProviderText() {
         final var recovery = new ConnectionRecovery();
-        final var observer = new DestinationConnectionObserver(recovery, mock(MailSendOperations.class), "test-relay", true);
+        final var observer = new DestinationConnectionObserver(recovery, mock(MailSendOperations.class), "test-relay", () -> true);
         final var outage = new ConnectException("private server reply");
         final var auth = new AuthenticationFailedException("private credentials");
         final var cleanup = new ConnectException("private route");

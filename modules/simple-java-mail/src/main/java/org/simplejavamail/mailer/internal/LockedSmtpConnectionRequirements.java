@@ -8,6 +8,7 @@ import org.simplejavamail.config.ConfigKeys;
 import org.simplejavamail.config.ConfigLoader.Property;
 import org.simplejavamail.config.SimpleJavaMailConfig;
 import org.simplejavamail.internal.config.ConfigurationLocks;
+import org.simplejavamail.internal.util.MailTransportLifecycleResolver;
 import org.simplejavamail.internal.util.SocketFactoryConfiguration;
 
 import java.util.LinkedHashMap;
@@ -208,11 +209,27 @@ final class LockedSmtpConnectionRequirements {
 		if (strategy == null || !hasCustomSocketFactory(resolvedProperties, strategy)) {
 			return;
 		}
+		rejectUnverifiableTrust(locks);
+	}
+
+	static void verifyEngineOwnership(final ConfigurationLocks locks, final Session session, final Properties effective) {
+		if (!locks.contains(DEFAULT_TRUST_ALL_HOSTS) && !locks.contains(DEFAULT_TRUSTED_HOSTS)
+				&& !locks.contains(DEFAULT_VERIFY_SERVER_IDENTITY)) {
+			return;
+		}
+		final String protocol = effective.getProperty("mail.transport.protocol");
+		if (effective.containsKey("mail." + protocol + ".ssl.engineFactory")
+				&& MailTransportLifecycleResolver.canUseTlsEngine(session, effective)) {
+			rejectUnverifiableTrust(locks);
+		}
+	}
+
+	private static void rejectUnverifiableTrust(final ConfigurationLocks locks) {
 		for (Property property : new Property[]{DEFAULT_TRUST_ALL_HOSTS, DEFAULT_TRUSTED_HOSTS, DEFAULT_VERIFY_SERVER_IDENTITY}) {
 			if (locks.contains(property)) {
-				throw locks.conflict(property, "A caller-supplied socket factory controls TLS connections, but this configuration also locks certificate trust "
+				throw locks.conflict(property, "A caller-supplied socket factory or TLS engine factory controls TLS connections, but this configuration also locks certificate trust "
 						+ "or server-identity settings. Simple Java Mail cannot verify that the custom factory honors those locks. "
-						+ "Remove the custom socket factory so the managed transport can apply the configured TLS checks, "
+						+ "Remove the custom socket factory or TLS engine factory so the managed transport can apply the configured TLS checks, "
 						+ "or remove the locked properties for certificate trust and server-identity checking and let your custom factory handle them.");
 			}
 		}

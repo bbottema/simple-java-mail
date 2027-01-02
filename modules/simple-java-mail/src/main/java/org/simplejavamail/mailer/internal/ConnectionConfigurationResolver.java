@@ -121,6 +121,7 @@ final class ConnectionConfigurationResolver {
 
     static void validateDeclarations(final ResolvedConnection resolved) {
         final CapturedConnectionInputs inputs = resolved.inputs;
+        validateServerPublicKeyPins(inputs);
         if (inputs.isSmtpActive()) {
             final ConnectionConfigurationResolver validator = new ConnectionConfigurationResolver(inputs.getConfig(), inputs.getStrategy());
             validator.declarations.putAll(resolved.declarations);
@@ -131,12 +132,82 @@ final class ConnectionConfigurationResolver {
         }
     }
 
+    /** Pin sets are one logical TLS choice. The provider's verifier object is installed only after validation. */
+    private static void validateServerPublicKeyPins(final CapturedConnectionInputs inputs) {
+        final Set<String> supplied = inputs.getSuppliedPins();
+        if (supplied == null) {
+            return;
+        }
+        final SimpleJavaMailConfig config = inputs.getConfig();
+        locksOf(config).verify(Property.SMTP_TLS_PUBLIC_KEY_PINS, supplied);
+        final Set<String> configured = config.get(ConfigKeys.SMTP_TLS_PUBLIC_KEY_PINS);
+        if (configured != null && !configured.equals(supplied) && inputs.getPolicy() == ConnectionConflictPolicy.REJECT_CONFLICTS) {
+            throw new IllegalArgumentException("The server public key pins supplied through withTlsConfig disagree with "
+                    + locksOf(config).fullPropertyName(Property.SMTP_TLS_PUBLIC_KEY_PINS.key()) + " from "
+                    + escapeControlCharacters(config.getPropertySource(ConfigKeys.SMTP_TLS_PUBLIC_KEY_PINS))
+                    + ". Align the sets, use configured pins or explicitly select ConnectionConflictPolicy.ALLOW_EXPLICIT_OVERRIDES.");
+        }
+    }
+
     private Map<String, Object> captureConnectionBaseline(final Properties sessionProperties, final Properties additionalProperties) {
         final Properties properties = SessionPropertyObservation.snapshot(sessionProperties);
         properties.putAll(additionalProperties);
         final Map<String, Object> baseline = visibleProperties(properties);
         normalizeRawProxyEndpoint(baseline);
         return baseline;
+    }
+
+    /** Retain only the names needed to explain a pin conflict. A supplied Session does not inherit factory TLS defaults. */
+    static Map<String, String> pinningSources(final CapturedConnectionInputs inputs) {
+        final TransportStrategy strategy = inputs.getStrategy();
+        if (strategy == null) { return Map.of(); }
+        final String prefix = strategy.propertyNameHost().replace(".host", ".");
+        final Map<String, String> sources = new LinkedHashMap<>();
+        final Map<Property, Object> supplied = inputs.getTypedChoices();
+        final Map<Property, Object> factory = inputs.getConfig().asMap();
+        final Map<Property, Object> trust = supplied.containsKey(Property.DEFAULT_TRUSTED_HOSTS) || Boolean.TRUE.equals(supplied.get(Property.DEFAULT_TRUST_ALL_HOSTS))
+                ? supplied : factory;
+        final Property trustOwner = Boolean.TRUE.equals(trust.get(Property.DEFAULT_TRUST_ALL_HOSTS))
+                ? Property.DEFAULT_TRUST_ALL_HOSTS : Property.DEFAULT_TRUSTED_HOSTS;
+        describePinSource(inputs, sources, strategy.propertyNameSSLTrust(), trustOwner);
+        describePinSource(inputs, sources, strategy.propertyNameCheckServerIdentity(), Property.DEFAULT_VERIFY_SERVER_IDENTITY);
+        describePinSource(inputs, sources, prefix + "starttls.required", Property.TRANSPORT_STRATEGY);
+        describePinSource(inputs, sources, prefix + "socketFactory.fallback", null);
+        return Map.copyOf(sources);
+    }
+
+    private static void describePinSource(final CapturedConnectionInputs inputs, final Map<String, String> sources,
+            final String key, @Nullable final Property typed) {
+        final SimpleJavaMailConfig config = inputs.getConfig();
+        if (typed != null && inputs.getTypedChoices().containsKey(typed)) {
+            sources.put(key, typedLabel(key, inputs.getTypedChoices(), inputs.getStrategy()));
+            return;
+        }
+        if (inputs.getRawChoices().get(key) != null) {
+            sources.put(key, "withProperty or withProperties");
+            return;
+        }
+        final String raw = EXTRA_PREFIX + key;
+        final Map<String, String> extras = config.get(ConfigKeys.EXTRA_PROPERTIES);
+        if (!inputs.getRawChoices().containsKey(key) && extras != null && extras.containsKey(key)) {
+            sources.put(key, qualifiedSource(config, raw));
+        } else if (inputs.getTargetSession() != null) {
+            sources.put(key, "the supplied Session");
+        } else if (typed != null && config.asMap().containsKey(typed)) {
+            sources.put(key, qualifiedSource(config, typed.key()));
+        }
+    }
+
+    private static String qualifiedSource(final SimpleJavaMailConfig config, final String property) {
+        final String qualified = locksOf(config).fullPropertyName(property);
+        for (ConfigDiagnosticGroup group : config.getDiagnostics().getGroups()) {
+            for (ConfigPropertyDiagnostic entry : config.getDiagnostics().getProperties(group)) {
+                if (property.equals(entry.getPropertyName())) {
+                    return ConfigurationOrigin.of(ConfigurationOrigin.Kind.FACTORY, qualified, entry.getSourceName()).description();
+                }
+            }
+        }
+        return qualified;
     }
 
     private Map<String, Object> projectTypedChoices(final Map<Property, Object> typedChoices, final Map<String, Object> baseline,
