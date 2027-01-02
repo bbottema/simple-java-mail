@@ -80,6 +80,8 @@ Full Simple Java Mail release history. The [README](https://github.com/bbottema/
 - [#714](https://github.com/bbottema/simple-java-mail/issues/714): added automatic, independently backing-off `SimpleJavaMailConfig`, `SimpleJavaMail`, and `Mailer` beans for Spring Boot 2.7 and 3.x, plus a dependency-only `simple-java-mail-spring-boot-starter` and a permanent compatibility matrix.
 ### Enhancements
 
+- [#1006](https://github.com/bbottema/simple-java-mail/issues/1006) adds optional [TLS public-key pinning](https://www.simplejavamail.org/security.html#section-relay-key-pinning) for SMTP relays. Supply fingerprints or X.509 certificates through `TlsConfig`, approve two keys during rotation and inspect the observed key in connection and recipient probes. Certificate and hostname checks still apply. A pinned Mailer refuses socket factory fallback that could hide a key rejection.
+
 - [#1001](https://github.com/bbottema/simple-java-mail/issues/1001) adds `previewDeliveryEnvelope(email)` and `previewDeliveryRoutes(email)`. Check recipient counts, redirects and mandatory copies before reading attachments. Explicit address groups contribute one entry per mailbox throughout preparation and delivery accounting.
 - [#1002](https://github.com/bbottema/simple-java-mail/issues/1002) adds `mailer.sync().probe().recipients(...)`, its asynchronous counterpart and `sjm probe-recipients`. Inspect sender and recipient replies without uploading content. Use `allRoutes()` to compare configured relays or `probe().connection()` for connection details alone. Both individual reports expose `isInterrupted()` alongside any failure and replies received.
 
