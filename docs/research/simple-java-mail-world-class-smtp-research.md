@@ -32,7 +32,7 @@ I chose the checks and data points to make the comparison as fair as possible. I
 
 | Stack | Version | SMTP | Messages | Pooling | Dispatch | Recovery | Diagnostics | Integrations | Relay tools | Network | TLS |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Simple Java Mail (Java) | 10.0.0 | 3/4 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 2/3 |
+| Simple Java Mail (Java) | 10.0.0 | 3/4 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
 | MailKit + MimeKit (C# / .NET) | 5.0.0 | 4/4 | 3/3 | 1/3 | 0/3 | 1/3 ? | 3/3 | 1/3 | 2/3 | 3/3 | 2/3 |
 | Nodemailer (JavaScript / Node.js) | 10.6.4 | 3/4 | 2/3 | 3/3 | 1/3 | 1/3 ? | 2/3 ? | 1/3 | 1/3 | 3/3 | 2/3 |
 | Symfony Mailer (PHP) | 8.2.0 | 1/4 | 3/3 | 2/3 | 2/3 | 1/3 | 2/3 ? | 3/3 | 2/3 | 0/3 | 2/3 |
@@ -62,7 +62,7 @@ Each chart compares Simple Java Mail with one other stack. Rings mark one, two a
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery ?"], diagnostics["Diagnostics"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,3}
   curve peer["MailKit + MimeKit (C# / .NET)"]{3,3,1,0,1,3,1,2,3,2}
   min 0
   max 3
@@ -77,7 +77,7 @@ Open checks for MailKit + MimeKit in Recovery (1).
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery ?"], diagnostics["Diagnostics ?"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,3}
   curve peer["Nodemailer (JavaScript / Node.js)"]{2.25,2,3,1,1,2,1,1,3,2}
   min 0
   max 3
@@ -92,7 +92,7 @@ Open checks for Nodemailer in Recovery (1), Diagnostics (1).
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery"], diagnostics["Diagnostics ?"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,3}
   curve peer["Symfony Mailer (PHP)"]{0.75,3,2,2,1,2,3,2,0,2}
   min 0
   max 3
@@ -107,7 +107,7 @@ Open checks for Symfony Mailer in Diagnostics (1).
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery ?"], diagnostics["Diagnostics ?"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,3}
   curve peer["PHPMailer (PHP)"]{1.5,2,1,0,2,2,1,3,1,2}
   min 0
   max 3
@@ -122,7 +122,7 @@ Open checks for PHPMailer in Recovery (1), Diagnostics (1).
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,3}
   curve peer["email + smtplib (Python)"]{1.5,1,1,0,1,2,1,3,0,1}
   min 0
   max 3
@@ -135,7 +135,7 @@ radar-beta
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery ?"], diagnostics["Diagnostics ?"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,3}
   curve peer["Mail + Rails Action Mailer (Ruby)"]{1.5,1,1,2,0,2,3,3,0,2}
   min 0
   max 3
@@ -150,7 +150,7 @@ Open checks for Mail + Rails Action Mailer in Recovery (1), Diagnostics (1).
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,3}
   curve peer["Lettre (Rust)"]{0.75,2,1,0,1,2,1,3,1,2}
   min 0
   max 3
@@ -163,7 +163,7 @@ radar-beta
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery"], diagnostics["Diagnostics ?"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,3}
   curve peer["go-mail (Go)"]{1.5,2,1,0,0,2,1,3,1,2}
   min 0
   max 3
@@ -178,7 +178,7 @@ Open checks for go-mail in Diagnostics (1).
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,3}
   curve peer["Eclipse Vert.x Mail Client (Java)"]{0.75,2,2,0,1,1,2,0,2,2}
   min 0
   max 3
@@ -191,7 +191,7 @@ radar-beta
 ```mermaid
 radar-beta
   axis protocol["SMTP ?"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery"], diagnostics["Diagnostics ?"], integration["Integrations"], relay["Relay tools"], network["Network ?"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,3}
   curve peer["Chilkat MailMan (Java)"]{1.5,3,1,0,1,2,0,3,2,2}
   min 0
   max 3
@@ -206,7 +206,7 @@ Open checks for Chilkat MailMan in SMTP (1), Diagnostics (1), Network (1).
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,3}
   curve peer["Jakarta Mail / Angus"]{2.25,1,1,0,1,2,2,2,2,2}
   min 0
   max 3
@@ -219,7 +219,7 @@ radar-beta
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,3}
   curve peer["Spring Mail"]{1.5,1,2,2,2,2,3,2,2,2}
   min 0
   max 3
@@ -232,7 +232,7 @@ radar-beta
 ```mermaid
 radar-beta
   axis protocol["SMTP"], messages["Messages"], workload["Pooling"], dispatch["Dispatch"], recovery["Recovery"], diagnostics["Diagnostics"], integration["Integrations"], relay["Relay tools"], network["Network"], tls["TLS"]
-  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,2}
+  curve sjm["SJM 10.0.0"]{2.25,3,3,3,3,3,3,3,3,3}
   curve peer["Commons Email"]{1.5,1,0,0,1,2,2,2,2,1}
   min 0
   max 3
@@ -428,7 +428,7 @@ SJM can [preview delivery addresses](https://www.simplejavamail.org/debugging.ht
 
 The [recipient probe](https://www.simplejavamail.org/debugging.html#section-probe-recipients) raises SJM’s Relay tools score from 2/3 to 3/3, level with Chilkat. On loopback, SJM recorded a login, one accepted and one refused recipient, then reset before upload. Chilkat’s `VerifyRecips` checks the same stage. Python, Ruby and PHPMailer expose named operations. SJM uses Angus for custom commands. Only an actual submission can establish content acceptance.
 
-Both Java clients earn 2/3 on TLS for different reasons. SJM’s managed TLS verifies the chain and hostname by default. Chilkat 11.8.0 requires both checks to be enabled, and supplies a rotating public-key pin set that would require custom TLS code with SJM. Both can require encryption. SJM’s ordinary SMTP strategy can continue in plaintext if STARTTLS is absent. These are configuration differences even when the totals match.
+SJM earns 3/3 on TLS and Chilkat 11.8.0 earns 2/3. Both can require encryption and accept two approved relay keys during rotation. On a TLS connection, SJM checks the chain and hostname by default. Chilkat requires enabling both checks. SJM’s ordinary SMTP strategy can continue in plaintext if STARTTLS is absent. [SJM public-key pinning](https://www.simplejavamail.org/security.html#section-relay-key-pinning) requires mandatory TLS.
 
 [Chilkat recipient check](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#VerifyRecips) · [Chilkat public-key pins](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#TlsPinSet) · [Chilkat certificate defaults](https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#RequireSslCertVerify) · [SJM transport strategies](https://www.simplejavamail.org/security.html#section-transport-strategy-tls) · [SJM connection probe](https://www.simplejavamail.org/debugging.html#section-smtp-capabilities)
 
@@ -455,6 +455,7 @@ Both SMTP scores rise with envelope PIPELINING. SJM already offered client-speci
 | Diagnostics | 2/3 | 3/3 |
 | Integrations | 2/3 | 3/3 |
 | Relay tools | 2/3 | 3/3 |
+| TLS | 2/3 | 3/3 |
 
 ### Eclipse Angus
 
@@ -545,13 +546,13 @@ Both SMTP scores rise with envelope PIPELINING. SJM already offered client-speci
 | Set SOCKS5 credentials per client | Provided | Give each Mailer its own proxy credentials. The optional module connects directly through the proxy without a local bridge or JVM-wide authenticator. | [SJM authenticated SOCKS5](https://www.simplejavamail.org/configuration.html#section-proxy-bridge-ports) |
 | Supply a socket, stream or dialer and retain SMTP and TLS | Provided | Supply the transport socket factory through Session properties. Angus applies the TLS settings independently. | [Angus transport socket](https://github.com/eclipse-ee4j/angus-mail/blob/26538441bda7eea336195c1a199cedf82b21d05f/providers/smtp/src/main/java/org/eclipse/angus/mail/smtp/package-info.java#L629-L646) |
 
-### TLS to the submission relay · 2/3
+### TLS to the submission relay · 3/3
 
 | Check | Result | What the application gets | Evidence |
 | --- | --- | --- | --- |
 | Require encryption before submitting mail | Provided | SMTP_TLS requires a STARTTLS upgrade and SMTPS starts inside TLS. The default SMTP strategy can continue in plaintext if STARTTLS is absent. | [SJM transport strategies](https://www.simplejavamail.org/security.html#section-transport-strategy-tls) |
 | Verify the certificate chain and relay hostname by default on TLS | Provided | With ordinary settings a TLS connection checks both the JVM trust chain and the relay hostname. | [Managed SJM TLS](https://www.simplejavamail.org/security.html#section-transport-strategy-smtp) |
-| Configure overlapping public-key pins for relay key rotation | Handled elsewhere | Supply the extra public-key checks through a custom TLS setup. SJM exposes a socket factory and has no built-in rotating SPKI pin list. | [Application TLS configuration](https://www.simplejavamail.org/security.html#section-custom-ssl-factory) |
+| Configure overlapping public-key pins for relay key rotation | Provided | TlsConfig accepts overlapping SHA-256 SPKI fingerprints or X.509 certificates. Each new connection checks the relay key alongside trust and hostname verification. | [SJM relay key rotation](https://www.simplejavamail.org/security.html#section-relay-key-pinning) |
 
 ## MailKit + MimeKit (C# / .NET) · 5.0.0
 
